@@ -24,8 +24,9 @@ export type Frame = { rect: Rect; opacity: number; layer: number };
  *  passing through a collapsed viewport on reattach. */
 export type EnterFrom = Edge | 'top-left' | Rect;
 
-/** House motion, matched to the pre-Lath CSS constants. */
-export const LATH_MOTION_MS = 440;
+/** Pane motion: split, kill, minimize, reattach, zoom, swap, and the Workspace
+ *  switch. Mostly keyboard answers, so it stays under 300ms. */
+export const LATH_MOTION_MS = 280;
 
 /** A `t → eased` progress mapping, carrying its own analytic derivative. */
 export interface Easing {
@@ -99,9 +100,13 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
   return Object.assign(eased, { slope });
 }
 
-/** The house easing (`cubic-bezier(0.22, 1, 0.36, 1)`), solved in JS to match the
- *  pre-Lath CSS transitions. */
+/** The house ease-out (`cubic-bezier(0.22, 1, 0.36, 1)`): a leaf entering or
+ *  leaving, and every other JS tween that enters or travels. */
 export const LATH_EASING = cubicBezier(0.22, 1, 0.36, 1);
+
+/** The in-out (`cubic-bezier(0.77, 0, 0.175, 1)`) for a leaf already on screen
+ *  moving or resizing. */
+export const LATH_MOVE_EASING = cubicBezier(0.77, 0, 0.175, 1);
 
 export interface LathAnimator {
   /** Ingest a committed layout. Every existing (non-dying) leaf retargets FROM its
@@ -113,12 +118,14 @@ export interface LathAnimator {
    *  dying) are dropped immediately.
    *  `opts.snap` starts every leaf already at its target (no tween) — used when the
    *  user placed the geometry by hand (sash-drag commit) or on a container resize.
-   *  `opts.layers` supplies presentation stacking independently of geometry. */
+   *  `opts.layers` supplies presentation stacking independently of geometry.
+   *  `opts.answer` moves leaves already on screen on the ease-out, not the in-out:
+   *  a zoom, which answers a key or click directly, must start at once. */
   retarget(
     targets: ReadonlyMap<string, Rect>,
     now: number,
     enters?: ReadonlyMap<string, EnterFrom>,
-    opts?: { snap?: boolean; layers?: ReadonlyMap<string, number> },
+    opts?: { snap?: boolean; layers?: ReadonlyMap<string, number>; answer?: boolean },
   ): void;
   /** Exit phase 1: freeze the leaf's rect (or, with `shrinkTowardBottomRight`, tween
    *  it toward its own bottom-right corner at zero size — the last-pane kill) and fade
@@ -134,10 +141,10 @@ export interface LathAnimator {
   settledAt(now: number): boolean;
 }
 
-/** One leaf's motion segment: interpolate `from → to` over `[start, start+duration]`.
- *  The duration is read when the segment starts, so a live reduced-motion change
- *  applies from the next motion on. */
-type Segment = { from: Frame; to: Frame; start: number; duration: number };
+/** One leaf's motion segment: interpolate `from → to` over `[start, start+duration]`
+ *  along `easing`. The duration is read when the segment starts, so a live
+ *  reduced-motion change applies from the next motion on. */
+type Segment = { from: Frame; to: Frame; start: number; duration: number; easing: Easing };
 
 /** The entering rect: collapsed against `edge` of `to` (zero extent along that axis),
  *  so the leaf grows from that boundary. `'top-left'` collapses both dims. */
@@ -180,10 +187,9 @@ function framesClose(a: Frame, b: Frame): boolean {
   return rectsClose(a.rect, b.rect, 0.01) && Math.abs(a.opacity - b.opacity) < 0.01 && a.layer === b.layer;
 }
 
-export function createAnimator(opts: { durationMs: number | (() => number); easing?: (t: number) => number }): LathAnimator {
+export function createAnimator(opts: { durationMs: number | (() => number) }): LathAnimator {
   const { durationMs } = opts;
   const currentDuration = typeof durationMs === 'number' ? () => durationMs : durationMs;
-  const easing = opts.easing ?? LATH_EASING;
 
   // Live (tiled/entering) segments and exiting (dying) segments. A leaf is in at most
   // one map at a time; `markDying` moves it from `anims` to `dying`.
@@ -193,7 +199,7 @@ export function createAnimator(opts: { durationMs: number | (() => number); easi
   const sample = (seg: Segment, now: number): Frame => {
     const raw = seg.duration <= 0 ? 1 : (now - seg.start) / seg.duration;
     const clamped = raw < 0 ? 0 : raw > 1 ? 1 : raw;
-    return lerpFrame(seg.from, seg.to, easing(clamped), clamped >= 1);
+    return lerpFrame(seg.from, seg.to, seg.easing(clamped), clamped >= 1);
   };
 
   const framesAt = (now: number): Map<string, Frame> => {
@@ -219,10 +225,13 @@ export function createAnimator(opts: { durationMs: number | (() => number); easi
 
         const to: Frame = { rect: toRect, opacity: 1, layer: retargetOpts?.layers?.get(id) ?? LATH_LAYER_TILED };
         let from: Frame;
+        // A leaf already on screen moves on the in-out; one entering eases out.
+        let easing = LATH_EASING;
         if (snap) {
           from = to;
         } else if (anims.has(id)) {
           from = current.get(id) ?? to;
+          if (!retargetOpts?.answer) easing = LATH_MOVE_EASING;
         } else {
           const enter = enters?.get(id);
           if (!enter) from = to;
@@ -234,7 +243,7 @@ export function createAnimator(opts: { durationMs: number | (() => number); easi
         // Unchanged (or snapped) leaves start already-settled so `settledAt` and the
         // adapter's tick loop don't spin on frames that never move.
         const start = snap || framesClose(from, to) ? now - duration : now;
-        next.set(id, { from, to, start, duration });
+        next.set(id, { from, to, start, duration, easing });
       }
 
       // Drop dying leaves the tree no longer contains (their fade already ran). A Map
@@ -261,6 +270,7 @@ export function createAnimator(opts: { durationMs: number | (() => number); easi
         to: { rect: toRect, opacity: 0, layer: Math.max(cur.layer, LATH_LAYER_DYING) },
         start: now,
         duration: currentDuration(),
+        easing: LATH_EASING,
       });
       anims.delete(id);
     },

@@ -69,7 +69,9 @@ describe('workspace motion', () => {
 
   it('expands from its tab with pane timing/easing, without changing layout dimensions', () => {
     motion.expand();
-    expect(wall.style.transform).toBe('translate(100px, -32px) scale(0.1, 0.04)');
+    // A uniform scale about the tab's centre, never one that stretches text.
+    expect(wall.style.transformOrigin).toBe('150px -20px');
+    expect(wall.style.transform).toBe('scale(0.9)');
     expect(wall.style.opacity).toBe('0');
     frame(LATH_MOTION_MS / 2);
     expect(Number(wall.style.opacity)).toBeCloseTo(LATH_EASING(0.5));
@@ -145,7 +147,7 @@ describe('workspace motion', () => {
     frame(LATH_MOTION_MS / 2);
     await pending;
     expect(workspaceIsCollapsed('ws-a')).toBe(true);
-    expect(wall.style.transform).toBe('translate(100px, -32px) scale(0.1, 0.04)');
+    expect(wall.style.transform).toBe('scale(0.9)');
     expect(wall.style.opacity).toBe('0');
     restoreWorkspaceMotion('ws-a');
     frame(LATH_MOTION_MS);
@@ -153,15 +155,15 @@ describe('workspace motion', () => {
     expect(wall.style.transform).toBe('');
   });
 
-  it('reverses an expansion from the frame on screen', async () => {
+  it('reverses an expansion from the frame on screen, over only the distance it came', async () => {
     motion.expand();
-    frame(100);
+    frame(30);
     const visible = wall.style.transform;
     const pending = motion.collapse();
     expect(wall.style.transform).toBe(visible);
-    frame(LATH_MOTION_MS);
-    await pending;
+    frame(LATH_MOTION_MS * LATH_EASING(30 / LATH_MOTION_MS) + 1);
     expect(workspaceIsCollapsed('ws-a')).toBe(true);
+    await pending;
   });
 
   it.each(['hidden', 'fading'] as const)('keeps an inactive %s Workspace hidden after a refused close, then expands on activation', async (state) => {
@@ -187,7 +189,7 @@ describe('workspace motion', () => {
     wall.dataset.workspaceActive = 'true';
     motion.expand();
     expect(wall.style.opacity).toBe('0');
-    expect(wall.style.transform).toBe('translate(100px, -32px) scale(0.1, 0.04)');
+    expect(wall.style.transform).toBe('scale(0.9)');
     frame(LATH_MOTION_MS);
     expect(wall.style.opacity).toBe('');
     expect(visibility).toHaveBeenLastCalledWith(true);
