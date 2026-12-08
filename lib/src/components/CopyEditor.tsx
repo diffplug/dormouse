@@ -193,6 +193,7 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
       style.width = `${r.width + 2 * slop}px`;
       style.height = `${r.height + 2 * slop}px`;
     },
+    shift: (x, y) => { rootRef.current!.style.translate = x || y ? `${x}px ${y}px` : ''; },
     show: (visible) => rootRef.current?.style.setProperty('visibility', visible ? 'visible' : 'hidden'),
   });
   const motion = motionRef.current;

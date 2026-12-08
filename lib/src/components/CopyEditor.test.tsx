@@ -318,7 +318,7 @@ describe('CopyEditor: following its pane', () => {
     expect(editor()!.style.top).toBe('134px');
   });
 
-  it('eases a move from the displayed rect, after opening snapped', () => {
+  it('glides a move by a transform from where it shows, after opening snapped', () => {
     cfg.layout.animate = true;
     drag(2, 25, 5, 27);
     render();
@@ -326,12 +326,13 @@ describe('CopyEditor: following its pane', () => {
     dims.viewportY = 2;
     act(() => bumpRenderTick());
     frame(0);
-    frame(110);
-    const top = parseFloat(editor()!.style.top);
-    expect(top).toBeGreaterThan(94);
-    expect(top).toBeLessThan(114);
-    frame(220);
     expect(editor()!.style.top).toBe('94px');
+    frame(110);
+    const [, y] = editor()!.style.translate.split(' ').map(parseFloat);
+    expect(y).toBeGreaterThan(0);
+    expect(y).toBeLessThan(20);
+    frame(220);
+    expect(editor()!.style.translate).toBe('');
   });
 
   it('hides while its Wall travels, and shows again when the travel ends', () => {
