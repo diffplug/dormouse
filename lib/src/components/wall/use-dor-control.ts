@@ -40,7 +40,7 @@ import {
   waitForTerminalState,
   type WaitOutcome,
 } from '../../lib/terminal-registry';
-import { stripTerminalControls } from '../../lib/terminal-controls';
+import { stripTerminalControls, UNFINISHED_ESCAPE_TAIL } from '../../lib/terminal-controls';
 import { squeezed } from '../../lib/tool-launch-line';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
@@ -400,9 +400,14 @@ export function watchTerminalReady(
   /** What of the echo is still to come, until something other than it is read. */
   let echo: string | null = squeezed(line);
   let quiet: ReturnType<typeof setTimeout> | undefined;
+  // A CSI or ESC sequence cut at one read's end, held so its tail in the next
+  // read is not taken for visible text.
+  let held = '';
   const onData = (detail: PtyDataDetail) => {
     if (detail.id !== id) return;
-    const text = squeezed(stripTerminalControls(detail.textData ?? detail.data));
+    const input = held + (detail.textData ?? detail.data);
+    held = UNFINISHED_ESCAPE_TAIL.exec(input)?.[0] ?? '';
+    const text = squeezed(stripTerminalControls(input.slice(0, input.length - held.length)));
     if (!text) return;
     echo = echo?.startsWith(text) ? echo.slice(text.length) : null;
     clearTimeout(quiet);
