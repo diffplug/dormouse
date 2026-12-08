@@ -117,6 +117,19 @@ test('state and pocket dirs are overridable, with a cwd-independent pocket defau
   assert.equal(readConfig({ DORMOUSE_POCKET_DIR: '/app/pocket' }).pocketDir, '/app/pocket');
 });
 
+test('blank state dir, pocket dir, and VAPID subject are treated as unset', () => {
+  const defaults = readConfig({ DORMOUSE_ORIGIN: 'https://dor.example.ts.net' });
+  const blank = readConfig({
+    DORMOUSE_ORIGIN: 'https://dor.example.ts.net',
+    DORMOUSE_STATE_DIR: ' ',
+    DORMOUSE_POCKET_DIR: '',
+    DORMOUSE_VAPID_SUBJECT: '',
+  });
+  assert.equal(blank.stateDir, defaults.stateDir);
+  assert.equal(blank.pocketDir, defaults.pocketDir);
+  assert.equal(blank.vapidSubject, defaults.vapidSubject);
+});
+
 test('no VAPID keys in the environment leaves them for the entrypoint to mint', () => {
   assert.equal(readConfig({}).vapidKeys, null);
 });
