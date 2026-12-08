@@ -128,6 +128,8 @@ test('blank state dir, pocket dir, and VAPID subject are treated as unset', () =
   assert.equal(blank.stateDir, defaults.stateDir);
   assert.equal(blank.pocketDir, defaults.pocketDir);
   assert.equal(blank.vapidSubject, defaults.vapidSubject);
+  // Blank is unset, but a set path is kept verbatim: a trailing space is legal.
+  assert.equal(readConfig({ DORMOUSE_POCKET_DIR: '/app/pocket ' }).pocketDir, '/app/pocket ');
 });
 
 test('no VAPID keys in the environment leaves them for the entrypoint to mint', () => {

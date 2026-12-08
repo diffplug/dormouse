@@ -105,13 +105,13 @@ export function readConfig(env: Env = process.env): RelayConfig {
   // UV-capable authenticators locks the account out of its own Relay.
   const requireUserVerification = env.DORMOUSE_REQUIRE_USER_VERIFICATION?.trim() === 'true';
   const origin = requireOrigin(env.DORMOUSE_ORIGIN?.trim() || `http://localhost:${port}`);
-  const stateDir = env.DORMOUSE_STATE_DIR?.trim() || './data';
+  const stateDir = nonBlank(env.DORMOUSE_STATE_DIR) ?? './data';
 
   // Default to `lib/dist-pocket` resolved from this compiled file's location
   // (relay/dist/config.js → repo root two levels up), so it works regardless of
   // the process's cwd. Override with DORMOUSE_POCKET_DIR.
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-  const pocketDir = env.DORMOUSE_POCKET_DIR?.trim() || join(repoRoot, 'lib', 'dist-pocket');
+  const pocketDir = nonBlank(env.DORMOUSE_POCKET_DIR) ?? join(repoRoot, 'lib', 'dist-pocket');
 
   // VAPID keys sign the push JWT and identify this Relay to every push service.
   // Supply both through env to control them; supply neither and the entrypoint
@@ -151,6 +151,15 @@ export function readConfig(env: Env = process.env): RelayConfig {
     enrollTokenFile,
     releaseId,
   };
+}
+
+/**
+ * `value` verbatim, or `undefined` when unset or blank. For paths: blank is
+ * unset, but a non-blank value is not trimmed, since a trailing space is a
+ * legal POSIX path character.
+ */
+function nonBlank(value: string | undefined): string | undefined {
+  return value?.trim() ? value : undefined;
 }
 
 /**
