@@ -109,14 +109,14 @@ it('keeps properties above their source on the edge their teeth share with it', 
 it('covers its source from the top, except for `!`, which keeps clear of the cursor', () => {
   const source = { x: 0, y: 0, width: 1200, height: 800 };
   withOverlay(source, (root, container, lath) => {
-    const top = (context: { id: string; keyboard?: boolean }, mode: ContextMode) => {
-      act(() => root.render(<TerminalContextOverlay key={JSON.stringify([context, mode])} context={context} mode={mode} tool={false}
+    const top = (focusRequest: number | undefined, mode: ContextMode) => {
+      act(() => root.render(<TerminalContextOverlay key={JSON.stringify([focusRequest, mode])} context={{ id: 'source' }} mode={mode} focusRequest={focusRequest} tool={false}
         wall={source} source={source} multiPane={false} lath={lath} preferences={new Map()} />));
       return container.querySelector<HTMLElement>('[data-test-context]')!.parentElement!.style.top;
     };
-    expect(top({ id: 'source' }, 'aux')).toBe('0px');
-    expect(top({ id: 'source', keyboard: true }, 'properties')).toBe('0px');
-    expect(top({ id: 'source', keyboard: true }, 'aux')).toBe('400px');
+    expect(top(undefined, 'aux')).toBe('0px');
+    expect(top(1, 'properties')).toBe('0px');
+    expect(top(1, 'aux')).toBe('400px');
   });
 });
 
@@ -125,7 +125,7 @@ it('keeps a covered half on switching modes, and leaves it for room beside the s
   let placer: ContextPlacer | null = null;
   withOverlay(wall, (root, _container, lath) => {
     const render = (mode: ContextMode, source: typeof wall, multiPane: boolean) => {
-      act(() => root.render(<TerminalContextOverlay key="switch" context={{ id: 'source', keyboard: true }} mode={mode} tool={false}
+      act(() => root.render(<TerminalContextOverlay key="switch" context={{ id: 'source' }} mode={mode} focusRequest={1} tool={false}
         wall={wall} source={source} multiPane={multiPane} lath={{ ...lath, setContextPlacer: (next: ContextPlacer | null) => { placer = next; } } as LathWallEngine} preferences={new Map()} />));
       return placer!(new Map());
     };

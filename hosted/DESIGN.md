@@ -204,7 +204,7 @@ The footer wraps a muted tagline (pushed left) and three links over a hairline r
 
 ## Elevation & Depth
 
-The page is flat: grouping comes from rules, spacing, and faint foreground tints. Three shared devices carry depth: the fixed header's translucent ground with a 12px backdrop blur (`DOCS_HEADER_STYLE`), the theme control's floating panel shadow (`DocsThemeControl`), and the Turn off Natural Voice native dialog over a 70% black backdrop. Neutral buttons transition color on hover; nothing else moves.
+The page is flat: grouping comes from rules, spacing, and faint foreground tints. Three shared devices carry depth: the fixed header's translucent ground with a 12px backdrop blur (`DOCS_HEADER_STYLE`), the theme control's floating panel shadow (`DocsThemeControl`), and the confirm dialog (`ConfirmDialog`) over a 70% black backdrop. Neutral buttons transition color on hover; nothing else moves.
 
 ## Shapes
 
@@ -223,7 +223,7 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 - **Computer id:** the id's first eight characters in the door, beside a muted enrollment date.
 - **Overview rows:** each section the account has, as a dashed row linking to it: muted name, its state in a line, an optional muted detail, and a caret that takes the accent on hover.
 - **Account details:** a definition list with muted display-face terms; the account id in `CODE_CLASS`.
-- **Dialog:** native modal at `max-w-lg` holding `PANEL_CLASS`, muted prose, actions end-aligned with the accent action right of Cancel.
+- **Dialog** (`ConfirmDialog`, for turning off Natural Voice, withdrawing, and closing the account): native modal at `max-w-lg` holding `PANEL_CLASS`, muted prose, actions end-aligned with the accent action right of the keep action. Focus opens on the default, so Enter takes it: the action for Natural Voice, keeping for the other two. Esc keeps.
 - **Confirm digits:** a two-character numeric field at 4ch and 72px in the confirm-digits role, sharing the field's edge and focus, above help text and the full-width Approve.
 - **Footer:** muted tagline and three 44px links (`MUTED_ACCENT_LINK_CLASS`), plus `DocsThemeControl` with `offerStore={false}`.
 

@@ -23,7 +23,9 @@ export function ExternalLinkModalHost() {
   return pending.answer ? <PendingAnswerDialog key={pending.id} request={pending} /> : <PendingLinkDialog key={pending.id} request={pending} />;
 }
 
-/** A question another flow awaits: confirming only answers it. */
+/** A question another flow awaits: confirming only answers it. A Tool's page
+ *  or its own `open` can raise it with no click of the user's, so no number
+ *  key answers it and it starts on Cancel. */
 function PendingAnswerDialog({ request }: { request: PendingExternalLink }) {
   const confirm = () => {
     if (getExternalLinkConfirmationSnapshot() !== request) return;
@@ -60,7 +62,6 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
   const [webSource] = useState(() => (decision?.scheme === 'http' || decision?.scheme === 'https')
     && request.source && getPlatform().paneWebview ? request.source : null);
   const [handlers, setHandlers] = useState<OpenHandler[]>(webSource ? WEB_LINK_HANDLERS : []);
-  const [selected, setSelected] = useState(0);
   const [error, setError] = useState(typeof source === 'string' ? source : undefined);
   const [busy, setBusy] = useState(fileSource !== null);
   // A cancelled or replaced dialog ignores its outstanding replies and callbacks.
@@ -88,7 +89,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
     opening.then(() => { if (current()) clearExternalLinkConfirmation(); }, fail);
   };
 
-  const confirm = () => {
+  const confirm = (selected = 0) => {
     if (!decision || !current() || busy) return;
     if (webSource && handlers[selected]?.tool === 'webview') return settle(openWebLink(decision.uri, webSource));
     if (source === null) {
@@ -115,8 +116,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
       onCancel={clearExternalLinkConfirmation}
       onConfirm={confirm}
       handlers={handlers}
-      selected={selected}
-      onSelect={setSelected}
+      userGesture={request.userGesture === true}
       busy={busy}
       error={error}
     />

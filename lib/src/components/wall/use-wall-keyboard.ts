@@ -28,6 +28,12 @@ const answeredKeys = new WeakSet<KeyboardEvent>();
 // user input, dismiss the copy editor that key just opened.
 const consumedKeys = new Set<string>();
 
+/** Records a key a context answered after the Wall's listener passed it on, so its
+ *  repeats and its keyup are consumed as the Wall's own keys are. */
+export function markKeyConsumed(code: string): void {
+  consumedKeys.add(code);
+}
+
 export function useWallKeyboard(ctx: WallKeyboardCtx): void {
   const navHistory = useRef<NavHistoryRef['current']>(null);
 

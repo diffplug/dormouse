@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, useState } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setNativeFieldValue } from '../lib/dom';
@@ -18,16 +18,11 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement;
 let root: Root;
 
-function Harness() {
-  const [open, setOpen] = useState(false);
-  return <TerminalFontSettings open={open} onOpenChange={setOpen} />;
-}
-
 beforeEach(async () => {
   stubResizeObserver(400);
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
-  await act(async () => root.render(<Harness />));
+  await act(async () => root.render(<TerminalFontSettings />));
 });
 
 afterEach(() => {
@@ -52,9 +47,12 @@ function button(label: string): HTMLButtonElement {
   return found;
 }
 
+const rows = () => [...container.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+
 async function pick(label: string) {
   await click(trigger());
-  const item = [...container.querySelectorAll('[role^="menuitem"]')].find((el) => el.textContent === label);
+  // A row reads its label, then its key.
+  const item = rows().find((el) => el.textContent?.replace(/\[\d\]$/, '') === label);
   if (!item) throw new Error(`no menu item ${label}`);
   await click(item);
 }
@@ -82,6 +80,30 @@ describe('TerminalFontSettings', () => {
     expect(trigger().textContent).toBe('Fira Code');
     await pick('SF Mono');
     expect(getTerminalFontSetting().family).toBeNull();
+  });
+
+  it('opens on the chosen row, picks a row by its number, and hands focus back to the trigger', async () => {
+    const key = async (init: KeyboardEventInit) => {
+      await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })));
+    };
+    await click(trigger());
+    expect(document.activeElement).toBe(rows().find((row) => row.getAttribute('aria-checked') === 'true'));
+    expect(rows()[1].getAttribute('aria-keyshortcuts')).toBe('2');
+    expect(rows()[1].textContent).toMatch(/\[2\]$/);
+    const second = rows()[1].textContent!.replace(/\[2\]$/, '');
+    await key({ key: '2' });
+    expect(getTerminalFontSetting().family).toBe(second);
+    expect(document.activeElement).toBe(trigger());
+
+    // Other… keeps one key however many fonts there are; Escape closes.
+    await click(trigger());
+    await key({ key: '0' });
+    expect(document.activeElement).toBe(container.querySelector('input[aria-label="Terminal font name"]'));
+    await click(button('Cancel'));
+    await click(trigger());
+    await key({ key: 'Escape' });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
   });
 
   it('takes any name through Other…, committed on Enter or Use font, not per keystroke', async () => {

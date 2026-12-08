@@ -13,7 +13,7 @@ Source of truth: `lib/src/components/wall/BrowserPanel.tsx`, `lib/src/components
 
 An automated renderer belongs to one provider, the CLI that drives its browser. **Must read every per-provider fact from the one registry** — render modes, CLI, binary for `dor`, the hosts and the webview; label and viewport hint for the GUI — never a ternary on the provider or a mode prefix. **Must spell provider names in full and lowercase in commands and renderer identifiers**, including public `render_mode` and `dormouse.yml` `render` values; abbreviated modes are not aliases. `parseRenderMode` reads anything but a provider's mode or `webview` as `iframe`.
 
-The remembered provider preference defaults to agent-browser, else an available provider.
+The remembered provider preference defaults to agent-browser, else an available provider; a port row's launch targets list it first, and choosing one of a provider's remembers that provider.
 
 Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/src/browser-providers.ts`; `BROWSER_PROVIDER_GUI` in `lib/src/components/wall/browser-automation.ts`; `BrowserProviderSwitch` in `lib/src/components/wall/BrowserProviderSwitch.tsx`.
 
@@ -79,7 +79,7 @@ Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/w
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
 
-- **Must offer as display actions exactly what the Display modal offers, plus the system browser and [Push to phone](#push-to-phone)**, the current renderer pressed, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must list as display targets what the Display modal offers, each provider's listed apart, then the system browser and [Push to phone](#push-to-phone)**, the current renderer marked and its provider's first, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
 - **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else that no terminal matched the page's port.
 - **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
 - **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.
@@ -132,7 +132,7 @@ The host owns Resize with pane (rationale), answering each engagement — a choi
 
 **Must persist resolved viewport settings**, restoring them when the browser is recreated without rereading a preset definition.
 
-Surface identity across swaps: `docs/specs/glossary.md` → "Invariants" I10. A swap carries the tabs to a renderer that shows them (`renderModeHasTabs`); to one that does not, it keeps the active tab alone, after a typed confirm when others are open.
+Surface identity across swaps: `docs/specs/glossary.md` → "Invariants" I10. A swap carries the tabs to a renderer that shows them (`renderModeHasTabs`); to one that does not, it keeps the active tab alone, after a confirm when others are open.
 
 | From -> To | Behavior |
 | --- | --- |
