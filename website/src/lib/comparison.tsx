@@ -290,10 +290,10 @@ export const COMPARISON: readonly ComparisonGroup[] = [
         label: "Dev servers declared in a file you commit",
         cells: {
           dormouse: { support: "yes", note: "dormouse.yml; detects the port, doesn't assign one" },
-          cmux: { support: "yes", note: ".cmux/cmux.json" },
+          cmux: { support: "yes", note: ".cmux/\u200bcmux.json" },
           herdr: "no",
           rex: { support: "no", note: "Its config is per user (init.lua)" },
-          "claude-desktop": { support: "yes", note: ".claude/launch.json; can pick a free port" },
+          "claude-desktop": { support: "yes", note: ".claude/\u200blaunch.json; can pick a free port" },
           "codex-app": { support: "yes", note: "Actions in .codex; no port handling found" },
         },
       },
