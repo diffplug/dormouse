@@ -123,16 +123,15 @@ describe.each([
     const id = "dirty-stream";
     deliver("terminal:toolEvents", { id, events: [
       { kind: "toolState", state: { dirty: true } },
-      { kind: "semantic", event: { type: "commandStart", source: "osc633_boundaries" } },
+      { kind: "toolRunStart" },
       { kind: "toolState", state: { dirty: false } },
     ] });
     deliver("terminal:semanticEvents", { id, events: [{ type: "commandStart", source: "osc633_boundaries" }] });
     expect(getToolDirty(id)).toBe(false);
     deliver("pty:exit", { id, exitCode: 0 });
     expect(getToolDirty(id)).toBe(false);
-    deliver("pty:replay", { id, data: "\x1b]633;C\x07\x1b]367;state;{\"v\":1,\"dirty\":true}\x07" });
-    expect(getToolDirty(id)).toBe(true);
-    deliver("pty:replay", { id, data: "since-mark output without a new command" });
+    // A replay records the reports its owner kept, never an OSC 367 in its bytes.
+    deliver("pty:replay", { id, data: "\x1b]633;C\x07\x1b]367;state;{\"v\":1,\"dirty\":false}\x07", toolReports: [{ kind: "toolState", state: { dirty: true } }] });
     expect(getToolDirty(id)).toBe(true);
     deliver("pty:replay", { id, data: "\x1b]633;C\x07" });
     expect(getToolDirty(id)).toBeNull();
@@ -219,16 +218,13 @@ describe.each([
 
   // The sidecar acknowledges it and opens the echo window before it writes, so
   // the flag must ride the write itself — a separate command could lose the race.
-  // A launch arms the PTY's OSC 367 open latch the same way, ahead of the shell.
-  it("writes user input with its acknowledgement, and a launch with its mark, in one message", async () => {
+  it("writes user input with its acknowledgement in one message", async () => {
     const { adapter, sent } = await open();
     adapter.writePty("typed", "\x1b[I");
     adapter.writePty("typed", "y", { userInput: true });
-    adapter.writePty("typed", "view\r", { launch: true });
     expect(sent()).toEqual([
-      ["pty_write", { id: "typed", data: "\x1b[I", userInput: undefined, launch: undefined }],
-      ["pty_write", { id: "typed", data: "y", userInput: true, launch: undefined }],
-      ["pty_write", { id: "typed", data: "view\r", userInput: undefined, launch: true }],
+      ["pty_write", { id: "typed", data: "\x1b[I", userInput: undefined }],
+      ["pty_write", { id: "typed", data: "y", userInput: true }],
     ]);
   });
 

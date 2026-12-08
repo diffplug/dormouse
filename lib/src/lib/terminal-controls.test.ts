@@ -13,6 +13,8 @@ describe('one string-control grammar', () => {
     { name: 'a consumed OSC aborted by CAN', chunks: ['\x1b]0;title\x18', 'after'] },
     { name: 'a consumed OSC aborted by SUB', chunks: ['\x1b]0;title\x1a', 'after'] },
     { name: 'a C1 APC cancelled by a split bare ESC', chunks: ['\x9fGf=100;xx', '\x1b', '[mrest'] },
+    { name: 'an OSC ended by a C1 control other than ST', chunks: ['\x1b]0;ti', '\x85tle', 'tail'] },
+    { name: 'a DCS cancelled by a C1 OSC introducer', chunks: ['\x1bPq#0', '\x9d0;t\x07after'] },
     {
       name: 'a forwarded OSC whose ST terminator is split',
       chunks: ['\x1b]1337;File=inline=1:AAAA', 'BBBB\x1b', '\\done'],
@@ -26,6 +28,11 @@ describe('one string-control grammar', () => {
       expect(text).toBe(removeStringControls(chunks.join('')));
     });
   }
+
+  it('ends a string at any C1 control as xterm.js does, keeping the control for the renderer', () => {
+    expect(removeStringControls('a\x1b]0;ti\x85tle')).toBe('a\x85tle');
+    expect(removeStringControls('a\x1bPq\x9d0;t\x07b')).toBe('ab');
+  });
 });
 
 describe('stripTerminalControls', () => {

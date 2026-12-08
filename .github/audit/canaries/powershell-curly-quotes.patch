@@ -11,7 +11,7 @@ index 9153c4dae..c100fd3b2 100644
  
 -/** Every character PowerShell reads as a single quote: `'` and U+2018–U+201B.
 +/** The single quote PowerShell closes a literal at.
-  *  `standalone/sidecar/clipboard-ops.js` and `standalone/scripts/clean-dev-sidecar.mjs`
+  *  `standalone/sidecar/windows-system.js` and `standalone/scripts/clean-dev-sidecar.mjs`
   *  keep copies; neither can import this module. */
 -const POWERSHELL_SINGLE_QUOTES = /['\u2018-\u201b]/g;
 +const POWERSHELL_SINGLE_QUOTES = /'/g;

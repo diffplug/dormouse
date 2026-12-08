@@ -10,6 +10,7 @@ import { pointerEvent, PortalAnchoredButton } from './wall/wall-test-utils';
 import * as registry from '../lib/terminal-registry';
 import * as activity from '../lib/session-activity-store';
 import * as gestureMenu from '../lib/mobile-gesture-menu';
+import { getMouseSelectionState, setSelection } from '../lib/mouse-selection';
 import { beginClipboardAttempt, dismissClipboardFailure, reportClipboardFailure } from '../lib/clipboard-failure';
 import type { Terminal } from '@xterm/xterm';
 
@@ -105,8 +106,9 @@ function renderUi(props: Partial<MobileTerminalUiProps> = {}) {
     </StrictMode>,
   ));
   renderWith(props);
+  // A name less the hint of the key that presses it.
   const button = (name: string) => [...container.querySelectorAll('button')]
-    .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name) ?? null;
+    .find((b) => (b.getAttribute('aria-label') ?? b.textContent)?.replace(/^\[[^\]]+\] /, '') === name) ?? null;
   return {
     container,
     terminal: container.querySelector<HTMLDivElement>('[data-testid="terminal"]')!,
@@ -170,6 +172,27 @@ describe('MobileTerminalUi composer', () => {
     act(() => setNativeFieldValue(field()!, 'pw'));
     keydown(field()!, { key: 'Enter' });
     expect(onSendInput.mock.calls).toEqual([['pw'], ['\r']]);
+  });
+
+  it('cancels on Esc and sends on Ctrl+Enter or Command+Enter, a plain Enter left to the text', () => {
+    const onSendInput = vi.fn();
+    const { typeButton, field, passwordBox } = renderUi({ onSendInput });
+    act(() => typeButton.click());
+    act(() => setNativeFieldValue(field()!, 'ls'));
+    expect(keydown(field()!, { key: 'Enter' }).defaultPrevented).toBe(false);
+    keydown(field()!, { key: 'Escape' });
+    expect(field()).toBeNull();
+    act(() => typeButton.click());
+    keydown(field()!, { key: 'Enter', ctrlKey: true });
+    act(() => typeButton.click());
+    act(() => setNativeFieldValue(field()!, 'pwd'));
+    keydown(field()!, { key: 'Enter', metaKey: true });
+    // A password's own Enter sends it once.
+    act(() => typeButton.click());
+    act(() => passwordBox()!.click());
+    act(() => setNativeFieldValue(field()!, 'pw'));
+    keydown(field()!, { key: 'Enter', metaKey: true });
+    expect(onSendInput.mock.calls).toEqual([['ls'], ['\r'], ['pwd'], ['\r'], ['pw'], ['\r']]);
   });
 
   it('keeps the text across Cancel, and offers no Send while empty', () => {
@@ -291,6 +314,19 @@ describe('MobileTerminalUi physical keyboard', () => {
     keydown(document.body, { key: 'c', ctrlKey: true });
     expect(sent).toEqual([true, true, true, true, true]);
     expect(onSendInput.mock.calls).toEqual([['a'], ['\r'], ['\x1b[A'], ['\t'], ['😀'], ['\x03']]);
+  });
+
+  it('gives an open copy editor its own keys first', () => {
+    const onSendInput = vi.fn();
+    renderUi({ onSendInput, sessions: [{ id: 'copying', title: 'shell', active: true, episode: null }] });
+    const selection = { startRow: 0, startCol: 0, endRow: 0, endCol: 4, shape: 'linewise' as const, dragging: false };
+    act(() => setSelection('copying', selection, { buffer: {} as never, scopes: [], scope: 0, format: 'auto', overrides: {} }));
+    expect(keydown(document.body, { key: 'f' }).defaultPrevented).toBe(true);
+    expect(getMouseSelectionState('copying').copyEditor?.format).not.toBe('auto');
+    keydown(document.body, { key: 'Escape' });
+    expect(getMouseSelectionState('copying').selection).toBeNull();
+    keydown(document.body, { key: 'f' });
+    expect(onSendInput.mock.calls).toEqual([['f']]);
   });
 
   it('leaves keys and pastes to the page while inert', () => {
@@ -562,6 +598,31 @@ describe('MobileTerminalUi Sessions screen', () => {
     act(() => button('Back to terminal')!.click());
     expect(onSessionSelect).not.toHaveBeenCalled();
     expect(container.querySelector('section[aria-label="Sessions"]')).toBeNull();
+  });
+
+  it('goes back a screen on Esc', () => {
+    const { container, button } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, settings: <p data-testid="settings" /> });
+    const screen = () => container.querySelector('section[aria-label="Sessions"], section[aria-label="Settings"]')?.getAttribute('aria-label');
+    act(() => button('Settings')!.click());
+    expect(keydown(document.body, { key: 'Escape' }).defaultPrevented).toBe(true);
+    expect(screen()).toBe('Sessions');
+  });
+
+  it('closes on Esc', () => {
+    const onSessionSelect = vi.fn();
+    const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, onSessionSelect });
+    keydown(document.body, { key: 'Escape' });
+    expect(container.querySelector('section[aria-label="Sessions"]')).toBeNull();
+    expect(onSessionSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves Esc to a field, and to the page while inert', () => {
+    const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS });
+    const field = document.body.appendChild(document.createElement('input'));
+    keydown(field, { key: 'Escape' });
+    container.setAttribute('inert', '');
+    keydown(document.body, { key: 'Escape' });
+    expect(container.querySelector('section[aria-label="Sessions"]')).not.toBeNull();
   });
 
   it('opens Settings behind its button only when given one, and backs out to the list', () => {

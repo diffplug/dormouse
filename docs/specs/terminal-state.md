@@ -74,11 +74,11 @@ Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/
 |---|---|---|
 | zsh | env (`ZDOTDIR`) | Always. **Nothing may be written into that directory at runtime** — it ships inside the signed macOS bundle (`.zshrc` has the why). |
 | bash | args (`--init-file`) | **The launch args are only `-i` / `-l` / `--login`** — Git Bash's `--login -i` included, a `-c <cmd>` not (rationale). |
-| PowerShell (`pwsh`, `powershell.exe`) | args (dot-source via `-Command`) | **A bare launch or one carrying `-NoExit`, unless it uses `-File` / `-EncodedCommand`, ignoring a leading `-l`, which stays first** (a macOS or Linux login shell); appended after any startup command it carries (rationale). |
+| PowerShell (`pwsh`, `powershell.exe`) | args (`-Command` dot-sources the script's text, which **must load under any execution policy**, `Restricted` included) | **A bare launch or one carrying `-NoExit`, unless it uses `-File` / `-EncodedCommand`, ignoring a leading `-l`, which stays first** (a macOS or Linux login shell); appended after any startup command it carries (rationale). |
 | WSL | args (a `sh -c` detector inside the distro, reaching the bash script by its `/mnt/...` path) | **Only the exact two-argument `-d <distro>` launch.** **bash is the only integrated WSL shell** (rationale). A Linux starting directory, which Windows cannot resolve, is a leading `--cd <dir>` added after injection, from the default Windows directory. |
 | cmd.exe | — | Never: always the keystroke fallback, with no exit codes. |
 
-**bash's `E` is the submitted line, read back from history only when the last entry provably is it, else its first simple command** (`$BASH_COMMAND`) (rationale).
+**bash's `E` is the submitted line, read back from history only when the last entry provably is it, else its first simple command** (`$BASH_COMMAND`), a Tool launch line's key statement skipped (`docs/specs/dor-tool.md` → OSC 367) (rationale).
 
 **Both distributions ship scripts**: standalone via sidecar resources (`docs/specs/standalone.md` -> "Build and development"), VS Code in `dist/shell-integration`, located through `DORMOUSE_SHELL_INTEGRATION_DIR`.
 
@@ -126,7 +126,7 @@ For shells without OSC 133/633 integration, the command is read off the screen r
 - **Submit.** On an Enter outside a bracketed paste — a CR or LF, or under win32-input-mode (every ConPTY pane, `docs/specs/terminal-escapes.md`) a key-down record for VK_RETURN without Ctrl — the command is split off the cursor's rendered logical line at the shape. **A non-empty result emits `commandLine` + `commandStart(source: "user_input")` immediately, and nothing further while it is current** — keystrokes into a running program are not submissions.
 - **The shape survives across commands and is pre-seeded from replay during resume**, including VS Code panel reopen; cold restore has no transcript to seed from. **Seeding is learn-only and fires no prompt transition.** (rationale)
 - **Must key fallback state, including learned prompt shapes, by the stable Session id** (`docs/specs/layout.md` → Session lifecycle and terminal registry).
-- **A returned prompt may synthesize the idle transition only when `currentCommand.source === "user_input"`**; prompt-looking output refreshes the shape until the pane is OSC-driven. (rationale)
+- **A returned prompt may synthesize the command's finish and the idle transition only when `currentCommand.source === "user_input"`**; prompt-looking output refreshes the shape until the pane is OSC-driven. **A cmd drive-path prompt (`C:\repo>`) of any length gives the directory.** (rationale)
 - **What counts as a returned prompt.** Judged over a bounded tail of `TerminalProtocolParseResult.textData`, never the raw chunk (rationale), **with alternate-screen output removed** (rationale). **Matching is anchored to a fixed set of prompt shapes; a custom prompt carrying neither a path/user signal (`/`, `~`, `@`, `:`) nor a recognized terminator must not match**, a false positive flipping a running command back to idle.
 - **Stripping runs in boundary mode** (`docs/compatible-agents.md` → "Detection"): **a genuine trailing newline must keep reading as no prompt, a trailing boundary must not**; both directions pinned by `lib/src/lib/terminal-state-store.test.ts` (rationale).
 - **Per-pane retirement.** **The keystroke fallback and real OSC 633/133 integration are mutually exclusive per pane.** The first authentic boundary (`promptStart`/`promptEnd`/`commandFinish` always, or a `commandStart` sourced `osc633_boundaries`/`osc133_boundaries`) promotes the pane to **OSC-driven**, after which no `user_input` event is synthesized, so injected shells never double-count. **The fallback's own synthesized prompt markers must not trigger promotion.** The flag is per-pane runtime state, **never persisted**; `isPaneOscDriven()` exposes it for `dor ensure --restart` (`docs/specs/dor-cli.md`; rationale).
@@ -181,11 +181,9 @@ Source of truth: `cwdIdentity` in `lib/src/lib/terminal-state.ts`.
 
 ## Terminal context diagnostics
 
-**Must derive title explanation from the header's winning-title functions**, including user override, eligible OSC candidate, and command fallback. Retain the last command's captured title when later shell OSCs replace live candidates; the diagnostic table is not an OSC history.
-
 **Must abbreviate home only at a complete path boundary**, retaining the absolute path for copying and native directory operations. Compare aux terminal and source host identity as well as directory paths.
 
-Source of truth: `explainTerminalTitle` / `cwdDisplay` in `lib/src/lib/terminal-state.ts`; `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`.
+Source of truth: `cwdDisplay` in `lib/src/lib/terminal-state.ts`; `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`.
 
 ## Future
 

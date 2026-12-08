@@ -1,10 +1,10 @@
-import { act, createElement, Fragment, useLayoutEffect, useRef, type ReactElement } from 'react';
+import { act, createElement, Fragment, useEffect, useLayoutEffect, useRef, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { expect, vi } from 'vitest';
 import { BROWSER_PROVIDER_IDS, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
-import { FakePtyAdapter, setPlatform } from '../../lib/platform';
-import { applyTerminalSemanticEvents } from '../../lib/terminal-registry';
+import { FakePtyAdapter, getPlatform, setPlatform } from '../../lib/platform';
+import { applyTerminalSemanticEvents, getTerminalPaneState, isPaneOscDriven } from '../../lib/terminal-registry';
 import { setPortalAnchor } from '../../lib/dom';
 import type { BrowserOp, BrowserRequest, BrowserResult } from '../../lib/platform/browser-automation';
 import type { PaneWebviewEvent, PaneWebviewHost, PlatformAdapter } from '../../lib/platform/types';
@@ -197,6 +197,20 @@ export const waitUntil = (ready: () => boolean, timeout = 2_000): Promise<void> 
   await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
   expect(ready()).toBe(true);
 }, { timeout, interval: 25 });
+
+/**
+ * `TerminalPane` stubbed for a Wall test, its xterm left out: mounting spawns
+ * the Session's PTY unless one runs, and its shell reaches its prompt unless
+ * the test reported otherwise first, as a host-typed launch waits for one.
+ */
+export function StubTerminalPane({ id, isFocused }: { id: string; isFocused?: boolean }): ReactElement {
+  useEffect(() => {
+    const platform = getPlatform() as FakePtyAdapter;
+    if (!platform.hasPty(id)) platform.spawnPty(id);
+    if (!isPaneOscDriven(id) && getTerminalPaneState(id).currentCommand === null) applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
+  }, [id]);
+  return createElement('div', { 'data-testid': 'terminal-pane', 'data-session-id': id, 'data-focused': isFocused ? 'true' : 'false' });
+}
 
 /** The integrated shell in `id` reports `line` as its running command. */
 export const reportRunning = (id: string, line: string): void => applyTerminalSemanticEvents(id, [

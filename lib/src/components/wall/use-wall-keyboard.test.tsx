@@ -2,11 +2,17 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement } from 'react';
+import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useWallKeyboard } from './use-wall-keyboard';
 import type { WallKeyboardCtx } from './keyboard/types';
 import { getLeaderGesture } from '../../lib/command-mode-gesture';
+import { createDialogKeyboardCoordinator, DialogKeyboardContext, WorkspaceActiveContext } from './wall-context';
+import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
+import { useTabSwapGate } from './TabStrip';
+import { ModalChoiceButton, ModalFrame } from '../design';
+import { useDialogKeyboardOwner } from './wall-context';
+import { ensureResizeObserver } from './wall-test-utils';
 
 vi.mock('./keyboard/handle-editable-clipboard', () => ({ handleEditableClipboard: () => false }));
 
@@ -124,6 +130,202 @@ describe('useWallKeyboard inside the terminal context', () => {
     } finally {
       await act(async () => root.unmount());
       context.remove();
+    }
+  });
+});
+
+describe('useWallKeyboard with the tab swap confirm', () => {
+  // The confirm appears in command mode after a render swap chosen by key, so
+  // its answer passes through the Wall's dispatch first.
+  it('lets the confirm answer its own key in command mode', async () => {
+    ensureResizeObserver();
+    const raiseStrayKey = vi.fn();
+    const swapped = vi.fn();
+    const dialogKeyboardActiveRef = { current: false };
+    const acquire = createDialogKeyboardCoordinator(dialogKeyboardActiveRef);
+    let gate!: ReturnType<typeof useTabSwapGate>['gate'];
+    function Gate() {
+      const swap = useTabSwapGate(3);
+      gate = swap.gate;
+      return swap.overlay;
+    }
+    function Harness() {
+      useWallKeyboard({
+        ...makeCtx(),
+        modeRef: { current: 'command' },
+        selectedIdRef: { current: 'surface:browser' },
+        selectedTypeRef: { current: 'pane' },
+        doorsRef: { current: [] },
+        confirmKillRef: { current: null },
+        strayKeyRef: { current: null },
+        renamingRef: { current: null },
+        dialogKeyboardActiveRef,
+        raiseStrayKey,
+      } as unknown as WallKeyboardCtx);
+      return createElement(DialogKeyboardContext.Provider, { value: acquire }, createElement(Gate));
+    }
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(Harness)));
+    try {
+      act(() => gate('iframe', swapped));
+      expect(document.activeElement?.textContent).toBe('[1] Continue and close 2 other tabs');
+      act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })); });
+      expect(raiseStrayKey).not.toHaveBeenCalled();
+      expect(swapped).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  // The real order of window listeners: the key press's and the choice record's,
+  // added as focus-step.ts and design.tsx load, then the Wall's, added as it
+  // mounts, then the dialog's, added as it opens.
+  it("keeps a held choice key's repeats from the Wall, and closes its dialog on the release", async () => {
+    ensureResizeObserver();
+    const raiseStrayKey = vi.fn();
+    const dialogKeyboardActiveRef = { current: false };
+    const acquire = createDialogKeyboardCoordinator(dialogKeyboardActiveRef);
+    let setOpen!: (open: boolean) => void;
+    function Dialog() {
+      useDialogKeyboardOwner(true);
+      return createElement(ModalFrame, { titleId: 't' }, createElement('h2', { id: 't' }, 'T'),
+        createElement(ModalChoiceButton, { choiceKey: '1', onClick: () => setOpen(false) }, 'One'));
+    }
+    function Harness() {
+      const [open, setOpenState] = useState(false);
+      setOpen = setOpenState;
+      useWallKeyboard({
+        ...makeCtx(),
+        modeRef: { current: 'command' },
+        selectedIdRef: { current: 'surface:a' },
+        selectedTypeRef: { current: 'pane' },
+        doorsRef: { current: [] },
+        confirmKillRef: { current: null },
+        strayKeyRef: { current: null },
+        renamingRef: { current: null },
+        dialogKeyboardActiveRef,
+        raiseStrayKey,
+      } as unknown as WallKeyboardCtx);
+      return createElement(DialogKeyboardContext.Provider, { value: acquire }, open ? createElement(Dialog) : null);
+    }
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(Harness)));
+    act(() => setOpen(true));
+    const press = (repeat: boolean) => act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', repeat, bubbles: true, cancelable: true })); });
+    try {
+      press(false);
+      press(true);
+      press(true);
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      act(() => { document.body.dispatchEvent(new KeyboardEvent('keyup', { key: '1', code: 'Digit1', bubbles: true, cancelable: true })); });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(dialogKeyboardActiveRef.current).toBe(false);
+      expect(raiseStrayKey).not.toHaveBeenCalled();
+      // A fresh press is the Wall's again.
+      press(false);
+      expect(raiseStrayKey).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  /** The confirm over one pane, and another pane's terminal, inside `inert` when given. */
+  async function mountConfirm(inert = false) {
+    ensureResizeObserver();
+    const swapped = vi.fn();
+    const leased = { current: false };
+    const acquire = createDialogKeyboardCoordinator(leased);
+    let gate!: ReturnType<typeof useTabSwapGate>['gate'];
+    function Gate() {
+      const swap = useTabSwapGate(3);
+      gate = swap.gate;
+      return createElement('div', { inert: inert || undefined },
+        createElement('div', { className: 'relative', tabIndex: -1, 'data-pane': '' }, swap.overlay),
+        createElement('textarea', { className: 'xterm-helper-textarea' }));
+    }
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(WorkspaceActiveContext.Provider, { value: !inert },
+      createElement(DialogKeyboardContext.Provider, { value: acquire }, createElement(Gate)))));
+    act(() => gate('iframe', swapped));
+    const press = (target: Element, key: string) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      act(() => target.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    return {
+      swapped, leased, press,
+      dialog: () => document.querySelector('[role="dialog"]'),
+      pane: () => host.querySelector('[data-pane]'),
+      xterm: host.querySelector('textarea')!,
+      unmount: async () => { await act(async () => root.unmount()); host.remove(); },
+    };
+  }
+
+  // Another pane in the Workspace stays clickable while the confirm is up.
+  it('answers only keys typed into it, and holds the lease only while it has the focus', async () => {
+    const confirm = await mountConfirm();
+    try {
+      expect(confirm.leased.current).toBe(true);
+      expect(paneWebviewsOccluded()).toBe(true);
+      // A held Enter from the press that raised it would press Continue.
+      const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+      act(() => document.activeElement!.dispatchEvent(held));
+      expect(held.defaultPrevented).toBe(true);
+      act(() => confirm.xterm.focus());
+      expect(confirm.leased.current).toBe(false);
+      expect(confirm.press(confirm.xterm, 'Tab')).toBe(false);
+      expect(confirm.press(confirm.xterm, 'Escape')).toBe(false);
+      expect(confirm.press(document.body, '1')).toBe(false);
+      expect(confirm.dialog()).not.toBeNull();
+      expect(confirm.swapped).not.toHaveBeenCalled();
+      // Back by a press on its text, which takes the keyboard again.
+      act(() => { confirm.dialog()!.querySelector('p')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); });
+      expect(document.activeElement?.textContent).toBe('[1] Continue and close 2 other tabs');
+      expect(confirm.leased.current).toBe(true);
+      // Closed by a click, it hands the focus to its pane.
+      const cancel = [...confirm.dialog()!.querySelectorAll('button')].find(button => button.textContent === '[Esc] Cancel')!;
+      act(() => { cancel.focus(); cancel.click(); });
+      expect(confirm.dialog()).toBeNull();
+      expect(document.activeElement).toBe(confirm.pane());
+    } finally {
+      await confirm.unmount();
+    }
+  });
+
+  it('keeps the Esc that closed it from the terminal until released', async () => {
+    const confirm = await mountConfirm();
+    try {
+      const seen: string[] = [];
+      confirm.xterm.addEventListener('keydown', () => seen.push('down'));
+      confirm.xterm.addEventListener('keyup', () => seen.push('up'));
+      act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); });
+      expect(confirm.dialog()).toBeNull();
+      act(() => confirm.xterm.focus());
+      act(() => { confirm.xterm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', repeat: true, bubbles: true, cancelable: true })); });
+      act(() => { confirm.xterm.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', code: 'Escape', bubbles: true })); });
+      expect(seen).toEqual([]);
+    } finally {
+      await confirm.unmount();
+    }
+  });
+
+  // A hidden Workspace stays mounted, inert: the confirm must go with it, not stay drawn over the next.
+  it('hides and goes inert with its Workspace', async () => {
+    const confirm = await mountConfirm(true);
+    try {
+      expect(confirm.dialog()?.closest('[inert]')).not.toBeNull();
+      // Webview panes in the Workspace the user switched to stay drawn.
+      expect(paneWebviewsOccluded()).toBe(false);
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(confirm.press(document.body, '1')).toBe(false);
+      expect(confirm.swapped).not.toHaveBeenCalled();
+    } finally {
+      await confirm.unmount();
     }
   });
 });

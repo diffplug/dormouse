@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { PopupButtonRow, popupButton } from '../design';
+import { MOTION_MS, PopupButtonRow, popupButton } from '../design';
 import {
   getMouseSelectionState,
   setOverride as setMouseOverride,
@@ -23,7 +23,7 @@ export function MouseOverrideBanner({ terminalId }: { terminalId: string }) {
         setMouseOverride(terminalId, flashed === 'sticky' ? 'permanent' : 'off');
       }
       setFlashed(null);
-    }, 260);
+    }, MOTION_MS.fast); // `animate-copy-flash`'s length
     // Observe each store transition: React can batch an override ending and
     // restarting into one visible render. The old flash belongs to neither
     // a later temporary override nor a new mouse-reporting program.

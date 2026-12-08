@@ -92,8 +92,9 @@ fi
 __dormouse_633_status() { return "$1"; }
 
 # The previous command's exit (D) if one ran, with $1 its status; the cwd (P);
-# and the prompt start (A).
+# and the prompt start (A). A Tool's run is over, so its key goes too.
 __dormouse_633_report() {
+  unset DOR_TOOL_KEY
   if [ -n "$__dormouse_633_ran" ]; then printf '\033]633;D;%s%s\007' "$1" "$__dormouse_633_sig"; fi
   __dormouse_633_ran=
   __dormouse_633_safe_cwd "$PWD"
@@ -164,6 +165,12 @@ __dormouse_633_preexec() {
   [ "$BASH_COMMAND" = "__dormouse_633_prompt" ] && return   # the PROMPT_COMMAND invocation itself
   [ -z "$__dormouse_633_armed" ] && return                 # inside PROMPT_COMMAND, or already fired this line
   [ -n "${COMP_LINE:-}" ] && return                        # tab-completion, not a submitted command
+  # Under `set -T` the trap also fires in a command substitution, such as one in
+  # PS0 (systemd's OSC context hook), whose output is not the terminal; a
+  # line's leading `( … )` fires only inside, at the terminal. It also fires
+  # in this script's own functions.
+  [ "${BASH_SUBSHELL:-0}" -gt 0 ] && [ ! -t 1 ] && return
+  case ${FUNCNAME[1]-} in __dormouse_633_*) return ;; esac
   # A `bind -x` key (fzf's Ctrl-R) runs with READLINE_LINE bound from bash 4.0;
   # staying armed reports the line it leaves instead. 3.2 binds nothing (see
   # docs/specs/terminal-state.rationale.md -> Shell-integration injection).

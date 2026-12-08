@@ -29,6 +29,7 @@ import { browserSurfaceUrl, loopbackPort, pathDisplay } from './browser-url';
 import { AnchoredWarning } from './AnchoredWarning';
 import { useSurfaceFlash } from './surface-flash';
 import { triggerDevServerRescan, useDevServerMatch } from './agent-browser-ports';
+import { usePaneHeaderPress } from './pane-header-press';
 import {
   ModeContext,
   SelectedIdContext,
@@ -111,6 +112,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   // back to a trigger nobody can see. `closeMenu` stays identity-stable
   // (reading `visibleRef`) so the popover's listeners subscribe once.
   const headerRef = useRef<HTMLDivElement>(null);
+  const press = usePaneHeaderPress(id);
   const overflowRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback((restoreFocus = true) => {
@@ -281,7 +283,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
       ref={headerRef}
       data-pane-header-for={id}
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive', class: clsx('relative', !inline && 'gap-0.5 px-1') })}
-      onMouseDown={() => actions.onClickPanel(id)}
+      {...press}
       // A tab chord in the URL editor or the portaled popover, which the body
       // never hears. Captured, as the editor stops its keys; a screencast's
       // window listener has already run one aimed at the rest of the header.

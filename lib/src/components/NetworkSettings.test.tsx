@@ -393,11 +393,22 @@ describe('Settings → Network', () => {
   });
 
   // An interface's name cannot tell a VPN from a LAN, so no switch turns on by itself.
-  it('chooses Local networks from the Phones hint, allowing no network until one is switched on', async () => {
+  it('chooses a level only when one is pressed, never by passing it with the arrows or by a number, allowing no network until one is switched on', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
     await render();
-    expect(text()).toContain('Choose Local networks only or Anywhere to connect a phone.');
-    await act(async () => button('Local networks only').click());
+    expect(text()).toContain('Choose a level other than Nowhere above to connect a phone.');
+    const key = async (target: Element, init: KeyboardEventInit) => {
+      await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+    };
+    radio('Nowhere').focus();
+    await key(radio('Nowhere'), { key: 'ArrowDown' });
+    await key(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(radio('Anywhere'));
+    // The levels take no numbers.
+    await key(document.activeElement!, { key: '2' });
+    expect(command).not.toHaveBeenCalledWith('setNetworkPolicy', expect.anything());
+    await key(document.activeElement!, { key: 'ArrowUp' });
+    await act(async () => (document.activeElement as HTMLElement).click());
     expect(command).toHaveBeenCalledWith('setNetworkPolicy', {
       policy: { level: 'local', allowed: [], autoUpdate: false },
     });
