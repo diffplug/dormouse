@@ -27,13 +27,14 @@
 
 ### The founding card's live half
 
-Seats left in the open cohort and the founders row load after hydration from `/api/hosted/cohorts`, which the site's Worker forwards to the account Worker (`docs/specs/hosted.md` -> "Billing"); the price beside them is prerendered.
+The open cohort, its seats left, and the founders row load after hydration from `/api/hosted/cohorts`, which the site's Worker forwards to the account Worker (`docs/specs/hosted.md` -> "Billing").
 
 - **Count seats on the server** from the billing provider behind a cache of at most 60 seconds, never on the client and never stored. **Never show a count for a closed cohort.**
 - **Show a founder only if they opted in, and only while their founding subscription holds**; the box starts unticked and the account can untick it. Every other founder counts toward the `+N` that ends the row, as does everyone past the row's cap.
 - **Never show a founder's name**: only their picture, or their initials (at most 3 characters) when they have none or choose them.
 - **Must serve avatars from this origin, never the OAuth provider**, so loading the page tells no provider about the reader. The client draws the initials for any avatar that is not a same-origin path after URL normalization, or that fails to load.
-- **The page prerenders without the endpoint**: an unreachable endpoint, a non-2xx, or a malformed field drops only that field, never an error. **A cohort closing raises the price at the next deploy**, and **never show seats unless the answer's `cohort` equals the prerendered `FOUNDING_COHORTS_CLOSED`**, so a stale deploy shows none.
+- **The page prerenders without the endpoint**: an unreachable endpoint, a non-2xx, or a malformed field drops only that field, never an error.
+- **Must show the answer's open cohort's price on the founding card once it loads.** The prerendered price and the JSON-LD `Offer` are `FOUNDING_COHORTS_CLOSED`'s step, so a cohort closing reaches them only at the next deploy. **Never show seats without the answer's `cohort`**, so they never sit beside another cohort's price.
 
 ### Published prices
 

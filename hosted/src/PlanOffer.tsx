@@ -32,7 +32,7 @@ export function PlanOffer({
 }) {
   const live = useCohort();
   // Founding as checkout sells it to this account, with that cohort's seats.
-  const founding = billing ? foundingOffer(billing.founding) : foundingTier();
+  const founding = billing ? foundingOffer(billing.founding) : foundingTier(live.open);
   const cohort = billing?.founding ? { ...live, seatsLeft: billing.founding.seatsLeft } : live;
   const offer = plan && planOffer(plan, founding);
   // The row and a chosen card differ in height, most of all stacked.

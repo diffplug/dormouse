@@ -5,7 +5,8 @@
  * `/pricing` redirects here (website/public/_redirects) rather than splitting
  * the two: the tool is free and open source, so the price belongs to the one
  * optional service that has one. Prices, inclusions, and the FAQ are
- * prerendered; only the cohort counters load after hydration.
+ * prerendered; the cohort read fills in the counters and the open cohort's
+ * founding price after hydration.
  *
  * See docs/specs/pricing.md -> The Hosted page.
  */

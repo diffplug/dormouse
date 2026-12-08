@@ -25,6 +25,7 @@ const {
   CHECKOUT_PAGE,
   FOUNDING_COHORTS_CLOSED,
   FOUNDING_COHORT_SIZE,
+  FOUNDING_LADDER,
   HOSTED_MONTHLY,
   HOSTED_YEARLY,
   LIST_ANNUAL,
@@ -212,11 +213,17 @@ describe("the founding card's live half", () => {
     expect(seats.filter((seat) => seat.className.includes("--color-caramel"))).toHaveLength(FOUNDING_COHORT_SIZE - 73);
   });
 
-  it("shows no seats for a cohort other than the one whose price it prerendered", async () => {
-    // A cohort closed since this deploy: its seats would sit beside the old price.
-    for (const cohort of [FOUNDING_COHORTS_CLOSED + 1, undefined, String(FOUNDING_COHORTS_CLOSED)]) {
+  it("shows the open cohort's price and seats, though a cohort closed since this deploy", async () => {
+    const open = FOUNDING_COHORTS_CLOSED + 1;
+    const el = await mountCohort({ cohort: open, seatsLeft: 73 });
+    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left atregular price $${LIST_ANNUAL}$${FOUNDING_LADDER[open]}/year`);
+  });
+
+  it("keeps the prerendered price, and shows no seats, without a cohort on the ladder", async () => {
+    for (const cohort of [undefined, String(FOUNDING_COHORTS_CLOSED + 1), FOUNDING_LADDER.length]) {
       const el = await mountCohort({ cohort, seatsLeft: 73, founders: { total: 27, shown: [] } });
       expect(el.textContent, String(cohort)).not.toContain("seats left");
+      expect(el.textContent, String(cohort)).toContain(`$${foundingTier().price}/year`);
       expect(el.querySelector('[aria-label="27 founders so far"]'), String(cohort)).not.toBeNull();
       act(() => root?.unmount());
       container?.remove();

@@ -41,12 +41,12 @@ export const FOUNDING_LADDER: readonly number[] = Array.from(
 );
 
 /**
- * How many founding cohorts have closed.
+ * How many founding cohorts had closed when this build was made.
  *
- * Prerendered rather than fetched, because the price is prerendered text: a
- * cohort selling out raises the price at the next deploy, while the seat
- * counter beside it is live (docs/specs/pricing.md -> The Hosted page). Bump
- * this when a cohort closes.
+ * The founding price the page prerenders, and its JSON-LD, which keep it
+ * until the next deploy; the plan cards show the open cohort's price once the
+ * cohort read answers (docs/specs/pricing.md -> The Hosted page). Bump this
+ * when a cohort closes.
  */
 export const FOUNDING_COHORTS_CLOSED = 0;
 
@@ -85,12 +85,12 @@ export const HOSTED_YEARLY: Tier = {
   billingUnit: "ANN",
 };
 
-/** Founding, at the open cohort's step, read against annual list. */
-export function foundingTier(): Tier {
+/** Founding at `open`'s step, or this build's, read against annual list. */
+export function foundingTier(open: number | null = null): Tier {
   return {
     id: "founding",
     name: FOUNDING_NAME,
-    price: FOUNDING_LADDER[Math.min(FOUNDING_COHORTS_CLOSED, FOUNDING_LADDER.length - 1)],
+    price: FOUNDING_LADDER[Math.min(open ?? FOUNDING_COHORTS_CLOSED, FOUNDING_LADDER.length - 1)],
     per: "/year",
     billingUnit: "ANN",
     listPrice: LIST_ANNUAL,

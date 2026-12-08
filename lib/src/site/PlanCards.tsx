@@ -425,14 +425,14 @@ export type Chosen = {
 export function PlanCards({
   cohort,
   buy,
-  founding = foundingTier(),
+  founding = foundingTier(cohort.open),
   free,
   site = "",
   chosen,
 }: {
   cohort: Cohort;
   buy: Buy;
-  /** Founding at the price it sells at; null leaves its card out. */
+  /** Founding at the price it sells at, by default the open cohort's; null leaves its card out. */
   founding?: Tier | null;
   /** The Free card's button, to a page of the site, and the line under it; the download by default. */
   free?: { label: string; path: string; footnote: string };

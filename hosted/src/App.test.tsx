@@ -373,6 +373,13 @@ describe("an account with no plan", () => {
     expect(text()).toContain(`3 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
   });
 
+  it("offers founding at the live open cohort while billing is closed", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ cohort: 1, seatsLeft: 9 }));
+    await mount(ENROLLMENT);
+    expect(text()).toContain(`9 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
+  });
+
   it("buys a plan from its card, carrying the no-plan ref", async () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
