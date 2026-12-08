@@ -62,7 +62,7 @@ function MiddlePath({ path, home, className }: { path: string; home?: string; cl
 function Collapse({ open, id, inline, children }: { open: boolean; id?: string; inline?: boolean; children: ReactNode }) {
   const Outer = inline ? 'span' : 'div';
   return <Outer id={id} data-collapse={open ? 'open' : 'shut'} aria-hidden={!open} inert={!open}
-    className={clsx('grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-opacity', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+    className={clsx('grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-opacity', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
     <Outer className="min-h-0 overflow-hidden">{children}</Outer>
   </Outer>;
 }
