@@ -265,7 +265,7 @@ export const popupButton = tv({
   defaultVariants: { flashed: false },
 });
 
-/** One row of a popup menu inside a `PopupButtonRow` (the shell picker, the
+/** One row of a popup menu inside a `PopupButtonRow` (`MenuPicker`, the
  *  Workspace tab menu). Any focus takes the hover wash: only the menu focuses a
  *  row, and a mouse-opened menu must still show where Enter lands. A disabled
  *  row stays focusable and reads as unavailable. */

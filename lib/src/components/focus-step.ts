@@ -3,7 +3,7 @@
  * focused entry by `delta`, wrapping at both ends. When focus is outside the
  * list, seed at the first entry for a forward step and the last for a backward
  * one. Shared by the popover/modal focus traps and the terminal context detail
- * (Tab cycling) and the Workspace tab menu (arrow roving) so the wrap
+ * (Tab cycling) and every anchored menu (arrow roving) so the wrap
  * arithmetic exists once.
  */
 export function stepFocus(items: HTMLElement[], delta: number): void {
