@@ -262,23 +262,11 @@ function gestureCompleteState(points: MobileGesturePoint[]): MobileGestureTracki
   return completeMobileGesture(state) ?? state;
 }
 
-function GestureSnapshotFrame({
-  state,
-  confirmation,
-}: {
-  state: MobileGestureTrackingState;
-  confirmation?: 'ctrlC' | 'paste';
-}) {
+function GestureSnapshotFrame({ state, confirmingPaste }: { state: MobileGestureTrackingState; confirmingPaste?: boolean }) {
   return (
     <div className="relative h-[460px] w-[390px] overflow-hidden border border-border bg-terminal-bg shadow-2xl">
       <MobileGestureRadialMenu state={state} />
-      {confirmation ? (
-        <MobileGestureConfirmDialog
-          confirmation={confirmation}
-          onCancel={() => {}}
-          onConfirm={() => {}}
-        />
-      ) : null}
+      {confirmingPaste ? <MobileGestureConfirmDialog onCancel={() => {}} onConfirm={() => {}} /> : null}
     </div>
   );
 }
@@ -406,20 +394,11 @@ export const GestureSoutheastOvershoot: Story = {
   render: () => <GestureSnapshotFrame state={gestureState([gestureRootSelectionPoint('se'), gesturePointInDirection(GESTURE_ORIGIN, 'se', RADIUS_SELECT * 3)])} />,
 };
 
-export const GestureCtrlCConfirmation: Story = {
-  render: () => (
-    <GestureSnapshotFrame
-      state={MOBILE_GESTURE_IDLE_STATE}
-      confirmation="ctrlC"
-    />
-  ),
-};
-
 export const GesturePasteConfirmation: Story = {
   render: () => (
     <GestureSnapshotFrame
       state={MOBILE_GESTURE_IDLE_STATE}
-      confirmation="paste"
+      confirmingPaste
     />
   ),
 };

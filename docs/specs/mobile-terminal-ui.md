@@ -13,7 +13,7 @@ The terminal fills the screen above one bar of buttons at the bottom: the touch 
 **Never resize the terminal for the OS keyboard.** While the composer is open the terminal pans up until its bottom rows sit just above the keyboard, measured from `window.visualViewport`; its rows and columns, and so its PTY size, stay put (rationale).
 
 * Pocket suppresses a terminal's kill (`showKillButton={false}`). A ring shows as the alarm inset on the header bar and on its session-list row.
-* **A tap acknowledges the active Session; a drag never does.** **Select mode's router consumes a touch it owns**, so it announces one that never became a drag as `TERMINAL_TAP_EVENT`.
+* **A tap acknowledges the active Session; a drag, or any finger but the first, never does.** **Select mode's router consumes a touch it owns**, so it announces one that never became a drag as `TERMINAL_TAP_EVENT`.
 * **Must install `useDynamicPalette` in `MobileTerminalUi`** for gesture tokens; it never mounts the desktop `Wall`.
 
 Source of truth: `withinTapSlop` in `lib/src/components/MobileTerminalUi.tsx`; `TERMINAL_TAP_EVENT` in `lib/src/lib/terminal-mouse-router.ts`. Pinned by `lib/src/components/mobile-acknowledge.test.tsx`.
@@ -59,7 +59,7 @@ Source of truth: `EdgeScrollMotion` / `scrollMobileTerminal` in `lib/src/lib/mob
 
 ## Gesture mode
 
-Touching the pane content away from either edge opens the radial menu (the rose), offset from the touch so the thumb never covers it. **Never while composing.** Drag distance from its center decides everything, in the order `RADIUS_FADE_START` < `RADIUS_HIGHLIGHT` < `RADIUS_SELECT`: root groups fade by alignment with the drag only past the first, the second previews the closest compass direction, and crossing the third (the drawn circle) selects it. **Reduced-motion users see the menu's opening animation (labels and select circle appearing) at its final state immediately.**
+Touching the pane content away from either edge opens the radial menu (the rose), offset from the touch so the thumb never covers it. **Never while composing.** Drag distance from its center decides everything, in the order `RADIUS_FADE_START` < `RADIUS_HIGHLIGHT` < `RADIUS_SELECT`: root groups fade by alignment with the drag only past the first, the second previews the closest compass direction, and crossing the third (the drawn circle) selects it. **Under reduced motion the rose only fades: nothing in it eases to a new place or scales.**
 
 Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts`; `MobileGestureRadialMenu` in `lib/src/components/MobileGestureRadialMenu.tsx`.
 
@@ -67,7 +67,7 @@ Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts
 
 Each diagonal group carries three options — its primary and two secondaries.
 
-**Must confirm `⌃C` and `Paste` in an in-pane modal before running them.** **Must drop that confirmation, and close the composer and forget its draft, when the active Session changes**, so neither reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
+**Must confirm `Paste` in an in-pane modal before reading the clipboard**, since iOS lets a page read it only from a tap and a rose option is picked by a drag; a press outside the modal cancels it and starts nothing. **Never confirm `⌃C`**: it is often sent twice quickly to stop an agent. **Must drop that confirmation, and close the composer and forget its draft, when the active Session changes**, so neither reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
 
 Source of truth: `MOBILE_GESTURE_GROUPS` and `MOBILE_GESTURE_QUIT_GROUP` in `lib/src/lib/mobile-gesture-menu.ts`; `MOBILE_TERMINAL_KEY_SEQUENCES` in `lib/src/components/MobileTerminalUi.tsx`.
 
@@ -95,7 +95,7 @@ Source of truth: `MobileTerminalUi` and `Composer` in `lib/src/components/Mobile
 
 ## Physical keyboard
 
-**While the composer is closed, no gesture confirmation is open, and the terminal is showing, a physical keyboard types straight into the terminal**, except the keys an open copy editor takes (`docs/specs/mouse-and-clipboard.md` → "4.3 Keys"). **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. **Never take the page's keys or pastes while the composition is inert.**
+**While the composer is closed, `Paste` is not confirming, and the terminal is showing, a physical keyboard types straight into the terminal**, except the keys an open copy editor takes (`docs/specs/mouse-and-clipboard.md` → "4.3 Keys"). **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. **Never take the page's keys or pastes while the composition is inert.**
 
 Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/components/MobileTerminalUi.tsx`.
 

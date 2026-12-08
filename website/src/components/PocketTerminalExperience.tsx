@@ -243,8 +243,15 @@ export function PocketTerminalExperience() {
     }
   }, [mouseStates, touchMode]);
 
+  // Loaded after the page, off its critical path, but ahead of any Paste: the
+  // clipboard read must start inside the touch that asked, and WebKit refuses
+  // one that first waits on a dynamic import.
+  const clipboardModule = useRef<typeof import("dormouse-lib/lib/clipboard") | null>(null);
+  useEffect(() => {
+    void import("dormouse-lib/lib/clipboard").then((module) => { clipboardModule.current = module; });
+  }, []);
   const handlePaste = useCallback(async (text?: string) => {
-    const { doPaste } = await import("dormouse-lib/lib/clipboard");
+    const { doPaste } = clipboardModule.current ?? await import("dormouse-lib/lib/clipboard");
     await doPaste(activePaneId, text);
   }, [activePaneId]);
 
