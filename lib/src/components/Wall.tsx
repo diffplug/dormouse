@@ -1773,7 +1773,8 @@ export function Wall({
     let pending = initialPending;
     if (choice === 'decline') {
       // Closing writes no denial and does not revoke an already saved grant.
-      await closeSurface(id);
+      // A click is a gesture: an aux terminal refusal is revealed.
+      await closeSurface(id, 'ask');
       return;
     }
     if (toolApprovalsInFlightRef.current.has(id)) return;
@@ -1830,7 +1831,7 @@ export function Wall({
         const match = !pending.fresh && key ? findSurfaceByParams(candidate => matchesToolKey(candidate, resolved.scope, key)) : null;
         if (match) {
           // An aux terminal's refusal retains the pending pane and never restarts the match.
-          if (await closeSurface(id)) return;
+          if (await closeSurface(id, 'ask')) return;
           if (toolsPaused()
             || !lath.getMeta(match.id) || lath.isDying(match.id) || isClosingSurface(match.id)) return;
           const state = getTerminalPaneState(match.id);

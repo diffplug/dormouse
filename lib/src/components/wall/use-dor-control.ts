@@ -21,7 +21,7 @@ import type {
 } from 'dor/commands/types';
 import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
 import { MAX_AWAIT_TIMEOUT_MS } from '../../lib/alert-manager';
-import { pendingSurfaceRefusal } from '../../lib/pending-kills';
+import { isPendingKillSession, pendingSurfaceRefusal } from '../../lib/pending-kills';
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
 import { readToolLaunch, toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
 import { buildShellCommandForKind, buildWindowsPortableCommand, hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
@@ -2157,6 +2157,11 @@ export function useDorControl({
     const auxTarget = (): string | null | undefined => {
       const target = typeof params.surface === 'string' ? parseSurfaceTarget(params.surface) : null;
       if (target?.kind !== 'id' || !registry.get(target.id)?.aux) return undefined;
+      // A pending kill's aux terminal is a pending Session (`docs/specs/reopen.md`).
+      if (isPendingKillSession(target.id)) {
+        detail.respond({ ok: false, error: `surface '${target.id}' is a pending kill` });
+        return null;
+      }
       const parentId = auxParentOf(target.id);
       if (parentId && lath.getMeta(parentId) !== undefined) return target.id;
       detail.respond({ ok: false, error: `aux terminal '${target.id}' is not shown by a Surface in workspace '${answeringWorkspaceId}'` });

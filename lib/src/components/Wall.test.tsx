@@ -18,6 +18,7 @@ import { sessionForKey } from 'dor-lib-common/browser-providers';
 import { _resetRunHoldsForTesting, holdForHostInterrupt, releaseRunHold } from '../lib/tool-run-hold';
 import { Wall } from './Wall';
 import * as auxTerminals from '../lib/aux-terminal';
+import * as pendingKills from '../lib/pending-kills';
 import { answerClientClose } from '../remote/burrow/client-close';
 import * as browserSurface from './wall/browser-surface';
 import * as lathWallEngine from './wall/lath-wall-engine';
@@ -5347,6 +5348,14 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector('[data-terminal-context]')).toBeNull();
       expect(document.activeElement).toBe(typing);
       expect(container.querySelector('[data-lath-leaf="surface:a"]')).not.toBeNull();
+
+      const pending = vi.spyOn(pendingKills, 'isPendingKillSession').mockImplementation(id => id === 'surface:aux-a');
+      for (const method of [SURFACE_CONTROL_METHODS.read, SURFACE_CONTROL_METHODS.kill]) {
+        expect(await control(method, { surface: 'surface:aux-a', confirmation: { mode: 'dangerously' } }))
+          .toEqual({ ok: false, error: "surface 'surface:aux-a' is a pending kill" });
+      }
+      pending.mockRestore();
+      expect(killAux).not.toHaveBeenCalled();
 
       const read = await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a' });
       expect(read).toMatchObject({ ok: true, result: { surfaceId: 'surface:aux-a' } });
