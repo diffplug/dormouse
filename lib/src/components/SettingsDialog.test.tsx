@@ -151,6 +151,9 @@ describe('SettingsDialog navigation and search', () => {
     expect(scrollTo).not.toHaveBeenCalled();
     await scrollContent(150);
     expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
+    // The gap between two sections keeps the last one hovered.
+    await pointerOver(document.getElementById('settings-content')!, 'mouse');
+    expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
     await act(async () => {
       heading.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     });

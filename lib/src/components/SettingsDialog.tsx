@@ -411,8 +411,10 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
             ref={contentRef}
             onPointerOver={(event) => {
               if (event.pointerType !== 'mouse') return;
+              // The gap between two sections keeps the last one, so crossing it
+              // does not flash the scroll-followed topic.
               const section = (event.target as Element).closest<HTMLElement>('[data-settings-topic]');
-              setHoveredTopic(section ? section.dataset.settingsTopic as TopicId : null);
+              if (section) setHoveredTopic(section.dataset.settingsTopic as TopicId);
             }}
             onPointerLeave={() => setHoveredTopic(null)}
             onScroll={followScroll}
