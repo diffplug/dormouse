@@ -148,6 +148,15 @@ export const RenamingIdContext = createContext<string | null>(null);
 export const ZoomedIdContext = createContext<string | null>(null);
 export const WindowFocusedContext = createContext(true);
 
+/** Whether `id`'s pane chrome draws in the active header palette: it is
+ *  selected, in passthrough, in the focused window. */
+export function useActiveHeader(id: string): boolean {
+  const mode = useContext(ModeContext);
+  const selectedId = useContext(SelectedIdContext);
+  const windowFocused = useContext(WindowFocusedContext);
+  return mode === 'passthrough' && selectedId === id && windowFocused;
+}
+
 /** Take one keyboard-suppression lease; the returned release drops it (idempotent). */
 export type AcquireDialogKeyboard = () => () => void;
 

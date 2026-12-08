@@ -31,11 +31,9 @@ import { useSurfaceFlash } from './surface-flash';
 import { triggerDevServerRescan, useDevServerMatch } from './agent-browser-ports';
 import { usePaneHeaderPress } from './pane-header-press';
 import {
-  ModeContext,
-  SelectedIdContext,
   TerminalContextContext,
   WallActionsContext,
-  WindowFocusedContext,
+  useActiveHeader,
   ZoomedIdContext,
   useDialogKeyboardOwner,
 } from './wall-context';
@@ -54,13 +52,10 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   const visible = useSurfaceVisibility(parked);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  const mode = useContext(ModeContext);
-  const selectedId = useContext(SelectedIdContext);
-  const windowFocused = useContext(WindowFocusedContext);
   const zoomed = useContext(ZoomedIdContext) === id;
   const actions = useContext(WallActionsContext);
   const context = useContext(TerminalContextContext);
-  const isActiveHeader = mode === 'passthrough' && selectedId === id && windowFocused;
+  const isActiveHeader = useActiveHeader(id);
   const { flash, end: endFlash } = useSurfaceFlash(id);
 
   // Presence of a screen controller for this pane is exactly what marks it a

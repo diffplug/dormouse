@@ -41,10 +41,8 @@ import {
 import { useHeldWhile, usePreviewSlotView } from './preview-transition';
 import {
   TerminalContextContext,
-  ModeContext,
   WallActionsContext,
-  SelectedIdContext,
-  WindowFocusedContext,
+  useActiveHeader,
   ZoomedIdContext,
 } from './wall-context';
 
@@ -65,10 +63,7 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
 }) {
   const dirty = useToolDirty(id, params);
   const preview = isPreviewSlotParams(params);
-  const mode = useContext(ModeContext);
-  const selectedId = useContext(SelectedIdContext);
   const zoomed = useContext(ZoomedIdContext) === id;
-  const windowFocused = useContext(WindowFocusedContext);
   const context = useContext(TerminalContextContext);
   const activityStates = useSyncExternalStore(subscribeToActivity, getActivitySnapshot);
   const terminalStates = useSyncExternalStore(subscribeToTerminalPaneState, getTerminalPaneStateSnapshot);
@@ -118,8 +113,7 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
       ? null
       : 'TUI is intercepting mouse commands. Click to override.';
   const mouseIconAriaLabel = inOverride ? 'Restore mouse capture' : 'Override mouse capture';
-  const isSelected = selectedId === id;
-  const isActiveHeader = mode === 'passthrough' && isSelected && windowFocused;
+  const isActiveHeader = useActiveHeader(id);
   const rename = usePaneRename(id);
   const tabRef = useRef<HTMLDivElement>(null);
   const tier = useHeaderTier(tabRef, terminalHeaderTier, { reservePx: (terminalContext ? HEADER_CONTROL_SLOT_PX : 0) + (hasToolHistory(params) ? 2 * HEADER_CONTROL_SLOT_PX : 0) });

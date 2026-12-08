@@ -115,7 +115,7 @@ const dialogEvent = (dialog: 'alert' | 'confirm' | 'prompt', text?: string) =>
 const prompt = () => container.querySelector('[role="alertdialog"]');
 /** The strip's tabs by label, the active one starred; empty with one tab. */
 const strip = () => [...container.querySelectorAll<HTMLElement>('[data-tab-id]')]
-  .map((tab) => `${tab.querySelector('span')!.textContent}${tab.className.includes('text-foreground') ? '*' : ''}`);
+  .map((tab) => `${tab.querySelector('span')!.textContent}${tab.getAttribute('aria-selected') === 'true' ? '*' : ''}`);
 const key = (target: Element, key: string) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
 
 describe('WebviewPanel', () => {

@@ -6,12 +6,12 @@ import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { answerModalChoice, blockRepeatActivation, ModalChoiceButton, useHoldKeysPastClose, modalOverlay, ModalSurface } from '../design';
+import { answerModalChoice, HEADER_PALETTE_TRANSITION_CLASS, blockRepeatActivation, ModalChoiceButton, useHoldKeysPastClose, modalOverlay, ModalSurface } from '../design';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
-import { useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
+import { useActiveHeader, useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
 
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab; a double-click on the strip's own
@@ -24,6 +24,7 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const [dragging, setDragging] = useState<string | null>(null);
+  const activeHeader = useActiveHeader(surfaceId);
   const [drag] = useState(() => createWorkspaceStripDrag({
     order: () => tabsRef.current.map((tab) => tab.tabId),
     tabElement: (id) => stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${id}"]`) ?? null,
@@ -37,6 +38,7 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
     <div
       ref={stripRef}
       data-tab-strip
+      role="tablist"
       className="flex shrink-0 select-none items-center gap-0.5 overflow-x-auto border-b border-border bg-surface-raised px-1 py-0.5"
       onDoubleClick={(e) => {
         if (e.target === e.currentTarget) runTabCommand(surfaceId, 'open');
@@ -46,10 +48,13 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
         <div
           key={tab.tabId}
           data-tab-id={tab.tabId}
+          role="tab"
+          aria-selected={tab.active}
           title={tab.url}
           className={clsx(
             'group flex min-w-0 max-w-48 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs',
-            tab.active ? 'bg-terminal-bg text-foreground' : 'text-muted hover:bg-terminal-bg/60',
+            // The selected tab wears its pane header's palette, changing with it.
+            tab.active ? clsx(HEADER_PALETTE_TRANSITION_CLASS, activeHeader ? 'bg-header-active-bg text-header-active-fg' : 'bg-header-inactive-bg text-header-inactive-fg') : 'text-muted hover:bg-terminal-bg/60',
             dragging === tab.tabId && 'opacity-60',
           )}
           onClick={() => {
@@ -73,8 +78,8 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
             type="button"
             aria-label="Close tab"
             className={clsx(
-              'shrink-0 rounded px-0.5 text-muted transition-[opacity,color] hover:text-foreground',
-              tab.active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+              'shrink-0 rounded px-0.5 transition-[opacity,color]',
+              tab.active ? 'opacity-70 hover:opacity-100' : 'text-muted hover:text-foreground opacity-0 group-hover:opacity-100',
             )}
             onClick={(e) => {
               e.stopPropagation();
