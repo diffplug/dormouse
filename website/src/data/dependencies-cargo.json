@@ -107,7 +107,7 @@
       "homepage": "https://github.com/serde-rs/json",
       "declaredName": "serde_json",
       "versions": [
-        "1.0.156"
+        "1.0.157"
       ]
     },
     {
