@@ -45,14 +45,17 @@ import { TouchUiContext } from './touch-ui-context';
 import type { BrowserDisplayMode } from './wall/agent-browser-screen';
 import { BrowserDisplayIcon } from './wall/BrowserDisplayIcon';
 import { ClipboardFailureGlobal } from './ClipboardFailureDialog';
-import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, TODO_PILL_TRACKING_CLASS } from './design';
+import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, PRESS_SHRINK_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { AlertRingInset, alertRingRow, useAlertRingBurst } from './alert-ring';
 import type { AlertEpisode } from '../lib/alert-episode';
 import { getTerminalInstance, type SessionStatus } from '../lib/terminal-registry';
 import { EdgeScrollMotion, isEdgeScrollOrigin, isMobileScrollWheel, scrollMobileTerminal } from '../lib/mobile-terminal-scroll';
 import { kittyKeyboardFlags } from '../lib/terminal-modes';
+import { keyHint } from './MobileCloseDialog';
+import { IS_MAC } from '../lib/platform';
 import { acknowledgeSession } from '../lib/session-activity-store';
-import type { MouseTrackingMode, OverrideState } from '../lib/mouse-selection';
+import { getMouseSelectionState, type MouseTrackingMode, type OverrideState } from '../lib/mouse-selection';
+import { handleCopyEditorKey } from './wall/keyboard/handle-mouse-selection-keys';
 import { TERMINAL_TAP_EVENT, type TerminalTapDetail } from '../lib/terminal-mouse-router';
 import { overlayViewportBounds, subscribeOverlayViewport } from '../lib/ui-geometry';
 
@@ -252,7 +255,8 @@ function isHardwareKeyTarget(root: HTMLElement, target: EventTarget | null): boo
 }
 
 const MODE_CHIP_CLASS = clsx(
-  'flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 font-mono text-xs leading-none transition-colors',
+  'flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 font-mono text-xs leading-none',
+  PRESS_SHRINK_CLASS,
   'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
   'disabled:pointer-events-none disabled:opacity-35',
 );
@@ -340,8 +344,24 @@ function SessionsScreen({
 }) {
   const [showSettings, setShowSettings] = useState(false);
   const title = showSettings ? 'Settings' : 'Sessions';
+  const back = showSettings ? () => setShowSettings(false) : onClose;
+  const sectionRef = useRef<HTMLElement>(null);
+  // A hardware keyboard's Esc goes back a screen; not from a field, and not
+  // while the composition is inert.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isComposingKey(event)) return;
+      if (isEditableTarget(event.target) || sectionRef.current?.closest('[inert]')) return;
+      if (event.key !== 'Escape') return;
+      back();
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [back]);
   return (
     <section
+      ref={sectionRef}
       aria-label={title}
       className="absolute inset-0 z-40 flex flex-col bg-header-inactive-bg text-header-inactive-fg"
     >
@@ -350,7 +370,7 @@ function SessionsScreen({
         <button
           type="button"
           aria-label={showSettings ? 'Back to sessions' : 'Back to terminal'}
-          onClick={showSettings ? () => setShowSettings(false) : onClose}
+          onClick={back}
           className={chromeButton({ kind: 'window', class: SCREEN_BUTTON_CLASS })}
         >
           <ArrowLeftIcon size={16} />
@@ -373,6 +393,8 @@ function SessionsScreen({
     </section>
   );
 }
+
+const SEND_CHORD_LABEL = IS_MAC ? 'Cmd+Enter' : 'Ctrl+Enter';
 
 /** The Type box, over the top of the terminal. It owns its text, so a
  *  keystroke re-renders only the box; `keptDraft` carries a non-password draft
@@ -409,6 +431,14 @@ function Composer({
       aria-label="Type"
       className="absolute inset-x-0 z-30 border-b border-border bg-header-inactive-bg p-2 text-header-inactive-fg shadow-md"
       style={{ top }}
+      onKeyDown={(event) => {
+        // The password field's own Enter has sent already.
+        if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+        if (event.key === 'Escape') onCancel();
+        else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) send();
+        else return;
+        event.preventDefault();
+      }}
     >
       {password ? (
         <input
@@ -457,7 +487,7 @@ function Composer({
             onClick={onCancel}
             className={modalActionButton({ tone: 'secondary', class: 'px-3 hover:bg-app-bg' })}
           >
-            Cancel
+            {keyHint('Esc')}Cancel
           </button>
           <button
             type="button"
@@ -465,7 +495,7 @@ function Composer({
             onClick={send}
             className={modalActionButton({ tone: 'primary', class: 'px-3' })}
           >
-            Send
+            {keyHint(SEND_CHORD_LABEL)}Send
           </button>
         </div>
       </div>
@@ -584,8 +614,6 @@ function SessionRow({ session, onSelect }: {
   );
 }
 
-type MobileGestureConfirmationAction = Extract<MobileGestureAction, { kind: 'confirm' }>;
-
 function localPointerPoint(event: PointerEvent<HTMLElement>): MobileGesturePoint {
   const rect = event.currentTarget.getBoundingClientRect();
   return {
@@ -617,8 +645,8 @@ function isPortaledTarget(event: SyntheticEvent<HTMLElement>): boolean {
   return !event.currentTarget.contains(event.target as Node);
 }
 
-/** A control inside the host (`MobileWall`'s header buttons) or the confirm
- *  dialog is not pane content: it takes its own press. Fields are left out:
+/** A control inside the host (`MobileWall`'s header buttons) or the Paste
+ *  confirmation is not pane content: it takes its own press. Fields are left out:
  *  xterm's offscreen helper textarea is never what a press lands on. */
 function isHostControlTarget(target: EventTarget | null): boolean {
   return target instanceof Element
@@ -740,7 +768,11 @@ export function MobileTerminalUi({
   // Cancelled on unmount, including after test DOM teardown.
   const [blurRetries] = useState(() => new RetrySchedule());
   const [gestureState, setGestureState] = useState<MobileGestureTrackingState>(MOBILE_GESTURE_IDLE_STATE);
-  const [pendingGestureConfirmation, setPendingGestureConfirmation] = useState<MobileGestureConfirmationAction | null>(null);
+  // Keys the rose, so each gesture mounts a fresh one (`MobileGestureRadialMenu`).
+  const [gestureCount, setGestureCount] = useState(0);
+  // Paste asks first: iOS lets a page read the clipboard only from a tap, and a
+  // rose option is picked by a drag (on a pointermove, or the drag's own release).
+  const [confirmingPaste, setConfirmingPaste] = useState(false);
   const [composing, setComposing] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(NO_KEYBOARD_INSET);
   const inset = composing ? keyboardInset : NO_KEYBOARD_INSET;
@@ -849,16 +881,20 @@ export function MobileTerminalUi({
   }, [closeComposer, onPaste, sendInput]);
 
   // A physical keyboard types straight into the terminal while the composer is
-  // closed and no gesture confirmation is asking. No soft keyboard reaches
+  // closed and Paste is not asking, once an open copy editor has
+  // taken the keys that are its own. No soft keyboard reaches
   // here: one opens only for a focused field. Its Command+V and Ctrl+V come
   // back from the page as a `paste` on the same targets.
-  const confirming = pendingGestureConfirmation !== null;
   useEffect(() => {
-    if (!terminalInteractive || composing || confirming || view !== 'terminal') return;
+    if (!terminalInteractive || composing || confirmingPaste || view !== 'terminal') return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const root = rootRef.current;
       if (!root || event.defaultPrevented || isComposingKey(event)) return;
       if (!isHardwareKeyTarget(root, event.target)) return;
+      if (activeSessionId && getMouseSelectionState(activeSessionId).copyEditor && handleCopyEditorKey(event, activeSessionId)) {
+        event.preventDefault();
+        return;
+      }
       const sequence = hardwareKeySequence(event, activeSessionId);
       if (!sequence) return;
       event.preventDefault();
@@ -878,7 +914,7 @@ export function MobileTerminalUi({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onNativePaste);
     };
-  }, [activeSessionId, composing, confirming, onPaste, sendInput, terminalInteractive, view]);
+  }, [activeSessionId, composing, confirmingPaste, onPaste, sendInput, terminalInteractive, view]);
 
   useEffect(() => {
     if (!terminalInteractive || view !== 'terminal') closeComposer();
@@ -917,21 +953,8 @@ export function MobileTerminalUi({
       sendInput(action.text);
       return;
     }
-    if (action.kind === 'paste') {
-      void onPaste?.();
-      return;
-    }
-    if (action.kind === 'confirm') {
-      setPendingGestureConfirmation(action);
-    }
-  }, [activeSessionId, onGestureInput, onPaste, sendInput]);
-
-  const confirmPendingGestureAction = useCallback(() => {
-    if (!pendingGestureConfirmation) return;
-    const confirmedAction = pendingGestureConfirmation.action;
-    setPendingGestureConfirmation(null);
-    executeGestureAction(confirmedAction);
-  }, [executeGestureAction, pendingGestureConfirmation]);
+    if (action.kind === 'paste') setConfirmingPaste(true);
+  }, [activeSessionId, onGestureInput, sendInput]);
 
   useEffect(() => {
     if (touchMode === 'cursor' && !cursorTouchAvailable) {
@@ -993,15 +1016,15 @@ export function MobileTerminalUi({
     stopEdgeScroll();
     clearGestureCompletionTimer();
     commitGestureState(MOBILE_GESTURE_IDLE_STATE);
-    setPendingGestureConfirmation(null);
+    setConfirmingPaste(false);
   }, [clearGestureCompletionTimer, commitGestureState, terminalInteractive, touchMode, stopEdgeScroll]);
 
   // The consumer may change the active Session on its own (Pocket falls back to
-  // another when the active one closes). A confirmation or a draft was meant
-  // for the Session it opened on, so neither is sent to the next, nor kept to
-  // come back when Type opens on it.
+  // another when the active one closes). A Paste confirmation or a draft was
+  // meant for the Session it opened on, so neither is sent to the next, nor
+  // kept to come back when Type opens on it.
   useEffect(() => {
-    setPendingGestureConfirmation(null);
+    setConfirmingPaste(false);
     closeComposer();
     keptDraftRef.current = '';
   }, [activeSessionId, closeComposer]);
@@ -1028,6 +1051,9 @@ export function MobileTerminalUi({
   const handlePanePointerDownCapture = useCallback((event: PointerEvent<HTMLDivElement>) => {
     // A second finger may stop a coast, but must not steal a live edge drag.
     if (edgeMomentumFrameRef.current !== null) stopEdgeScroll();
+    // Every mode follows the first finger alone: another is neither a tap nor a
+    // drag.
+    if (!event.isPrimary) return;
     if (browserShown || isPortaledTarget(event) || isHostControlTarget(event.target)) {
       pendingTapRef.current = null;
       return;
@@ -1050,12 +1076,12 @@ export function MobileTerminalUi({
       return;
     }
     if (touchMode !== 'gestures') return;
-    if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     capturePointer(event.currentTarget, event.pointerId);
     clearGestureCompletionTimer();
-    setPendingGestureConfirmation(null);
+    setConfirmingPaste(false);
     completedGesturePointerIdRef.current = null;
 
     const origin = localPointerPoint(event);
@@ -1068,13 +1094,14 @@ export function MobileTerminalUi({
       commitGestureState(MOBILE_GESTURE_IDLE_STATE);
       return;
     }
-    // The composer covers the top of the panned terminal, and the rose and its
-    // confirmation are placed in the whole pane, so they would open beneath it.
+    // The composer covers the top of the panned terminal, and the rose and the
+    // Paste confirmation are placed in the whole pane, so they would open beneath it.
     // The press is still taken here, which keeps the composer's field focused.
     if (composing) {
       commitGestureState(MOBILE_GESTURE_IDLE_STATE);
       return;
     }
+    setGestureCount((count) => count + 1);
     commitGestureState(beginMobileGesture(event.pointerId, origin, displayOriginAwayFromThumb(origin, rect)));
   }, [activeSessionId, blurPaneTextInputs, clearGestureCompletionTimer, commitGestureState, composing, browserShown, touchMode, stopEdgeScroll]);
 
@@ -1226,6 +1253,8 @@ export function MobileTerminalUi({
       data-mobile-terminal-ui
       className={clsx(
         'relative flex min-h-0 flex-col overflow-hidden bg-app-bg text-app-fg',
+        // Buttons here carry their own press; iOS's grey tap flash would double it.
+        '[-webkit-tap-highlight-color:transparent]',
         // Not `h-screen`: iOS Safari's 100vh is the toolbar-hidden height,
         // which leaves the mode bar under the toolbar.
         fillViewport ? 'h-dvh' : 'h-full',
@@ -1248,12 +1277,14 @@ export function MobileTerminalUi({
         onTouchStartCapture={handlePaneFocusStartCapture}
       >
         <div className="flex h-full min-h-0 flex-col">{terminal}</div>
-        <MobileGestureRadialMenu state={gestureState} />
-        {pendingGestureConfirmation ? (
+        <MobileGestureRadialMenu key={gestureCount} state={gestureState} />
+        {confirmingPaste ? (
           <MobileGestureConfirmDialog
-            confirmation={pendingGestureConfirmation.confirmation}
-            onCancel={() => setPendingGestureConfirmation(null)}
-            onConfirm={confirmPendingGestureAction}
+            onCancel={() => setConfirmingPaste(false)}
+            onConfirm={() => {
+              setConfirmingPaste(false);
+              void onPaste?.();
+            }}
           />
         ) : null}
       </div>

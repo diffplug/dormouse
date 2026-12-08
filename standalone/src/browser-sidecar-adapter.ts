@@ -42,14 +42,14 @@ import { createAlertClient, type AlertClientMethods } from "dormouse-lib/host/al
 import type { AlertCommand } from "dormouse-lib/host/alert-protocol";
 import { normalizeExternalUri } from "dormouse-lib/lib/external-links";
 import { managedVoicePortForBuild } from "./managed-voice-port";
-import { TOOL_SAVE_UNANSWERED } from "dormouse-lib/lib/platform/tool-types";
+import { launchOf, TOOL_SAVE_UNANSWERED, type MintedLaunch, type ToolLaunchRequest } from "dormouse-lib/lib/platform/tool-types";
 import type { PersistedWindow } from "dormouse-lib/lib/session-types";
 import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { coalesceCwds } from "dormouse-lib/lib/platform/coalesce-cwds";
 import { nativeClipboardWriter } from "./native-clipboard";
-import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
+import type { ToolEvent } from "dormouse-lib/lib/tool-events";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
-import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
+import { parseReplay, type ReplayExtras } from "dormouse-lib/lib/platform/replay-parse";
 import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
 import type { TerminalSemanticEvent } from "dormouse-lib/lib/terminal-state";
 import { applyLiveTerminalSemanticEvents } from "dormouse-lib/lib/terminal-state-store";
@@ -174,7 +174,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
 
   /** See TauriAdapter: `userInput` rides the write itself. */
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.host.send("pty_write", { id, data, userInput: options?.userInput, launch: options?.launch });
+    this.host.send("pty_write", { id, data, userInput: options?.userInput });
   }
 
   sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
@@ -257,6 +257,10 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     } catch (err) {
       return { status: "error", message: errMessage(err) };
     }
+  }
+
+  async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {
+    return launchOf(await this.host.invoke("tool_control", { request: { op: "launch", id, command } satisfies ToolLaunchRequest }).catch(() => null));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
@@ -346,7 +350,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
       // the two messages below (docs/specs/terminal-escapes.md).
       this.ptyData.deliver(data as PtyDataDetail);
     } else if (event === "terminal:toolEvents") {
-      const payload = data as { id: string; events: TerminalProtocolEvent[] };
+      const payload = data as { id: string; events: ToolEvent[] };
       applyLiveToolEvents(payload.id, payload.events);
     } else if (event === "terminal:semanticEvents") {
       const { id, events } = data as { id: string; events: TerminalSemanticEvent[] };
@@ -364,8 +368,9 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     } else if (event === "pty:marked") {
       for (const handler of this.markedHandlers) handler(data as PtyMarkedDetail);
     } else if (event === "pty:replay") {
-      const { id, data: text, requestId, shellNonce } = data as PtyReplayDetail & { shellNonce?: string };
-      const visibleData = parseReplay(id, text, shellNonce);
+      const replay = data as PtyReplayDetail & ReplayExtras;
+      const { id, data: text, requestId } = replay;
+      const visibleData = parseReplay(id, text, replay);
       for (const handler of this.replayHandlers) handler({ id, data: visibleData, requestId });
     } else if (event === BURROW_RESULT_EVENT) {
       this.burrowClient.onResult(data as BurrowResult);

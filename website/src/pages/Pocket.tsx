@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
-import { POCKET_PLAYGROUND_PATH } from "../lib/playground-routing";
+import { POCKET_PLAYGROUND_PATH } from "dormouse-lib/site/site-paths";
 
 export default function Pocket() {
   const navigate = useNavigate();

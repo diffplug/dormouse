@@ -3,7 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { createPortScanner } = require('./port-scanner');
-const { windowsCommandShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
+const { powerShellLiteral, resolveDefaultShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
 
 function safeResolve(resolver) {
   try {
@@ -12,11 +12,6 @@ function safeResolve(resolver) {
   } catch {
     return undefined;
   }
-}
-
-function resolveDefaultShell(platform = process.platform, env = process.env) {
-  if (platform === 'win32') return windowsCommandShell(env);
-  return env.SHELL || '/bin/sh';
 }
 
 /**
@@ -51,16 +46,27 @@ const ITERM2_COMPAT_VERSION = '3.6.6';
 // means the caller wants a specific invocation we must not clobber.
 const BASH_INJECTABLE_ARGS = new Set(['-i', '-l', '--login']);
 
+/** fish's prompt handler that unsets a Tool's launch key (`applyShellIntegration`). */
+const FISH_KEY_HANDLER = 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';
+
 function bashArgsAreInjectable(shellArgs) {
   return (shellArgs || []).every((arg) => BASH_INJECTABLE_ARGS.has(arg));
 }
 
-// Build the PowerShell argument list that dot-sources our integration script,
-// or return null to leave the launch untouched. Profiles still load (no
-// -NoProfile). The path is a single-quoted literal so spaces (e.g. "Program
-// Files") survive; it sits under the user's profile directory, whose name may
-// hold a quote, so PowerShell's closing quotes (`'` and U+2018–U+201B) are
-// doubled, as `powerShellLiteral` in clipboard-ops.js does.
+// The `-Command` text that loads our integration script into the global scope.
+// It dot-sources the file's text, never the file: execution policy gates only
+// files, and Windows client defaults to `Restricted`. `try` opens no scope; a
+// session that refuses even this (Constrained Language Mode) keeps the
+// keystroke fallback. `ReadAllText` decodes UTF-8, where Windows PowerShell's
+// `Get-Content` would read the ANSI code page. The path sits under the user's
+// profile, whose name may hold a quote.
+function powerShellLoad(script) {
+  return `try { . ([scriptblock]::Create([IO.File]::ReadAllText(${powerShellLiteral(script)}))) } catch {}`;
+}
+
+// Build the PowerShell argument list that loads our integration script, or
+// return null to leave the launch untouched. Profiles still load (no
+// -NoProfile).
 //
 // We key on interactivity rather than "are there args": a launch that already
 // runs a startup command (e.g. the VS "Developer PowerShell", which is
@@ -73,13 +79,13 @@ function bashArgsAreInjectable(shellArgs) {
 // `resolveLoginArg` adds) stays first, the only position pwsh honors it in, and
 // the rest is judged as if it were absent.
 function powerShellIntegratedArgs(shellArgs, script) {
-  const dotSource = `. '${script.replace(/['\u2018-\u201b]/g, (c) => c + c)}'`;
+  const load = powerShellLoad(script);
   const args = [...(shellArgs || [])];
   const is = (arg, ...names) => names.includes(arg.toLowerCase());
   const login = args.length > 0 && is(args[0], '-l', '-login') ? [args.shift()] : [];
 
   // No args at all → a plain interactive REPL; add our own dot-source.
-  if (args.length === 0) return [...login, '-NoExit', '-Command', dotSource];
+  if (args.length === 0) return [...login, '-NoExit', '-Command', load];
 
   // Only augment interactive sessions; without -NoExit a command/file runs and
   // exits, so there's no prompt to wrap.
@@ -89,11 +95,11 @@ function powerShellIntegratedArgs(shellArgs, script) {
 
   const cmdIdx = args.findIndex((a) => is(a, '-command', '-c'));
   if (cmdIdx !== -1 && cmdIdx + 1 < args.length) {
-    args[cmdIdx + 1] = `${args[cmdIdx + 1]}; ${dotSource}`;
+    args[cmdIdx + 1] = `${args[cmdIdx + 1]}; ${load}`;
     return [...login, ...args];
   }
   // Interactive but no inline command (e.g. just `-NoExit`); add ours.
-  return [...login, ...args, '-Command', dotSource];
+  return [...login, ...args, '-Command', load];
 }
 
 function resolveLoginArg(shell, platform = process.platform) {
@@ -178,6 +184,9 @@ const FOREIGN_TERMINAL_ENV = new RegExp(`^(?:${[
   // A launching terminal's Program Resume token: its reports would sign for
   // that terminal, never this pane. The host issues each spawn its own.
   'OSC7577_TOKEN',
+  // A launching Tool run's key: a Tool in the pane would sign for that run
+  // (dor-tools PROTOCOL.md -> The run's key). Its own launch line sets one.
+  'DOR_TOOL_KEY',
 ].join('|')})$`);
 const FOREIGN_TERMINAL_ENV_WIN32 = new RegExp(FOREIGN_TERMINAL_ENV.source, 'i');
 
@@ -300,7 +309,10 @@ const WSL_IDENTITY_ENV = ['TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL',
 // dor/bin/dor adds its own return-only entries for these, so other Windows
 // programs started from WSL never see them.
 const WSL_LAUNCHER_ENV = ['ELECTRON_RUN_AS_NODE', 'PWD', 'WSL_DISTRO_NAME'];
-const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV]);
+// A Tool's launch line sets its run's key in the distro, after the spawn, for
+// the Windows `dor` a built-in Tool runs on; empty, it carries no key.
+const WSL_RUN_ENV = ['DOR_TOOL_KEY'];
+const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV, ...WSL_RUN_ENV]);
 
 // Replace conflicting flags inherited from a parent host, preserve user vars.
 // Windows env names ignore case, so an inherited `WslEnv` is the same variable.
@@ -312,7 +324,7 @@ function withWslCliEnv(env) {
   const inherited = key ? env[key].split(':').filter((entry) =>
     entry && !WSL_MANAGED_NAMES.has(entry.split('/')[0].toUpperCase())) : [];
   if (key) delete env[key];
-  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name))].join(':');
+  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name)), ...WSL_RUN_ENV].join(':');
 }
 
 // Directory holding the per-shell OSC 633 integration scripts. Shipped next to
@@ -381,8 +393,8 @@ function hostDirectory(dir, { platform, shell }) {
 //        Windows-side injection can't reach. We append a `sh -c` detector that
 //        execs bash with our `--init-file` (the bash script on the Windows FS,
 //        referenced via its `/mnt/...` path) when the user's login shell is bash,
-//        and otherwise execs their login shell unchanged — so non-bash users keep
-//        their shell. bash is the only WSL shell we integrate for now.
+//        and otherwise execs their login shell — so non-bash users keep their
+//        shell, fish with its key handler. bash is the only WSL shell we integrate.
 function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = {}, shellNonce) {
   const fsModule = runtime.fsModule || fs;
   const platformPath = (runtime.platform || process.platform) === 'win32' ? path.win32 : path.posix;
@@ -410,6 +422,11 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
     }
   }
 
+  // fish brings its own OSC 133 integration; ours only unsets a Tool's key at
+  // each prompt, as the other integrations do, after the user's config. Ahead
+  // of any script argument, which would take what follows as its own.
+  if (stem === 'fish') return { env, shellArgs: ['--init-command', FISH_KEY_HANDLER, ...shellArgs] };
+
   if (stem === 'pwsh' || stem === 'powershell') {
     const script = platformPath.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
     if (fileExists(script, fsModule)) {
@@ -428,10 +445,11 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
       // `--` wsl.exe runs the command through the distro's default shell, which
       // expands `$u` and `$login` before sh sees them. It reads the login shell
       // from /etc/passwd (NSS-independent, unlike getent which flaked on cold
-      // starts) and: steps aside for an explicit zsh/fish login shell; otherwise
-      // execs bash with our init-file when bash exists (covering bash and an empty
-      // detection — the safe default, since bash is near-universal on WSL); and
-      // falls back to the login shell only when bash is absent (e.g. Alpine). The
+      // starts) and: steps aside for an explicit zsh/fish login shell, whether or
+      // not the distro has bash, giving fish its key handler; otherwise execs bash
+      // with our init-file when bash exists (covering bash and an empty detection
+      // — the safe default, since bash is near-universal on WSL); and falls back
+      // to the login shell only when bash is absent (e.g. Alpine). The
       // init-file path is single-quoted for sh so spaces ("Program Files") survive,
       // with each `'` (a user name may hold one) written as `'\''`. The
       // environment stops at wsl.exe, so the nonce rides the detector, to bash
@@ -442,8 +460,8 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
       const detector = [
         'u=$(whoami 2>/dev/null);',
         'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7);',
-        'if command -v bash >/dev/null 2>&1; then',
-        `case "$login" in *zsh|*fish) exec "$login" -l;; *) ${signBash}exec bash --init-file ${quotedMount} -i;; esac; fi;`,
+        `case "$login" in *zsh) exec "$login" -l;; *fish) exec "$login" -l --init-command '${FISH_KEY_HANDLER}';; esac;`,
+        `if command -v bash >/dev/null 2>&1; then ${signBash}exec bash --init-file ${quotedMount} -i; fi;`,
         'exec "${login:-/bin/sh}" -l',
       ].join(' ');
       return { env, shellArgs: [...shellArgs, '-e', 'sh', '-c', detector] };
@@ -1612,6 +1630,22 @@ function pacedTextRuns(text) {
 }
 module.exports.pacedTextRuns = pacedTextRuns;
 
+// node-pty 1.2.0-beta.18 on Windows frees a PTY's conout worker thread (an
+// isolate, ~14 MB) and its input pipe only from `kill()`, and with
+// `useConptyDll` not even then: `kill()` waits for output a closed pipe never
+// sends. So every exited PTY pinned both for the life of the process, and a
+// process with no other work never exited. Call once the PTY has exited, when
+// ConPTY has flushed all it will. Optional chaining so a node-pty that renames
+// these internals degrades to the leak, not a crash. Upstream:
+// microsoft/node-pty#1025 (exit) and #977 (kill); remove this once a release
+// we adopt fixes both (diffplug/dormouse#2142).
+function releaseExitedWindowsPty(p) {
+  const agent = p?._agent;
+  try { agent?._conoutSocketWorker?.dispose(); } catch { /* already disposed */ }
+  try { agent?._inSocket?.destroy(); } catch { /* already destroyed */ }
+}
+module.exports.releaseExitedWindowsPty = releaseExitedWindowsPty;
+
 /** Whether `pid` still runs. An unknown pid reads as running: ConPTY names its
  *  shell's only once connected. EPERM is a process this one may not signal. */
 function isProcessAlive(pid) {
@@ -1646,12 +1680,18 @@ function isProcessAlive(pid) {
 // after the call: on Windows a paused PTY must be read for input to arrive,
 // and the host's flow control decides when.
 //
+// `splitOutput()` makes one PTY generation's OSC 367 splitter, which takes the
+// Tool messages out of its output before the replay buffer or any `data`
+// event sees it; each arrives as a `tool` event, in order with the output
+// (docs/specs/dor-tool.md -> OSC 367). It is `createToolMessageSplitter` in
+// `lib/src/lib/tool-message-splitter.ts`, injected as `sliceSince` is.
+//
 // `canonicalDirectory(path)` validates a directory to open and canonicalizes
 // both sides of a `runsIn` compare, injected for the same reason:
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -1750,14 +1790,23 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   function failSpawn(id, err) {
     console.error(`[pty-core] spawn failed for ${id}:`, err.message);
     send('error', { id, message: err.message });
-    // A PTY that never spawned is a dead PTY, and `error` is a host-side log
-    // line that reaches no webview. Follow it with the `exit` every consumer
-    // already knows how to handle: without one the pane keeps whatever command
-    // was seeded for it as permanently running — a phantom running header, a
-    // `countRunningSessions` that never returns to zero, and a quit
-    // confirmation on every attempt to close. Reachable whenever a persisted
-    // or selected shell binary is gone.
-    send('exit', { id, exitCode: 1, signal: undefined });
+    // `error` reaches no webview, so a first spawn that failed also exits, or
+    // its seeded command runs forever.
+    const live = ptys.get(id);
+    if (!live) {
+      send('exit', { id, exitCode: 1, signal: undefined });
+      return;
+    }
+    // A live generation this spawn was to replace is already retired above
+    // the PTY owner: the webview finished its run, and each host ended its
+    // stream before asking. Stop it as the spawn would have, unlisted like a
+    // kill, so its own exit ends the Session rather than leave a shell no
+    // layer above still reads.
+    cancelRepaint(id);
+    cancelInput(id);
+    ptys.delete(id);
+    ptyShells.delete(id);
+    try { stopPty(live); } catch (error) { console.error(`[pty-core] stopping the live PTY under ${id} failed:`, error.message); }
   }
 
   function spawn(id, options) {
@@ -1815,12 +1864,19 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     sessions.set(id, session);
     ptyShells.set(id, config.shell);
 
-    p.onData((data) => {
+    const split = splitOutput();
+    p.onData((read) => {
       // A generation replaced under the id never speaks for it, as its exit
       // does not: its late output would interleave into the Session that
       // replaced it. Output after its own exit still flows (ConPTY flushes late).
       const current = ptys.get(id);
       if (current && current !== p) return;
+      for (const part of split(read)) {
+        if (typeof part === 'string') output(part, current);
+        else send('tool', { id, body: part.tool });
+      }
+    });
+    const output = (data, current) => {
       // Appended BEFORE the send, and synchronously. Two consumers depend on
       // that order: the replay a reconnecting webview reads, and a Workspace
       // transfer, whose host suppresses this id's output the instant it
@@ -1843,9 +1899,10 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
         }
       }
       send('data', { id, data });
-    });
+    };
 
     p.onExit(({ exitCode, signal }) => {
+      if (platform === 'win32') releaseExitedWindowsPty(p);
       unpausable.add(p);
       resumePty(p);
       session.exitCode = exitCode;
@@ -2008,11 +2065,11 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     return sliceSince(session.chunks, session.chars, session.received, mark);
   }
 
-  // Synchronous lifetime observation for the Burrow's atomic
-  // subscribe-then-check. Natural exits delete the generation from `ptys`, and
-  // a spawn under the same id installs the new generation before it can emit.
-  function hasPty(id) {
-    return ptys.has(id);
+  /** The shell the current generation started, while it lives: the Burrow's
+   *  synchronous liveness check, since a spawn installs a generation before it
+   *  can emit and its exit removes it. */
+  function shellOf(id) {
+    return ptyShells.get(id);
   }
 
   // Output flow control (docs/specs/transport.md -> "Output flow control"):
@@ -2354,7 +2411,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     send('shells', { shells: await detectAvailableShells(), requestId });
   }
 
-  return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, hasPty, kill, killAll, list, context,
+  return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, shellOf, kill, killAll, list, context,
     getAuxParentId: (id) => auxTerminals.get(id)?.parentId,
     getCwds, getOpenPortsMany, openPortsFor, interrupt, gracefulKill, getShells,
     liveIds, receivedChars, outputSince, mark };

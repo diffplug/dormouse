@@ -181,8 +181,8 @@ describe('PTY manager lifetime and buffers', () => {
     onExit.mockClear();
     child.emit('exit', null);
 
-    expect(manager.getPtyStatus('pane-a')).toEqual({ alive: false, exitCode: 1 });
-    expect(manager.getPtyStatus('pane-b')).toEqual({ alive: false, exitCode: 7 });
+    expect(manager.getPtyStatus('pane-a')).toMatchObject({ alive: false, exitCode: 1 });
+    expect(manager.getPtyStatus('pane-b')).toMatchObject({ alive: false, exitCode: 7 });
     expect(manager.getScrollback('pane-a')).toBe('history');
     expect(onExit.mock.calls).toEqual([['pane-a', 1]]);
   });
@@ -232,7 +232,8 @@ describe('PTY manager lifetime and buffers', () => {
     replacement.emit('message', { type: 'data', id: 'pane-new', data: 'new' });
 
     expect(manager.hasPty('pane-a')).toBe(false);
-    expect(manager.getPtyStatus('pane-new')).toEqual({ alive: true, exitCode: undefined });
+    // A spawn naming no shell records the one its fork starts.
+    expect(manager.getPtyStatus('pane-new')).toEqual({ alive: true, exitCode: undefined, shell: process.env.SHELL || '/bin/sh' });
     expect(manager.getScrollback('pane-new')).toBe('new');
     expect(replacement.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'spawn', id: 'pane-new' }));
   });

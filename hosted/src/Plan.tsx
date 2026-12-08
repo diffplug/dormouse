@@ -3,8 +3,8 @@ import { useEffect, useState, type FocusEvent, type FormEvent, type MouseEvent, 
 import { CARD_BASE_CLASS, CARD_CLASS, CARD_MUTED_TEXT_CLASS, LINK_CLASS } from "dormouse-lib/site/docs-tokens";
 import { FOUNDER_INITIALS_MAX, TERMS_VERSION, initialsOf, isFounderInitials, termsArchiveUrl } from "../server/policy-constants";
 import { truncateText } from "dormouse-lib/lib/osc-sanitize";
-import { canonicalUrl } from "../../website/src/lib/site-meta.ts";
-import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing.ts";
+import { canonicalUrl } from "dormouse-lib/site/site-paths";
+import { PLAN_NAMES, planInterval } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { refundWindow } from "../server/disclosure";
 import { day } from "./billing";
@@ -231,9 +231,9 @@ function RowPreview({ initials, shown, drawsInitials }: { initials: string; show
         <span key={alpha} className={`${SEAT_CLASS} bg-[var(--color-text)]`} style={{ opacity: alpha }} />
       ))}
       <span
-        className={`relative ${SEAT_CLASS} inline-flex items-center justify-center font-display text-xs transition-all ${
+        className={`relative ${SEAT_CLASS} inline-flex items-center justify-center font-display text-xs transition-[scale,background-color,box-shadow,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           shown
-            ? "scale-110 bg-[var(--color-caramel)] text-[var(--color-bg)] shadow-[0_0_12px_var(--color-caramel)]"
+            ? "scale-110 motion-reduce:scale-100 bg-[var(--color-caramel)] text-[var(--color-bg)] shadow-[0_0_12px_var(--color-caramel)]"
             : "border border-dashed border-[var(--color-caramel)] bg-transparent text-[var(--color-caramel)]"
         }`}
       >

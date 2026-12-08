@@ -33,6 +33,10 @@ const {
   WSL_CLI_ENV,
 } = require('./pty-core');
 
+// The `-Command` text that loads the PowerShell integration script, given the
+// path as it appears inside the single-quoted literal.
+const pwshLoad = (quoted) => `try { . ([scriptblock]::Create([IO.File]::ReadAllText('${quoted}'))) } catch {}`;
+
 test('resolveSpawnConfig uses POSIX shell and home defaults', () => {
   const config = resolveSpawnConfig(undefined, {
     platform: 'linux',
@@ -121,6 +125,18 @@ test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
   assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, undefined);
 });
 
+test('resolveSpawnConfig passes no Tool key into a pane', () => {
+  const runtime = (env, platform = 'linux') => ({
+    platform,
+    env: { PATH: '/usr/bin', ...env },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+  });
+  // A launching Tool run's key would let a Tool in the pane sign for that run.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ DOR_TOOL_KEY: 'k' })).env.DOR_TOOL_KEY, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ dor_tool_key: 'k' }, 'win32')).env.dor_tool_key, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { DOR_TOOL_KEY: 'k' } }, runtime({})).env.DOR_TOOL_KEY, undefined);
+});
+
 test('resolveSpawnConfig keeps the sidecar storage roots out of the pane', () => {
   const config = resolveSpawnConfig(
     { surfaceId: 'pane-1' },
@@ -195,7 +211,7 @@ test('Windows panes carry dor context through WSL and back without translating p
     assert.deepEqual(entries, ['USER_FILES/lp', 'USER_FLAG/u',
       'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID', 'DORMOUSE_HOST', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
       // The terminal identity every pane carries, which the distro's programs read too.
-      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
     for (const key of ['DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN']) {
       assert.equal(config.env[key], env[key]);
     }
@@ -209,16 +225,18 @@ test('Windows panes carry dor context through WSL and back without translating p
 test('WSLENV merges an inherited entry of any casing and leaves the launcher entries to dor/bin/dor', () => {
   const config = resolveSpawnConfig({}, {
     platform: 'win32',
-    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u' },
+    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u:DOR_TOOL_KEY/u' },
   });
   assert.equal(config.env.WslEnv, undefined);
-  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
 });
 
-test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro', () => {
+test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro, but the run key', () => {
   const spawn = (options, env) => resolveSpawnConfig(options, { platform: 'win32', env }).env;
   const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, {});
-  for (const name of plain.WSLENV.split(':')) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
+  // A launch line sets the key in the distro; a Windows `dor` Tool reads it back.
+  assert.equal(plain.WSLENV.split(':').at(-1), 'DOR_TOOL_KEY');
+  for (const name of plain.WSLENV.split(':').slice(0, -1)) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
   // A CLI variable this pane has no value for does not cross.
   assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
   const hosted = spawn({ surfaceId: 'surface:2' }, { DORMOUSE_HOST_WORKSPACE: 'w' });
@@ -843,13 +861,13 @@ test('create forwards PTY data and observes natural exit', () => {
     },
   });
 
-  assert.equal(mgr.hasPty('pane-1'), false);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   mgr.spawn('pane-1');
-  assert.equal(mgr.hasPty('pane-1'), true);
+  assert.notEqual(mgr.shellOf('pane-1'), undefined);
   listeners.data?.('hello');
   listeners.data?.(' world');
   listeners.exit?.({ exitCode: 0, signal: undefined });
-  assert.equal(mgr.hasPty('pane-1'), false);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   assert.deepEqual(events, [
     { event: 'data', data: { id: 'pane-1', data: 'hello' } },
     { event: 'data', data: { id: 'pane-1', data: ' world' } },
@@ -918,6 +936,16 @@ test('a spawn runs the shell the host resolver finds, and one it finds nowhere n
   mgr.spawn('pane-x', { shell: 'evil.exe' });
   assert.deepEqual(spawned, ['C:\\Program Files\\PowerShell\\7\\pwsh.exe']);
   assert.deepEqual(events.find(item => item.event === 'exit'), { event: 'exit', data: { id: 'pane-x', exitCode: 1, signal: undefined } });
+});
+
+test('a PTY reports the shell it started, a default one included, while it lives', () => {
+  let exit;
+  const fakePty = { pid: 1, onData() {}, onExit(handler) { exit = handler; }, resize() {}, write() {}, kill() {} };
+  const mgr = create(() => {}, { spawn: () => fakePty }, { platform: 'linux' });
+  mgr.spawn('pane-default');
+  assert.equal(mgr.shellOf('pane-default'), process.env.SHELL || '/bin/sh');
+  exit({ exitCode: 0 });
+  assert.equal(mgr.shellOf('pane-default'), undefined);
 });
 
 test('interrupt writes one ^C to every live PTY and forwards recovery output', async () => {
@@ -1143,7 +1171,7 @@ test('gracefulKill with nothing live waits one grace tick', async () => {
 
 test('resolveSpawnConfig uses explicit shell and args when provided', () => {
   const config = resolveSpawnConfig(
-    { shell: '/usr/bin/fish', args: ['--private'] },
+    { shell: '/usr/bin/xonsh', args: ['--private'] },
     {
       platform: 'linux',
       env: { SHELL: '/bin/bash' },
@@ -1154,7 +1182,7 @@ test('resolveSpawnConfig uses explicit shell and args when provided', () => {
     },
   );
 
-  assert.equal(config.shell, '/usr/bin/fish');
+  assert.equal(config.shell, '/usr/bin/xonsh');
   assert.deepEqual(config.shellArgs, ['--private']);
 });
 
@@ -1350,7 +1378,7 @@ test('resolveSpawnConfig injects pwsh integration via -NoExit -Command dot-sourc
   );
 
   const script = path.win32.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
-  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', `. '${script}'`]);
+  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', pwshLoad(script)]);
 });
 
 test('resolveSpawnConfig injects pwsh as the login shell on macOS and Linux, keeping -l first', () => {
@@ -1362,7 +1390,7 @@ test('resolveSpawnConfig injects pwsh as the login shell on macOS and Linux, kee
       fsModule: integrationFsModule,
     });
     // pwsh honors -l only as its first argument.
-    assert.deepEqual(config.shellArgs, ['-l', '-NoExit', '-Command', ". '/opt/dormouse/shell-integration/pwsh/shellIntegration.ps1'"], platform);
+    assert.deepEqual(config.shellArgs, ['-l', '-NoExit', '-Command', pwshLoad("/opt/dormouse/shell-integration/pwsh/shellIntegration.ps1")], platform);
   }
   const explicit = (args) => resolveSpawnConfig({ args }, {
     platform: 'linux',
@@ -1370,7 +1398,7 @@ test('resolveSpawnConfig injects pwsh as the login shell on macOS and Linux, kee
     osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp' },
     fsModule: integrationFsModule,
   }).shellArgs;
-  assert.deepEqual(explicit(['-Login', '-NoExit', '-NoLogo']), ['-Login', '-NoExit', '-NoLogo', '-Command', ". '/opt/d/pwsh/shellIntegration.ps1'"]);
+  assert.deepEqual(explicit(['-Login', '-NoExit', '-NoLogo']), ['-Login', '-NoExit', '-NoLogo', '-Command', pwshLoad("/opt/d/pwsh/shellIntegration.ps1")]);
   assert.deepEqual(explicit(['-l', '-Command', 'Get-Process']), ['-l', '-Command', 'Get-Process']);
 });
 
@@ -1392,7 +1420,7 @@ test('resolveSpawnConfig injects Windows PowerShell (powershell.exe) too', () =>
   );
 
   const script = path.win32.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
-  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', `. '${script}'`]);
+  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', pwshLoad(script)]);
 });
 
 test('resolveSpawnConfig merges integration into an interactive pwsh -Command (e.g. Developer PowerShell)', () => {
@@ -1418,7 +1446,7 @@ test('resolveSpawnConfig merges integration into an interactive pwsh -Command (e
   assert.deepEqual(config.shellArgs, [
     '-NoExit',
     '-Command',
-    `& { Import-Module "C:\\VS\\Launch-VsDevShell.ps1" }; . '${script}'`,
+    `& { Import-Module "C:\\VS\\Launch-VsDevShell.ps1" }; ${pwshLoad(script)}`,
   ]);
 });
 
@@ -1438,7 +1466,7 @@ test('resolveSpawnConfig adds a -Command to an interactive pwsh launch that has 
   );
 
   const script = path.win32.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
-  assert.deepEqual(config.shellArgs, ['-NoExit', '-NoLogo', '-Command', `. '${script}'`]);
+  assert.deepEqual(config.shellArgs, ['-NoExit', '-NoLogo', '-Command', pwshLoad(script)]);
 });
 
 test('resolveSpawnConfig leaves a non-interactive pwsh one-off alone (-Command without -NoExit)', () => {
@@ -1519,10 +1547,10 @@ test('resolveSpawnConfig injects WSL bash integration via a sh -c detector', () 
   const detector =
     'u=$(whoami 2>/dev/null); '
     + 'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7); '
-    + 'if command -v bash >/dev/null 2>&1; then '
-    + 'case "$login" in *zsh|*fish) exec "$login" -l;; '
-    + "*) exec bash --init-file "
-    + "'/mnt/c/Program Files/Dormouse/shell-integration/bash/shellIntegration.bash' -i;; esac; fi; "
+    + 'case "$login" in *zsh) exec "$login" -l;; '
+    + "*fish) exec \"$login\" -l --init-command 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';; esac; "
+    + 'if command -v bash >/dev/null 2>&1; then exec bash --init-file '
+    + "'/mnt/c/Program Files/Dormouse/shell-integration/bash/shellIntegration.bash' -i; fi; "
     + 'exec "${login:-/bin/sh}" -l';
   assert.deepEqual(config.shellArgs, ['-d', 'Ubuntu', '-e', 'sh', '-c', detector]);
 });
@@ -1541,14 +1569,14 @@ test('resolveSpawnConfig quotes an apostrophe in the integration path for PowerS
     runtime(`C:\\Users\\${name}\\AppData\\Local\\Dormouse Terminal\\shell-integration`),
   ).shellArgs;
   assert.deepEqual(pwsh("O'Brien"), ['-NoExit', '-Command',
-    ". 'C:\\Users\\O''Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1'"]);
+    pwshLoad("C:\\Users\\O''Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1")]);
   // PowerShell also closes a single-quoted string at U+2018–U+201B.
   assert.deepEqual(pwsh('O\u2019Brien'), ['-NoExit', '-Command',
-    ". 'C:\\Users\\O\u2019\u2019Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1'"]);
+    pwshLoad("C:\\Users\\O\u2019\u2019Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1")]);
 
   const detector = apostropheWslDetector();
   assert.ok(detector.includes(
-    "exec bash --init-file '/mnt/c/Users/O'\\''Brien/AppData/Local/Dormouse Terminal/shell-integration/bash/shellIntegration.bash' -i;;",
+    "exec bash --init-file '/mnt/c/Users/O'\\''Brien/AppData/Local/Dormouse Terminal/shell-integration/bash/shellIntegration.bash' -i;",
   ), detector);
 });
 
@@ -1580,6 +1608,39 @@ test('the WSL detector with an apostrophe in its path is still one sh program', 
 }, () => {
   const parsed = spawnSync(SH, ['-n', '-c', apostropheWslDetector()], { encoding: 'utf8' });
   assert.equal(parsed.status, 0, parsed.stderr);
+});
+
+// A distro without bash (Alpine) still recognises a fish or zsh login shell,
+// so fish keeps the handler that unsets a Tool's key.
+test('the WSL detector gives a fish login shell its key handler when the distro has no bash', {
+  skip: SH === 'sh' && process.platform !== 'win32' ? false : 'needs a POSIX sh',
+}, () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'wsl-nobash-'));
+  const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  try {
+    stub('whoami', 'echo tester');
+    stub('grep', `echo "tester:x:1000:1000::/home/tester:${bin}/fish"`);
+    stub('cut', 'IFS= read -r line; echo "${line##*:}"');
+    stub('fish', `printf '%s\\n' "$0" "$@"`);
+    const detector = resolveSpawnConfig(
+      { shell: 'C:\\Windows\\System32\\wsl.exe', args: ['-d', 'Alpine'] },
+      {
+        platform: 'win32',
+        env: { USERPROFILE: 'C:\\Users\\tester', DORMOUSE_SHELL_INTEGRATION_DIR: 'C:\\Dormouse\\shell-integration' },
+        osModule: { homedir: () => 'C:\\Users\\tester', tmpdir: () => 'C:\\Temp' },
+        fsModule: integrationFsModule,
+      },
+    ).shellArgs.at(-1);
+    // PATH holds only the stubs, so `command -v bash` finds nothing.
+    const run = spawnSync('/bin/sh', ['-c', detector], { encoding: 'utf8', env: { PATH: bin } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.stdout.trim().split('\n'), [`${bin}/fish`, '-l', '--init-command',
+      'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end']);
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 test('resolveSpawnConfig starts a WSL shell in its Linux directory, which Windows cannot resolve', () => {
@@ -1621,7 +1682,7 @@ test('resolveSpawnConfig leaves other shells untouched (keystroke fallback)', ()
   const config = resolveSpawnConfig(undefined, {
     platform: 'linux',
     env: {
-      SHELL: '/bin/fish',
+      SHELL: '/bin/ksh',
       HOME: '/home/tester',
       DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration',
     },
@@ -1631,6 +1692,19 @@ test('resolveSpawnConfig leaves other shells untouched (keystroke fallback)', ()
 
   assert.equal(config.env.ZDOTDIR, undefined);
   assert.deepEqual(config.shellArgs, ['-l']);
+});
+
+test('resolveSpawnConfig gives fish only a prompt handler that unsets a Tool launch key, whatever its args', () => {
+  const handler = ['--init-command', 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end'];
+  for (const [args, shellArgs] of [[undefined, ['-l']], [['--interactive'], ['--interactive']]]) {
+    const config = resolveSpawnConfig({ args }, {
+      platform: 'linux',
+      env: { SHELL: '/usr/bin/fish', HOME: '/home/tester', DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration' },
+      osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+      fsModule: integrationFsModule,
+    });
+    assert.deepEqual(config.shellArgs, [...handler, ...shellArgs]);
+  }
 });
 
 test('resolveSpawnConfig skips zsh integration when the scripts are not present', () => {
@@ -2409,6 +2483,24 @@ test('receivedChars counts everything ever received, past a replay-buffer trim',
   assert.equal(reads.length, seen);
 });
 
+test('each generation\'s splitter takes Tool messages out before the replay buffer or any data event', () => {
+  const events = [];
+  let output;
+  let made = 0;
+  // A stand-in for `createToolMessageSplitter`: a message is `<…>`, whole in one read.
+  const splitOutput = () => { made += 1; return (read) => read.split(/(<[^>]*>)/).filter(Boolean).map((part) => part.startsWith('<') ? { tool: part.slice(1, -1) } : part); };
+  const mgr = create((event, data) => events.push({ event, data }), {
+    spawn() { return { pid: 1, onData(fn) { output = fn; }, onExit() {}, resize() {}, write() {}, kill() {} }; },
+  }, { replay: true, splitOutput });
+  mgr.spawn('pane-1');
+  output('a<m1>b<m2>');
+  mgr.list(['pane-1']);
+  assert.deepEqual(events.filter(({ event }) => event !== 'list').map(({ event, data }) => [event, data.data ?? data.body]), [
+    ['data', 'a'], ['tool', 'm1'], ['data', 'b'], ['tool', 'm2'], ['replay', 'ab'],
+  ]);
+  assert.equal(made, 1);
+});
+
 test('a replay-buffer trim never leaves the buffer starting inside a surrogate pair', () => {
   const events = [];
   let output;
@@ -2805,7 +2897,7 @@ test('a window\'s own ids list and replay its exited buffers; discovery does not
   mgr.mark(['a'], 'mark-1');
   pty.listeners.get('a').data('after');
   pty.listeners.get('a').exit({ exitCode: 7 });
-  assert.equal(mgr.hasPty('a'), false);
+  assert.equal(mgr.shellOf('a'), undefined);
   events.length = 0;
   mgr.list(undefined, 'main', 'discovery');
   assert.deepEqual(events[0].data.ptys, []);
@@ -2888,7 +2980,7 @@ test('a generation replaced under its id never reports its exit; a killed one do
   mgr.spawn('a');
   killedGeneration.exit({ exitCode: 0 });
   assert.deepEqual(events.filter((e) => e.event === 'exit'), []);
-  assert.equal(mgr.hasPty('a'), true);
+  assert.notEqual(mgr.shellOf('a'), undefined);
   pty.listeners.get('a').exit({ exitCode: 3 });
   assert.deepEqual(events.filter((e) => e.event === 'exit').map((e) => e.data.exitCode), [3]);
 });
@@ -2921,6 +3013,40 @@ test('PTY owner streams only the current generation and stops the one a spawn di
   // honours (it ignores SIGTERM).
   assert.deepEqual(generations[0].kills, [undefined]);
   assert.deepEqual(generations[1].kills, []);
+  mgr.killAll();
+});
+
+// A failed spawn over a live generation (cmd's replacement in place, its
+// configured shell gone) stops that generation: every layer above already
+// retired it, so it must not run on unread. Its own exit ends the Session.
+test('a spawn that fails over a live generation stops it, and its own exit reports', () => {
+  const sent = [];
+  let fails = false;
+  const generations = [];
+  const mgr = create((type, msg) => sent.push([type, msg]), {
+    spawn() {
+      if (fails) throw new Error('spawn ENOENT');
+      const generation = { onExit: null, kills: [] };
+      generations.push(generation);
+      return {
+        pid: generations.length,
+        onData() {},
+        onExit(handler) { generation.onExit = handler; },
+        resize() {},
+        write() {},
+        kill(signal) { generation.kills.push(signal); },
+      };
+    },
+  }, { platform: 'darwin' });
+  mgr.spawn('pane-1');
+  fails = true;
+  mgr.spawn('pane-1');
+  mgr.spawn('pane-2');
+  assert.deepEqual(generations[0].kills, [undefined]);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
+  assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => msg.id), ['pane-2']);
+  generations[0].onExit({ exitCode: 0, signal: 1 });
+  assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => [msg.id, msg.signal]), [['pane-2', undefined], ['pane-1', 1]]);
   mgr.killAll();
 });
 
@@ -3037,7 +3163,7 @@ test('resolveSpawnConfig carries the shell nonce through the WSL detector to bas
     },
   );
   const detector = config.shellArgs.at(-1);
-  assert.match(detector, /\*\) export DORMOUSE_SHELL_NONCE=n0nce_of-twenty-two-chars; exec bash --init-file /);
+  assert.match(detector, /then export DORMOUSE_SHELL_NONCE=n0nce_of-twenty-two-chars; exec bash --init-file /);
   assert.equal(config.env.DORMOUSE_SHELL_NONCE, undefined);
 });
 

@@ -96,7 +96,7 @@ export const REPO_BLOB_BASE = 'https://github.com/diffplug/dormouse/blob/main';
  * URL. `assertRouteFragments` then holds the fragment against the page.
  */
 /** Trailing slash: the form the host serves, as everywhere else in-site (see
- *  `sitePath` in website/src/lib/site-meta.ts). */
+ *  `sitePath` in lib/src/site/site-paths.ts). */
 export const SITE_ROUTES = {
   'docs/compatible-agents.md': '/compatible-agents/',
   'SELF_HOST.md': '/self-host/',
@@ -473,7 +473,7 @@ function localizeSiteLinks(blocks) {
     if (url.origin !== SITE_ORIGIN) return;
     const from = node.href;
     // Trailing slash for the same reason `sitePath` in
-    // website/src/lib/site-meta.ts adds one: the host 308s the bare path, and a
+    // lib/src/site/site-paths.ts adds one: the host 308s the bare path, and a
     // prose link should reach the page rather than a redirect. `/` is already
     // the served form, and a path carrying an extension is a file, not a route.
     const served = url.pathname.endsWith('/') || /\.[a-z0-9]+$/i.test(url.pathname)
@@ -1118,7 +1118,7 @@ async function buildCli(skill) {
   // Every id addressable on /dor, from all of its sources: the intro
   // sections, the root section, the Commands heading, the command sections,
   // and any heading inside a lifted intro block. Nothing else may collide with
-  // a command anchor that SKILL_REFERENCES links into.
+  // a command anchor that linkSkillHeadings links into.
   const anchors = [
     ...intro.map((s) => s.id),
     ...intro.flatMap((s) => headingsOf(s.blocks).map((h) => h.id)),
@@ -1210,8 +1210,8 @@ function linkSkillHeadings(skill, cli) {
   }
 
   for (const heading of headings) {
-    // A heading may name a command more than one way ("`dor agent-browser` /
-    // `dor agent-browser`"). It is labelled by the spelling it leads with and
+    // A heading may name a command more than one way ("`dor <alias>` /
+    // `dor <command>`"). It is labelled by the spelling it leads with and
     // linked to the first that has a section.
     const named = headingCodeTokens(heading)
       .map((token) => /^dor (\S+)$/.exec(token)?.[1])

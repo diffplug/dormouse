@@ -9,6 +9,7 @@ import {
   fillTerminalProcessCwd,
   getTerminalPaneState,
   getTerminalPaneStateSnapshot,
+  hasLaunchPrompt,
   recordTerminalOutput,
   recordTerminalUserInput,
   removeTerminalPaneState,
@@ -20,6 +21,9 @@ import {
 } from './terminal-state-store';
 import { DEFAULT_IDLE_TITLE, surfaceRunsCommand, UNNAMED_PANEL_TITLE } from './terminal-state';
 import { registry, type TerminalEntry } from './terminal-store';
+import { toolLaunchLine } from './tool-launch-line';
+
+const LAUNCH = '0123456789abcdef0123456789abcdef';
 
 const PROMPT = 'user@host repo % ';
 
@@ -61,6 +65,37 @@ describe('terminal semantic state store command input fallback', () => {
     const state = getTerminalPaneState('pane');
     expect(state.currentCommand).toBeNull();
     expect(state.activity).toEqual({ kind: 'prompt' });
+  });
+
+  it('reads a keyed launch line submitted at a cmd prompt as its bare command', () => {
+    recordTerminalOutput('pane', 'C:\\repo>');
+    recordTerminalUserInput('pane', '\r', lineReader(`C:\\repo>${toolLaunchLine('cmd', LAUNCH, 'view "a (1).md" & echo 100%')}`));
+    expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('view "a (1).md" & echo 100%');
+  });
+
+  it('takes cmd\'s directory from its drive-path prompt, and ends the run it read when that prompt returns', () => {
+    registry.set('pane', { shellKind: 'cmd' } as TerminalEntry);
+    try {
+      recordTerminalOutput('pane', 'Microsoft Windows\r\n\r\nC:\\repo>');
+      expect(getTerminalPaneState('pane').cwd?.path).toBe('C:\\repo');
+      recordTerminalUserInput('pane', '\r', lineReader('C:\\repo>view a.md'));
+      recordTerminalOutput('pane', '\r\n# a\r\n\r\nC:\\repo\\docs>');
+      const state = getTerminalPaneState('pane');
+      expect([state.currentCommand, state.lastCommand?.rawCommandLine, state.cwd?.path]).toEqual([null, 'view a.md', 'C:\\repo\\docs']);
+    } finally {
+      registry.delete('pane');
+    }
+  });
+
+  it('learns a cmd prompt in a directory deeper than any other prompt may be long', () => {
+    registry.set('pane', { shellKind: 'cmd' } as TerminalEntry);
+    try {
+      const deep = `C:\\${'nested\\'.repeat(40)}repo`;
+      recordTerminalOutput('pane', `Microsoft Windows\r\n\r\n${deep}>`);
+      expect([hasLaunchPrompt('pane'), getTerminalPaneState('pane').cwd?.path]).toEqual([true, deep]);
+    } finally {
+      registry.delete('pane');
+    }
   });
 
   it('retires the keystroke fallback once the shell emits real OSC command boundaries', () => {
@@ -486,7 +521,8 @@ describe('seedLaunchedCommand (dor split/ensure command launches)', () => {
   afterEach(() => removeTerminalPaneState('launch'));
 
   it('reports a launched command so ensure can match it, then clears it on finish', () => {
-    seedLaunchedCommand('launch', 'pnpm dev:website', '/repo/app');
+    seedTerminalManualCwd('launch', '/repo/app');
+    seedLaunchedCommand('launch', 'pnpm dev:website');
 
     const live = getTerminalPaneState('launch');
     expect(live.currentCommand?.rawCommandLine).toBe('pnpm dev:website');
@@ -502,7 +538,8 @@ describe('seedLaunchedCommand (dor split/ensure command launches)', () => {
 
   it('still matches once the shell re-reports a launched command the parser rewrites', () => {
     for (const command of ["printf '%s\\n' 'a  b\tc'", "dor builtin-file '/x/3.05\u202fPM.png'", `less '/x/${'a'.repeat(2100)}'`]) {
-      seedLaunchedCommand('launch', command, '/repo/app');
+      seedTerminalManualCwd('launch', '/repo/app');
+      seedLaunchedCommand('launch', command);
       const reported = new TerminalProtocolParser().process(`\x1b]633;E;${command}\x07\x1b]633;C\x07`).events
         .flatMap(event => event.kind === 'semantic' ? [event.event] : []);
       applyTerminalSemanticEvents('launch', reported);
@@ -548,9 +585,9 @@ describe('a replay of a shell that signed its boundaries', () => {
   it('reads only the signed ones, from the start of its window', () => {
     // The window's head can be cut off, so the shell's first signed boundary
     // may be gone: an unsigned run before any signed one counts for nothing.
-    parseReplay('signed', '\x1b]633;E;pnpm dev\x07\x1b]633;C\x07', 'n0nce_of-twenty-two-chars');
+    parseReplay('signed', '\x1b]633;E;pnpm dev\x07\x1b]633;C\x07', { shellNonce: 'n0nce_of-twenty-two-chars' });
     expect(getTerminalPaneState('signed').currentCommand).toBeNull();
-    parseReplay('signed', '\x1b]633;E;pnpm dev;n0nce_of-twenty-two-chars\x07\x1b]633;C;n0nce_of-twenty-two-chars\x07', 'n0nce_of-twenty-two-chars');
+    parseReplay('signed', '\x1b]633;E;pnpm dev;n0nce_of-twenty-two-chars\x07\x1b]633;C;n0nce_of-twenty-two-chars\x07', { shellNonce: 'n0nce_of-twenty-two-chars' });
     expect(getTerminalPaneState('signed').currentCommand?.rawCommandLine).toBe('pnpm dev');
   });
 });

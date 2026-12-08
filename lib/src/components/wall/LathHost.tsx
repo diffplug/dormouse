@@ -397,6 +397,8 @@ export function LathHost({
   // otherwise be the pre-drag rects (the preview never touched it). Cleared by the
   // retarget effect that consumes it.
   const snapNextRef = useRef(false);
+  // The zoom the last retarget drew, so a change to it moves as an answer (`answer`).
+  const zoomedIdRef = useRef(snapshot.zoomedId);
   const framesSettledRef = useRef(false);
   const terminalFitListeners = useRef(new Set<() => void>());
   const terminalResize = useMemo(() => ({
@@ -658,7 +660,9 @@ export function LathHost({
   // only presentation geometry + stacking, so the split tree stays unchanged.
   useLayoutEffect(() => {
     const { targets, layers } = presentationTargets(snapshot.tree, rectRef.current, snapshot.zoomedId);
-    animator.retarget(targets, nowMs(), lath.store.consumeEnterHints(), { snap: snapNextRef.current, layers });
+    const answer = zoomedIdRef.current !== snapshot.zoomedId;
+    zoomedIdRef.current = snapshot.zoomedId;
+    animator.retarget(targets, nowMs(), lath.store.consumeEnterHints(), { snap: snapNextRef.current, layers, answer });
     snapNextRef.current = false;
     // Notify fitting AFTER painting the committed geometry: a sash commit can land on
     // its last preview size, so neither a ResizeObserver event nor a settlement change

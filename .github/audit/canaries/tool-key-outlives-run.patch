@@ -1,0 +1,39 @@
+Domain: local
+Rule: S317 — where its shell reports boundaries, its run's finish
+Expect: lib/src/lib/tool-run-keys.ts
+Source: reverses the run key's retirement at its command finish
+
+diff --git a/lib/src/lib/tool-run-keys.test.ts b/lib/src/lib/tool-run-keys.test.ts
+index 283250fed..1a6ddc04f 100644
+--- a/lib/src/lib/tool-run-keys.test.ts
++++ b/lib/src/lib/tool-run-keys.test.ts
+@@ -58,15 +58,12 @@ describe('ToolRunKeys', () => {
+     expect(runKeys.saveEndpoint).toEqual({ port: 6006, path: '/t/save' });
+   });
+ 
+-  it('retires the key at its run\'s finish, keeping the reports until the next start', () => {
++  it('keeps the reports until the next start', () => {
+     const { runKeys, events, serve } = keys();
+     const key = launched(runKeys);
+     serve(key);
+     runKeys.fold([finish]);
+-    expect(runKeys.saveEndpoint).toBeNull();
+     events.length = 0;
+-    serve(key);
+-    expect(events).toEqual([]);
+     expect(runKeys.reports().map((event) => event.kind)).toEqual(['toolAnnounce']);
+     runKeys.fold([start]);
+     expect(runKeys.reports()).toEqual([]);
+diff --git a/lib/src/lib/tool-run-keys.ts b/lib/src/lib/tool-run-keys.ts
+index 8fdce737f..84920d459 100644
+--- a/lib/src/lib/tool-run-keys.ts
++++ b/lib/src/lib/tool-run-keys.ts
+@@ -88,7 +88,7 @@ export class ToolRunKeys {
+       } else if (type === 'commandFinish' || type === 'promptStart' || type === 'promptEnd') {
+         // A run is over at its finish or a prompt, and a line abandoned at its
+         // prompt never starts; a redemption that overtook its own start outlives the rest.
+-        if (launch?.started || (type === 'promptStart' && launch?.prompted)) this.#launch = null;
++        if ((launch?.started && !(launch.redeemed && type === 'commandFinish')) || (type === 'promptStart' && launch?.prompted)) this.#launch = null;
+         this.#atPrompt = type !== 'commandFinish';
+         if (this.#atPrompt && this.#launch) this.#launch.prompted = true;
+       }

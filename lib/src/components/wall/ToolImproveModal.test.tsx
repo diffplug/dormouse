@@ -9,7 +9,7 @@ import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseToolAnnounce } from '@dor-tools/api/osc';
 import { Wall } from '../Wall';
-import { setPlatform } from '../../lib/platform';
+import { IS_MAC, setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import { pendingShellOpts } from '../../lib/terminal-store';
@@ -118,7 +118,19 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   ]));
   expect(dialog()!.textContent).toBe(shown);
 
-  await act(async () => dialogButton(/Copy prompt/).click());
+  // Cmd/Ctrl+C copies the prompt, unless text in the dialog is selected: that copies itself.
+  const copyKey = () => new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true });
+  const promptBlock = dialog()!.querySelector('pre')!;
+  document.getSelection()!.selectAllChildren(promptBlock);
+  await act(async () => promptBlock.dispatchEvent(copyKey()));
+  expect(write).toHaveBeenCalledTimes(1);
+  // A selection left behind the dialog is not what the user means to copy.
+  const behind = document.body.appendChild(document.createElement('p'));
+  behind.textContent = 'left behind';
+  document.getSelection()!.selectAllChildren(behind);
+  await act(async () => { const button = dialogButton(/Copy prompt/); button.dispatchEvent(copyKey()); button.dispatchEvent(new KeyboardEvent('keyup', { key: 'c', code: 'KeyC', bubbles: true })); });
+  document.getSelection()!.removeAllRanges();
+  behind.remove();
   const [, [written]] = write.mock.calls;
   expect(written).toBe(toolImprovePrompt(toolImproveFacts(TOOL, PARAMS)!));
   expect(written).toContain('It was started in `/repo/docs`.');
@@ -137,12 +149,16 @@ it('holds the Wall\'s keys while it is open', async () => {
   await act(async () => dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true, cancelable: true })));
   expect(container.querySelector('[data-terminal-context]')).toBeNull();
   expect(dialog()).not.toBeNull();
+  // Its numbers choose the approach, never a Workspace.
+  await act(async () => { for (const type of ['keydown', 'keyup']) dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent(type, { key: '2', code: 'Digit2', bubbles: true, cancelable: true })); });
+  expect(dialog()!.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('[2]Reproduce elsewhere, then modify');
 });
 
-it('opens a plain terminal in the declaring file\'s directory beside the Tool, and stays open until closed', async () => {
+it('opens a plain terminal in the declaring file\'s directory beside the Tool on Cmd/Ctrl+Enter, and stays open until closed', async () => {
   const lath = await mountTool();
   await openImprove();
-  await act(async () => dialogButton('Open a terminal in /config/tools').click());
+  // Cmd/Ctrl+Enter presses it, though Copy prompt has the focus.
+  await act(async () => { for (const type of ['keydown', 'keyup']) dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true })); });
   await harness.flush();
   // The user still has the prompt to copy; only the close button or Escape dismisses it.
   expect(dialog()).not.toBeNull();

@@ -1,8 +1,8 @@
 /*
  * Hosted continues the dormouse.sh reference pages it is linked from
  * (docs/specs/hosted.md -> "Interface"), so it is built from the same design:
- * lib/src/site/ holds the @theme, the docs tokens, the header, and the theme
- * control, and this file only wires them up.
+ * lib/src/site/ holds the @theme, the docs tokens, the header, the theme
+ * control, and the plan cards, and this file only wires them up.
  *
  * `source(none)` with explicit @source lines: the Storybook frame compiles
  * this file from lib's working directory, where automatic detection would
@@ -18,9 +18,6 @@
 @import "../../lib/src/site/site.css";
 
 @source ".";
-/* The plan cards, shared with the Hosted page. */
-@source "../../website/src/components/PlanCards.tsx";
-@source "../../website/src/components/peek.ts";
 
 body {
   min-width: 280px;

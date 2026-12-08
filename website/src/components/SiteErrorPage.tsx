@@ -1,5 +1,5 @@
 import SiteHeader from "./SiteHeader";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 /** The site's header, one line saying what went wrong, and a way home. */
 export default function SiteErrorPage({ heading }: { heading: string }) {

@@ -10,7 +10,9 @@ export interface SiteNavLink {
 }
 
 interface SiteHeaderProps {
-  ref?: Ref<HTMLElement>;
+  /** A dark, blurred ground under the header's content, drawn only when given
+   *  and transparent until its owner fades it in (Home's scroll). */
+  groundRef?: Ref<HTMLDivElement>;
   /** The site's top-level links, in order. */
   links: readonly SiteNavLink[];
   /** Current path — highlights matching nav link */
@@ -32,12 +34,12 @@ interface SiteHeaderProps {
 /**
  * The dormouse.sh header: the caramel wordmark and the site's links, fixed
  * at h-16 / md:h-20, which every page offsets its content by. On Home the
- * brand fades in via scroll; on other pages it's always visible.
- * Background/blur are controlled via inline styles on the root element (Home
- * animates them; other pages set them statically).
+ * brand fades in via scroll; on other pages it's always visible. Other pages
+ * set its background and blur as inline styles on the root element; Home
+ * fades in `groundRef` instead, so a scroll animates only opacity.
  */
 function SiteHeader({
-  ref,
+  groundRef,
   links,
   activePath,
   brandHref = "/",
@@ -51,10 +53,12 @@ function SiteHeader({
 
   return (
     <header
-      ref={ref}
       className="fixed top-0 left-0 right-0 z-20 flex h-16 items-center justify-between gap-3 px-4 font-display text-lg md:h-20 md:px-8"
       style={headerStyle}
     >
+      {groundRef ? (
+        <div ref={groundRef} aria-hidden="true" className="absolute inset-0 -z-10 bg-black/60 backdrop-blur-[4px]" style={{ opacity: 0 }} />
+      ) : null}
       <div className="flex shrink-0 items-baseline gap-2.5">
         <a
           ref={brandRef}

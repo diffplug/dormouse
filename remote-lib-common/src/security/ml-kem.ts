@@ -5,14 +5,19 @@
  *
  * The implementation is `mlkem` (github.com/dajiaji/webpqc, formerly
  * crystals-kyber-js; MIT), bundled because WebKit has no WebCrypto ML-KEM, and
- * pinned to exactly **3.0.0**. This module is its only import site, and
+ * pinned to exactly **3.1.0**. This module is its only import site, and
  * `scripts/e2e-lint.mjs` pins the count at one.
  *
- * What 3.0.0 is, read from the published tarball and the upstream release
- * notes (2026-12-03):
+ * What 3.1.0 is, read from the published tarball and its diff against 3.0.0
+ * (2026-12-08; the 3.1.0 release notes list no changes):
  *   - No runtime dependencies. Its SHA-3 and SHAKE are vendored from
  *     noble-hashes (MIT) at commit 4e358a4; its lattice code derives from
  *     antontutoveanu/crystals-kyber-javascript (MIT).
+ *   - 3.1.0 adds an encapsulator/decapsulator API that by default delegates
+ *     to the runtime's WebCrypto ML-KEM where one exists. `createMlKem768`,
+ *     which this module calls, is the 3.0 API kept unchanged beside it and
+ *     never delegates, so every handshake runs the bundled code on every
+ *     host.
  *   - FIPS 203 input checks: an encapsulation key of the wrong length or with
  *     a coefficient at or above q throws; a ciphertext of the wrong length
  *     throws; a ciphertext of the right length that fails re-encryption gets
@@ -22,11 +27,11 @@
  *   - Upstream fixed KyberSlash before 2.x; 2.7.1 removed the remaining
  *     divisions on secret-derived data, selects the implicit-rejection secret
  *     without a branch, and zeroizes transient secrets.
- *   - `createMlKem768` is marked for removal in an unreleased 4.0.0, so a
+ *   - `createMlKem768` is deprecated and marked for removal in 4.0.0, so a
  *     major bump rewrites the calls below.
  *
  * Audit: **no independent audit** of this package has been published; none is
- * named in its README, `SECURITY.md`, or release notes (checked 2026-12-03).
+ * named in its README, `SECURITY.md`, or release notes (checked 2026-12-08).
  * Upstream reports passing the C2SP CCTV, post-quantum-cryptography KAT, and
  * pq-crystals reference vectors; `remote-lib-common/test/ml-kem.test.mjs` runs
  * NIST's ACVP vectors and Node's OpenSSL ML-KEM against it.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { HOSTED_REFS, type HostedRef } from "dormouse-lib/lib/hosted-links";
 import {
   CARD_BASE_CLASS,
@@ -23,11 +23,12 @@ import {
   TEXT_BUTTON_CLASS,
 } from "./classes";
 import { Account, type AccountSection } from "./Account";
+import { focusIfDropped } from "./ConfirmDialog";
 import { ConfirmDigits } from "./ConfirmDigits";
 import { HostedShell } from "./HostedShell";
 import { PlanOffer } from "./PlanOffer";
 import { ProviderIcon } from "./ProviderIcon";
-import { PLAN_NAMES, type Tier } from "../../website/src/lib/hosted-pricing.ts";
+import { PLAN_NAMES, type Tier } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { Checkout } from "./Checkout";
 import { AccountClosed } from "./Closure";
@@ -61,13 +62,12 @@ export interface HostedPageProps {
   /** Leaves checkout or billing for the account page. */
   leaveBilling?: () => void;
   /** Withdraws from the contract a subscription names. */
-  withdraw?: (subscription: string) => void;
+  withdraw?: (subscription: string) => Promise<void>;
   closeAccount?: () => Promise<void>;
   session: Session | null;
   enabled: Provider[];
   accounts: LinkedAccount[];
   hostedVoice: HostedVoice | null;
-  turnOffDialog: RefObject<HTMLDialogElement | null>;
   computers: Computer[] | null;
   passkeys: Passkey[] | null;
   enrolling: Enrollment | null;
@@ -114,9 +114,9 @@ const LAST_USED = <span className={`text-xs ${MUTED_TEXT_CLASS}`}>Last used</spa
 
 export function HostedPage({
   view = "account", section, billing = null, checkoutPlan = null, choosePlan = idle, confirmed = false,
-  purchase = idle, manageBilling = idle, joinFounder = idle, leaveFounder = idle, leaveBilling = idle, withdraw = idle,
-  closeAccount = async () => {},
-  session, enabled, accounts, hostedVoice, turnOffDialog, computers, passkeys,
+  purchase = idle, manageBilling = idle, joinFounder = idle, leaveFounder = idle, leaveBilling = idle,
+  withdraw = async () => {}, closeAccount = async () => {},
+  session, enabled, accounts, hostedVoice, computers, passkeys,
   enrolling, noPlan, loading, busy, error, notice, email, code, enterCode,
   fresh, themeControl = false, act, refresh, approve, signOut, clearEnrollment, turnOffVoice,
   removeOne, removeKey, submit, setEmail, setCode, haveCode, changeEmail,
@@ -129,6 +129,15 @@ export function HostedPage({
   // The plan a card chose on `/enroll`.
   const [buying, setBuying] = useState<Plan | null>(null);
   const summary = billing !== null && billing !== "closed" ? billing : null;
+  // A withdrawal removes its opener; focus lands on its acknowledgement. Undefined until billing reads.
+  const withdrawn = summary ? (summary.withdrawn?.reference ?? null) : undefined;
+  const lastWithdrawn = useRef(withdrawn);
+  useEffect(() => {
+    if (lastWithdrawn.current !== undefined && withdrawn && withdrawn !== lastWithdrawn.current) {
+      focusIfDropped(document.getElementById("withdrawn-title"));
+    }
+    lastWithdrawn.current = withdrawn;
+  }, [withdrawn]);
   const founders = summary && (
     <FoundersOptIn billing={summary} defaultName={session?.user.name ?? ""} busy={busy} onJoin={joinFounder} onLeave={leaveFounder} />
   );
@@ -350,7 +359,7 @@ export function HostedPage({
       <HostedShell themeControl={themeControl} mainWidth="max-w-[50rem]">
         <Account
           section={section} status={status} session={session} enabled={enabled} accounts={accounts}
-          hostedVoice={hostedVoice} turnOffDialog={turnOffDialog} computers={computers} passkeys={passkeys}
+          hostedVoice={hostedVoice} computers={computers} passkeys={passkeys}
           billing={billing} founders={founders} noPlan={noPlan} busy={busy} fresh={fresh} act={act}
           signOut={signOut} turnOffVoice={turnOffVoice} removeOne={removeOne} removeKey={removeKey}
           social={social} manageBilling={manageBilling} closeAccount={closeAccount}

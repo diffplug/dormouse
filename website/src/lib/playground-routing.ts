@@ -1,8 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-export const DESKTOP_PLAYGROUND_PATH = "/playground/desktop";
-export const POCKET_PLAYGROUND_PATH = "/playground/pocket";
-
 export type PreferredPlayground = "desktop" | "pocket";
 
 const POCKET_PLAYGROUND_QUERY = "(max-width: 700px), (pointer: coarse)";
