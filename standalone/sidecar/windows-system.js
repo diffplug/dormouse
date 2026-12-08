@@ -31,4 +31,11 @@ function windowsCommandShell(env) {
   return comspec && /^[A-Za-z]:[\\/]/.test(comspec) ? comspec : windowsSystemPath(env, 'System32', 'cmd.exe');
 }
 
-module.exports = { windowsSystemPath, windowsPowerShellPath, windowsCommandShell };
+// A PowerShell single-quoted literal: PowerShell closes one at `'` and at
+// U+2018–U+201B, so each is doubled. Mirrors `quotePowerShellArg` in
+// `dor/src/commands/shell-quote.ts`, which this plain-CJS module cannot import.
+function powerShellLiteral(value) {
+  return `'${value.replace(/['\u2018-\u201b]/g, (c) => c + c)}'`;
+}
+
+module.exports = { windowsSystemPath, windowsPowerShellPath, windowsCommandShell, powerShellLiteral };
