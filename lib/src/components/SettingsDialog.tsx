@@ -40,6 +40,8 @@ import {
   updateAlertSettings,
   type PushDevicesState,
 } from '../lib/terminal-registry';
+import { LATH_EASING } from '../lib/lath/animator';
+import { motionIsInstant } from '../lib/ui-geometry';
 
 const TITLE_ID = 'settings-dialog-title';
 
@@ -131,8 +133,8 @@ const TOPIC_LABEL_OF = Object.fromEntries(
 
 /** Where a chosen topic's heading lands below the scroller's top: its `py-4`. */
 export const TOPIC_GAP_PX = 16;
-/** A slower, consistent pace than the browser's native smooth scrolling. */
-export const SETTINGS_SCROLL_MS = 700;
+/** A consistent pace, unlike the browser's native smooth scrolling. */
+export const SETTINGS_SCROLL_MS = 280;
 /** How long a dialog opened at a topic keeps it in view while the sections above it fill in. */
 const SETTLE_MS = 2000;
 
@@ -194,6 +196,10 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const scrollFrame = useRef<number | null>(null);
+  // The topic picked by a click, key, or opening, highlighted until the user
+  // scrolls or moves focus into the content: following its scroll would walk the highlight through every topic
+  // passed, and a short final topic can never reach the reading edge.
+  const chosen = useRef<TopicId | null>(null);
   const [topic, setTopic] = useState<TopicId>('general');
   const [hoveredTopic, setHoveredTopic] = useState<TopicId | null>(null);
   const [above, setAbove] = useState(false);
@@ -228,7 +234,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     setAbove(content.scrollTop > 1);
     setBelow(content.scrollHeight - content.clientHeight - content.scrollTop > 1);
     const sections = [...content.querySelectorAll<HTMLElement>('[data-settings-topic]:not([hidden])')];
-    if (!sections.length) return;
+    if (!sections.length || chosen.current) return;
     // Follow the heading at the reading edge. The final short section cannot
     // reach that edge, so reaching the bottom selects it explicitly.
     const edge = content.getBoundingClientRect().top + TOPIC_GAP_PX + 1;
@@ -251,6 +257,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const settling = useRef<{ id: TopicId; until: number } | null>(null);
   const takeOverScroll = useCallback(() => {
     settling.current = null;
+    chosen.current = null;
     cancelScroll();
   }, [cancelScroll]);
 
@@ -261,6 +268,8 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     if (!content || (id && !section)) return;
     const from = content.scrollTop;
     const started = performance.now();
+    // Ease-out, so a topic chosen mid-scroll sets off at speed from where the last one left off.
+    const duration = motionIsInstant() ? 0 : SETTINGS_SCROLL_MS;
     const step = (now: number) => {
       // Re-read the destination while animating: fonts and live settings can
       // move it. Once done, later layout changes must not pull the reader back.
@@ -268,12 +277,12 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
         ? content.scrollTop + section.getBoundingClientRect().top - content.getBoundingClientRect().top - TOPIC_GAP_PX
         : 0;
       const to = Math.max(0, Math.min(destination, content.scrollHeight - content.clientHeight));
-      const progress = Math.min((now - started) / SETTINGS_SCROLL_MS, 1);
-      const eased = (1 - Math.cos(Math.PI * progress)) / 2;
-      content.scrollTo({ top: from + (to - from) * eased, behavior: 'instant' });
+      const progress = duration ? Math.min((now - started) / duration, 1) : 1;
+      content.scrollTo({ top: from + (to - from) * LATH_EASING(progress), behavior: 'instant' });
       if (progress < 1) scrollFrame.current = requestAnimationFrame(step);
       else cancelScroll();
     };
+    if (!duration) return step(started);
     content.dataset.topicScrolling = '';
     scrollFrame.current = requestAnimationFrame(step);
   }, [cancelScroll]);
@@ -281,6 +290,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   // Choosing a topic or searching takes over from an opened-at topic's hold.
   const chooseTopic = (id: TopicId) => {
     settling.current = null;
+    chosen.current = id;
     setTopic(id);
     scrollToTopic(id);
   };
@@ -317,6 +327,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     if (!id || !visibleTopicIds.split(',').includes(id)) return;
     pendingTopic.current = undefined;
     settling.current = { id, until: performance.now() + SETTLE_MS };
+    chosen.current = id;
     setTopic(id);
     scrollToTopic(id);
   }, [visibleTopicIds, scrollToTopic]);
@@ -350,6 +361,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               setQuery(event.target.value);
               setHoveredTopic(null);
               settling.current = null;
+              chosen.current = null;
               scrollToTopic(null);
             }}
             className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none"
@@ -361,7 +373,6 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
         <nav
           aria-label="Settings topics"
           className="w-12 shrink-0 overflow-y-auto border-r border-border bg-app-bg px-1 py-3 sm:w-48 sm:px-3"
-          onPointerLeave={() => setHoveredTopic(null)}
         >
           {visibleTopics.map(({ id, label, icon: Icon }, position) => (
             <button
@@ -370,12 +381,9 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               title={label}
               aria-current={highlighted === id ? 'location' : undefined}
               aria-controls={`settings-topic-${id}`}
+              // Only a click chooses: hover would scroll away from the topic
+              // picked as the pointer crosses the others on its way out.
               onClick={() => chooseTopic(id)}
-              onPointerEnter={(event) => {
-                if (event.pointerType !== 'mouse') return;
-                setHoveredTopic(id);
-                chooseTopic(id);
-              }}
               onKeyDown={(event) => {
                 const count = visibleTopics.length;
                 const next = event.key === 'ArrowDown' ? (position + 1) % count
@@ -403,15 +411,19 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
             ref={contentRef}
             onPointerOver={(event) => {
               if (event.pointerType !== 'mouse') return;
+              // The gap between two sections keeps the last one, so crossing it
+              // does not flash the scroll-followed topic.
               const section = (event.target as Element).closest<HTMLElement>('[data-settings-topic]');
-              setHoveredTopic(section ? section.dataset.settingsTopic as TopicId : null);
+              if (section) setHoveredTopic(section.dataset.settingsTopic as TopicId);
             }}
             onPointerLeave={() => setHoveredTopic(null)}
             onScroll={followScroll}
-            // The user's own input takes over from a chosen topic.
+            // The user's own input takes over from a chosen topic, as does focus
+            // arriving from the rail by Tab, which the browser scrolls to.
             onWheel={takeOverScroll}
             onPointerDown={takeOverScroll}
             onKeyDown={takeOverScroll}
+            onFocus={takeOverScroll}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-3 py-4 break-words sm:px-6 [&_label]:flex-wrap"
           >
             {searching && (

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PopupButtonRow, renderShortcuts } from './design';
+import { useTooltipTrigger } from './use-tooltip-trigger';
 
 export interface HeaderActionButtonProps {
   className: string;
@@ -23,6 +24,7 @@ export function HeaderActionButton({
   const [isVisible, setIsVisible] = useState(false);
   const [tooltipStyle, setTooltipStyle] = useState<React.CSSProperties | null>(null);
   const tooltipPrimary = tooltip === null ? null : (tooltip ?? ariaLabel);
+  const { hide, ...trigger } = useTooltipTrigger(() => setIsVisible(true), () => setIsVisible(false));
 
   useEffect(() => {
     if (!isVisible || !buttonRef.current) return;
@@ -60,15 +62,12 @@ export function HeaderActionButton({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          setIsVisible(false);
+          hide();
           onClick(e);
         }}
         aria-label={ariaLabel}
         aria-description={ariaDescription}
-        onMouseEnter={() => setIsVisible(true)}
-        onMouseLeave={() => setIsVisible(false)}
-        onFocus={() => setIsVisible(true)}
-        onBlur={() => setIsVisible(false)}
+        {...trigger}
       >
         {children}
       </button>

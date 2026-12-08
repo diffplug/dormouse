@@ -8,6 +8,7 @@ import type { AlertSink } from '../lib/alert-delivery-model';
 import type { AlarmUpsell } from '../lib/alarm-upsell';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
+import { useWindowShown } from './wall/use-surface-visibility';
 
 /** How long the preview shows before it fades; also the grace once the line is let go. */
 const SHOW_MS = 2000;
@@ -38,6 +39,8 @@ export function SettingsPreview({
   const [focused, setFocused] = useState(false);
   const held = hovered || focused;
   const wasHeld = useRef(false);
+  // A hidden window holds it too, for the full time once shown again.
+  const shown = useWindowShown();
   const lineRef = useRef<HTMLDivElement>(null);
   const { setTriggerEl, setMenuEl, menuStyle } = useAnchoredMenu(true, 416, {
     side: 'above',
@@ -48,10 +51,8 @@ export function SettingsPreview({
   useEffect(() => {
     // A line that arrives as the preview fades brings it back.
     setFading(false);
-    if (held) {
-      wasHeld.current = true;
-      return;
-    }
+    if (held) wasHeld.current = true;
+    if (held || !shown) return;
     const show = upsell && !wasHeld.current ? SHOW_WITH_UPSELL_MS : SHOW_MS;
     const fade = window.setTimeout(() => setFading(true), show);
     const close = window.setTimeout(onClose, show + FADE_MS);
@@ -59,7 +60,7 @@ export function SettingsPreview({
       window.clearTimeout(fade);
       window.clearTimeout(close);
     };
-  }, [held, upsell, onClose]);
+  }, [held, shown, upsell, onClose]);
 
   // A live line can be dismissed; the Escape or press still reaches the terminal.
   useCloseOnOutsideAndEscape(upsell !== null, lineRef, onClose, { captureKeys: true });
@@ -70,7 +71,7 @@ export function SettingsPreview({
     <div
       ref={setMenuEl}
       role="status"
-      className={`${POPUP_SURFACE_CLASS} pointer-events-none overflow-hidden p-4 transition-opacity duration-250 ease-out motion-reduce:transition-none ${fading ? 'opacity-0' : 'opacity-100'}`}
+      className={`${POPUP_SURFACE_CLASS} pointer-events-none overflow-hidden p-4 transition-opacity duration-250 ease-out ${fading ? 'opacity-0' : 'opacity-100'}`}
       style={{ ...menuStyle, maxWidth: `calc(100% - ${OVERLAY_VIEWPORT_MARGIN_PX * 2}px)` }}
     >
       <span className="sr-only">{label} {enabled ? 'enabled' : 'disabled'}</span>
