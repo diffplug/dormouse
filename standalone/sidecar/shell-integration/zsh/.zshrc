@@ -98,9 +98,10 @@ if [[ -z ${DORMOUSE_SHELL_INTEGRATION} ]]; then
   # precmd: a command just finished (D, with its exit code) and a new prompt is
   # about to render. Emit cwd (P) and the prompt-start marker (A). Emitting A
   # here rather than from PS1 keeps it working under prompt frameworks that
-  # rebuild PS1 on every prompt.
+  # rebuild PS1 on every prompt. A Tool's run is over, so its key goes too.
   __dormouse_633_precmd() {
     local exit_code=$?
+    unset DOR_TOOL_KEY
     if [[ -z ${__dormouse_633_first_prompt} ]]; then
       builtin printf '\e]633;D;%s%s\a' "$exit_code" "$__dormouse_633_sig"
     fi

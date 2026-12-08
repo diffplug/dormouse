@@ -14,6 +14,8 @@ import { createInterface } from 'node:readline';
 // The bridge's security boundary, in its own module so it is testable —
 // see standalone/scripts/dev-host-guard.test.mjs.
 import { corsHeaders, isAuthorized } from './dev-host-guard.mjs';
+import { serveSequence } from '@dor-tools/api/osc';
+import { tellHost } from '@dor-tools/scaffold/server';
 // Worktree identity and the Vite server this harness shares with the native
 // dev runner (`dev-standalone.mjs`).
 import { repoRoot, standaloneDir, startDevVite, worktreeId } from './dev-run.mjs';
@@ -246,9 +248,9 @@ const fireAndForget = {
     owners.set(id, window);
     writeSidecar('pty:spawn', { id, options });
   },
-  // `userInput` and `launch` ride the write, as `pty_write` in src-tauri/src/lib.rs carries them.
-  pty_write: ({ id, data, userInput, launch }) => writeSidecar('pty:input', {
-    id, data, ...(userInput === true ? { userInput: true } : {}), ...(launch === true ? { launch: true } : {}),
+  // `userInput` rides the write, as `pty_write` in src-tauri/src/lib.rs carries it.
+  pty_write: ({ id, data, userInput }) => writeSidecar('pty:input', {
+    id, data, ...(userInput === true ? { userInput: true } : {}),
   }),
   pty_resize: ({ id, cols, rows }) => writeSidecar('pty:resize', { id, cols, rows }),
   pty_ack: ({ id, chars }) => writeSidecar('pty:ack', { id, chars }),
@@ -649,9 +651,7 @@ try {
   startSidecar();
   // Announce the actual bound port, including an OS-assigned one.
   const vitePort = Number(new URL(viteOrigin).port);
-  process.stdout.write(
-    `\u001b]367;serve;${JSON.stringify({ port: vitePort, name: 'Dormouse dev', v: 1 })}\u001b\\`,
-  );
+  tellHost(key => serveSequence({ port: vitePort }, key));
   const toolId = await callerToolId();
   if (toolId) log(`Tool ${toolId} shows the app; try: dor agent-browser --surface ${toolId} snapshot -i`);
   else await openAgentBrowser();

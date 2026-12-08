@@ -38,4 +38,10 @@ function powerShellLiteral(value) {
   return `'${value.replace(/['\u2018-\u201b]/g, (c) => c + c)}'`;
 }
 
-module.exports = { windowsSystemPath, windowsPowerShellPath, windowsCommandShell, powerShellLiteral };
+/** The shell a spawn naming none starts. */
+function resolveDefaultShell(platform = process.platform, env = process.env) {
+  if (platform === 'win32') return windowsCommandShell(env);
+  return env.SHELL || '/bin/sh';
+}
+
+module.exports = { windowsSystemPath, windowsPowerShellPath, resolveDefaultShell, powerShellLiteral };

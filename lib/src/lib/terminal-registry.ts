@@ -46,14 +46,18 @@ export {
   createReapedTerminal,
   reapTerminal,
   rehydrateTerminal,
+  respawnTerminal,
   restoreTerminal,
   resumeTerminal,
   serializeTerminal,
   flushTerminal,
   setPendingShellOpts,
   setTerminalFontSize,
+  launchAtPrompt,
   unmountElement,
+  waitForTerminalState,
 } from './terminal-lifecycle';
+export type { WaitOutcome } from './terminal-lifecycle';
 export { markSessionTouched } from './terminal-store';
 
 export { setDefaultShellOpts, getDefaultShellOpts } from './shell-defaults';
@@ -88,6 +92,7 @@ export {
   getInheritableCwd,
   getTerminalPaneState,
   getTerminalPaneStateSnapshot,
+  hasLaunchPrompt,
   isPaneOscDriven,
   removeTerminalPaneState,
   resetTerminalPaneState,

@@ -2,7 +2,7 @@ import { PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
 import type { ToolOpen } from '@dor-tools/api/osc';
 import { dispatchDorControlRequest } from './platform/dor-control-dispatch';
-import type { TerminalProtocolEvent } from './terminal-protocol';
+import type { ToolEvent } from './tool-events';
 import { getInheritableCwd } from './terminal-state-store';
 
 /** Each Session's newest OSC 367 `open`, so a failed activate's retry never
@@ -11,12 +11,12 @@ const newest = new Map<string, number>();
 
 /**
  * Act on a Session's OSC 367 `open` requests as `dor open` from that Session,
- * in stream order (`docs/specs/dor-tool.md` -> OSC 367). Called for live output
- * only: replay never re-opens anything. The Tool gets no reply. Only the run
- * the host launched in that PTY gets here (`ToolLaunchLatch`, at the PTY
- * owner's parse); the request's handler refuses a Session that is not a Tool.
+ * in stream order (`docs/specs/dor-tool.md` -> OSC 367). Called for live events
+ * only: replay never re-opens anything. The Tool gets no reply. Only a message
+ * under the run's live key gets here (`ToolRunKeys`, at the PTY owner); the
+ * request's handler refuses a Session that is not a Tool.
  */
-export function dispatchToolOpens(id: string, events: readonly TerminalProtocolEvent[]): void {
+export function dispatchToolOpens(id: string, events: readonly ToolEvent[]): void {
   for (const event of events) if (event.kind === 'toolOpen') dispatchToolOpen(id, event.open);
 }
 

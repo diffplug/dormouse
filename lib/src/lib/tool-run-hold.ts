@@ -59,6 +59,12 @@ export function releaseRunHold(id: string): void {
   if (!hold) return;
   clearTimeout(hold.timer);
   holds.delete(id);
+  lapseRun(id);
+}
+
+/** The host gave up on `id`'s designated run, or never wrote its line: the
+ *  next command its shell finishes ends the Tool. */
+export function lapseRun(id: string): void {
   lapsed.add(id);
   for (const listener of listeners) listener(id);
 }

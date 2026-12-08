@@ -125,6 +125,18 @@ test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
   assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, undefined);
 });
 
+test('resolveSpawnConfig passes no Tool key into a pane', () => {
+  const runtime = (env, platform = 'linux') => ({
+    platform,
+    env: { PATH: '/usr/bin', ...env },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+  });
+  // A launching Tool run's key would let a Tool in the pane sign for that run.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ DOR_TOOL_KEY: 'k' })).env.DOR_TOOL_KEY, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ dor_tool_key: 'k' }, 'win32')).env.dor_tool_key, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { DOR_TOOL_KEY: 'k' } }, runtime({})).env.DOR_TOOL_KEY, undefined);
+});
+
 test('resolveSpawnConfig keeps the sidecar storage roots out of the pane', () => {
   const config = resolveSpawnConfig(
     { surfaceId: 'pane-1' },
@@ -199,7 +211,7 @@ test('Windows panes carry dor context through WSL and back without translating p
     assert.deepEqual(entries, ['USER_FILES/lp', 'USER_FLAG/u',
       'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID', 'DORMOUSE_HOST', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
       // The terminal identity every pane carries, which the distro's programs read too.
-      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
     for (const key of ['DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN']) {
       assert.equal(config.env[key], env[key]);
     }
@@ -213,16 +225,18 @@ test('Windows panes carry dor context through WSL and back without translating p
 test('WSLENV merges an inherited entry of any casing and leaves the launcher entries to dor/bin/dor', () => {
   const config = resolveSpawnConfig({}, {
     platform: 'win32',
-    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u' },
+    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u:DOR_TOOL_KEY/u' },
   });
   assert.equal(config.env.WslEnv, undefined);
-  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
 });
 
-test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro', () => {
+test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro, but the run key', () => {
   const spawn = (options, env) => resolveSpawnConfig(options, { platform: 'win32', env }).env;
   const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, {});
-  for (const name of plain.WSLENV.split(':')) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
+  // A launch line sets the key in the distro; a Windows `dor` Tool reads it back.
+  assert.equal(plain.WSLENV.split(':').at(-1), 'DOR_TOOL_KEY');
+  for (const name of plain.WSLENV.split(':').slice(0, -1)) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
   // A CLI variable this pane has no value for does not cross.
   assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
   const hosted = spawn({ surfaceId: 'surface:2' }, { DORMOUSE_HOST_WORKSPACE: 'w' });
@@ -847,13 +861,13 @@ test('create forwards PTY data and observes natural exit', () => {
     },
   });
 
-  assert.equal(mgr.hasPty('pane-1'), false);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   mgr.spawn('pane-1');
-  assert.equal(mgr.hasPty('pane-1'), true);
+  assert.notEqual(mgr.shellOf('pane-1'), undefined);
   listeners.data?.('hello');
   listeners.data?.(' world');
   listeners.exit?.({ exitCode: 0, signal: undefined });
-  assert.equal(mgr.hasPty('pane-1'), false);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   assert.deepEqual(events, [
     { event: 'data', data: { id: 'pane-1', data: 'hello' } },
     { event: 'data', data: { id: 'pane-1', data: ' world' } },
@@ -922,6 +936,16 @@ test('a spawn runs the shell the host resolver finds, and one it finds nowhere n
   mgr.spawn('pane-x', { shell: 'evil.exe' });
   assert.deepEqual(spawned, ['C:\\Program Files\\PowerShell\\7\\pwsh.exe']);
   assert.deepEqual(events.find(item => item.event === 'exit'), { event: 'exit', data: { id: 'pane-x', exitCode: 1, signal: undefined } });
+});
+
+test('a PTY reports the shell it started, a default one included, while it lives', () => {
+  let exit;
+  const fakePty = { pid: 1, onData() {}, onExit(handler) { exit = handler; }, resize() {}, write() {}, kill() {} };
+  const mgr = create(() => {}, { spawn: () => fakePty }, { platform: 'linux' });
+  mgr.spawn('pane-default');
+  assert.equal(mgr.shellOf('pane-default'), process.env.SHELL || '/bin/sh');
+  exit({ exitCode: 0 });
+  assert.equal(mgr.shellOf('pane-default'), undefined);
 });
 
 test('interrupt writes one ^C to every live PTY and forwards recovery output', async () => {
@@ -1147,7 +1171,7 @@ test('gracefulKill with nothing live waits one grace tick', async () => {
 
 test('resolveSpawnConfig uses explicit shell and args when provided', () => {
   const config = resolveSpawnConfig(
-    { shell: '/usr/bin/fish', args: ['--private'] },
+    { shell: '/usr/bin/xonsh', args: ['--private'] },
     {
       platform: 'linux',
       env: { SHELL: '/bin/bash' },
@@ -1158,7 +1182,7 @@ test('resolveSpawnConfig uses explicit shell and args when provided', () => {
     },
   );
 
-  assert.equal(config.shell, '/usr/bin/fish');
+  assert.equal(config.shell, '/usr/bin/xonsh');
   assert.deepEqual(config.shellArgs, ['--private']);
 });
 
@@ -1524,7 +1548,8 @@ test('resolveSpawnConfig injects WSL bash integration via a sh -c detector', () 
     'u=$(whoami 2>/dev/null); '
     + 'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7); '
     + 'if command -v bash >/dev/null 2>&1; then '
-    + 'case "$login" in *zsh|*fish) exec "$login" -l;; '
+    + 'case "$login" in *zsh) exec "$login" -l;; '
+    + "*fish) exec \"$login\" -l --init-command 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';; "
     + "*) exec bash --init-file "
     + "'/mnt/c/Program Files/Dormouse/shell-integration/bash/shellIntegration.bash' -i;; esac; fi; "
     + 'exec "${login:-/bin/sh}" -l';
@@ -1625,7 +1650,7 @@ test('resolveSpawnConfig leaves other shells untouched (keystroke fallback)', ()
   const config = resolveSpawnConfig(undefined, {
     platform: 'linux',
     env: {
-      SHELL: '/bin/fish',
+      SHELL: '/bin/ksh',
       HOME: '/home/tester',
       DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration',
     },
@@ -1635,6 +1660,19 @@ test('resolveSpawnConfig leaves other shells untouched (keystroke fallback)', ()
 
   assert.equal(config.env.ZDOTDIR, undefined);
   assert.deepEqual(config.shellArgs, ['-l']);
+});
+
+test('resolveSpawnConfig gives fish only a prompt handler that unsets a Tool launch key, whatever its args', () => {
+  const handler = ['--init-command', 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end'];
+  for (const [args, shellArgs] of [[undefined, ['-l']], [['--interactive'], ['--interactive']]]) {
+    const config = resolveSpawnConfig({ args }, {
+      platform: 'linux',
+      env: { SHELL: '/usr/bin/fish', HOME: '/home/tester', DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration' },
+      osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+      fsModule: integrationFsModule,
+    });
+    assert.deepEqual(config.shellArgs, [...handler, ...shellArgs]);
+  }
 });
 
 test('resolveSpawnConfig skips zsh integration when the scripts are not present', () => {
@@ -2413,6 +2451,24 @@ test('receivedChars counts everything ever received, past a replay-buffer trim',
   assert.equal(reads.length, seen);
 });
 
+test('each generation\'s splitter takes Tool messages out before the replay buffer or any data event', () => {
+  const events = [];
+  let output;
+  let made = 0;
+  // A stand-in for `createToolMessageSplitter`: a message is `<…>`, whole in one read.
+  const splitOutput = () => { made += 1; return (read) => read.split(/(<[^>]*>)/).filter(Boolean).map((part) => part.startsWith('<') ? { tool: part.slice(1, -1) } : part); };
+  const mgr = create((event, data) => events.push({ event, data }), {
+    spawn() { return { pid: 1, onData(fn) { output = fn; }, onExit() {}, resize() {}, write() {}, kill() {} }; },
+  }, { replay: true, splitOutput });
+  mgr.spawn('pane-1');
+  output('a<m1>b<m2>');
+  mgr.list(['pane-1']);
+  assert.deepEqual(events.filter(({ event }) => event !== 'list').map(({ event, data }) => [event, data.data ?? data.body]), [
+    ['data', 'a'], ['tool', 'm1'], ['data', 'b'], ['tool', 'm2'], ['replay', 'ab'],
+  ]);
+  assert.equal(made, 1);
+});
+
 test('a replay-buffer trim never leaves the buffer starting inside a surrogate pair', () => {
   const events = [];
   let output;
@@ -2809,7 +2865,7 @@ test('a window\'s own ids list and replay its exited buffers; discovery does not
   mgr.mark(['a'], 'mark-1');
   pty.listeners.get('a').data('after');
   pty.listeners.get('a').exit({ exitCode: 7 });
-  assert.equal(mgr.hasPty('a'), false);
+  assert.equal(mgr.shellOf('a'), undefined);
   events.length = 0;
   mgr.list(undefined, 'main', 'discovery');
   assert.deepEqual(events[0].data.ptys, []);
@@ -2892,7 +2948,7 @@ test('a generation replaced under its id never reports its exit; a killed one do
   mgr.spawn('a');
   killedGeneration.exit({ exitCode: 0 });
   assert.deepEqual(events.filter((e) => e.event === 'exit'), []);
-  assert.equal(mgr.hasPty('a'), true);
+  assert.notEqual(mgr.shellOf('a'), undefined);
   pty.listeners.get('a').exit({ exitCode: 3 });
   assert.deepEqual(events.filter((e) => e.event === 'exit').map((e) => e.data.exitCode), [3]);
 });
@@ -2925,6 +2981,26 @@ test('PTY owner streams only the current generation and stops the one a spawn di
   // honours (it ignores SIGTERM).
   assert.deepEqual(generations[0].kills, [undefined]);
   assert.deepEqual(generations[1].kills, []);
+  mgr.killAll();
+});
+
+// A failed spawn over a live generation (cmd's replacement in place, its
+// configured shell gone) leaves the live one speaking for the id.
+test('a spawn that fails over a live generation reports no exit, which one with none still does', () => {
+  const sent = [];
+  let fails = false;
+  const mgr = create((type, msg) => sent.push([type, msg]), {
+    spawn() {
+      if (fails) throw new Error('spawn ENOENT');
+      return { pid: 1, onData() {}, onExit() {}, resize() {}, write() {}, kill() {} };
+    },
+  }, { platform: 'darwin' });
+  mgr.spawn('pane-1');
+  fails = true;
+  mgr.spawn('pane-1');
+  mgr.spawn('pane-2');
+  assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => msg.id), ['pane-2']);
+  assert.notEqual(mgr.shellOf('pane-1'), undefined);
   mgr.killAll();
 });
 

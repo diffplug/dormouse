@@ -111,7 +111,7 @@ Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.t
 
 ## Lifecycle
 
-**Must create a shell-hosted PTY and type the command only after integration readiness.** An unsupported shell fails before launch; integration timeout or cancellation closes the temporary Surface.
+**Must create a shell-hosted PTY and type the command only at its launch prompt**: one integration reports, or cmd's learned prompt (`hasLaunchPrompt`). Its directory is the requested one until its shell reports one. A line left untyped (timeout, cancellation, refused mint, input first) answers an error, never `created`, and closes the temporary Surface; **never close one the user typed into**, which stays theirs as a plain terminal. No newer preview supersedes it. An approval's untyped line leaves its plain terminal.
 
 | Transition | Result |
 | --- | --- |
@@ -131,7 +131,7 @@ Source of truth: `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`.
 
 A Tool is designated for one run of its command, not for the life of its Surface.
 
-**Must turn a Tool whose designated run ended into a plain terminal in place**: the user's Ctrl+C or quit, a crash, a failed boot, a suspend (the shell's prompt is the only signal; a resumed run is an ordinary terminal's, its announcements inert as [OSC 367](#osc-367) has them). Keep the Session id, Surface id, scrollback, and a user rename; retire the browser, announcements, and unsaved state ([Serving](#serving)); drop a preview mark. Only a finished run ends it: the designated command's, including one that starts and finishes in one output chunk, or any command once a host replacement has lapsed; booting, pending approval, and a takeover waiting for its prompt have ended nothing. It then persists as a terminal, keyed reuse never matches it, and Terminal Context gives it an aux terminal (`docs/specs/terminal-context.md` → Tool context). (rationale)
+**Must turn a Tool whose designated run ended into a plain terminal in place**: the user's Ctrl+C or quit, a crash, a failed boot, a suspend (the shell's prompt is the only signal; a resumed run is an ordinary terminal's, its announcements inert as [OSC 367](#osc-367) has them). Keep the Session id, Surface id, scrollback, and a user rename; retire the browser, announcements, and unsaved state ([Serving](#serving)); drop a preview mark. Only a finished run ends it: the designated command's, including one that starts and finishes in one output chunk, or any command once a host replacement has lapsed or a restore's line went unwritten; booting, pending approval, and a takeover waiting for its prompt have ended nothing, unless the Session exits first. It then persists as a terminal, keyed reuse never matches it, and Terminal Context gives it an aux terminal (`docs/specs/terminal-context.md` → Tool context). (rationale)
 
 **Must keep the designation while the host replaces a run**: an in-place restart (idle keyed match, `dor ensure --restart`, approval match), a preview retarget with its kept or restored retypes ([Preview slot](#preview-slot)), and a reap's stop until rehydrate ([Reaping](#reaping)). One host hold both exempts the end here and silences its command-exit alert (`docs/specs/alert.md` → Command-exit Track). A replacement the host gives up on ends the run; so does a rehydrate's failed run (Error tier).
 
@@ -299,8 +299,8 @@ flowchart TD
   A4 -- no --> RTP[retarget, pin: retargeted]
 ```
 
-- **Must retarget in place**: interrupt the slot's command with Ctrl+C, then type the new Tool's command, quoted for the slot's shell, in the slot's directory, retaining the Session id, Surface id, terminal, and a user rename; the new Tool may differ. The old command's browser, announcements, and unsaved state retire at once ([Serving](#serving)); a Door slot reattaches. Slot Tools should exit on Ctrl+C (`less -K`, `glow`).
-- **Must pin a slot whose occupant outlives a short grace after the interrupt** and place the launch as if there were no slot (rationale); a slot pinned meanwhile gets its previous command typed again, and the launch is placed likewise unless superseded.
+- **Must retarget in place**: interrupt the slot's command with Ctrl+C, then type the new Tool's, quoted for the slot's shell, in its directory, keeping the Session id, Surface id, terminal, and a user rename; the new Tool may differ, and answers once the line is typed, ending the slot's designation if it is not. The old command's browser, announcements, and unsaved state retire at once ([Serving](#serving)); a Door slot reattaches. Slot Tools should exit on Ctrl+C (`less -K`, `glow`). **Never send Ctrl+C to a shell without integration** (cmd): a host-created one is respawned in place, its run finished, the line typed at its prompt; a takeover's in-place `open` opens beside it (rationale).
+- **Must pin a slot whose occupant outlives a short grace after the interrupt** and place the launch as if there were no slot (rationale); a slot pinned before the new line is written gets its previous command typed again, and the launch is placed likewise unless superseded.
 - **Must let the newest preview in a Workspace supersede older ones** not yet past lookup or interrupt, which answer `superseded` with the slot's handle, or an error while there is no slot (rationale). A kept slot, or a run an abandoned retarget interrupted and nothing replaced, gets its command typed again when its prompt comes late (rationale). **Never retype a Surface the user has typed into since the interrupt**, one a newer command or retarget has taken, or one going away with its Workspace.
 - **Never let a preview take over its caller or become a Door.** A new slot splits from `--from` when given, else from the slot pinned last while it is a visible pane of the Workspace, else from the caller (rationale). `--preview` rejects `--fresh` and `--minimize`.
 - **Must exclude a marked slot from keyed dedupe.** It keeps its key, which counts once pinned, so pinning only clears the mark.
@@ -335,8 +335,8 @@ Source of truth: `activateTerminalLink` in `lib/src/lib/terminal-link-activation
 | Condition | Required state |
 | --- | --- |
 | Verb | `dor tool` or `dor open` (or its alias `dor o`) run in the caller; never an open a terminal link, an OSC 367 `open`, or a page asked for |
-| Caller | Visible pane of the active Workspace; integrated plain terminal (not an existing Tool); not closing or dying |
-| Command line | OSC 633 reports the invocation alone; compound shell syntax rejects takeover |
+| Caller | Visible pane of the active Workspace; plain terminal (not an existing Tool) at a launch prompt ([Lifecycle](#lifecycle)); not closing or dying |
+| Command line | Its shell reports the invocation alone; compound shell syntax rejects takeover |
 | Directory | Resolved Tool CWD equals the caller's reported CWD |
 | Placement | Neither `--from` nor `--minimize` supplied |
 | Aux terminal | No existing aux terminal; preserve it by splitting |
@@ -354,13 +354,13 @@ sequenceDiagram
   W-->>D: takeover
   D->>Sh: prints the handle, exits
   Sh-->>W: back at a prompt
-  W->>W: recheck, then become the Tool
-  W->>Sh: type the command
+  W->>Sh: recheck, then type the command
+  W->>W: become the Tool
 ```
 
 **Must answer `takeover` before waiting for the calling shell's prompt**: the answer promises placement, not command startup.
 
-- **Must leave the caller unchanged on prompt timeout or cancellation**, rechecking transfer/closing state, pane membership, CWD, kind, and aux terminal presence after the wait. **Must complete an accepted takeover after switching Workspaces** without changing the active Workspace (rationale).
+- **Must leave the caller unchanged on prompt timeout, cancellation, a refused mint, or input typed first**, rechecking transfer/closing state, pane membership, CWD, kind, and aux terminal presence after the wait. **Must complete an accepted takeover after switching Workspaces** without changing the active Workspace (rationale).
 - **Must retain the Session id, Surface id, scrollback, and any user rename** through the transformation.
 - **Must report an error when the caller is its own keyed match and that match is not running**, instead of reporting a misleading `existing` result.
 - **May interleave user keystrokes arriving between the prompt and command injection.**
@@ -370,18 +370,25 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 
 ## OSC 367
 
-**Must consume OSC 367 at the PTY owner's parser**, including malformed and unknown verbs, and emit no reply. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
+The wire is `dor-tools/PROTOCOL.md`: each message ends with its run's key, which the Tool reads from `DOR_TOOL_KEY` and writes only to its terminal. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
+
+The owner takes every OSC 367 out of a PTY's output before the replay buffer, any parse, or any send sees it, answers none, and acts on one only under the live run's key. It mints that key beside a one-time launch id for a command line the host types to run at a launch prompt ([Lifecycle](#lifecycle); a Tool's, `dor ensure`'s, a restored one) in the family of the shell the PTY's owner started (`keyedShell`). Its line sets `DOR_TOOL_KEY` from `dor __tool-key <id>` (`docs/specs/dor-cli.md` → Tool runs) in that shell's syntax, then the command (`toolLaunchLine`); an unknown shell family runs it bare. cmd's key retires only at the next mint or its PTY's exit (accepted; rationale). The key's custody, which lines get one, when a launch is never typed, and when a key retires and a launch is spent (rationale) are `docs/specs/security-local.md` → Terminal output.
+
+- **Must keep the reports a run made under its key through a start its shell reports late.**
+- **Must report, persist, display, and match the bare command**, never the key's statement (`withoutToolLaunch`). A report or title naming the owner's pending launch, cut short or the statement alone, reads as the command it was minted for; one naming a spent launch reads as typed (rationale).
+
+The typed line has limits: cmd expands no DOSKEY macro on it, and a `%DOR_TOOL_KEY%` inside the command expands to the value from before the line; a PowerShell command opening with `using` fails to parse; and the command's `$?`, `$_`, and `$LASTEXITCODE` see the key's statement.
 
 - **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
 - **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).
 - **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them ignores; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
 - **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), keeping its `state` alone, `{"v":1}` (none) ending the wait. The `rehydrate` parameter ([Serving](#serving)) is unpadded base64url of UTF-8 JSON, `{"v":1}` plus `"state"` when held and an `open`'s `"fragment"`, at most 4,096 characters (3,072 bytes of JSON). **A Tool must read it from its page's first request alone, anything else being nothing held** (rationale).
 - **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, DEL, or `rehydrate` query parameter; an invalid one is ignored while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
-- **Must forward parsed announcements, state reports, admitted open requests, and command-start resets in stream order to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
-- **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, clearing every replayed `serve`'s `dehydrate`, and preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
+- **Must forward keyed announcements, state reports, open requests, and each command start as a run start, in stream order, to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
+- **Must hand a replay a live PTY's last run's `serve` and `state` the owner kept (`toolReports`), never acting on an `open` or `dehydrate`**; a replay without them, as an exited PTY's, clears the Session's announcement and unsaved state. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
+- **Must act on `open` only from a Tool Session's keyed run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
 
 | `place` | `trusted` | Opens |
 | --- | --- | --- |
@@ -392,14 +399,13 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 | `self` | either | The host interrupts the sending Tool and puts the target in its pane ([Document navigation](#document-navigation)); from a Tool showing no document, another Surface |
 
 - **Must hold an `open`'s `fragment` for the run it starts** ([Serving](#serving)), never in a Surface it only reveals.
-- **Must drop every `open` and `save` offer, and clear `dehydrate` on every `serve`, at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
 - **Never give an OSC 367 verb a role an existing title or progress protocol holds.**
 
-Source of truth: `dor-tools/api/src/osc.ts`; `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`; `ToolLaunchLatch` in `lib/src/lib/tool-launch-latch.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
+Source of truth: `dor-tools/api/src/osc.ts`; `createToolMessageSplitter` in `lib/src/lib/tool-message-splitter.ts`; `ToolRunKeys` in `lib/src/lib/tool-run-keys.ts`; `toolLaunchLine` in `lib/src/lib/tool-launch-line.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
 
 ## Unsaved changes
 
-**Must accept a Tool's `OSC 367;state;{"v":1,"dirty":true}` report as unsaved state**, with `false` reporting clean. Malformed, oversized, and unknown-version reports leave the last state unchanged. State reports never change serving hints, Tool identity, or designation; ordinary terminal reports have no dirty UI.
+**Must accept a Tool's keyed `OSC 367;state;{"v":1,"dirty":true}` report as unsaved state**, with `false` reporting clean. Malformed, oversized, and unknown-version reports leave the last state unchanged. State reports never change serving hints, Tool identity, or designation; ordinary terminal reports have no dirty UI.
 
 **Must distinguish unreported state from clean.** Start unknown, update immediately on valid reports, and return to unknown on command start, explicit restart, or Session disposal. Command completion is not a save: its last report stays until reset. Serve announcements never clear unsaved state.
 
@@ -411,7 +417,7 @@ Source of truth: `parseToolState` and `stateSequence` in `dor-tools/api/src/osc.
 
 ### Closing unsaved Tools
 
-Save sends the host save request (`PlatformAdapter.saveTool`) when the launched run announces `save` and `port` ([OSC 367](#osc-367)) and the host can send it, under any renderer, minimized or visible (rationale); otherwise the Tool must be saved in its own UI or discarded.
+Save sends the host save request (`PlatformAdapter.saveTool`) when the keyed run announces `save` and `port` ([OSC 367](#osc-367)) and the host can send it, under any renderer, minimized or visible (rationale); otherwise the Tool must be saved in its own UI or discarded.
 
 **Must name a Tool alike in the prompt and a Client's `unsaved` answer**, under any renderer, mounted or minimized.
 
@@ -439,7 +445,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 **Must retain resolved argv for argument-list Tools and re-quote it for the shell selected at cold restore** (rationale). Literal shell-string commands retain their saved text. Persisted argv containing terminal controls is rejected before any PTY restores.
 
-**Must cold-restore an approved Tool by starting its saved command through integration-gated shell readiness**, then rediscover its port. Agent-resume commands do not override the saved Tool command. Pending approvals restore as ordinary terminals and execute nothing. **Must rebuild visible Tool metadata from its pane row when layout geometry is unusable**, never starting the command in a plain terminal with no serving behavior.
+**Must cold-restore an approved Tool by starting its saved command at its shell's launch prompt** ([Lifecycle](#lifecycle)), then rediscover its port. Agent-resume commands do not override it. Pending approvals and unlaunched Tools restore as ordinary terminals, executing nothing. **Must rebuild visible Tool metadata from its pane row when layout geometry is unusable**, never starting the command in a plain terminal with no serving behavior.
 
 Dirty or pending Tools refuse Surface moves between Workspaces: `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 

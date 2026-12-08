@@ -131,12 +131,12 @@ export function becomeTerminalMeta(meta: LeafMeta, userTitle: string | null): Le
  */
 export function persistableLeafMeta(meta: LeafMeta): LeafMeta {
   if (meta.component !== 'tool' || !meta.params) return meta;
-  // A tool still awaiting approval persists as a plain empty terminal. Keeping
-  // it a tool would restore a pane that spawns a shell in a repo nobody
-  // approved, with no gesture at all — and the prompt cannot be restored either,
-  // since the grant it was asking for was never made
+  // A tool awaiting approval, or whose line is not yet written
+  // (`toolUnstarted`), persists as a plain empty terminal: a restore would run
+  // a command that never ran, a pending one's in a repo nobody approved, whose
+  // prompt cannot be restored, since its grant was never made
   // (`docs/specs/dor-tool.md` -> Trust rule 2).
-  if (meta.params.toolPending !== undefined) {
+  if (meta.params.toolPending !== undefined || meta.params.toolUnstarted === true) {
     return { component: 'terminal', tabComponent: 'terminal', title: meta.title };
   }
   const {

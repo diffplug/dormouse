@@ -80,7 +80,7 @@ test('a graceful stop ends an interactive shell at once, not at the deadline', {
   await idle();
   const waited = await stop(2_000);
   assert.ok(events.some(({ event, data }) => event === 'exit' && data.id === 'sh'), 'the shell exits');
-  assert.equal(mgr.hasPty('sh'), false);
+  assert.equal(mgr.shellOf('sh'), undefined);
   assert.ok(waited < 1_000, `acknowledged after ${waited} ms`);
   assert.equal(alive(pid), false);
 });
@@ -98,6 +98,6 @@ test('a graceful stop kills a shell that ignores the hangup once the deadline pa
   // master (211 ms measured), within the stop's 500 ms wait for it.
   await stop(300);
   assert.ok(events.some(({ event, data }) => event === 'exit' && data.id === 'sh'), 'its exit reaches the host');
-  assert.equal(mgr.hasPty('sh'), false);
+  assert.equal(mgr.shellOf('sh'), undefined);
   assert.equal(alive(pid), false);
 });
