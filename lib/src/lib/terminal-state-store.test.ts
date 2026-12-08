@@ -98,6 +98,18 @@ describe('terminal semantic state store command input fallback', () => {
     }
   });
 
+  it('learns a cmd prompt that Windows OpenSSH prefixes with user@host', () => {
+    registry.set('pane', { shellKind: 'cmd' } as TerminalEntry);
+    try {
+      recordTerminalOutput('pane', 'Microsoft Windows\r\n\r\nme@devbox C:\\Users\\me>');
+      expect([hasLaunchPrompt('pane'), getTerminalPaneState('pane').cwd?.path]).toEqual([true, 'C:\\Users\\me']);
+      recordTerminalUserInput('pane', '\r', lineReader('me@devbox C:\\Users\\me>view a.md'));
+      expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('view a.md');
+    } finally {
+      registry.delete('pane');
+    }
+  });
+
   it('retires the keystroke fallback once the shell emits real OSC command boundaries', () => {
     // Shell integration draws its first prompt before any command is typed.
     applyTerminalSemanticEvents('pane', [{ type: 'promptStart' }]);
