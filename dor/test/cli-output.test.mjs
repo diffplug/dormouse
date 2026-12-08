@@ -41,6 +41,7 @@ const fixtureSurfaces = [
     title: 'pnpm dev',
     focused: true,
     view: 'paned',
+    size: { cols: 118, rows: 52 },
     cwd: '/Users/me/projects/site',
     activity: 'running',
     command: 'pnpm dev',
@@ -58,6 +59,7 @@ const fixtureSurfaces = [
     title: 'repo "watch"',
     focused: false,
     view: 'paned',
+    size: { cols: 80, rows: 24 },
     cwd: '/Users/me/repo',
     activity: 'finished',
     exitCode: 1,
@@ -75,6 +77,7 @@ const fixtureSurfaces = [
     title: 'Dormouse',
     focused: false,
     view: 'paned',
+    size: { width: 640, height: 480 },
     cwd: null,
     activity: null,
     command: null,
@@ -147,7 +150,7 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
             { ...fixtureSurfaces[2], workspaceId: 'workspace:2' },
             { ...fixtureSurfaces[3], workspaceId: 'workspace:2' },
           ],
-          workspaces: fixtureWorkspaces,
+          workspaces: fixtureWorkspaces.map((row, i) => ({ ...row, layout: ['surface:1', 'surface:3'][i] })),
           windowRef: 'window:1',
           workspaceId: 'workspace:1',
         };
@@ -162,6 +165,7 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
         surfaces,
         windowRef: 'window:1',
         workspaceId: 'workspace:1',
+        layout: 'surface:1 50% | (surface:2 50% / surface:3 50%) 50%',
       };
     },
     async splitSurface(request) {
@@ -1858,7 +1862,7 @@ test('list text output', async () => {
 
 test('list tags an awaited surface after its todo', async () => {
   const text = await runCli(['list'], { client: fixtureClient(), env: listEnv });
-  const row = text.stdout.split('\n').find((line) => line.includes('surface:2'));
+  const row = text.stdout.split('\n').find((line) => /^[* ] surface:2 /.test(line));
   assert.match(row, /\[todo\]\s+\[awaited\]$/);
 
   const json = await runCli(['list', '--json'], { client: fixtureClient(), env: listEnv });
@@ -1896,8 +1900,8 @@ test('list tags the preview slot in text and JSON only', async () => {
   const surfaces = [fixtureSurfaces[0], { ...fixtureSurfaces[1], kind: 'tool', todo: false, awaited: false, preview: true }];
   const text = await runCli(['list'], { client: fixtureClient(surfaces), env: listEnv });
   const rows = text.stdout.split('\n');
-  assert.match(rows.find((line) => line.includes('surface:2')), /\[preview\]$/);
-  assert.doesNotMatch(rows.find((line) => line.includes('surface:1')), /\[preview\]/);
+  assert.match(rows.find((line) => /^[* ] surface:2 /.test(line)), /\[preview\]$/);
+  assert.doesNotMatch(rows.find((line) => /^[* ] surface:1 /.test(line)), /\[preview\]/);
   const json = await runCli(['list', '--json'], { client: fixtureClient(surfaces), env: listEnv });
   assert.deepEqual(JSON.parse(json.stdout).surfaces.map((surface) => [surface.id, surface.preview]), [['surface:1', undefined], ['surface:2', true]]);
 });
@@ -1942,7 +1946,7 @@ test('list --all keeps the header of a Workspace its filters emptied', async () 
   // The text listing says which Workspaces there are, exactly as the JSON
   // payload's `workspaces` array does — a filtered-out group is a header with
   // no rows under it, not a Workspace that vanished.
-  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[active\]\n\nworkspace:2 {2}build {2}\[pinned\]\n {4}/);
+  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[active\]\n {2}layout {2}surface:1\n\nworkspace:2 {2}build {2}\[pinned\]\n {2}layout {2}surface:3\n {4}/);
 });
 
 test('list --workspace asks the host for another Workspace', async () => {
@@ -2257,6 +2261,26 @@ test('list reports a null caller when the calling surface is not in the list', a
   });
   assert.equal(result.exitCode, 0);
   assert.equal(JSON.parse(result.stdout).caller_surface_id, null);
+});
+
+test('list from a host that reports no layout or sizes prints no layout line', async () => {
+  const client = {
+    async listSurfaces() {
+      return { surfaces: fixtureSurfaces.map(({ size: _size, ...surface }) => surface), windowRef: 'window:1', workspaceId: 'workspace:1' };
+    },
+  };
+  const text = await runCli(['list'], { client, env: listEnv });
+  assert.equal(text.exitCode, 0);
+  assert.doesNotMatch(text.stdout, /layout/);
+  assert.match(text.stdout.split('\n')[0], /^\* surface:1 +terminal +- +paned +\/Users/);
+  const json = JSON.parse((await runCli(['list', '--json'], { client, env: listEnv })).stdout);
+  assert.equal(json.layout, null);
+  assert.equal('size' in json.surfaces[0], false);
+});
+
+test('list keeps the layout line when filters remove every row', async () => {
+  const result = await runCli(['list', '--kind', 'tool'], { client: fixtureClient(), env: listEnv });
+  assert.equal(result.stdout, 'layout  surface:1 50% | (surface:2 50% / surface:3 50%) 50%\n');
 });
 
 test('list without env reports null caller and host paths', async () => {

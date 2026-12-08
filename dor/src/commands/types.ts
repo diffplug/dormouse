@@ -103,6 +103,9 @@ export interface Surface {
   toolScope?: 'project' | 'user' | 'builtin';
   /** Where a project or user Tool is declared; a built-in has none. */
   toolOrigin?: ToolOrigin;
+  /** A paned or zoomed Surface's size: its terminal's columns and rows, else
+   *  its pane in CSS pixels. Omitted on a Door, and by an older host. */
+  size?: SurfaceSize;
   /** Listening ports opened by this terminal Surface. Present only when the
    *  request set `includePorts` (`dor list --ports`); never on browser Surfaces. */
   ports?: SurfacePort[];
@@ -111,6 +114,8 @@ export interface Surface {
    *  one carries it ({@link GroupedSurface}). */
   workspaceId?: string;
 }
+
+export type SurfaceSize = { cols: number; rows: number } | { width: number; height: number };
 
 /** A Surface's program status as `dor list` shows it: the one state the host
  *  projects from the Session's records, the kind when `blocked`, and the
@@ -179,8 +184,13 @@ export interface ListSurfacesResponse {
   workspaceId: string;
   windowRef: string;
   /** Present only for `scope: 'all'`: this Window's Workspaces in strip order,
-   *  so the caller can render a header for each group of `surfaces`. */
+   *  so the caller can render a header for each group of `surfaces`, each
+   *  carrying its `layout`. */
   workspaces?: WorkspaceRow[];
+  /** The answering Workspace's panes as a layout expression
+   *  (`dor-lib-common/layout-expression`); absent for `scope: 'all'`, and from
+   *  an older host. */
+  layout?: string;
 }
 
 /** One Workspace of this Window, as `dor list --workspaces` prints it: its
@@ -198,6 +208,9 @@ export interface WorkspaceRow {
   todo: boolean;
   /** Member Surfaces owing attention (ringing or TODO); each counts once. */
   count: number;
+  /** Its panes as a layout expression; only a `scope: 'all'` listing's rows
+   *  carry it. */
+  layout?: string;
 }
 
 export interface ListWorkspacesRequest {

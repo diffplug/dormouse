@@ -96,6 +96,7 @@ import { directoryOf } from '../../lib/tool-open-requests';
 import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, trustedOpenStands } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
+import { lathLayoutExpression } from './surface-layout';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
 import type { WallNav } from './keyboard/types';
 import { toolCommandFromParams } from '../../lib/session-save';
@@ -1164,6 +1165,7 @@ export function useDorControl({
           surfaces,
           workspaceId: answeringWorkspaceId,
           windowRef: currentWindowRef(),
+          layout: lathLayoutExpression(lath.store.getSnapshot().tree),
         },
       });
       return;

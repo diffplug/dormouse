@@ -1,6 +1,6 @@
 /**
  * The one-line layout expression `dor list` prints and `dor arrange` reads
- * (`docs/specs/dor-cli.md` -> "dor arrange"): `a 50% | (b / c) 50%`.
+ * (`docs/specs/dor-cli.md` -> "Current Implemented Commands"): `a 50% | (b / c) 50%`.
  *
  * ```
  * expr  := term ( ('|' term)+ | ('/' term)+ )?

@@ -170,6 +170,9 @@ export type LathWallStore = {
   /** Aspect-ratio split edge for `id` under the last reported geometry (`autoEdge`);
    *  `'right'` when there is no geometry yet or the leaf is absent. */
   autoEdgeFor(id: LeafId): Edge;
+  /** Where `id` lays out under the last reported geometry, or null (not in the
+   *  tree, or no geometry yet). */
+  leafRect(id: LeafId): Rect | null;
 };
 
 const EMPTY_TREE: LathTree = { root: null };
@@ -490,5 +493,6 @@ export function createLathWallStore(): LathWallStore {
       if (!geometry) return 'right';
       return autoEdge(snapshot.tree, geometry.rect, id, LATH_LAYOUT_OPTS);
     },
+    leafRect,
   };
 }

@@ -71,6 +71,7 @@ import type {
   SurfaceView as DorSurfaceView,
 } from 'dor/commands/types';
 import { hasBrowser, hasTerminal } from 'dor/commands/types';
+import { surfaceSize } from './wall/surface-layout';
 import { compareSurfaceIds, maxSurfaceIdNumber } from 'dor/protocol';
 import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
@@ -1442,6 +1443,7 @@ export function Wall({
         program: activity ? programSummary(activity.records, activity.phase, activity.progress) : null,
         ...(isPreviewSlotParams(source.params) ? { preview: true } : {}),
         ...toolListIdentity(source.params),
+        ...(source.minimized ? {} : surfaceSize(lath.store, source.id, terminalBacked)),
       };
     });
   }, [lath]);
