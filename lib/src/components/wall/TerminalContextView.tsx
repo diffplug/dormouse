@@ -300,7 +300,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const showing = current && parseRenderMode(current).provider;
   const first = showing && providers.includes(showing) ? showing : preferredBrowserProvider(providers);
-  const phone = usePhoneUrls(url);
+  const phone = usePhoneUrls(onPush ? url : null);
   const [pending, setPending] = useState(false);
   const launch = async (action: () => Promise<boolean>) => {
     setPending(true);
