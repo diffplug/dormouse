@@ -7,20 +7,23 @@
  * picked theme's own accent, muted text, and verdict colors, each corrected to
  * WCAG AA (`./contrast` lives with the themes: `lib/src/lib/themes/contrast.ts`).
  */
+// A Vite config imports this module, so it and everything it imports spell
+// each relative import's extension and give JSON imports `with { type: "json" }`:
+// Vite's native config loader, its planned default, resolves nothing else.
 import type { CSSProperties } from "react";
-import { setThemePaintProfile, type ThemePaintProfile } from "../lib/themes/boot-paint";
-import type { DormouseTheme } from "../lib/themes/types";
-import { useRestoredTheme } from "../lib/themes/use-restored-theme";
-import { useBrowserLayoutEffect } from "../lib/use-browser-layout-effect";
+import { setThemePaintProfile, type ThemePaintProfile } from "../lib/themes/boot-paint.ts";
+import type { DormouseTheme } from "../lib/themes/types.ts";
+import { useRestoredTheme } from "../lib/themes/use-restored-theme.ts";
+import { useBrowserLayoutEffect } from "../lib/use-browser-layout-effect.ts";
 import {
   compositeColor,
   docsAccentFor,
   docsMutedTextFor,
   docsMutedTextForSurfaces,
   docsStatusColorFor,
-} from "../lib/themes/contrast";
-import { DOCS_STATUS_COLORS, TINTED_DOCS_SURFACES, type DocsSurfaceVariants } from "./docs-tokens";
-import { DOCS_THEME_ID } from "./docs-theme";
+} from "../lib/themes/contrast.ts";
+import { DOCS_STATUS_COLORS, TINTED_DOCS_SURFACES, type DocsSurfaceVariants } from "./docs-tokens.ts";
+import { DOCS_THEME_ID } from "./docs-theme.ts";
 
 /** Repaints the site's own tokens from the picked theme; see site.css. */
 export const DOCS_THEMED_BODY_CLASS = "docs-themed";

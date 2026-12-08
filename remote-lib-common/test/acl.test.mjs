@@ -6,6 +6,7 @@ import {
   DELIVERY_ID_LENGTH,
   BurrowAcl,
   isBurrowAclRecord,
+  isPairingSecret,
 } from '../dist/index.js';
 import { makeClock } from './harness/clock.mjs';
 
@@ -35,8 +36,10 @@ function makeAcl() {
 test('approve stores the full record', () => {
   const { clock, acl } = makeAcl();
   const record = acl.approve(CLIENT);
+  assert.ok(isPairingSecret(record.pairingSecret));
   assert.deepEqual(record, {
     ...CLIENT,
+    pairingSecret: record.pairingSecret,
     burrowId: 'burrow-1',
     approvedAt: clock.now(),
     revokedAt: null,
@@ -209,6 +212,7 @@ const STORED = {
   passkeyPublicKeyHash: 'hash-1',
   clientStaticPublicKey: CLIENT_1,
   deliveryId: delivery('del1'),
+  pairingSecret: 'A'.repeat(43),
   approvedAt: 1,
   approvedBy: 'burrow-user',
   label: 'iPhone Safari',
@@ -218,6 +222,30 @@ const STORED = {
 test('isBurrowAclRecord accepts a stored v2 row, revoked or not', () => {
   assert.equal(isBurrowAclRecord(STORED), true);
   assert.equal(isBurrowAclRecord({ ...STORED, revokedAt: 2 }), true);
+});
+
+test('every approval mints its own pairing secret', () => {
+  const { acl } = makeAcl();
+  const first = acl.approve(CLIENT);
+  const again = acl.approve(CLIENT);
+  assert.notEqual(first.pairingSecret, again.pairingSecret);
+});
+
+test('lastRecordFor answers the last record holding a Client static, revoked or not', () => {
+  const { acl } = makeAcl();
+  assert.equal(acl.lastRecordFor(CLIENT_1), null);
+  acl.approve(CLIENT);
+  acl.approve({ ...CLIENT, passkeyCredentialId: 'cred-2', clientStaticPublicKey: CLIENT_2 });
+  const last = acl.approve({ ...CLIENT, passkeyCredentialId: 'cred-3' });
+  assert.equal(acl.lastRecordFor(CLIENT_1).pairingSecret, last.pairingSecret);
+  acl.revokeClient(CLIENT_1);
+  assert.equal(acl.lastRecordFor(CLIENT_1).pairingSecret, last.pairingSecret);
+  assert.notEqual(acl.lastRecordFor(CLIENT_1).revokedAt, null);
+});
+
+test('isBurrowAclRecord drops a record paired before the pairing secret', () => {
+  const { pairingSecret: _secret, ...seedless } = STORED;
+  assert.equal(isBurrowAclRecord(seedless), false);
 });
 
 test('isBurrowAclRecord drops a record written before the E2E cutover', () => {
@@ -235,10 +263,10 @@ test('isBurrowAclRecord drops a record written before the E2E cutover', () => {
   assert.equal(isBurrowAclRecord({ ...STORED, devicePublicKey: 'BLegacyDeviceKey' }), true);
 });
 
-test('isBurrowAclRecord requires both E2E fields at their exact length', () => {
+test('isBurrowAclRecord requires the E2E fields at their exact length', () => {
   // Exact, not bounded: both are base64url of 32 bytes, and a record whose
   // halves are the wrong size is not one this Burrow wrote.
-  for (const field of ['clientStaticPublicKey', 'deliveryId']) {
+  for (const field of ['clientStaticPublicKey', 'deliveryId', 'pairingSecret']) {
     for (const value of [
       undefined,
       null,

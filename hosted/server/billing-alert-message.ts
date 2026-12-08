@@ -2,7 +2,7 @@
 // so `hosted/src/emails/Operator.stories.tsx` can show it.
 // Rules: docs/specs/hosted.md -> "Billing alert".
 import type { EmailMessage } from "pgstencil/email";
-import { SUPPORT_EMAIL } from "../../website/src/lib/hosted-withdrawal";
+import { SUPPORT_EMAIL } from "dormouse-lib/site/hosted-withdrawal";
 import { emailHtml, heading, list, paragraph, title } from "./email-layout";
 import { NOTICE_FROM } from "./notice-message";
 

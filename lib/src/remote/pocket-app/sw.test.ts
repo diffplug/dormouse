@@ -13,6 +13,7 @@
  * a handler that stopped being installed fails here too.
  */
 
+import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -26,6 +27,7 @@ import {
 } from 'remote-lib-common';
 
 import type { KnownBurrowStore, KnownBurrowV1 } from '../client/pocket-db';
+import { claimPushedPage } from './pushed-page';
 import { GENERIC_PUSH_NOTIFICATION, installPocketWorker, type WorkerScope } from './sw';
 
 /** A `burrowId` in the shape the Relay mints: base64url of 16 bytes. */
@@ -43,7 +45,9 @@ interface Harness {
   readonly burrowStatic: NoiseKeyPair;
   readonly clientStatic: NoiseKeyPair;
   readonly put: (record: KnownBurrowV1) => void;
-  readonly shown: () => { title: string; body: string; tag?: string };
+  readonly shown: () => { title: string; body: string; tag?: string; data?: { url: string }; renotify?: boolean };
+  readonly click: (data?: unknown) => Promise<void>;
+  readonly openWindow: ReturnType<typeof vi.fn>;
 }
 
 /** One paired Burrow record, with real statics so the seal is the real one. */
@@ -67,7 +71,7 @@ function knownBurrow(
   };
 }
 
-async function harness(): Promise<Harness> {
+async function harness(workerUrl = 'https://pocket.test/sw.js', windows: unknown[] = []): Promise<Harness> {
   const burrowStatic = await generateNoiseKeyPair();
   const clientStatic = await generateNoiseKeyPair();
   const records = new Map<string, KnownBurrowV1>();
@@ -79,10 +83,12 @@ async function harness(): Promise<Harness> {
 
   const listeners = new Map<string, unknown>();
   const showNotification = vi.fn(async () => undefined);
+  const openWindow = vi.fn(async () => undefined);
   const scope = {
     addEventListener: (type: string, listener: unknown) => listeners.set(type, listener),
     skipWaiting: () => undefined,
-    clients: { claim: async () => undefined, matchAll: async () => [], openWindow: async () => undefined },
+    location: { href: workerUrl },
+    clients: { claim: async () => undefined, matchAll: async () => windows, openWindow },
     registration: { showNotification },
   } as unknown as WorkerScope;
   installPocketWorker(scope, store);
@@ -96,10 +102,19 @@ async function harness(): Promise<Harness> {
     shown: () => {
       const [title, options] = showNotification.mock.calls.at(-1) as unknown as [
         string,
-        { body: string; tag?: string },
+        { body: string; tag?: string; data?: { url: string }; renotify?: boolean },
       ];
-      return { title, body: options.body, tag: options.tag };
+      return { title, body: options.body, tag: options.tag, data: options.data, renotify: options.renotify };
     },
+    click: async (data) => {
+      const pending: Array<Promise<unknown>> = [];
+      (listeners.get('notificationclick') as (event: unknown) => void)({
+        notification: { close: () => undefined, data },
+        waitUntil: (promise: Promise<unknown>) => void pending.push(promise),
+      });
+      await Promise.all(pending);
+    },
+    openWindow,
   };
 }
 
@@ -261,5 +276,52 @@ describe('Pocket push service worker', () => {
       deliver(worker, await sealedPayload(worker, { title: 'build finished' })),
     ).resolves.toBeUndefined();
     expect(worker.showNotification).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Push to phone', () => {
+  it('carries a pushed page into the notification, and buzzes on a replacement', async () => {
+    const worker = await harness();
+    await deliver(worker, await sealedPayload(worker, {
+      title: 'App', body: '192.168.1.5:5173', tag: 'dormouse-url', url: 'http://192.168.1.5:5173/',
+    }));
+    expect(worker.shown()).toMatchObject({ data: { url: 'http://192.168.1.5:5173/' }, renotify: true });
+  });
+
+  it('drops a URL that is not http(s) at the sink', async () => {
+    const worker = await harness();
+    await deliver(worker, await sealedPayload(worker, { title: 'App', url: 'javascript:alert(1)' }));
+    expect(worker.shown().data).toBeUndefined();
+    expect(worker.shown().renotify).toBeUndefined();
+  });
+
+  it('opens a pushed page on a tap, checking it again', async () => {
+    const worker = await harness();
+    await worker.click({ url: 'http://192.168.1.5:5173/' });
+    expect(worker.openWindow).toHaveBeenLastCalledWith('http://192.168.1.5:5173/');
+
+    await worker.click({ url: 'javascript:alert(1)' });
+    expect(worker.openWindow).toHaveBeenLastCalledWith('/');
+  });
+
+  describe('registered for a Safari hand-off, hands the page to a page of Pocket\'s', () => {
+    const IPHONE = 'https://pocket.test/sw.js?safari';
+
+    it('by message to a running Pocket, brought forward', async () => {
+      const window = { postMessage: vi.fn(), focus: vi.fn(async () => undefined) };
+      const worker = await harness(IPHONE, [window]);
+      await worker.click({ url: 'http://192.168.1.5:5173/' });
+      expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'http://192.168.1.5:5173/' });
+      expect(window.focus).toHaveBeenCalled();
+      expect(worker.openWindow).not.toHaveBeenCalled();
+    });
+
+    it('by the open page with none running, under a nonce it claims once', async () => {
+      const worker = await harness(IPHONE);
+      await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
+      const [opened] = worker.openWindow.mock.lastCall as [string];
+      expect(opened).toMatch(/^\/open\/#[\w-]{22}$/);
+      expect(await claimPushedPage(opened.slice('/open/#'.length))).toBe('http://192.168.1.5:5173/a?b=1');
+    });
   });
 });

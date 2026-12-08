@@ -3,7 +3,7 @@ import { Billing, BillingError, Stripe, purchaseStanding, type BillingDB } from 
 import { CompiledQuery, type Kysely } from "kysely";
 import { SecureRandom, SystemTime, type EmailSender, type Time } from "pgstencil";
 import { connectDatabase } from "pgstencil/postgres";
-import { FOUNDING_COHORT_SIZE, FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY, planInterval } from "../../website/src/lib/hosted-pricing";
+import { FOUNDING_COHORT_SIZE, FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY, planInterval } from "dormouse-lib/site/hosted-pricing";
 import type { BillingEnv } from "./bindings";
 import { resyncDisputes } from "./billing-routes";
 import { retryClosures } from "./closure";

@@ -12,6 +12,7 @@
 
 import { concatBytes, isBoundedString } from './bytes.js';
 import { CHALLENGE_BYTE_LENGTH } from './challenge.js';
+import { isPairingSecret } from './pairing-secret.js';
 import { PATH_ADDRESS_SOURCES, isIpLiteral, type PathAddressSource } from './direct-path.js';
 import {
   hashPasskeyPublicKey,
@@ -283,6 +284,12 @@ export type PairingOutcomeV1 =
       readonly passkeyPublicKeyHash: string;
       /** The bearer capability for this Client's push rows on this Burrow. */
       readonly deliveryId: string;
+      /**
+       * The record's pairing secret, base64url. Absent from a Burrow that
+       * predates it, whose record then connects over IK until the sunset
+       * (`docs/specs/remote-security-model.md` -> "Pairing secret").
+       */
+      readonly pairingSecret?: string;
     }
   | { readonly ok: false; readonly code: PairingDenialCode };
 
@@ -297,7 +304,8 @@ export function isPairingOutcomeV1(value: unknown): value is PairingOutcomeV1 {
     bounded(outcome.accountId) &&
     bounded(outcome.passkeyCredentialId) &&
     bounded(outcome.passkeyPublicKeyHash) &&
-    bounded(outcome.deliveryId)
+    bounded(outcome.deliveryId) &&
+    (outcome.pairingSecret === undefined || isPairingSecret(outcome.pairingSecret))
   );
 }
 
@@ -377,7 +385,11 @@ export type ConnectionDenialCode = (typeof CONNECTION_DENIALS)[number];
  * at its first relayed request.
  */
 export type ConnectionOutcomeV1 =
-  | { readonly ok: true; readonly burrowLabel: string; readonly directOnly?: true }
+  | {
+      readonly ok: true;
+      readonly burrowLabel: string;
+      readonly directOnly?: true;
+    }
   | { readonly ok: false; readonly code: ConnectionDenialCode };
 
 export function isConnectionOutcomeV1(value: unknown): value is ConnectionOutcomeV1 {

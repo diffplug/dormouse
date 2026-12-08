@@ -6,8 +6,8 @@ import { DOCS_THEME_ID } from "dormouse-lib/site/docs-theme";
 import { NotifySignupForm } from "../components/NotifySignupForm";
 import { ShareUrlButton } from "../components/ShareUrlButton";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
-import { POCKET_PLAYGROUND_PATH, usePreferredPlayground } from "../lib/playground-routing";
-import { sitePath } from "../lib/site-meta";
+import { usePreferredPlayground } from "../lib/playground-routing";
+import { POCKET_PLAYGROUND_PATH, sitePath } from "dormouse-lib/site/site-paths";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
 import { SITE_LINK_CLASS } from "../components/site-tokens";
 

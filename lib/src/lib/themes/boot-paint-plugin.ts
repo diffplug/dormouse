@@ -1,7 +1,10 @@
+// A Vite config imports this module, so it and everything it imports spell
+// each relative import's extension and give JSON imports `with { type: 'json' }`:
+// Vite's native config loader, its planned default, resolves nothing else.
 import { createHash } from 'node:crypto';
 import type { Plugin } from 'vite';
-import { themeBootPaint } from './apply';
-import { themeBootScript, type ThemePaintProfile } from './boot-paint';
+import { themeBootPaint } from './apply.ts';
+import { themeBootScript, type ThemePaintProfile } from './boot-paint.ts';
 
 /**
  * Puts the theme boot tag (`./boot-paint.ts`) first in an `index.html` app's

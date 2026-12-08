@@ -19,6 +19,12 @@ import type { RecoveryLog } from './recovery-capture';
 /** Every token a terminal may issue. Mirrored as `RESUME_TOKEN_RE` in
  *  `standalone/sidecar/pty-core.js`, pinned by `mirrored-constants.test.ts`. */
 export const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
+
+/** A fresh secret a host issues one PTY spawn — its resume token, its shell's
+ *  nonce: 24 random bytes as 32 base64url characters, within `RESUME_TOKEN_RE`. */
+export function issueHostToken(): string {
+  return randomBytes(24).toString('base64url');
+}
 /** How far a report's `time` may sit from this clock, in seconds. */
 const CLOCK_WINDOW_S = 60;
 const ARGV_LIMIT = 64;
@@ -168,8 +174,7 @@ export function createProgramResume(options: ProgramResumeOptions): ProgramResum
     spawned(id) {
       const previous = generations.get(id);
       if (previous) drop(id, previous);
-      // 24 random bytes as 32 base64url characters.
-      const token = randomBytes(24).toString('base64url');
+      const token = issueHostToken();
       generations.set(id, { token, record: null, times: new Map() });
       return token;
     },

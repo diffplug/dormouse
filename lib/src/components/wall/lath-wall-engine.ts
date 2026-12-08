@@ -11,7 +11,6 @@ import type { Direction } from '../../lib/lath/layout';
 import {
   type Frame,
   type LathAnimator,
-  LATH_EASING,
   LATH_MOTION_MS,
   createAnimator,
 } from '../../lib/lath/animator';
@@ -131,12 +130,12 @@ export function becomeTerminalMeta(meta: LeafMeta, userTitle: string | null): Le
  */
 export function persistableLeafMeta(meta: LeafMeta): LeafMeta {
   if (meta.component !== 'tool' || !meta.params) return meta;
-  // A tool still awaiting approval persists as a plain empty terminal. Keeping
-  // it a tool would restore a pane that spawns a shell in a repo nobody
-  // approved, with no gesture at all — and the prompt cannot be restored either,
-  // since the grant it was asking for was never made
+  // A tool awaiting approval, or whose line is not yet written
+  // (`toolUnstarted`), persists as a plain empty terminal: a restore would run
+  // a command that never ran, a pending one's in a repo nobody approved, whose
+  // prompt cannot be restored, since its grant was never made
   // (`docs/specs/dor-tool.md` -> Trust rule 2).
-  if (meta.params.toolPending !== undefined) {
+  if (meta.params.toolPending !== undefined || meta.params.toolUnstarted === true) {
     return { component: 'terminal', tabComponent: 'terminal', title: meta.title };
   }
   const {
@@ -250,13 +249,13 @@ export function createLathWallEngine(
 ): LathWallEngine {
   const snapshot = (): LathWallSnapshot => store.getSnapshot();
 
-  // 0 when motion must be instant (reduced motion, or the Argos snapshot run's animate=false),
+  // 0 when motion must be instant (reduced motion, or a Selfie render's animate=false),
   // so entry/exit/tween all collapse to instant through the very same code path.
   // Tests inject a fixed duration (or 0) via `opts`. Read per motion, so an OS
   // reduced-motion toggle applies at once, as it does to the ring.
   const durationMs = (): number =>
     opts?.durationMs ?? (motionIsInstant() ? 0 : LATH_MOTION_MS);
-  const animator = createAnimator({ durationMs, easing: LATH_EASING });
+  const animator = createAnimator({ durationMs });
 
   // Presentation-only side state (never in the store snapshot): the frame/wake
   // listener sets. Enter hints live in the store; dying state lives in the animator.

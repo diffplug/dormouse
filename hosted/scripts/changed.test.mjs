@@ -16,9 +16,7 @@ test("Hosted and shared inputs trigger previews; unrelated application changes d
     "hosted/wrangler.voice.jsonc",
     "pnpm-lock.yaml",
     "website/public/favicon.svg",
-    "website/src/lib/hosted-pricing.ts",
-    "website/src/lib/hosted-withdrawal.ts",
-    "website/src/lib/hosted-cohorts.ts",
+    "lib/src/site/PlanCards.tsx",
     ".github/workflows/hosted-preview.yml",
     "lib/src/theme-colors.css",
     "lib/src/lib/themes/bundled.json",
@@ -60,18 +58,14 @@ test("Hosted and shared inputs trigger previews; unrelated application changes d
   assert.equal(touchesHosted([]), false);
 });
 
-test("every website module Hosted imports triggers a preview", () => {
-  const targets = new Set();
+// What Hosted shares with the website lives in lib/src/site/, so no website
+// file needs to trigger a preview.
+test("Hosted imports nothing from the website", () => {
   for (const dir of ["hosted/server", "hosted/src"]) {
     for (const entry of readdirSync(path.join(repo, dir), { recursive: true })) {
       if (!/\.tsx?$/.test(entry)) continue;
-      const file = path.join(repo, dir, entry);
-      for (const [, spec] of readFileSync(file, "utf8").matchAll(/from\s+["']([./]+website\/[^"']+)["']/g)) {
-        const target = path.relative(repo, path.resolve(path.dirname(file), spec)).split(path.sep).join("/");
-        targets.add(/\.tsx?$/.test(target) ? target : `${target}.ts`);
-      }
+      const source = readFileSync(path.join(repo, dir, entry), "utf8");
+      assert.doesNotMatch(source, /(?:from|import)\s*\(?\s*["'][^"']*website\//, `${dir}/${entry}`);
     }
   }
-  assert.ok(targets.size > 0, "found no website imports");
-  for (const target of targets) assert.equal(touchesHosted([target]), true, target);
 });

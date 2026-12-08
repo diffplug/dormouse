@@ -14,7 +14,7 @@
 
 ## Playground filesystem
 
-**Why the registry prints the first prompt.** The desktop used to play `SCENARIO_SHELL_PROMPT` on every spawned terminal; it prints a prompt without `OSC 633 ; A/B`, so a split Tool (`requireIntegration`) never saw integration and closed after its wait. Adding the OSCs to the scenario does not help: `writePty` is dropped while a scenario's timers hold the id, and the integration poll can type the Tool's command into that window.
+**Why the registry prints the first prompt.** The desktop used to play `SCENARIO_SHELL_PROMPT` on every spawned terminal; it prints a prompt without `OSC 633 ; A/B`, so a split Tool, which waits for its launch prompt, never saw integration and closed after its wait. Adding the OSCs to the scenario does not help: `writePty` is dropped while a scenario's timers hold the id, and the integration poll can type the Tool's command into that window.
 
 **Why `/bin/fake` is the default shell.** With no shell named, `shellCommandKind` reads a Windows platform string as `cmd`, which refuses every split Tool and quotes for `cmd` (measured 2026-10).
 

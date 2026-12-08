@@ -9,7 +9,7 @@ import type { ShellEntry } from '../shell-defaults';
 // Defined in its own dependency-free file so the Node proxy in lib/src/host can
 // share it without pulling this browser-typed module into a Node tsconfig.
 import type { IframeNetworkOffer, IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, MintedLaunch, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { GitInfoResult } from './git-types';
 
@@ -223,10 +223,6 @@ export interface WritePtyOptions {
   /** A human typed, pasted, or dropped this: the host acknowledges it with
    *  input before writing (`docs/specs/alert.md` -> Engagement). */
   userInput?: true;
-  /** Dormouse itself is typing a command line to run: the host admits OSC 367
-   *  `open` from that run alone (`docs/specs/dor-tool.md` -> OSC 367). Never
-   *  set for anything a user, `dor send`, or a remote Client types. */
-  launch?: true;
 }
 
 /** A pane webview's page as its host reports it. */
@@ -238,12 +234,19 @@ export interface PaneWebviewPage {
   loading: boolean;
 }
 
-/** What a host reports about one Surface's pane webview. `leader`,
+/** What a tab chord or command-mode key asks of a browser pane's tabs
+ *  (`docs/specs/dor-browser.md` -> "Tabs"): a number is the nth tab, counted
+ *  from 1. */
+export type TabCommand = 'open' | 'close' | 'next' | 'prev' | 'last' | number;
+
+/** What a host reports about one Surface's pane webview. `leader`, `tab-key`,
  *  `pointerdown`, and `focus` come from the host's own observation of native
  *  input, never from the page, which can neither forge nor block them. */
 export type PaneWebviewEvent =
   | ({ id: string; kind: 'page' } & PaneWebviewPage)
   | { id: string; kind: 'leader' }
+  /** A tab chord pressed in the view, which its page never received. */
+  | { id: string; kind: 'tab-key'; command: TabCommand }
   | { id: string; kind: 'pointerdown' }
   /** The pointer left the shown view: the app webview hears no move over it. */
   | { id: string; kind: 'pointerleave' }
@@ -261,8 +264,10 @@ export type PaneWebviewEvent =
 
 /**
  * The native views a host renders `webview` Surfaces with
- * (`docs/specs/webview-pane.md`), keyed by Surface id. Only `close` and the
- * end of the window destroy one.
+ * (`docs/specs/webview-pane.md`), one per tab, keyed by an opaque view id
+ * derived from the Surface id. Only `close` and the end of the window
+ * destroy one. A window's commands reach only the views it owns, `close`
+ * aside; `open` takes a view another window owns.
  */
 export interface PaneWebviewHost {
   /** Create `id`'s view hidden at `url`, or adopt the one that exists without
@@ -396,7 +401,7 @@ export interface PlatformAdapter {
    * One answer per id, for the whole set a save is about to persist. Present
    * where a host can resolve many at once: standalone's sidecar runs one
    * `lsof` for N pids rather than N spawns (`docs/specs/transport.md` ->
-   * "Persisted session"). Absent falls back to `getCwd` per id.
+   * "Persisted session types"). Absent falls back to `getCwd` per id.
    */
   getCwds?(ids: string[]): Promise<Record<string, string | null>>;
   /** TCP listening ports opened by this terminal's process tree (shell + descendants). */
@@ -469,6 +474,11 @@ export interface PlatformAdapter {
   // answers `open` from its in-memory filesystem. `dor tool -- <command>`
   // needs none of it and works everywhere.
   toolControl?(request: ToolHostRequest): Promise<ToolControlResult>;
+  /** A one-time launch id for the Tool run about to be typed into Session
+   *  `id` to run `command`, minted beside the run's key (`ToolRunKeys`) by the
+   *  PTY's owner, with the shell that PTY started. Never rejects: null when
+   *  none is minted. */
+  mintToolLaunch?(id: string, command: string): Promise<MintedLaunch | null>;
   /** This host stops idle Tools and restarts them in a fresh shell
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;
@@ -583,7 +593,7 @@ export interface PlatformAdapter {
 
   /**
    * The Window slot, for the hosts that persist one (`docs/specs/transport.md` ->
-   * "Persisted session"). Separate from `saveState`/`getState` because the blob
+   * "Persisted session types"). Separate from `saveState`/`getState` because the blob
    * is a `PersistedWindow` and every shared reader of `getState` wants a bare
    * `PersistedSession`. Both standalone adapters answer these; VS Code, which
    * persists one Session per webview, omits them.

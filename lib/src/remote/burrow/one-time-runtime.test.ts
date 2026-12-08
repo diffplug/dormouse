@@ -36,6 +36,7 @@ import {
   RELAY_PING,
   RELAY_PING_INTERVAL_MS,
   RELAY_PONG,
+  NOISE_IK_PROTOCOL_NAME,
   ONE_TIME_UNKNOWN_DEVICE_LABEL,
   TokenBucket,
   fromBase64Url,
@@ -336,6 +337,30 @@ describe('OneTimeRuntime: the handshake', () => {
     // The honest phone's handshake completes against it: the forged one held nothing.
     await honest.readMessage(fromBase64Url(response.ct as string));
     expect(burrowSent('response')).toHaveLength(1);
+  });
+
+  it('completes a phone that sends the hybrid suite, through to the outcome', async () => {
+    makeRuntime();
+    const link = await openLink();
+    const phone = await joinOneTimeRoom(rendezvous, link);
+    // Only an ML-KEM ciphertext makes message 2 this long.
+    expect(fromBase64Url(burrowSent('response')[0]!.ct as string).length > 1088).toBe(true);
+    phone.sendControl({ code: CODE, label: PHONE_LABEL });
+    await settleUntil(() => approvals.length > 0);
+    approvals[0]!.approve(CODE);
+    expect(await phone.next()).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+  });
+
+  it('answers no phone that sends IK, and leaves the link open', async () => {
+    makeRuntime();
+    const link = await openLink();
+    const classical = await oneTimeInitiator(link, oneTimeLinkPrologue(link), NOISE_IK_PROTOCOL_NAME);
+    fromRoom(oneTimeFrameText('init', await classical.writeMessage()));
+    await settle();
+    expect(burrowSent('response')).toHaveLength(0);
+    // The link still takes a phone that speaks the hybrid suite.
+    fromRoom(oneTimeFrameText('init', await (await oneTimeInitiator(link)).writeMessage()));
+    expect(await flushUntil(() => burrowSent('response')[0])).toBeDefined();
   });
 
   it('lets the first valid message 1 reserve the link, and drops a later one uncomputed', async () => {

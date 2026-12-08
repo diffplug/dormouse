@@ -70,10 +70,9 @@ hosted/.wrangler/
 hosted/.pgstencil/
 hosted/dist-worker/
 
-# Storybook / Argos
+# Storybook
 storybook-static/
 build-storybook.log
-lib/screenshots/
 
 # Codex per-user state.
 .codex
@@ -84,6 +83,7 @@ lib/screenshots/
 .claude/worktrees/
 .claude/commands/*
 !.claude/commands/release-notes.md
+!.claude/commands/rebake-vscode-page.md
 
 # Local security-audit fragments (scripts/security-audit-local.sh)
 audit-*.md

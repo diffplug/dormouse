@@ -45,14 +45,17 @@ import { TouchUiContext } from './touch-ui-context';
 import type { BrowserDisplayMode } from './wall/agent-browser-screen';
 import { BrowserDisplayIcon } from './wall/BrowserDisplayIcon';
 import { ClipboardFailureGlobal } from './ClipboardFailureDialog';
-import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, TODO_PILL_TRACKING_CLASS } from './design';
+import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, PRESS_SHRINK_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { AlertRingInset, alertRingRow, useAlertRingBurst } from './alert-ring';
 import type { AlertEpisode } from '../lib/alert-episode';
 import { getTerminalInstance, type SessionStatus } from '../lib/terminal-registry';
 import { EdgeScrollMotion, isEdgeScrollOrigin, isMobileScrollWheel, scrollMobileTerminal } from '../lib/mobile-terminal-scroll';
 import { kittyKeyboardFlags } from '../lib/terminal-modes';
+import { keyHint } from './MobileCloseDialog';
+import { IS_MAC } from '../lib/platform';
 import { acknowledgeSession } from '../lib/session-activity-store';
-import type { MouseTrackingMode, OverrideState } from '../lib/mouse-selection';
+import { getMouseSelectionState, type MouseTrackingMode, type OverrideState } from '../lib/mouse-selection';
+import { handleCopyEditorKey } from './wall/keyboard/handle-mouse-selection-keys';
 import { TERMINAL_TAP_EVENT, type TerminalTapDetail } from '../lib/terminal-mouse-router';
 import { overlayViewportBounds, subscribeOverlayViewport } from '../lib/ui-geometry';
 
@@ -252,7 +255,8 @@ function isHardwareKeyTarget(root: HTMLElement, target: EventTarget | null): boo
 }
 
 const MODE_CHIP_CLASS = clsx(
-  'flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 font-mono text-xs leading-none transition-colors',
+  'flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 font-mono text-xs leading-none',
+  PRESS_SHRINK_CLASS,
   'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
   'disabled:pointer-events-none disabled:opacity-35',
 );
@@ -340,8 +344,24 @@ function SessionsScreen({
 }) {
   const [showSettings, setShowSettings] = useState(false);
   const title = showSettings ? 'Settings' : 'Sessions';
+  const back = showSettings ? () => setShowSettings(false) : onClose;
+  const sectionRef = useRef<HTMLElement>(null);
+  // A hardware keyboard's Esc goes back a screen; not from a field, and not
+  // while the composition is inert.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isComposingKey(event)) return;
+      if (isEditableTarget(event.target) || sectionRef.current?.closest('[inert]')) return;
+      if (event.key !== 'Escape') return;
+      back();
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [back]);
   return (
     <section
+      ref={sectionRef}
       aria-label={title}
       className="absolute inset-0 z-40 flex flex-col bg-header-inactive-bg text-header-inactive-fg"
     >
@@ -350,7 +370,7 @@ function SessionsScreen({
         <button
           type="button"
           aria-label={showSettings ? 'Back to sessions' : 'Back to terminal'}
-          onClick={showSettings ? () => setShowSettings(false) : onClose}
+          onClick={back}
           className={chromeButton({ kind: 'window', class: SCREEN_BUTTON_CLASS })}
         >
           <ArrowLeftIcon size={16} />
@@ -373,6 +393,8 @@ function SessionsScreen({
     </section>
   );
 }
+
+const SEND_CHORD_LABEL = IS_MAC ? 'Cmd+Enter' : 'Ctrl+Enter';
 
 /** The Type box, over the top of the terminal. It owns its text, so a
  *  keystroke re-renders only the box; `keptDraft` carries a non-password draft
@@ -409,6 +431,14 @@ function Composer({
       aria-label="Type"
       className="absolute inset-x-0 z-30 border-b border-border bg-header-inactive-bg p-2 text-header-inactive-fg shadow-md"
       style={{ top }}
+      onKeyDown={(event) => {
+        // The password field's own Enter has sent already.
+        if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+        if (event.key === 'Escape') onCancel();
+        else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) send();
+        else return;
+        event.preventDefault();
+      }}
     >
       {password ? (
         <input
@@ -457,7 +487,7 @@ function Composer({
             onClick={onCancel}
             className={modalActionButton({ tone: 'secondary', class: 'px-3 hover:bg-app-bg' })}
           >
-            Cancel
+            {keyHint('Esc')}Cancel
           </button>
           <button
             type="button"
@@ -465,7 +495,7 @@ function Composer({
             onClick={send}
             className={modalActionButton({ tone: 'primary', class: 'px-3' })}
           >
-            Send
+            {keyHint(SEND_CHORD_LABEL)}Send
           </button>
         </div>
       </div>
@@ -849,7 +879,8 @@ export function MobileTerminalUi({
   }, [closeComposer, onPaste, sendInput]);
 
   // A physical keyboard types straight into the terminal while the composer is
-  // closed and no gesture confirmation is asking. No soft keyboard reaches
+  // closed and no gesture confirmation is asking, once an open copy editor has
+  // taken the keys that are its own. No soft keyboard reaches
   // here: one opens only for a focused field. Its Command+V and Ctrl+V come
   // back from the page as a `paste` on the same targets.
   const confirming = pendingGestureConfirmation !== null;
@@ -859,6 +890,10 @@ export function MobileTerminalUi({
       const root = rootRef.current;
       if (!root || event.defaultPrevented || isComposingKey(event)) return;
       if (!isHardwareKeyTarget(root, event.target)) return;
+      if (activeSessionId && getMouseSelectionState(activeSessionId).copyEditor && handleCopyEditorKey(event, activeSessionId)) {
+        event.preventDefault();
+        return;
+      }
       const sequence = hardwareKeySequence(event, activeSessionId);
       if (!sequence) return;
       event.preventDefault();
@@ -1226,6 +1261,8 @@ export function MobileTerminalUi({
       data-mobile-terminal-ui
       className={clsx(
         'relative flex min-h-0 flex-col overflow-hidden bg-app-bg text-app-fg',
+        // Buttons here carry their own press; iOS's grey tap flash would double it.
+        '[-webkit-tap-highlight-color:transparent]',
         // Not `h-screen`: iOS Safari's 100vh is the toolbar-hidden height,
         // which leaves the mode bar under the toolbar.
         fillViewport ? 'h-dvh' : 'h-full',

@@ -118,6 +118,14 @@ describe('useAnchoredMenu', () => {
     expect(menu().style.visibility).toBe('');
   });
 
+  it('keeps the preferred side when the menu fits there, however roomy the other', () => {
+    triggerBounds = { top: 500, left: 100, width: 100, height: 20 };
+    menuBounds = { top: 0, left: 0, width: 300, height: 200 };
+    act(() => root.render(<Harness />));
+
+    expect(menu().style.top).toBe('524px');
+  });
+
   it('auto-aligns the menu\'s start with the trigger\'s while it fits, else its end', () => {
     act(() => root.render(<Harness align="auto" />));
     expect(menu().style.left).toBe('100px');

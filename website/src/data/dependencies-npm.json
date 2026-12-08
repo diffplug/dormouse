@@ -222,7 +222,7 @@
       "author": "Arjun Barrett <arjunbarrett@gmail.com>",
       "homepage": "https://101arrowz.github.io/fflate",
       "versions": [
-        "0.8.3"
+        "0.8.4"
       ]
     },
     {
@@ -241,6 +241,15 @@
       "homepage": "https://github.com/microsoft/node-jsonc-parser",
       "versions": [
         "3.3.1"
+      ]
+    },
+    {
+      "name": "mlkem",
+      "license": "MIT",
+      "author": "Ajitomi Daisuke",
+      "homepage": "https://github.com/dajiaji/webpqc/tree/main/packages/mlkem#readme",
+      "versions": [
+        "3.1.0"
       ]
     },
     {
@@ -2693,7 +2702,7 @@
       "author": "Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)",
       "homepage": "https://github.com/cure53/DOMPurify",
       "versions": [
-        "3.4.17"
+        "3.5.1"
       ]
     },
     {
@@ -4078,7 +4087,7 @@
       "author": "Google Inc.",
       "homepage": "https://fontsource.org/fonts/ubuntu-sans",
       "versions": [
-        "5.3.0"
+        "5.3.1"
       ]
     },
     {
@@ -4087,7 +4096,7 @@
       "author": "Google Inc.",
       "homepage": "https://fontsource.org/fonts/ubuntu-mono",
       "versions": [
-        "5.3.0"
+        "5.3.1"
       ]
     },
     {
@@ -4096,7 +4105,7 @@
       "author": "Google Inc.",
       "homepage": "https://fontsource.org/fonts/ubuntu-sans-mono",
       "versions": [
-        "5.3.0"
+        "5.3.1"
       ]
     },
     {

@@ -3,7 +3,7 @@
 > - See `docs/specs/glossary.md` for Burrow / Client / Relay and Pane / Session vocabulary.
 > - **Owns:** the plans, the founding ladder, what a plan grants, how a desktop proves membership, the managed-voice boundary, and the content contract of the Hosted page.
 > - **Defers:** page chrome, rail, and link obligations to `docs/specs/website-docs.md` -> "Reference page chrome"; the Hosted Relay's accounts, enrollment, and entitlement, and managed voice's routes, to `docs/specs/hosted.md`; the cloud-hosted trust boundary to `docs/specs/security-remote.md` -> "Cloud-hosted mode"; alarm delivery to `docs/specs/alert.md` -> "Spoken alarms".
-> - **Status:** the Hosted page publishes the plans and the FAQ, a desktop enrolls with Hosted for managed voice and the Hosted Relay, the account's subscription is the entitlement, and the account pages that sell, the checkout switch, and the founding card's live half are built, with billing closed until checkout opens; opening it, and everything else that takes money, is under [Future](#future).
+> - **Status:** the Hosted page publishes the plans and the FAQ, a desktop enrolls with Hosted for managed voice and the Hosted Relay, the account's subscription is the entitlement, and the buy buttons, the account pages that sell, and the founding card's live half are built; what remains is under [Future](#future).
 
 ## The Hosted page
 
@@ -13,25 +13,28 @@
 
 **Must give every non-navigation, non-policy link to the page a `?ref=` from `HOSTED_REFS`, one per link, ahead of its fragment, and strip it from the address bar on arrival**, so a copied link never carries it. `takeVisitRef` answers it, an unlisted value as `other`, and the page's pageview carries it (`docs/specs/website-docs.md` -> "Visit analytics"). Source of truth: `lib/src/lib/hosted-links.ts`; `takeVisitRef` in `website/src/lib/hosted-ref.ts`.
 
-**Prices, inclusions, and the FAQ are prerendered text**, and the page emits `Product` / `Offer` JSON-LD carrying one `Offer` per paid plan at its current price, so an assistant fetching the page can quote it. **Offers are `PreOrder` until `CHECKOUT_OPEN`, then `InStock`.**
+**Prices, inclusions, and the FAQ are prerendered text**, and the page emits `Product` / `Offer` JSON-LD carrying one `InStock` `Offer` per paid plan at its current price, so an assistant fetching the page can quote it.
 
-**Every price on the site has one owner**, `website/src/lib/hosted-pricing.ts`; site code reads it rather than restating a number.
+**Every price on the site has one owner**, `lib/src/site/hosted-pricing.ts`; site code reads it rather than restating a number.
 
 **Must describe both grants as live, never upcoming.**
 
 ### Plan cards
 
-- **While `CHECKOUT_OPEN` is false a buy button opens the closed-checkout notice; once true it links to the account origin's `/checkout?plan=`, carrying the visit's `ref`.** **Never render a buy button that silently does nothing.**
+- **A buy button links to the account origin's `/checkout?plan=`, carrying the visit's `ref` and the reader's theme (`docs/specs/theme.md` -> "Where the user picks a theme").**
+- **`/checkout` sells the one plan its link named**; a link naming none on sale shows every card.
 - **Hosted's `/enroll` sells through the same cards to an account with no plan**, founding only as checkout sells it; a buy button opens checkout there. Stripe returns to `/billing`, so the buyer opens Dormouse's link again (`docs/specs/hosted.md` -> "Burrow enrollment").
 
 ### The founding card's live half
 
-Seats left in the open cohort and the founders row load after hydration from `/api/hosted/cohorts`, which the site's Worker forwards to the account Worker (`docs/specs/hosted.md` -> "Billing"); the price beside them is prerendered.
+The open cohort, its seats left, and the founders row load after hydration from `/api/hosted/cohorts`, which the site's Worker forwards to the account Worker (`docs/specs/hosted.md` -> "Billing").
 
 - **Count seats on the server** from the billing provider behind a cache of at most 60 seconds, never on the client and never stored. **Never show a count for a closed cohort.**
 - **Show a founder only if they opted in, and only while their founding subscription holds**; the box starts unticked and the account can untick it. Every other founder counts toward the `+N` that ends the row, as does everyone past the row's cap.
-- **Must serve avatars from this origin, never the OAuth provider**, so loading the page tells no provider about the reader. The client draws an initial for any avatar that is not a same-origin path after URL normalization, or that fails to load.
-- **The page prerenders without the endpoint**: an unreachable endpoint, a non-2xx, or a malformed field drops only that field, never an error. **A cohort closing raises the price at the next deploy**, and **never show seats unless the answer's `cohort` equals the prerendered `FOUNDING_COHORTS_CLOSED`**, so a stale deploy shows none.
+- **Never show a founder's name**: only their picture, or their initials (at most 3 characters) when they have none or choose them.
+- **Must serve avatars from this origin, never the OAuth provider**, so loading the page tells no provider about the reader. The client draws the initials for any avatar that is not a same-origin path after URL normalization, or that fails to load.
+- **The page prerenders without the endpoint**: an unreachable endpoint, a non-2xx, or a malformed field drops only that field, never an error.
+- **Must show the answer's open cohort's price on the founding card once it loads.** The prerendered price and the JSON-LD `Offer` are `FOUNDING_COHORTS_CLOSED`'s step, so a cohort closing reaches them only at the next deploy. **Never show seats without the answer's `cohort`**, so they never sit beside another cohort's price.
 
 ### Published prices
 
@@ -48,7 +51,7 @@ Prices in USD; DiffPlug adds or includes applicable tax by jurisdiction.
 - **The step is $10 per cohort of 100, fixed**, and the ladder's last step is the one below list — reaching list closes founding.
 - **Show the current price, the struck list price, and the seats left at that price — never the next step or how many cohorts remain.**
 
-Source of truth: `Hosted` in `website/src/pages/Hosted.tsx`; `PlanCards` in `website/src/components/PlanCards.tsx`; `fetchCohort` in `website/src/lib/hosted-cohorts.ts`; the `/pricing` rule in `website/public/_redirects`, pinned by `checkPricingRedirect` in `scripts/public-docs-lint.mjs`. `website/src/pages/Hosted.test.tsx` pins the page contract.
+Source of truth: `Hosted` in `website/src/pages/Hosted.tsx`; `PlanCards` in `lib/src/site/PlanCards.tsx`; `fetchCohort` in `lib/src/site/hosted-cohorts.ts`; the `/pricing` rule in `website/public/_redirects`, pinned by `checkPricingRedirect` in `scripts/public-docs-lint.mjs`. `website/src/pages/Hosted.test.tsx` pins the page contract.
 
 ## Checkout and entitlement
 
@@ -74,7 +77,7 @@ Source of truth: `Hosted` in `website/src/pages/Hosted.tsx`; `PlanCards` in `web
 - **Must refund unused prepaid service, including corresponding collected tax, on permanent discontinuation or termination unrelated to customer breach**, and offer the same remedy for a material service reduction or rejected material terms change during a prepaid term; the 30-day window never limits it. Support computes it by hand and ends the plan, which a partial refund does not.
 - **Must preserve a founder's lock through billing-provider migrations and failures caused by DiffPlug, allowing payment restoration**, by a subscription support creates on the locked Price.
 - **A failed founding renewal keeps its lock while Stripe retries: its card retry window must reach 30 days** (rationale).
-- **Must email renewal notices, annual reminders, and price-change notices with cancellation instructions to the billing email, each recorded before it is sent, inside California's windows**; a price change applies only from a renewal its notice reached in time, never to a founding Price (`docs/specs/hosted.md` -> "Billing notices"; rationale).
+- **Must email renewal notices, annual reminders, and price-change notices with cancellation instructions to the billing email, each recorded before it is sent, inside California's, Illinois's, and New York's windows**; a price change applies only from a renewal its notice reached in time, never to a founding Price (`docs/specs/hosted.md` -> "Billing notices"; rationale).
 - **Must email the customer when a payment dispute suspends the subscription and when it is restored**, preserving refund and dispute rights.
 - **Closing an account cancels its subscription at once** (`docs/specs/hosted.md` -> "Account closure"). **Closing within 30 days of a subscription's first payment, or of a yearly renewal payment, refunds that payment in full.** **Must say before closing** that access ends now and renewal stops, which payment it refunds, that withdrawal stays open through support, and that cancelling renewal keeps access instead. **Must confirm the closure once done**, stating which payments it refunds, to where, that withdrawal stays open through support, and how to ask about a refund.
 
@@ -84,7 +87,7 @@ Source of truth: `withBilling`, `openCohort`, and `foundingLapsed` in `hosted/se
 
 **Scope: hosted-sales** — what remains, in staged order:
 
-1. **Opening checkout** ("Checkout"): `CHECKOUT_OPEN`.
+1. **The checkout survey** ("Checkout").
 2. **Managed voice for members**: one voice per Pane.
 3. **Transfer** ("Transfer").
 
@@ -92,7 +95,7 @@ Team and enterprise tiers are never sold through this page. A free hosted tier i
 
 ### Tiers
 
-What each plan grants once checkout can sell it; [Published prices](#published-prices) is the ladder as the page prints it today.
+What each plan grants; [Published prices](#published-prices) is the ladder as the page prints it today.
 
 - **Founding grants the Individual plan plus a founding badge**; monthly and yearly grant the plan alone.
 - **Must lock the founding base yearly price in USD while the subscription remains active**, excluding applicable taxes.
@@ -114,7 +117,7 @@ What each plan grants once checkout can sell it; [Published prices](#published-p
 
 ### Checkout
 
-The rest of "Checkout and entitlement", once checkout can sell:
+The rest of "Checkout and entitlement":
 
 - **The success page asks the four Van Westendorp questions**, optional and unsent until answered: too expensive to consider, too cheap to trust, expensive but would consider, a bargain. Their answers inform later list changes.
 

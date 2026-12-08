@@ -18,7 +18,7 @@
 
 **Why the QR credentials cross outbound.** A QR that is never displayed sets up nothing, so the Relay's setup token and the invitation's public half ride out inside `SetupQrResult.url` on purpose. Inbound is a different matter because enrolling is initiated from the webview — the Settings dialog or the `window.dormouseBurrow` console hook — which is why `EnrollParams` carries the setup password by design.
 
-**Why WebCrypto and not a JavaScript curve.** WebCrypto-only X25519 is what lets a Burrow static and a Client static exist as non-extractable `CryptoKey`s rather than as bytes in a process that owns every PTY, so a JavaScript curve is a downgrade even where it computes the same point. ChaCha20-Poly1305 is the one bundled primitive because no shipping WebCrypto has an interoperable one.
+**Why WebCrypto and not a JavaScript curve.** WebCrypto-only X25519 is what lets a Burrow static and a Client static exist as non-extractable `CryptoKey`s rather than as bytes in a process that owns every PTY, so a JavaScript curve is a downgrade even where it computes the same point. ChaCha20-Poly1305 is bundled because no shipping WebCrypto has an interoperable one, and ML-KEM-768 because WebKit has none (`docs/specs/remote-security-model.rationale.md` -> "Noise suite").
 
 **Why a Noise static mismatch keeps the Burrow down.** Starting anyway would present a changed Burrow identity to every paired Client, rather than the corrupt state file it actually is.
 

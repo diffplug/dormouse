@@ -13,14 +13,15 @@ Source of truth: `lib/src/components/wall/BrowserPanel.tsx`, `lib/src/components
 
 An automated renderer belongs to one provider, the CLI that drives its browser. **Must read every per-provider fact from the one registry** — render modes, CLI, binary for `dor`, the hosts and the webview; label and viewport hint for the GUI — never a ternary on the provider or a mode prefix. **Must spell provider names in full and lowercase in commands and renderer identifiers**, including public `render_mode` and `dormouse.yml` `render` values; abbreviated modes are not aliases. `parseRenderMode` reads anything but a provider's mode or `webview` as `iframe`.
 
-The remembered provider preference defaults to agent-browser, else an available provider.
+The remembered provider preference defaults to agent-browser, else an available provider; a port row's launch targets list it first, and choosing one of a provider's remembers that provider.
 
 Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/src/browser-providers.ts`; `BROWSER_PROVIDER_GUI` in `lib/src/components/wall/browser-automation.ts`; `BrowserProviderSwitch` in `lib/src/components/wall/BrowserProviderSwitch.tsx`.
 
 ## Canonical Params
 
 - **Must treat `renderMode` as canonical, resolving an absent one to `iframe`, never to a live agent-browser.** Only params may omit it; a live `ScreenSnapshot` always carries one.
-- `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview: `docs/specs/webview-pane.md` -> "Lifetime".
+- `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview, and its `views`: `docs/specs/webview-pane.md` -> "Lifetime".
+- `tabs` and `activeTab` name a tabbed browser's tabs for a relaunch ([Tabs](#tabs)): the http(s) tabs in strip order, and the active one's index among them (a blank active tab's left neighbour). Absent below two such tabs and for a Tool.
 - **Must keep persisted browser params flat** — `browserViewport` stores resolved sizing, `launchFallback` may carry restore params — and derive popped-out presentation from `renderMode`, never a separate flag.
 - **Never carry a stream in params**: the stream a launch, `attach`, or `dor` hands over goes straight to the Surface's controller (rationale).
 - `contextPortKey` is persisted, carried only by a Surface the pane context menu opened for a port. **Must keep agent-browser's provider suffix `agent`**, the value persisted before Playwright existed, so a restored pane still matches.
@@ -30,7 +31,7 @@ Source of truth: `resolveRenderMode` and `launchFallbackFromParams` in `lib/src/
 
 ## Placement And Lifetime
 
-**Must share one placement rule across browser entry points**: replace an untouched terminal caller without an aux terminal in place, else split next to the reference surface. **Never replace a reference that already has a browser.** A replacement is a new Surface (`docs/specs/glossary.md` → "Invariants" I10). The pane context menu never replaces ([Pane Context Menu Connect](#pane-context-menu-connect)); aux terminal callers follow `docs/specs/dor-cli.md` → Aux callers and targets.
+**Must share one placement rule across browser entry points**: replace an untouched terminal caller without an aux terminal in place, else split next to the reference surface. **Never replace a reference that already has a browser.** A replacement is a new Surface (`docs/specs/glossary.md` → "Invariants" I10). The pane context menu never replaces ([Pane Context Menu Connect](#pane-context-menu-connect)); `dor webview` and `dor iframe` may show a page in an open Surface instead (`docs/specs/dor-cli.md` → "dor webview and dor iframe"); aux terminal callers follow `docs/specs/dor-cli.md` → Aux callers and targets.
 
 CLI focus follows `docs/specs/dor-cli.md` → "Focus intent"; Pane Context Menu placement and `docs/specs/layout.md` corner case #6 retain their GUI focus behavior.
 
@@ -59,16 +60,43 @@ Source of truth: `lib/src/lib/surface-sight.ts`, `useSurfaceVisibility` in `lib/
 
 Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/components/wall/browser-url.ts`.
 
+## Tabs
+
+The screencasts and `webview` are tabbed, `webview` with a pane webview per tab (`docs/specs/webview-pane.md` -> "Lifetime"); `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names. A `webview` tab drags to a new place, which its params keep.
+
+- **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
+- **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
+- **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
+- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, its header included, so none reaches the page; a pane webview's host reports them instead (`docs/specs/webview-pane.md` -> "Keyboard and pointer").
+- **Must reopen the tabs params name in every browser a `launch` or `attach` starts** — a restore whose browser is gone, a pop-out, a pop-in, a provider swap — in order with the active one selected, a navigation still pending in its place so no page loads twice, and answer only once they are open; a tab that fails, or the request's deadline, ends the reopen there, and the launch still answers (rationale).
+- **Never reopen tabs in a browser found live**, by an `attach` or a named `launch`: its own tabs then replace those params name (rationale).
+
+A tab the user closes joins the Reopen record: `docs/specs/reopen.md` → "Browser tabs".
+
+Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `WebviewTabs` in `lib/src/components/wall/webview-tabs.ts`, `tabPages` in `lib/src/components/wall/browser-surface.ts`, `openTabs` in `lib/src/host/browser-host.ts`.
+
 ## Browser Context
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
 
-- **Must offer as display actions exactly what the Display modal offers, plus the system browser**, the current renderer pressed, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must list as display targets what the Display modal offers, each provider's listed apart, then the system browser and [Push to phone](#push-to-phone)**, the current renderer marked and its provider's first, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
 - **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else that no terminal matched the page's port.
 - **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
 - **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.
 
 Source of truth: `BrowserContext` in `lib/src/components/wall/BrowserContext.tsx`.
+
+## Push to phone
+
+A display action of the browser context and of a terminal context's port row, offered once the Burrow service answers where a phone can open the page. **Must offer none where no push could go**: no Burrow service, no Relay, or no paired phone.
+
+- **Must send a page off this machine as it is.** **Must rewrite one served here — a loopback or wildcard host — onto this machine's addresses inside the allowed networks** (`docs/specs/remote-network.md` -> "Policy"), one action per network on its first address that answers, named by its network where there are several; with none, one action refused, pointing at Settings → Network.
+- **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to each of this machine's allowed addresses, per context opening.
+- **The push reaches the phones an alarm's does, sealed alike, the URL beside its title** (`docs/specs/alert.md` -> "Push notifications"). **Burrow and worker each accept only an `http:` or `https:` URL within `MAX_PUSH_URL_LENGTH`** (`pushUrl`), so the plaintext stays inside the seal's bound.
+- **Must open the page on a tap of its notification**, on iOS and iPadOS in Safari by way of Pocket's open page, Pocket otherwise (`docs/specs/pocket-app.md` -> "Installable web app"). One collapse key serves every pushed page, and a replacement still alerts.
+- A send no phone took stays in the context, saying why; one that reached a phone closes it.
+
+Source of truth: `phoneUrls` in `lib/src/host/remote/phone-url.ts`; `sendUrlPush` in `lib/src/remote/burrow/push-delivery.ts`; `pushUrl` in `remote-lib-common/src/security/push.ts`; `PortLaunchActions` in `lib/src/components/wall/TerminalContextView.tsx`.
 
 ## Dev-Server Chip
 
@@ -104,13 +132,13 @@ The host owns Resize with pane (rationale), answering each engagement — a choi
 
 **Must persist resolved viewport settings**, restoring them when the browser is recreated without rereading a preset definition.
 
-Surface identity across swaps: `docs/specs/glossary.md` → "Invariants" I10.
+Surface identity across swaps: `docs/specs/glossary.md` → "Invariants" I10. A swap carries the tabs to a renderer that shows them (`renderModeHasTabs`); to one that does not, it keeps the active tab alone, after a confirm when others are open.
 
 | From -> To | Behavior |
 | --- | --- |
 | any other renderer -> `agent-browser-*` / `playwright-*` | Swaps at once to a session-less renderer whose controller launches at the current URL, headed for a popout (rationale). A failed launch restores the previous renderer in place (`launchFallback: { restore }`), even minimized: the embed or webview, or the previous provider reopened in its own session, keeping its `key` (rationale). Inert without the capability; a non-http(s) `url` refuses the swap (`browserSurfaceUrl`). |
-| `agent-browser-screencast` ↔ `agent-browser-popout` | Same session, headed/headless relaunch; preserves only the active URL. |
-| any other renderer -> `iframe` | Frames the page on screen (chrome URL, then `params.url`); with multiple tabs, requires confirmation, since only the active tab survives. |
+| `agent-browser-screencast` ↔ `agent-browser-popout` | Same session, headed/headless relaunch ([Tabs](#tabs)). |
+| any other renderer -> `iframe` | Frames the page on screen (chrome URL, then `params.url`). |
 | any other renderer -> `webview` | Opens the page on screen, if http(s). Inert without the capability. |
 
 Source of truth: `lib/src/components/wall/AgentBrowserScreenModal.tsx`, `offeredRenderModes` in `lib/src/components/wall/browser-automation.ts`, `onSwapRenderMode` in `lib/src/components/Wall.tsx`, `createViewportSync` in `lib/src/host/browser-sync.ts`.
@@ -178,11 +206,11 @@ A stream is what a launch or `attach` answers for a live browser — agent-brows
 - **Must report a failed first launch once to the Wall**, which applies the Surface's `launchFallback`: `close` the pane, `embed` (a Tool's iframe), or `{ restore }` the params a swap replaced (rationale).
 - **Must send a launch into a named session only once every close of that session this webview sent has been answered**, whatever the transport's order; a Surface's close is sent at once ([Browser Host](#browser-host)).
 
-A pane out of sight ([Resource Policy](#resource-policy)) or unmounted parks after a debounce: its viewer socket closes and the daemon/session stays alive, unstreamed (rationale). **Never park a popped-out pane**: its socket carries the window's page and close. **Never set `AGENT_BROWSER_IDLE_TIMEOUT_MS`** for Dormouse-managed sessions: a daemon exiting when idle defeats alive-while-parked.
+A pane out of sight ([Resource Policy](#resource-policy)) or unmounted parks after a debounce: its viewer socket closes and the daemon/session stays alive, unstreamed (rationale). **Never park a popped-out pane**: its socket carries the window's page and close. **Must give every agent-browser spawn, the host's and `dor`'s, `AGENT_BROWSER_IDLE_TIMEOUT_MS=0` unless its environment sets another** (`agentBrowserSpawnEnv`; rationale): a daemon exiting when idle defeats alive-while-parked.
 
 **Must forward hover and wheel to the page over any screencast pane on screen, selected or not, in either mode, never selecting it or taking focus** (rationale). **Must end the page's hover when the pointer leaves the canvas**, except mid-drag of the canvas's own press (rationale).
 
-**Must send a local paste as bounded `input_text` messages** (`viewerTextInputs`), never a key pair per character (rationale). Select-all, copy, cut, and tab select or close go through host operations (`edit`, `tab`): copy and cut write the OS clipboard, and select-all stands in for agent-browser below 0.45.0. The other macOS Cmd editing chords carry their editor command as a keyDown's `commands`, only from `VIEWER_KEY_COMMANDS`; agent-browser below 0.45.0 ignores it.
+**Must send a local paste as bounded `input_text` messages** (`viewerTextInputs`), never a key pair per character (rationale). Select-all, copy, cut, and opening, selecting, or closing a tab go through host operations (`edit`, `tab`): copy and cut write the OS clipboard, and select-all stands in for agent-browser below 0.45.0. The other macOS Cmd editing chords carry their editor command as a keyDown's `commands`, only from `VIEWER_KEY_COMMANDS`; agent-browser below 0.45.0 ignores it. **Never forward a keyup whose keydown the page never got**, such as a tab chord's or a paste's (rationale).
 
 Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`Phase`, `driver`), `lib/src/components/wall/AgentBrowserPanel.tsx`, `lib/src/components/wall/agent-browser-input.ts`, `viewerTextInputs` in `lib/src/lib/platform/browser-automation.ts`, `onBrowserLaunchFailed` in `lib/src/components/Wall.tsx`.
 
@@ -195,15 +223,15 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 - A headed socket carries no frames. Others paint changed stream frames provisionally, replaced by a host device-resolution capture once the page rests (rationale). **Must spend one host-wide capture budget across all sockets**, with every provider's capture bounded (rationale).
 - **Must carry the viewport's CSS size and the CSS width of the window on every frame**: a stream frame, and real Chrome's capture, shows the browser's whole window with the viewport at its top left, and the pane draws only the viewport's part (rationale).
 
-A headed agent-browser window is followed over its browser's CDP, held host-side (rationale): its pages, and the shown page's viewport and ratio, which replace the daemon's own in `status` (rationale). **Must bound every upstream dial.**
+A headed agent-browser window is followed over its browser's CDP, held host-side (rationale): its pages, as `tabs` in the daemon's order and ids with the shown one active, and the shown page's viewport and ratio, which replace the daemon's own in `status` (rationale). Playwright's headed active tab is its visible page. **Must bound every upstream dial.**
 
 Source of truth: `createViewerServer` and `BrowserView` in `lib/src/host/browser-viewer.ts`; `ViewerState` in `lib/src/lib/platform/browser-automation.ts`; `viewStream` and `observeWindow` in `lib/src/host/agent-browser-host.ts`.
 
 ### Pop-Out
 
-A popout relaunches the same session headed, because Chrome fixes headed/headless at launch; the pane becomes a stub. Only the last http(s) active URL is carried, plus the window's resolution on a pop-in: other tabs, DOM state, scroll, form inputs, session storage, and cookies/logins do not survive.
+A popout relaunches the same session headed, because Chrome fixes headed/headless at launch; the pane becomes a stub. Its tabs carry over ([Tabs](#tabs)), as does the window's resolution on a pop-in; DOM state, scroll, form inputs, session storage, and cookies/logins do not survive.
 
-A pop-out or pop-in is a `launch` of the bound session ([Browser Host](#browser-host)), resolving once the relaunched browser is up, never waiting for the page (rationale); agent-browser's first stops the live daemon (rationale). **Never query the daemon during the close/reopen gap** (rationale): Dormouse supplies the active-tab URL and the host trusts it. **Never run a CLI verb for a browser whose window closed but the pop-in's own `close`** (rationale).
+A pop-out or pop-in is a `launch` of the bound session ([Browser Host](#browser-host)), resolving once the relaunched browser is up and its tabs reopened, never waiting for the page otherwise (rationale); agent-browser's first stops the live daemon (rationale). **Never query the daemon during the close/reopen gap** (rationale): Dormouse supplies the active-tab URL and the host trusts it. **Never run a CLI verb for a browser whose window closed but the pop-in's own `close`** (rationale).
 
 A window seen connected that goes auto-reverts to the pane. **Must fix the screencast at the window's last reported viewport and ratio on a pop-in**: sync disengages, and that size waits as the pending intent for the headless browser.
 
@@ -213,7 +241,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 **Must carry every automated browser operation on one `PlatformAdapter.browser(request)`**, a provider-tagged `BrowserRequest` answered by a `BrowserResult`. A host lists the providers it drives in `browserProviders`; one without them (the web demo) offers no automated renderer. VS Code runs the shared host in the extension host, standalone the bundled copy in the sidecar. **Never put a frame on a request's transport** (rationale).
 
-- `launch` opens an http(s) `url` in a new GUI session, or for a named session navigates its browser when up in the mode asked for, else relaunches it headed or headless; it resolves when the browser is up, not the page. **Never stop a browser a named launch finds up in its mode**: a Tool re-announced (rationale).
+- `launch` opens an http(s) `url` in a new GUI session, or for a named session navigates its browser when up in the mode asked for, else relaunches it headed or headless; it resolves when the browser is up, not the page. With `tabs` (pages in strip order and the active index), a browser a `launch` or `attach` starts comes up at the first and reopens the rest ([Tabs](#tabs)). **Never stop a browser a named launch finds up in its mode**: a Tool re-announced (rationale).
 - **Never start a browser from `attach` or `measure`**, except that `attach` relaunches a gone one at the page its caller names, answering `relaunched`.
 - **Never expose arbitrary CLI arguments, JavaScript or CDP methods through the webview channel**: each operation is one fixed argv or client call, and `edit` runs fixed host-owned JS plus an OS clipboard write. The trusted `dor` process keeps native passthrough.
 
@@ -225,8 +253,9 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 - **Must refuse every operation but `launch`, `attach` and `close` on a browser a launch is replacing or a close is ending**, `view` included, until it is done, whichever Surface asks — except `diagnostics`, answered read-only from what the host holds, asking the provider nothing then and resolving no launch environment.
 - **Must bound every provider call a browser's queue waits on**, and shutdown's wait on it (rationale).
 - **Must close every headed browser at shutdown, one still launching included**, so quitting orphans no window.
+- Once a launch's page opens, the host closes the blank tabs the launch left beside it (rationale), before it reopens any tabs.
 
-**Must rebuild every request field by field in `parseBrowserRequest` before a provider sees it**, the security boundary: a known provider and operation, an http(s) navigation or new-session URL, bounded dimensions, a tab id that cannot read as an option, a session name neither CLI reads as an option or a path, and bounded request ids (rationale).
+**Must rebuild every request field by field in `parseBrowserRequest` before a provider sees it**, the security boundary: a known provider and operation, an http(s) navigation, new-session, or new-tab URL, bounded dimensions, a tab id that cannot read as an option, a launch's `tabs` as a bounded list of bounded http(s) pages or none, a session name neither CLI reads as an option or a path, and bounded request ids (rationale).
 
 **Must run a provider CLI or launch shell with no binding `cwd` in the neutral directory**, `~/.dormouse/browser-cwd`, which the host creates and leaves empty, failing the launch when it cannot; **never in the host's own cwd**, since a CLI reads project config from where it runs and an extension host's can be a workspace folder. Only the `dor` command that made a binding gives it a project directory, which a swap keeps; a Tool's browser takes the Tool's. What may reach these is `docs/specs/security-local.md` -> "Spawned programs".
 
@@ -254,7 +283,7 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must use the user's installed `@playwright/cli`**, resolved from `DORMOUSE_PLAYWRIGHT_BIN` or `PATH` (`playwright-cli` under the `binaryPath` gate). Its installation is the one that launcher belongs to: a bin symlink into the package, an npm shim beside `node_modules`, a `node_modules/.bin` shim, or a shim naming one script below its own directory (`pnpm add -g`); any other layout is unsupported, and what may load is `docs/specs/security-local.md` -> "Spawned programs". The viewer requires CLI 0.1.19's local browser-binding endpoint. GUI launches use Chromium. Native commands keep Playwright semantics: `open` restarts, `goto` navigates. **Must pin every later command to a binding's cwd and executable**; once the cwd is removed, to its workspace, else the neutral directory, refusing a close the registry scopes to another removed workspace holding it, since a Playwright session lives in its CLI project scope; `--session` uses the caller's own scope, GUI Connect and a swap without one the neutral directory's.
 
-**Must connect with the validated installation's own Playwright client**, accepting only a unique registry entry matching session, workspace and library, with a local pipe endpoint and Chromium engine. **Never load modules from the registry's library path.** `attach` relaunches at the page only when the registry lists no browser for the session. **Must apply a host-reported headedness before the new stream**, so sync never sizes a headed window. Native CLI tabs and the pane share the selected tab.
+**Must connect with the validated installation's own Playwright client**, accepting only a unique registry entry matching session, workspace and library, with a local pipe endpoint and Chromium engine. **Never load modules from the registry's library path.** `attach` relaunches at the page only when the registry lists no browser for the session. **Must apply a host-reported headedness before the new stream**, so sync never sizes a headed window. Native CLI tabs and the pane share the selected tab. **Must name a tab by a key its page keeps for life (`pageKey`), translated to the CLI's index when an operation runs**, since an index shifts when an earlier tab closes (rationale).
 
 **Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. A viewer disconnect leaves the CLI browser alive; a browser that disconnects on its own is reported gone to its viewers.
 
@@ -333,13 +362,13 @@ Source of truth: `createIframeProxyUrl` and `releaseIframeProxyLease` in `lib/sr
 
 ### Iframe Shim
 
-**Must send only fixed shim message kinds to the app** — `leader`, `pointerdown`, `location`, `open-window`, `theme-request`; `location` always carries `nav`: `push`/`replace`/`traverse`, plus `loaded: true` on its document's load. **Must relay only `leader`, `pointerdown`, and `open-window` from nested documents.** `open-window` intercepts nonempty anchor targets other than `_self`, except links with `download`, plus `window.open`. Theme delivery is `docs/specs/theme.md` → Tool iframe themes; `theme-request` stays in the outer document.
+**Must send only fixed shim message kinds to the app** — `leader`, `pointerdown`, `location`, `open-window`, `theme-request`, `leader-gesture-request`; `location` always carries `nav`: `push`/`replace`/`traverse`, plus `loaded: true` on its document's load. **Must relay only `leader`, `pointerdown`, and `open-window` from nested documents.** `open-window` intercepts nonempty anchor targets other than `_self`, except links with `download`, plus `window.open`. Theme delivery is `docs/specs/theme.md` → Tool iframe themes; `theme-request` stays in the outer document. A shim posts no `leader` until the app's gesture (`docs/specs/layout.md` -> "Mode switching") arrives. **Must take `leader-gesture` only from the parent window, at the app's origin or the shim's own**, as two different listed keys; a document answers, and passes each new gesture down to, its same-origin child frames.
 
 The proxy's redirect page also posts `navigate` ([Iframe External Origins](#iframe-external-origins)), which any proxied document can forge.
 
 **Must let only `http:` and `https:` reach a browser Surface, re-checked at the sink**: `open-window`, `navigate`, and the control socket's `surface.iframe` and `surface.webview` go through `browserSurfaceUrl`, and `IframePanel` and `WebviewPanel` check `params.url` again before loading it, since the header's URL editor writes there too (rationale).
 
-The panel's listener checks the message origin against its own proxy origin (`docs/specs/security-local.md` -> "Browser panes", which also bounds `leader` and `pointerdown`). A `pointerdown` enters its pane like a click; the shim focuses its own frame before posting one, since a browser gives a page that cancels a press no focus (rationale). A leader message exits passthrough like an in-document dual-tap; a `location` maps back to its upstream URL for chrome and history without reloading the frame; a new-tab request asks before opening an adjacent browser pane (`docs/specs/webview-pane.md` -> "Entry points").
+The panel's listener checks the message origin against its own proxy origin (`docs/specs/security-local.md` -> "Browser panes", which also bounds `leader` and `pointerdown`). A `pointerdown` enters its pane like a click; the shim focuses its own frame before posting one, since a browser gives a page that cancels a press no focus (rationale). A leader message exits passthrough like an in-document dual-tap; a `location` maps back to its upstream URL for chrome and history without reloading the frame; a new-tab request opens an adjacent browser pane once the user confirms, except as `docs/specs/webview-pane.md` -> "Entry points" and `docs/specs/security-local.md` -> "Browser panes" say.
 
 A proxied frame whose shim has reported, then loads a document with no `location` report soon after, shows that document as uninstrumented (not HTML, off the proxy, refused, or its grant gone); a new frame source waits for its first report again (rationale).
 
@@ -368,7 +397,7 @@ A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layo
 
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):
 
-- Stable agent-browser profile/state persistence so pop-out preserves logins, cookies, tabs, DOM state, and scroll.
+- Stable agent-browser profile/state persistence so pop-out preserves logins, cookies, DOM state, and scroll.
 - Upstream support for stream keyboard `commands`, replacing the host edit workaround and enabling undo/redo.
 - General per-surface teardown hook for future Dormouse-owned backend processes; agent-browser surfaces already dispose their controller on kill/swap, and iframe views release their leases.
 - Process-backed targets are owned by the **dor-tools** scope (`docs/specs/dor-tool.md` `## Future`), which subsumes the plugin/backend target axis formerly staged here.

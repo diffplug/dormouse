@@ -45,8 +45,11 @@ function shimFrame(parentOrigin: string, deliver: (data: unknown) => void, locat
   const move = (_state: unknown, _title: string, url: string) => { location.href = new URL(url, location.href).href; };
   const history = { pushState: move, replaceState: move };
   const timers: Array<() => void> = [];
+  /** The document's child frames, as `window.frames`. */
+  const frames: Array<{ postMessage(data: unknown, target: string): void }> = [];
   runInNewContext(IFRAME_SHIM, {
     window,
+    frames,
     location,
     document: { readyState: 'loading', documentElement: root, body: root, hasFocus: () => focus.held },
     CustomEvent: class { constructor(public type: string) {} },
@@ -58,7 +61,7 @@ function shimFrame(parentOrigin: string, deliver: (data: unknown) => void, locat
     URL,
   });
   return {
-    parent, properties, classes, root, dispatched, focus, history, location,
+    window, parent, frames, properties, classes, root, dispatched, focus, history, location,
     /** Run the timers the shim set, as a tick would. */
     tick() { for (const run of timers.splice(0)) run(); },
     emit(type: string, event: Record<string, unknown>) {
@@ -114,18 +117,54 @@ describe('instrumentHtml', () => {
     expect(IFRAME_SHIM).toContain('pushState');
   });
 
-  it('posts the leader for a left-then-right tap, and not when another key falls between', () => {
+  it("posts the leader for the app's gesture once it arrives, and not when another key falls between", () => {
     const delivered: unknown[] = [];
     const frame = shimFrame(APP, (data) => delivered.push(data));
-    const key = (k: string, location = 0) => frame.emit('keydown', { key: k, location });
+    const key = (code: string) => frame.emit('keydown', { code });
     const leaders = () => delivered.filter(d => (d as { __dormouse: string }).__dormouse === 'leader').length;
-    key('Shift', 1); key('Shift', 2);
-    key('Meta', 1); key('Meta', 2);
+    const gesture = (g: unknown, origin = APP) => frame.emit('message', { source: frame.parent, origin, data: { __dormouse: 'leader-gesture', gesture: g } });
+    expect(delivered).toContainEqual({ __dormouse: 'leader-gesture-request' });
+    key('AltLeft'); key('AltRight');
+    expect(leaders()).toBe(0);
+    gesture({ first: 'AltLeft', second: 'AltRight' });
+    key('AltLeft'); key('AltRight');
+    key('AltLeft'); key('KeyB'); key('AltRight');
+    expect(leaders()).toBe(1);
+    // Only two different keys of the list, and only from the app.
+    gesture({ first: 'ShiftLeft', second: 'ShiftLeft' });
+    gesture({ first: 'KeyA', second: 'KeyB' });
+    gesture({ first: 'ShiftLeft', second: 'ShiftRight' }, 'https://elsewhere.test');
+    key('ShiftLeft'); key('ShiftRight');
+    key('AltLeft'); key('AltRight');
     expect(leaders()).toBe(2);
-    // "I Am": typing, not the gesture.
-    key('Shift', 1); key('I'); key(' '); key('Shift', 2);
-    key('Meta', 1); key('c'); key('Meta', 2);
-    expect(leaders()).toBe(2);
+  });
+
+  it('passes the gesture down to its same-origin child frames, and answers their requests', () => {
+    const outer = shimFrame(APP, () => {});
+    const inner = shimFrame(PROXY, (data) => outer.emit('message', { origin: PROXY, source: child, data }));
+    const child = { parent: outer.window, postMessage(data: unknown, target: string) {
+      if (target === PROXY) inner.emit('message', { source: inner.parent, origin: PROXY, data: JSON.parse(JSON.stringify(data)) });
+    } };
+    outer.frames.push(child);
+    const leaders: unknown[] = [];
+    inner.parent.postMessage = (data, target) => {
+      if (target !== PROXY) return;
+      if ((data as { __dormouse: string }).__dormouse === 'leader') leaders.push(data);
+      else outer.emit('message', { origin: PROXY, source: child, data });
+    };
+    outer.emit('message', { source: outer.parent, origin: APP, data: { __dormouse: 'leader-gesture', gesture: { first: 'MetaLeft', second: 'MetaRight' } } });
+    inner.emit('keydown', { code: 'MetaLeft' }); inner.emit('keydown', { code: 'MetaRight' });
+    expect(leaders).toHaveLength(1);
+    // A child that loads later asks, and is answered.
+    const late = shimFrame(PROXY, () => {});
+    const lateChild = { parent: outer.window, postMessage(data: unknown, target: string) {
+      if (target === PROXY) late.emit('message', { source: late.parent, origin: PROXY, data });
+    } };
+    const posted: unknown[] = [];
+    late.parent.postMessage = (data, target) => { if (target === PROXY) posted.push(data); };
+    outer.emit('message', { origin: PROXY, source: lateChild, data: { __dormouse: 'leader-gesture-request' } });
+    late.emit('keydown', { code: 'MetaLeft' }); late.emit('keydown', { code: 'MetaRight' });
+    expect(posted).toContainEqual({ __dormouse: 'leader' });
   });
 
   it('intercepts new-tab attempts (target=_blank / window.open) as open-window', () => {
@@ -192,7 +231,7 @@ describe('the shim addresses the grant and app, not the world', () => {
     frame.emit('DOMContentLoaded', {});
     frame.emit('pageshow', {});
     frame.emit('popstate', {});
-    expect(delivered.filter(data => data.__dormouse !== 'theme-request')).toEqual([
+    expect(delivered.filter(data => data.__dormouse === 'location')).toEqual([
       { __dormouse: 'location', url: `${PROXY}/story`, loaded: true, nav: 'push' },
       { __dormouse: 'location', url: `${PROXY}/story`, loaded: true, nav: 'push' },
       { __dormouse: 'location', url: `${PROXY}/story`, nav: 'traverse' },

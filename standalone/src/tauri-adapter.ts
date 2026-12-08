@@ -35,7 +35,7 @@ import type {
   WritePtyOptions,
 } from "dormouse-lib/lib/platform/types";
 import { managedVoicePortForBuild } from "./managed-voice-port";
-import { TOOL_SAVE_UNANSWERED } from "dormouse-lib/lib/platform/tool-types";
+import { launchOf, TOOL_SAVE_UNANSWERED, type MintedLaunch, type ToolLaunchRequest } from "dormouse-lib/lib/platform/tool-types";
 import {
   answerAskCommand,
   createBurrowLinkClient,
@@ -59,8 +59,10 @@ import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { listenToWindow } from "./window-label";
 import { installWorkspaceRegistry } from "./workspace-registry";
 import { withTimeout } from "./with-timeout";
-import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
+import type { ToolEvent } from "dormouse-lib/lib/tool-events";
+import { tearOutWorkspace, transferWorkspaceTo } from "./workspace-move";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
+import { getLeaderGesture, subscribeToCommandModeGesture } from "dormouse-lib/lib/command-mode-gesture";
 import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
 import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
 import type { TerminalSemanticEvent } from "dormouse-lib/lib/terminal-state";
@@ -171,9 +173,8 @@ export class TauriAdapter implements PlatformAdapter {
         this.ptyData.deliver({ id, data, textData });
       }),
 
-      // The Tool half of the sidecar's parse; its reports stayed with the
-      // sidecar's AlertManager.
-      listenToWindow<{ id: string; events: TerminalProtocolEvent[] }>("terminal:toolEvents", (event) => {
+      // The PTY owner's Tool events (`ToolRunKeys`).
+      listenToWindow<{ id: string; events: ToolEvent[] }>("terminal:toolEvents", (event) => {
         applyLiveToolEvents(event.payload.id, event.payload.events);
       }),
 
@@ -203,12 +204,12 @@ export class TauriAdapter implements PlatformAdapter {
         }
       }),
 
-      listenToWindow<{ id: string; data: string; requestId?: string }>("pty:replay", (event) => {
+      listenToWindow<{ id: string; data: string; requestId?: string; shellNonce?: string; toolReports?: ToolEvent[] }>("pty:replay", (event) => {
         // A replay is the whole of what a transferred pane's new window has:
         // Rust drops the gap's semantic and Tool events rather than holding
         // them (docs/specs/standalone.md → "Routing").
-        const { id, data, requestId } = event.payload;
-        const visibleData = parseReplay(id, data);
+        const { id, data, requestId, shellNonce, toolReports } = event.payload;
+        const visibleData = parseReplay(id, data, shellNonce, toolReports);
         for (const handler of this.replayHandlers) {
           handler({ id, data: visibleData, requestId });
         }
@@ -321,7 +322,7 @@ export class TauriAdapter implements PlatformAdapter {
   /** `userInput` rides the write itself: the sidecar acknowledges it and opens
    *  the echo window before writing (docs/specs/alert.md → Engagement). */
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    invoke("pty_write", { id, data, userInput: options?.userInput, launch: options?.launch });
+    invoke("pty_write", { id, data, userInput: options?.userInput });
   }
 
   sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
@@ -440,6 +441,10 @@ export class TauriAdapter implements PlatformAdapter {
     }
   }
 
+  async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {
+    return launchOf(await rawInvoke("tool_control", { request: { op: "launch", id, command } satisfies ToolLaunchRequest }).catch(() => null));
+  }
+
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
     try {
       return (await rawInvoke<ToolSaveResult | null>("tool_save", { request })) ?? TOOL_SAVE_UNANSWERED;
@@ -493,6 +498,13 @@ export class TauriAdapter implements PlatformAdapter {
       console.error("[tauri-adapter] pane webviews unavailable:", err);
       return;
     }
+    // The host watches a focused view's keys for the gesture itself.
+    const sendGesture = () => {
+      rawInvoke("pane_webview_leader_gesture", { gesture: getLeaderGesture() })
+        .catch((err) => console.error("[tauri-adapter] pane_webview_leader_gesture failed:", err));
+    };
+    sendGesture();
+    subscribeToCommandModeGesture(sendGesture);
     // One view's commands go out one at a time: WebView2 delivers invokes
     // sent together out of order, and a hide that overtook its show would
     // leave the view up, as an open that overtook a close would lose it. A
@@ -618,10 +630,8 @@ export class TauriAdapter implements PlatformAdapter {
    *  runs, with no pointer to place the tab by (docs/specs/standalone.md →
    *  Transfer). Settles as the transaction does: resolved once the target has
    *  adopted the Workspace, rejected with the host's reason when it was handed
-   *  back. Imported on use: `workspace-move` pulls the whole move protocol in,
-   *  which a window that never moves anything need not load. */
+   *  back. */
   async transferWorkspace(workspaceId: string, toWindow: string, options: { index?: number; surfaceArrival?: SurfaceArrival } = {}): Promise<void> {
-    const { tearOutWorkspace, transferWorkspaceTo } = await import("./workspace-move");
     // A torn-out window has one tab, so an index names no slot there.
     const outcome = toWindow === "new"
       ? await tearOutWorkspace(workspaceId, { x: 0, y: 0 })

@@ -17,6 +17,7 @@ import {
   fromBase64Url,
   isBoundedBase64Url,
   isExactBase64Url,
+  lengthPrefixedConcat,
   toBase64Url,
   utf8Encode,
 } from './bytes.js';
@@ -24,8 +25,11 @@ import { NOISE_KEY_LENGTH, NOISE_TAG_LENGTH, x25519Agree } from './noise.js';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { type CryptoKeyLike, type WebCryptoLike, getWebCrypto } from './webcrypto.js';
 
-/** HKDF `info`, and the whole of this construction's domain separation. */
+/** HKDF `info` of the static-static seal, and the whole of its domain separation. */
 export const PUSH_SEAL_DOMAIN = 'dormouse/push/v1';
+
+/** The label that leads the `info` of the seal under a push subkey. */
+export const PUSH_SEAL_SECRET_DOMAIN = 'dormouse/push/v2';
 
 /** Bytes of fresh randomness per sealed message; also the HKDF salt length. */
 export const PUSH_SEAL_SALT_LENGTH = 32;
@@ -60,7 +64,7 @@ const MIN_SEALED_PUSH_LENGTH = base64UrlLength(NOISE_TAG_LENGTH);
 /** The one `salt` length on the wire, in base64url characters. */
 const SEALED_PUSH_SALT_CHARS = base64UrlLength(PUSH_SEAL_SALT_LENGTH);
 
-/** The HKDF `info`, encoded once. */
+/** The static-static seal's HKDF `info`, encoded once. */
 const PUSH_SEAL_INFO = utf8Encode(PUSH_SEAL_DOMAIN);
 
 /** The 96-bit nonce, spent exactly once because the key is minted per message. */
@@ -100,6 +104,8 @@ export interface SealPushRequest {
   readonly burrowStaticPrivateKey: CryptoKeyLike;
   /** The recipient's per-Burrow static, raw 32 bytes. */
   readonly clientStaticPublicKey: Uint8Array;
+  /** The recipient record's push subkey, where it holds a pairing secret. */
+  readonly pushKey?: CryptoKeyLike;
   readonly plaintext: Uint8Array;
 }
 
@@ -108,6 +114,8 @@ export interface OpenPushRequest {
   readonly clientStaticPrivateKey: CryptoKeyLike;
   /** The pinned Burrow Noise static, raw 32 bytes. */
   readonly burrowStaticPublicKey: Uint8Array;
+  /** This Client's push subkey for that Burrow, where its record holds one. */
+  readonly pushKey?: CryptoKeyLike;
   readonly sealed: SealedPushV1;
 }
 
@@ -119,14 +127,14 @@ export interface OpenPushRequest {
  * input, and a silent `null` would ship a push nobody can read.
  */
 export async function sealPush(
-  { burrowStaticPrivateKey, clientStaticPublicKey, plaintext }: SealPushRequest,
+  { burrowStaticPrivateKey, clientStaticPublicKey, pushKey, plaintext }: SealPushRequest,
   crypto: WebCryptoLike = getWebCrypto(),
 ): Promise<SealedPushV1> {
   if (plaintext.length > MAX_SEALED_PUSH_PLAINTEXT_LENGTH) {
     throw new Error('sealed push plaintext is too long');
   }
   const salt = crypto.getRandomValues(new Uint8Array(PUSH_SEAL_SALT_LENGTH));
-  const key = await sealKey(crypto, burrowStaticPrivateKey, clientStaticPublicKey, salt);
+  const key = await sealKey(crypto, burrowStaticPrivateKey, clientStaticPublicKey, salt, pushKey);
   const ct = chacha20poly1305(key, ZERO_NONCE).encrypt(plaintext);
   return { v: 1, salt: toBase64Url(salt), ct: toBase64Url(ct) };
 }
@@ -142,13 +150,13 @@ export async function sealPush(
  * `null`, which the worker renders as the generic notice.
  */
 export async function openPush(
-  { clientStaticPrivateKey, burrowStaticPublicKey, sealed }: OpenPushRequest,
+  { clientStaticPrivateKey, burrowStaticPublicKey, pushKey, sealed }: OpenPushRequest,
   crypto?: WebCryptoLike,
 ): Promise<Uint8Array | null> {
   try {
     if (!isSealedPushV1(sealed)) return null;
     const salt = fromBase64Url(sealed.salt);
-    const key = await sealKey(crypto ?? getWebCrypto(), clientStaticPrivateKey, burrowStaticPublicKey, salt);
+    const key = await sealKey(crypto ?? getWebCrypto(), clientStaticPrivateKey, burrowStaticPublicKey, salt, pushKey);
     return chacha20poly1305(key, ZERO_NONCE).decrypt(fromBase64Url(sealed.ct));
   } catch {
     return null;
@@ -156,23 +164,31 @@ export async function openPush(
 }
 
 /**
- * The per-message key both sides derive: X25519 to the shared secret — the same
- * `x25519Agree` the handshake runs, so a low-order point is one indistinguishable
- * failure in both — then WebCrypto HKDF under this module's own domain.
+ * The per-message key both sides derive. X25519 to the shared secret first —
+ * the same `x25519Agree` the handshake runs, so a low-order point is one
+ * indistinguishable failure in both. Without a push subkey, WebCrypto HKDF of
+ * that secret under the envelope's salt and {@link PUSH_SEAL_DOMAIN}. With
+ * one, WebCrypto HKDF of the subkey, the shared secret as salt and `info` the
+ * length-prefixed {@link PUSH_SEAL_SECRET_DOMAIN} and envelope salt: one
+ * Extract over both secrets, as TLS 1.3's key schedule does, so neither alone
+ * opens a push and the subkey never leaves WebCrypto
+ * (`docs/specs/remote-security-model.md` -> "Pairing secret").
  */
 async function sealKey(
   crypto: WebCryptoLike,
   privateKey: CryptoKeyLike,
   peerPublicKey: Uint8Array,
   salt: Uint8Array,
+  pushKey: CryptoKeyLike | undefined,
 ): Promise<Uint8Array> {
   const shared = await x25519Agree(crypto, privateKey, peerPublicKey);
-  const ikm = await crypto.subtle.importKey('raw', shared, { name: 'HKDF' }, false, ['deriveBits']);
+  const params =
+    pushKey === undefined
+      ? { salt, info: PUSH_SEAL_INFO }
+      : { salt: shared, info: lengthPrefixedConcat([utf8Encode(PUSH_SEAL_SECRET_DOMAIN), salt]) };
+  const ikm =
+    pushKey ?? (await crypto.subtle.importKey('raw', shared, { name: 'HKDF' }, false, ['deriveBits']));
   return new Uint8Array(
-    await crypto.subtle.deriveBits(
-      { name: 'HKDF', hash: 'SHA-256', salt, info: PUSH_SEAL_INFO },
-      ikm,
-      NOISE_KEY_LENGTH * 8,
-    ),
+    await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', ...params }, ikm, NOISE_KEY_LENGTH * 8),
   );
 }

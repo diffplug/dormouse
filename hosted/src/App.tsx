@@ -47,7 +47,7 @@ import {
 import { useDocsThemedBody } from "dormouse-lib/site/docs-paint";
 import { HostedPage, type View } from "./HostedPage";
 import type { BillingSummary } from "../server/billing-summary";
-import { forgetCheckout, type CheckoutIntent } from "./billing";
+import { forgetCheckout, keepCheckout, type CheckoutIntent } from "./billing";
 import { forgetEnrollment, takeEnrollment, type Enrollment } from "./enrollment";
 import {
   afterRead,
@@ -120,7 +120,6 @@ export function App({
   const [accounts, setAccounts] = useState<Account[]>([]);
   // Null hides the Natural Voice section.
   const [hostedVoice, setHostedVoice] = useState<HostedVoice | null>(null);
-  const turnOffDialog = useRef<HTMLDialogElement>(null);
   // Null hides the Computers section.
   const [computers, setComputers] = useState<Computer[] | null>(null);
   // Null hides the Passkeys section.
@@ -134,6 +133,12 @@ export function App({
   const setView = (next: View) => {
     viewRef.current = next;
     setViewState(next);
+  };
+  const [checkoutPlan, setCheckoutPlan] = useState(checkout?.plan ?? null);
+  const choosePlan = (plan: Plan | null) => {
+    setCheckoutPlan(plan);
+    // Sign-in comes back to the plan now chosen.
+    keepCheckout({ plan, ref: checkout?.ref ?? null });
   };
   // Confirmed once, on the first read signed in.
   const confirmingRef = useRef(confirming);
@@ -397,12 +402,7 @@ export function App({
     });
   const turnOffVoice = () =>
     mutate("voice-off", async () => {
-      try {
-        await turnOffHostedVoice();
-      } finally {
-        // Closed either way, so a failure's error shows on the page.
-        turnOffDialog.current?.close();
-      }
+      await turnOffHostedVoice();
       setNotice({
         text: "Natural Voice is off. Your computers use the system voice.",
       });
@@ -462,17 +462,23 @@ export function App({
       forgetCheckout();
     });
   const manageBilling = () => act("portal", openPortal);
-  const saveFounder = (shown: boolean, name: string) =>
-    shown
-      ? act("founder", async () => {
-          setBilling(await joinFounders(name));
-          setNotice({ text: `You are in the founders row as ${name}.` });
-        })
-      : // Leaving answers no plan: the page reads it again.
-        mutate("founder", async () => {
-          await leaveFounders();
-          setNotice({ text: "You left the founders row." });
-        });
+  const joinFounder = (name: string, useInitials: boolean) =>
+    act("founder", async () => {
+      const joined = await joinFounders(name, useInitials);
+      setBilling(joined);
+      setNotice({
+        text:
+          joined.founder.picture && !useInitials
+            ? "You are in the founders row with your profile picture."
+            : `You are in the founders row as ${name}.`,
+      });
+    });
+  // Leaving answers no plan: the page reads it again.
+  const leaveFounder = () =>
+    mutate("founder", async () => {
+      await leaveFounders();
+      setNotice({ text: "You left the founders row." });
+    });
   const withdraw = (subscription: string) =>
     act("withdraw", async () => {
       setBilling(await withdrawRequest(subscription));
@@ -517,11 +523,11 @@ export function App({
   };
 
   return <HostedPage
-    view={view} billing={billing} checkoutPlan={checkout?.plan ?? null} confirmed={confirmed}
-    purchase={purchase} manageBilling={manageBilling} saveFounder={saveFounder} leaveBilling={leaveBilling}
+    view={view} billing={billing} checkoutPlan={checkoutPlan} choosePlan={choosePlan} confirmed={confirmed}
+    purchase={purchase} manageBilling={manageBilling} joinFounder={joinFounder} leaveFounder={leaveFounder} leaveBilling={leaveBilling}
     withdraw={withdraw} closeAccount={closeAccount}
     session={session} enabled={enabled} accounts={accounts} hostedVoice={hostedVoice}
-    turnOffDialog={turnOffDialog} computers={computers} passkeys={passkeys}
+    computers={computers} passkeys={passkeys}
     enrolling={enrolling} noPlan={noPlan} loading={loading} busy={busy} error={error} notice={notice}
     email={email} code={code} enterCode={enterCode}
     fresh={fresh} themeControl act={act} refresh={refresh} approve={approve}

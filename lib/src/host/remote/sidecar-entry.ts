@@ -19,8 +19,10 @@ import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
-import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
-import type { ProgramResume } from '../program-resume';
+import type { MintedLaunch } from '../../lib/platform/tool-types';
+import type { DorControlResult } from 'dor/protocol';
+import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream } from '../owner-pty';
+import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
   BurrowSurfaceProvider,
@@ -40,12 +42,16 @@ import {
   type AskAnswers,
 } from './service-protocol';
 
+/** `pty-core`'s `splitOutput`, and the method `main.js` answers itself. */
+export { createToolMessageSplitter } from '../../lib/tool-message-splitter';
+export { TOOL_REDEEM_METHOD } from 'dor/protocol';
+
 /** The slice of `pty-core`'s manager the Burrow drives. */
 export interface SidecarPtyManager {
   write(id: string, data: string): void;
   resize(id: string, cols: number, rows: number, repaint?: boolean): void;
-  /** Whether the current PTY generation still has a live process. */
-  hasPty(id: string): boolean;
+  /** The shell the current PTY generation started, while it has a live process. */
+  shellOf(id: string): string | undefined;
 }
 
 export interface SidecarSurfaceBridgeOptions {
@@ -77,15 +83,21 @@ export interface SidecarSurfaceBridge {
   /** A `notify` command: something the directory depends on changed. */
   onNotify(): void;
   /**
-   * A `pty-core` event. A `data` event is parsed here and reaches the webview
-   * as the events this emits, so `main.js` must not forward it itself.
+   * A `pty-core` event. A `data` or `tool` event is taken here and reaches
+   * the webview as the events this emits, so `main.js` must not forward it
+   * itself. A `replay` gains the shell's nonce when its shell has signed with
+   * it, and a live PTY's last Tool run's reports.
    */
   onPtyEvent(event: string, data: unknown): void;
-  /** A `pty:spawn` command: the id now names a new PTY generation. */
-  onPtySpawn(id: unknown): void;
-  /** A `pty:input` of `typed` the webview marked `launch`: arms that
-   *  generation's `ToolLaunchLatch`, before the bytes reach the shell. */
-  onPtyLaunch(id: string, typed: string): void;
+  /** A `pty:spawn` command: the id now names a new PTY generation, whose
+   *  shell signs its boundaries with `shellNonce`. */
+  onPtySpawn(id: unknown, shellNonce: string): void;
+  /** A launch id for the Tool run a window is about to type into `id` to run
+   *  `command` (`ToolRunKeys.mint`), with the shell its PTY started; null when
+   *  `id` names no live PTY. */
+  mintToolLaunch(id: string, command: string): MintedLaunch | null;
+  /** `dor __tool-key` from Session `id` (`toolKeyResult`). */
+  redeemToolLaunch(id: string | undefined, params: unknown): DorControlResult<{ key: string }>;
   /**
    * A `pty:themeColors` push. The sidecar has no DOM, so the webview reports its
    * resolved terminal theme for OSC 10/11/12; anything malformed is ignored.
@@ -174,6 +186,11 @@ export function createSidecarSurfaceBridge(
   const streams = new Map<string, Stream>();
   /** Natural exits outlive their process so a late subscription can replay one. */
   const exits = new Map<string, number>();
+  /** Each id's latest generation's shell nonce (`TerminalProtocolParser`). */
+  const shellNonces = new Map<string, string>();
+  /** The nonce of each exited generation whose shell had signed, kept past its
+   *  exit as `exits` is: its replay and any post-exit flush still read signed. */
+  const exitedSignedNonces = new Map<string, string>();
 
   /** The parse site for one PTY (`createOwnerPtyStream`), its renderer's share
    *  sent to the webview. */
@@ -184,6 +201,8 @@ export function createSidecarSurfaceBridge(
       alerts: options.alerts,
       colorProvider: themeColorProvider,
       localHost: hostname(),
+      shellNonce: shellNonces.get(id),
+      signed: exitedSignedNonces.has(id),
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
@@ -248,7 +267,7 @@ export function createSidecarSurfaceBridge(
       // so its predecessor's recorded exit can be forgotten safely.
       let alive: boolean;
       try {
-        alive = options.mgr.hasPty(ptyId);
+        alive = options.mgr.shellOf(ptyId) !== undefined;
       } catch (error) {
         unsubscribe();
         throw error;
@@ -363,6 +382,18 @@ export function createSidecarSurfaceBridge(
         ownerStream(id).parsed.write(chunk);
         return;
       }
+      if (event === 'tool') {
+        const body = (detail as { body?: unknown }).body;
+        // A message with no stream to act under has no live key.
+        if (typeof body === 'string') streams.get(id)?.parsed.toolKeys.message(body);
+        return;
+      }
+      // Rides the replay `main.js` forwards next, so the webview reads it
+      // signed and records a live PTY's last Tool run's reports (`parseReplay`).
+      if (event === 'replay') {
+        Object.assign(detail, replayExtras(streams.get(id)?.parsed, exitedSignedNonces.get(id)));
+        return;
+      }
       if (event !== 'exit') return;
       const reported = (detail as { exitCode?: unknown }).exitCode;
       const exitCode = typeof reported === 'number' ? reported : 0;
@@ -372,6 +403,8 @@ export function createSidecarSurfaceBridge(
       exits.set(id, exitCode);
       const stream = streams.get(id);
       if (!stream) return;
+      const signedNonce = stream.parsed.signedNonce;
+      if (signedNonce) exitedSignedNonces.set(id, signedNonce);
       // Dropped before the fan-out, so a sink that unsubscribes from inside its
       // own `onExit` finds nothing left to take out. The parser goes with the
       // generation that filled it; a post-exit flush starts a fresh one.
@@ -379,26 +412,30 @@ export function createSidecarSurfaceBridge(
       for (const sink of stream.sinks.keys()) sink.onExit(exitCode);
     },
 
-    getSaveEndpoint: id => streams.get(id)?.parsed.getSaveEndpoint() ?? null,
+    getSaveEndpoint: id => streams.get(id)?.parsed.toolKeys.saveEndpoint ?? null,
 
-    onPtyLaunch(id, typed) {
-      ownerStream(id).parsed.armLaunch(typed);
+    // Only for a live PTY: a late mint must not open a stream for none.
+    mintToolLaunch: (id, command) => {
+      const shell = options.mgr.shellOf(id);
+      return shell === undefined ? null : { launch: ownerStream(id).parsed.toolKeys.mint(command), shell };
     },
+    redeemToolLaunch: (id, params) => toolKeyResult(id === undefined ? undefined : streams.get(id)?.parsed, params),
 
-    onPtySpawn(id) {
+    onPtySpawn(id, shellNonce) {
       // A reused id is a new generation: the parser must not carry the last
       // one's half-read sequence into its first bytes, and the new PTY has not
       // exited whatever the old one did.
       if (typeof id !== 'string') return;
+      shellNonces.set(id, shellNonce);
+      exitedSignedNonces.delete(id);
       const stream = streams.get(id);
       const exitCode = exits.get(id) ?? 0;
       exits.delete(id);
       if (!stream) return;
       streams.delete(id);
-      // `pty-core` lets a spawn displace a live generation without killing it,
-      // and any exit it eventually reports belongs to the stream that replaced
-      // this one. Close these sinks here or they wait on a PTY that will never
-      // be reported to them, leaving the Client on a frozen pane.
+      // `pty-core` stops a generation a spawn displaces and never reports its
+      // exit: close these sinks here, or they wait on it for good, leaving the
+      // Client on a frozen pane.
       for (const sink of stream.sinks.keys()) sink.onExit(exitCode);
     },
 
@@ -411,6 +448,8 @@ export function createSidecarSurfaceBridge(
       asks.clear();
       streams.clear();
       exits.clear();
+      shellNonces.clear();
+      exitedSignedNonces.clear();
     },
   };
 }
@@ -448,7 +487,7 @@ export interface SidecarHostOptions {
   programResume?: ProgramResume;
 }
 
-export interface SidecarHost {
+export interface SidecarHost extends Pick<SidecarSurfaceBridge, 'mintToolLaunch' | 'redeemToolLaunch'> {
   getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
    *  `pty-core` reports each aux terminal decision to it. */
@@ -460,8 +499,7 @@ export interface SidecarHost {
    */
   handleCommand(event: string, data: unknown): boolean;
   /**
-   * A `pty-core` event. A `data` event is parsed here and reaches the webview
-   * as the events this emits, so `main.js` must not forward it itself.
+   * A `pty-core` event (`SidecarSurfaceBridge.onPtyEvent`).
    */
   onPtyEvent(event: string, data: unknown): void;
   /** Saves what only memory holds that must outlive this process. Never rejects; bound it, since a store can hang. */
@@ -604,10 +642,15 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           // The host's token, never one the webview's options name: a fresh one
           // per generation (docs/compatible-agents.md -> "Program resume reports").
           spawnOptions.resumeToken = options.programResume?.spawned(id);
+          // Likewise the host's: the token its integrated shell signs
+          // boundaries with (docs/specs/terminal-state.md -> "Shell-integration
+          // injection").
+          const shellNonce = issueHostToken();
+          spawnOptions.shellNonce = shellNonce;
           // Before the spawn: the id may be a live PTY's, and nothing the new
           // generation emits may land on the old one's parser or alert state.
           // A cold restore's persisted TODO rides the spawn.
-          bridge.onPtySpawn(id);
+          bridge.onPtySpawn(id, shellNonce);
           alertHost.respawn(id, alert);
           // Whatever the id owed belonged to the generation this replaces,
           // which stays live if the spawn fails.
@@ -624,7 +667,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           if (Array.isArray(detail.ids) && isString(detail.parentWindow)) mgr.setParentWindow(detail.ids.filter(isString), detail.parentWindow);
           return true;
         case 'pty:input':
-          if (detail.launch === true && isString(id) && isString(detail.data)) bridge.onPtyLaunch(id, detail.data);
           pty.write(id as string, detail.data as string, { userInput: detail.userInput === true });
           return true;
         case 'pty:resize':
@@ -709,6 +751,8 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
 
     getSaveEndpoint: bridge.getSaveEndpoint,
     onPtyEvent: bridge.onPtyEvent,
+    mintToolLaunch: bridge.mintToolLaunch,
+    redeemToolLaunch: bridge.redeemToolLaunch,
 
     saveBeforeExit: () => service.saveRevocations(),
 

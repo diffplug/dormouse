@@ -16,28 +16,22 @@ vi.mock("../../../hosted/server/policy-constants", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../hosted/server/policy-constants")>(),
   VOICE_DAILY_CAP: 321,
 }));
-// `CHECKOUT_OPEN` is committed false; the open page is tested by flipping it here.
-const checkout = vi.hoisted(() => ({ open: false }));
-vi.mock("../lib/hosted-pricing", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  get CHECKOUT_OPEN() {
-    return checkout.open;
-  },
-}));
 
 const { default: Hosted } = await import("./Hosted");
-const { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } = await import("../lib/hosted-cohorts");
+const { applyTheme } = await import("dormouse-lib/lib/themes/apply");
+const { getBundledThemes } = await import("dormouse-lib/lib/themes/store");
+const { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } = await import("dormouse-lib/site/hosted-cohorts");
 const {
   CHECKOUT_PAGE,
   FOUNDING_COHORTS_CLOSED,
   FOUNDING_COHORT_SIZE,
+  FOUNDING_LADDER,
   HOSTED_MONTHLY,
   HOSTED_YEARLY,
   LIST_ANNUAL,
   foundingTier,
-  pricingJsonLd,
   tiersOnSale,
-} = await import("../lib/hosted-pricing");
+} = await import("dormouse-lib/site/hosted-pricing");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -56,8 +50,8 @@ async function mount(respond: (url: string) => Promise<Response>) {
   return container;
 }
 
-const buyButtons = (el: HTMLElement) =>
-  [...el.querySelectorAll('button[aria-label^="Buy "]')] as HTMLButtonElement[];
+const buyLinks = (el: HTMLElement) =>
+  [...el.querySelectorAll('a[aria-label^="Buy "]')] as HTMLAnchorElement[];
 
 afterEach(() => {
   if (root) act(() => root?.unmount());
@@ -67,7 +61,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   analytics.trackPageview.mockClear();
   analytics.trackEvent.mockClear();
-  checkout.open = false;
 });
 
 describe("what the Hosted page prerenders", () => {
@@ -151,18 +144,7 @@ describe("what the Hosted page prerenders", () => {
     expect(data["@type"]).toBe("Product");
     expect(data.offers.map((offer: { name: string; price: string }) => [offer.name, offer.price]))
       .toEqual(tiersOnSale().map((tier) => [tier.name, String(tier.price)]));
-    // Checkout is closed, so the one claim the page must not make is that
-    // these are in stock.
-    for (const offer of data.offers) expect(offer.availability).toBe("https://schema.org/PreOrder");
-  });
-
-  it("puts the offers in stock once checkout opens", () => {
-    const offers = (open: boolean) =>
-      JSON.parse(pricingJsonLd("https://dormouse.sh/hosted/", open)).offers.map(
-        (offer: { availability: string }) => offer.availability,
-      );
-    expect(new Set(offers(true))).toEqual(new Set(["https://schema.org/InStock"]));
-    expect(new Set(offers(false))).toEqual(new Set(["https://schema.org/PreOrder"]));
+    for (const offer of data.offers) expect(offer.availability).toBe("https://schema.org/InStock");
   });
 });
 
@@ -231,11 +213,17 @@ describe("the founding card's live half", () => {
     expect(seats.filter((seat) => seat.className.includes("--color-caramel"))).toHaveLength(FOUNDING_COHORT_SIZE - 73);
   });
 
-  it("shows no seats for a cohort other than the one whose price it prerendered", async () => {
-    // A cohort closed since this deploy: its seats would sit beside the old price.
-    for (const cohort of [FOUNDING_COHORTS_CLOSED + 1, undefined, String(FOUNDING_COHORTS_CLOSED)]) {
+  it("shows the open cohort's price and seats, though a cohort closed since this deploy", async () => {
+    const open = FOUNDING_COHORTS_CLOSED + 1;
+    const el = await mountCohort({ cohort: open, seatsLeft: 73 });
+    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left atregular price $${LIST_ANNUAL}$${FOUNDING_LADDER[open]}/year`);
+  });
+
+  it("keeps the prerendered price, and shows no seats, without a cohort on the ladder", async () => {
+    for (const cohort of [undefined, String(FOUNDING_COHORTS_CLOSED + 1), FOUNDING_LADDER.length]) {
       const el = await mountCohort({ cohort, seatsLeft: 73, founders: { total: 27, shown: [] } });
       expect(el.textContent, String(cohort)).not.toContain("seats left");
+      expect(el.textContent, String(cohort)).toContain(`$${foundingTier().price}/year`);
       expect(el.querySelector('[aria-label="27 founders so far"]'), String(cohort)).not.toBeNull();
       act(() => root?.unmount());
       container?.remove();
@@ -245,13 +233,19 @@ describe("the founding card's live half", () => {
 
   it("draws opted-in founders, then +N for everyone else", async () => {
     const el = await mountCohort({
-      founders: { total: 12, shown: [{ name: "Ada", avatar: "/api/hosted/founders/ada.png" }, { name: "kim" }] },
+      founders: { total: 12, shown: [{ name: "AL", avatar: "/api/hosted/founders/ada.png" }, { name: "KS" }] },
     });
     const row = el.querySelector('[aria-label="12 founders so far"]');
     expect(row).not.toBeNull();
     expect(row!.querySelector("img")?.getAttribute("src")).toBe("/api/hosted/founders/ada.png");
-    expect(row!.textContent).toContain("K");
-    expect(row!.textContent).toContain("+10");
+    expect(row!.textContent).toBe("KS+10");
+    // Initials only: no name in a tooltip.
+    expect(row!.querySelector("[title]")).toBeNull();
+  });
+
+  it("drops a label longer than three characters, so no name reaches the row", async () => {
+    const el = await mountCohort({ founders: { total: 2, shown: [{ name: "Ada Lovelace" }, { name: "🐭M" }] } });
+    expect(el.querySelector('[aria-label="2 founders so far"]')!.textContent).toBe("🐭M+1");
   });
 
   it("never hotlinks an avatar from another origin", async () => {
@@ -260,16 +254,16 @@ describe("the founding card's live half", () => {
       founders: {
         total: 3,
         shown: [
-          { name: "Gh", avatar: "https://avatars.githubusercontent.com/u/1" },
-          { name: "Proto", avatar: "//lh3.googleusercontent.com/a" },
-          { name: "Back", avatar: "/\\evil.example/a.png" },
+          { name: "GH", avatar: "https://avatars.githubusercontent.com/u/1" },
+          { name: "PR", avatar: "//lh3.googleusercontent.com/a" },
+          { name: "BA", avatar: "/\\evil.example/a.png" },
         ],
       },
     });
     // The row's own images: the buy buttons' peeking dormice are the page's.
     const row = el.querySelector('[aria-label="3 founders so far"]')!;
     expect(row.querySelectorAll("img")).toHaveLength(0);
-    expect(row.textContent).toBe("GPB");
+    expect(row.textContent).toBe("GHPRBA");
   });
 
   it.each([
@@ -278,10 +272,10 @@ describe("the founding card's live half", () => {
     "/\r\\evil.example/avatar.png",
   ])("rejects avatar paths that normalize to another origin: %j", async (avatar) => {
     expect(new URL(avatar, "https://dormouse.sh").origin).toBe("https://evil.example");
-    const el = await mountCohort({ founders: { total: 1, shown: [{ name: "Ada", avatar }] } });
+    const el = await mountCohort({ founders: { total: 1, shown: [{ name: "AL", avatar }] } });
     const row = el.querySelector('[aria-label="1 founder so far"]')!;
     expect(row.querySelectorAll("img")).toHaveLength(0);
-    expect(row.textContent).toBe("A");
+    expect(row.textContent).toBe("AL");
   });
 
   it("caps the row and folds the rest into +N", async () => {
@@ -300,7 +294,7 @@ describe("the founding card's live half", () => {
     expect(el.textContent).not.toMatch(/founders? so far/);
     // The prices are prerendered, so an outage costs the page nothing it sells.
     expect(el.textContent).toContain(`$${foundingTier().price}`);
-    expect(buyButtons(el)).toHaveLength(2);
+    expect(buyLinks(el)).toHaveLength(2);
   });
 
   it("ignores a body that is not a whole count", async () => {
@@ -311,36 +305,10 @@ describe("the founding card's live half", () => {
 });
 
 describe("the buy buttons", () => {
-  const openFirst = async () => {
-    const el = await mount(async () => new Response("{}", { status: 404 }));
-    const button = buyButtons(el)[0];
-    await act(async () => {
-      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    return el;
-  };
-
-  it("say checkout is unbuilt rather than failing silently", async () => {
-    await openFirst();
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain("TODO");
-    expect(dialog?.textContent).toContain("Checkout is not wired up yet");
-    expect(dialog?.textContent).toContain(HOSTED_MONTHLY.name);
-    expect(dialog?.textContent).toContain("You have not been charged");
-  });
-
-  it("count the click, naming the plan", async () => {
-    await openFirst();
-    expect(analytics.trackEvent.mock.calls).toEqual([[{ name: "hosted plan clicked", plan: HOSTED_MONTHLY.id }]]);
-  });
-
-  it("link to the account's checkout once it opens, carrying the visit's ref", async () => {
-    checkout.open = true;
+  it("link to the account's checkout carrying the visit's ref, and count the click", async () => {
     history.replaceState(null, "", "/hosted/?ref=settings-voice");
     const el = await mount(async () => new Response("{}", { status: 404 }));
-    const links = [...el.querySelectorAll('a[aria-label^="Buy "]')] as HTMLAnchorElement[];
-    expect(buyButtons(el)).toHaveLength(0);
+    const links = buyLinks(el);
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       `${CHECKOUT_PAGE}?plan=monthly&ref=settings-voice`,
       `${CHECKOUT_PAGE}?plan=founding&ref=settings-voice`,
@@ -349,12 +317,10 @@ describe("the buy buttons", () => {
     await act(async () => {
       links[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(analytics.trackEvent.mock.calls).toEqual([[{ name: "hosted plan clicked", plan: "monthly" }]]);
   });
 
   it("link without a ref when the visit had none", async () => {
-    checkout.open = true;
     history.replaceState(null, "", "/hosted/");
     const el = await mount(async () => new Response("{}", { status: 404 }));
     const yearly = [...el.querySelectorAll("button")].find((b) => b.textContent === "Yearly")!;
@@ -364,11 +330,12 @@ describe("the buy buttons", () => {
     expect(el.querySelector('a[aria-label="Buy Hosted yearly"]')?.getAttribute("href")).toBe(`${CHECKOUT_PAGE}?plan=yearly`);
   });
 
-  it("close on Escape", async () => {
-    await openFirst();
-    await act(async () => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  it("carry the reader's theme, which checkout's origin cannot read", async () => {
+    const el = await mount(async () => new Response("{}", { status: 404 }));
+    const [dark, light] = ["dark", "light"].map((type) => getBundledThemes().find((theme) => theme.type === type)!);
+    for (const theme of [dark!, light!]) {
+      act(() => applyTheme(theme));
+      for (const link of buyLinks(el)) expect(new URL(link.href).searchParams.get("theme")).toBe(theme.id);
+    }
   });
 });

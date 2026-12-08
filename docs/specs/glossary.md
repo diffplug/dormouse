@@ -105,7 +105,7 @@ A Wall is always in exactly one input mode; `docs/specs/layout.md` owns the swit
 | Mode | Meaning |
 |---|---|
 | **passthrough** | Keyboard input routes to the selected Surface; `docs/specs/layout.md` → Modes owns interception. |
-| **command** | Keyboard input drives navigation and layout commands; the Session receives nothing. |
+| **command** | Keyboard input drives navigation and layout commands; the Session receives nothing but the interrupt gesture (`docs/specs/layout.md` → Interrupt gesture). |
 
 **Never introduce aliases** — "terminal mode", "normal mode", and "navigation mode" all mean one of the two names above.
 
@@ -147,7 +147,7 @@ A **Session** is the tuple of its `SessionId` plus one state per layer (I1).
 | State | Meaning |
 |---|---|
 | `Paned` | Rendered in the content area: a primary Lath leaf or its shown aux terminal |
-| `Zoomed` | Subset of `Paned` — the passthrough-focused pane is maximized; acquiring zoom gives focus, losing focus returns it to `Paned` |
+| `Zoomed` | Subset of `Paned` — the selected pane is maximized; zooming focuses it, and any other selection returns it to `Paned` |
 | `Doored` | Rendered as a door on the baseboard. DOM survival is a rendering decision, not part of this state: browser DOM retention follows **parking** (`docs/specs/tiling-engine.md` → "Parked leaves"); a terminal Surface unmounts its element (Registry: `Orphaned`) and remounts the same xterm on reattach — nothing replays |
 | `Hidden` | In neither Pane nor Door — webview closed or mid-transition. A Surface in a hidden Workspace retains its `Paned` or `Doored` View state; Registry behavior follows `docs/specs/layout.md` → Workspace lifecycle. Process and Activity unaffected. |
 
@@ -200,7 +200,7 @@ A user verb is an intentional action that produces a single observable change.
 | `moveWorkspace` | Reorder a Workspace within its Window; renames nothing and touches no Session |
 | `transferWorkspace` | Move a Workspace to another Window, Surfaces and Sessions intact: `release` each member Session (detached, Process still Live) and resume it there. Kills nothing — not a `closeWorkspace`. |
 | `tearOut` | `transferWorkspace` into a Window created for it. A Window whose last Workspace leaves closes itself. |
-| `reopen` | Rebuild the newest reopenable close — a Surface, Workspace, or window — from its in-memory record as a new one: new Sessions and ids (`docs/specs/reopen.md`). Never a `restore` or `reattach`. |
+| `reopen` | Rebuild the newest reopenable close — a Surface, Workspace, or window — from its in-memory record as a new one: new Sessions and ids (a browser tab: a new tab in its Surface; `docs/specs/reopen.md`). Never a `restore` or `reattach`. |
 
 Source of truth: `lib/src/lib/workspace-store.ts`; `closeAll` in `lib/src/components/Wall.tsx`; `prepareWorkspaceTransfer` in `lib/src/components/wall/workspace-transfer.ts`.
 

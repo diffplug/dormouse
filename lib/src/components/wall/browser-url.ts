@@ -10,9 +10,10 @@
  * out of the components so it can be unit-tested directly.
  */
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
-import { isLoopbackHostname } from '../../lib/ip-literal';
+import { isLoopbackHostname } from 'dor-lib-common/ip-literal';
 import { getPlatformOrNull } from '../../lib/platform';
 import { IFRAME_HTTP_ONLY } from '../../lib/platform/iframe-proxy-types';
+import { isBlankUrl } from '../../lib/platform/browser-automation';
 
 /** Host + path of a URL (e.g. `localhost:5173/app`) — the browser header's
  *  primary text, and the iframe surface's title. Pass `includeSearch` to keep
@@ -28,12 +29,35 @@ export function hostPathDisplay(rawUrl: string, includeSearch = false): string {
   }
 }
 
-/** A tab's display label for the browser tab strip and surface title: its
- *  trimmed page title, falling back to the URL's host+path, then 'untitled'. */
+/** A tab's display label for the browser tab strip and surface title: 'New
+ *  tab' while it shows nothing, else its trimmed page title, falling back to
+ *  the URL's host+path, then 'untitled'. */
 export function tabDisplayTitle(tab: Pick<AgentBrowserTab, 'title' | 'url'>): string {
+  if (isBlankUrl(tab.url)) return 'New tab';
   const title = tab.title?.trim();
   if (title) return title;
   return hostPathDisplay(tab.url) || 'untitled';
+}
+
+/** A URL as parsed, its `#fragment` dropped unless `hash`; unparseable, as is. */
+function canonicalUrl(raw: string, hash: boolean): string {
+  try {
+    const url = new URL(raw);
+    if (!hash) url.hash = '';
+    return url.href;
+  } catch {
+    return raw;
+  }
+}
+
+/** Whether two URLs are equal once parsed. */
+export function sameUrl(a: string, b: string): boolean {
+  return canonicalUrl(a, true) === canonicalUrl(b, true);
+}
+
+/** Whether two URLs name the same page: equal once parsed, ignoring any `#fragment`. */
+export function samePage(a: string, b: string): boolean {
+  return canonicalUrl(a, false) === canonicalUrl(b, false);
 }
 
 /** Path only (e.g. `/app`), used when a dev-server chip already shows the

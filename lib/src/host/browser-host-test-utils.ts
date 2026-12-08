@@ -47,8 +47,9 @@ export function fakeProvider() {
     close: async (b) => { await step(`close ${b.session}`); },
     listTabs: async () => tabs,
     closeTab: async (b, tabId) => { calls.push(`tab ${b.session} close ${tabId}`); },
+    selectTab: async (b, index) => { await step(`tab ${b.session} select #${index}`); },
     act: async (b, act) => {
-      const args = act.op === 'tab' ? ` ${act.action} ${act.tabId}`
+      const args = act.op === 'tab' ? ` ${act.action} ${act.action === 'new' ? act.url ?? 'blank' : act.tabId}`
         : act.op === 'viewport' ? ` ${act.width}x${act.height}@${act.dpr}` : '';
       await step(`${act.op} ${b.session}${args}`);
       return { ok: true };

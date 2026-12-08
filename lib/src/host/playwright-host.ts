@@ -15,7 +15,7 @@ import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { messageOf } from '../lib/errors';
 import { settleAllWithin, within } from '../lib/settle-within';
 import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type ViewerState } from '../lib/platform/browser-automation';
-import type { BrowserProvider, LiveBrowser } from './browser-host';
+import type { BrowserAct, BrowserProvider, LiveBrowser } from './browser-host';
 import { measuredViewport, type ViewerSink, type ViewportSize } from './browser-viewer';
 import { isInstallLibrary, resolvePlaywrightInstall, playwrightWorkspace, type PlaywrightInstall } from './playwright-install';
 
@@ -26,6 +26,8 @@ const TAB_REFRESH_INTERVAL_MS = 750;
 // `tab-select` shows.
 const SELECTION_REFRESH_MS = 5_000;
 const CONNECT_TIMEOUT_MS = 8_000;
+// How long a pane's new tab waits for its page to reach the host's connection.
+const NEW_PAGE_WAIT_MS = 2_000;
 // Chrome sends the next screencast frame only once the last is acknowledged,
 // so pacing the acks caps the stream at ~20 frames a second.
 const FRAME_INTERVAL_MS = 50;
@@ -85,8 +87,9 @@ type Viewer = Binding & {
   disposed: boolean;
   refreshing?: Promise<void>;
   refreshedAt?: number;
-  /** The CLI's last answer to which page is selected, and the pages it chose among. */
-  selection?: { at: number; pages: string };
+  /** The CLI's last answer to which page is selected, and the pages it chose
+   *  among; `page` when the pane's own select or new chose it. */
+  selection?: { at: number; pages: string; page?: Page };
   queue: Promise<void>;
   queued: number;
   headed: boolean;
@@ -97,8 +100,9 @@ type Viewer = Binding & {
   sent: Map<ViewerState['type'], { json: string; message: ViewerState }>;
 };
 const pagesOf = (v: Viewer) => v.browser.contexts().flatMap(context => context.pages());
-// A key per page for its whole life, which `ViewerSink.shown` takes: a tab id
-// here is the page's index, which shifts when an earlier tab closes.
+// A key per page for its whole life: its tab id, and what `ViewerSink.shown`
+// takes. The CLI names a tab by index, which shifts when an earlier tab closes,
+// so an operation translates the key at call time (`act`).
 const pageKeys = new WeakMap<Page, string>();
 let pageCount = 0;
 const pageKey = (page: Page) => {
@@ -110,7 +114,7 @@ const pageKey = (page: Page) => {
 const tabsOf = async (v: Viewer) => {
   const pages = pagesOf(v);
   const titles = await settleAllWithin(pages.map(page => page.title()), CLI_TIMEOUT_MS, '');
-  return pages.map((page, index) => ({ tabId: String(index), url: page.url(), title: titles[index], active: page === v.page }));
+  return pages.map((page, index) => ({ tabId: pageKey(page), url: page.url(), title: titles[index], active: page === v.page }));
 };
 const watching = (v: Viewer) => [...v.subscribers].some(s => !s.headed);
 export function createPlaywrightProvider(deps: { log?(text: string): void } = {}): BrowserProvider<Binding> {
@@ -174,12 +178,26 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
   }
   /** The selected page's index. A lone page is the selected one; only a
    *  choice needs the CLI spawn, and only once a page opens or closes, the host
-   *  selects a tab, or the last answer is `SELECTION_REFRESH_MS` old. */
+   *  closes a tab, or the last answer is `SELECTION_REFRESH_MS` old. A pane's
+   *  own select or new tab is the selection at once, never waiting on the
+   *  CLI's (`chose`). */
   async function selectedIndex(v: Viewer): Promise<number> {
     const pages = pagesOf(v);
     if (pages.length <= 1) return 0;
+    // A headed window's tab the user picked there, which the CLI's selection
+    // does not follow: the page shown last, asked alone while it stays in front.
+    if (v.headed) {
+      const visible = async (among: Page[]) => {
+        const states = await settleAllWithin(among.map(page => page.evaluate(() => document.visibilityState)), CLI_TIMEOUT_MS, 'hidden');
+        return among[states.indexOf('visible')];
+      };
+      const shown = v.page && pages.includes(v.page) ? v.page : undefined;
+      const front = (shown && await visible([shown])) ?? await visible(pages.filter(page => page !== shown));
+      if (front) return pages.indexOf(front);
+    }
     const keys = pages.map(pageKey).join();
-    const current = v.page ? pages.indexOf(v.page) : -1;
+    const chosen = v.selection?.page ?? v.page;
+    const current = chosen ? pages.indexOf(chosen) : -1;
     if (current >= 0 && v.selection?.pages === keys && Date.now() - v.selection.at < SELECTION_REFRESH_MS) return current;
     v.selection = { at: Date.now(), pages: keys };
     return activeIndex(v);
@@ -414,7 +432,42 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     if (removed) throw new Error(`playwright session ${b.session} belongs to ${removed.workspaceDir}, which was removed; close it with playwright-cli`);
   }
   const exited = (r: { exitCode: number; stderr: string }) => r.stderr.trim() || `playwright-cli exited ${r.exitCode}`;
+  /** The next page this connection sees open, armed before the CLI opens
+   *  it; undefined past `NEW_PAGE_WAIT_MS`, or once the connection closes,
+   *  which ends every context's wait. */
+  const nextPage = (v: Viewer): Promise<Page | undefined> => Promise.any(v.browser.contexts()
+    .map(context => context.waitForEvent('page', { timeout: NEW_PAGE_WAIT_MS }))).catch(() => undefined);
+  /** The pane chose `page`: the selection without asking the CLI again. */
+  const chose = (v: Viewer, page: Page, pages = pagesOf(v)) => {
+    v.selection = { at: Date.now(), pages: pages.map(pageKey).join(), page };
+  };
   const live = (v: Viewer): LiveBrowser => ({ stream: v.instance, headed: v.headed });
+  /** A tab operation over the connection's pages, refreshed after: none reads
+   *  the live page, so none forces a refresh first. */
+  async function tab(b: Binding, act: Extract<BrowserAct, { op: 'tab' }>): Promise<BrowserResult> {
+    const v = await connect(b);
+    if (act.action === 'new') {
+      // The CLI's new page can reach this connection after it answers.
+      const opening = nextPage(v);
+      const r = await cli(b, ['tab-new', ...(act.url === undefined ? [] : [act.url])]);
+      if (r.exitCode !== 0) return { ok: false, error: exited(r) };
+      const opened = await opening;
+      if (opened) chose(v, opened);
+      else v.selection = undefined;
+      await refresh(v);
+      return { ok: true };
+    }
+    // The CLI names a tab by its index now.
+    const before = pagesOf(v);
+    const target = before.find((candidate) => pageKey(candidate) === act.tabId);
+    if (!target) return { ok: false, error: `tab ${act.tabId} is gone` };
+    const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', String(before.indexOf(target))]);
+    // Closed, the CLI chose its successor.
+    if (r.exitCode === 0 && act.action === 'select') chose(v, target, before);
+    else v.selection = undefined;
+    await refresh(v);
+    return r.exitCode === 0 ? { ok: true } : { ok: false, error: exited(r) };
+  }
 
   return {
     pollMs: 200,
@@ -481,7 +534,15 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
       await cli(b, ['tab-close', tabId]);
     },
 
+    async selectTab(b, index) {
+      const page = pagesOf(await connect(b))[index];
+      if (!page) throw new Error(`no tab ${index} to select`);
+      const r = await tab(b, { op: 'tab', action: 'select', tabId: pageKey(page) });
+      if (!r.ok) throw new Error(r.error);
+    },
+
     async act(b, act): Promise<BrowserResult> {
+      if (act.op === 'tab') return tab(b, act);
       const { v, page } = await livePage(b, true);
       switch (act.op) {
         case 'navigate': await page.goto(act.url, { waitUntil: 'commit' }); break;
@@ -491,14 +552,6 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
           else if (act.dir === 'back') await page.goBack(options);
           else await page.goForward(options);
           break;
-        }
-        case 'tab': {
-          // The Playwright CLI names tabs by index.
-          if (!/^\d+$/.test(act.tabId)) throw new Error('Unsupported tab operation');
-          const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', act.tabId]);
-          v.selection = undefined;
-          await refresh(v);
-          return r.exitCode === 0 ? { ok: true } : { ok: false, error: exited(r) };
         }
         case 'viewport': {
           if (act.dpr !== undefined) {

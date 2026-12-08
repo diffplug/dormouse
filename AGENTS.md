@@ -5,6 +5,7 @@ A mouse-friendly multitasking terminal built with pnpm, react, typescript, vite,
 ## Setup
 
 ```
+git submodule update --init   # dor-tools/; again when a pull moves its pin
 pnpm install     # install deps
 pnpm setup:git   # once per clone: merge markdown sentence by sentence
 pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, website, Hosted
@@ -16,17 +17,17 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 
 | Where | Not obvious |
 |---|---|
-| `lib` | `tsc -b`; `tsc -p tsconfig.json` checks nothing. Stories: `pnpm test:argos <dir>` |
+| `lib` | `tsc -b`; `tsc -p tsconfig.json` checks nothing. Stories: Selfie renders them (`selfie.config.json`) |
 | `website`, `vscode-ext` | `pnpm test` is their only type check |
 | `hosted` | its database suites need Docker; root `pnpm test` skips them |
-| `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as the main checkout's `binaries/node-*`. **Never this worktree's own**: the build script copies it onto itself, truncating it to 0 bytes |
+| `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as `standalone/src-tauri/binaries/node-*` once a build has staged it |
 | `innerdogfood`, `pnpm dev:standalone` | restart to re-stage sidecar, `dor`, or host edits |
 
 ## Worktrees
 
 - **Must stack with `wt switch --create <branch> --base @`**, never `git switch -c` in an existing worktree; other sessions need its branch and path intact. Set the GitHub PR base separately.
 - **Never relocate or remove active worktrees.** If a path is occupied, use `wt --config-set 'worktree-path="{{ repo_path }}/../{{ repo }}.{{ branch | sanitize }}.REAL"' switch <branch>`.
-- **Must set agent commands' working directory explicitly** after switching. Run `pnpm install` in fresh worktrees.
+- **Must set agent commands' working directory explicitly** after switching. Run `git submodule update --init` and `pnpm install` in fresh worktrees.
 
 ## Architecture
 
@@ -44,9 +45,9 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 - **`hosted/`** — Hosted's five Workers: account and Better Auth (`hosted.dormouse.sh`), account-scoped Relay/Pocket and one-time Burrow route (`relay.`), one-time page and client route (`try.`), voice (`voice.`), frame origins (`*.dormouseusercontent.com`); Postgres.
 - **`dor/`** — The `dor` CLI (stricli) staged onto the `PATH` of every Dormouse-launched terminal; talks to its host over a private control socket
 - **`remote-lib-common/`** — Security primitives + remote wire contract shared by `relay`, the Burrow module in `lib`, and the Pocket app (bare ES2022 — no DOM or Node types)
-- **`dor-lib-common/`** — Cross-platform external-process spawning (`spawnAndCapture`) shared by `dor` and the `lib` host. Despite the parallel names, the two `*-lib-common` packages are unrelated: `remote-lib-common` is remote security/wire, `dor-lib-common` is spawn plumbing.
-- **`dor-tools/`** — Dor Tools, MIT under one `LICENSE`:
-  - `api/` (`@dor-tools/api`) — The Tool integration protocol (OSC 367) for Tools and their hosts; no runtime dependencies, private until 1.0.
+- **`dor-lib-common/`** — Cross-platform external-process spawning (`spawnAndCapture`) and pure helpers (browser providers, local paths, IP literals) shared by `dor`, the `lib` host, and the webview. Despite the parallel names, the two `*-lib-common` packages are unrelated: `remote-lib-common` is remote security/wire, `dor-lib-common` is spawn plumbing and those helpers.
+- **`dor-tools/`** — Dor Tools (MIT), the submodule `diffplug/dor-tools` (moving its pin: `docs/specs/dor-tools-suite.md` → Packaging):
+  - `api/` (`@dor-tools/api`) — The Tool integration protocol (OSC 367) for Tools and their hosts; no runtime dependencies, on npm at 0.x.
   - `scaffold/` (`@dor-tools/scaffold`) — Helpers for building a Tool on `api`: the capability server, save relay, and page theme.
   - `suite/` (`@dor-tools/suite`) — The built-in Tools (`builtin:file` viewer and editors, `builtin:code` source editor, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
 
@@ -92,7 +93,7 @@ A spec is the accurate reference for the current code: it states the invariants 
 - **`docs/specs/one-time.md`** — One-time connection: the link a laptop shows, its Settings panel and Baseboard indicator, the Hosted rendezvous wire that carries only its handshake, the phone page Hosted serves, and the direct-only session; no account, nothing saved.
 - **`docs/specs/security-hosted.md`** — Hosted account origin, identity, and deployment security checks.
 - **`SELF_HOST.md`** (repo root) — Self-host deployment: the assistant-run install runbook plus the Installer contract that `docs/specs/security-remote.md`'s `FAIL IF` lines and `scripts/deploy-lint.mjs` audit.
-- **`docs/specs/pricing.md`** — Pricing: the tiers and founding ladder, what the Individual plan grants, how a desktop proves membership, the managed-voice boundary, and the `/hosted` page contract; opening checkout is staged.
+- **`docs/specs/pricing.md`** — Pricing: the tiers and founding ladder, what the Individual plan grants, how a desktop proves membership, the managed-voice boundary, and the `/hosted` page contract; the checkout survey is staged.
 - **`docs/specs/pocket-app.md`** — Pocket: the remote session is a `PlatformAdapter` (`RemotePtyAdapter`), so Pocket is auth screens plus the mobile composition; owns the same-origin deployment rule.
 - **`docs/specs/deploy.md`** — Release process: artifact matrix, release checklist, two-stage sign-and-release pipeline, updater manifest, changelog flow.
 - **`docs/specs/security.md`** — The features Dormouse offers, what it does not defend, the known gaps, and how it is all checked; published at `/security` with the guarantees gathered from the domain specs, rows split by audience. Read first for anything security. It alone states each known gap and accepted risk; other security specs and the audit preamble point at it. Root `SECURITY.md` is the GitHub policy pointer at it.
@@ -145,7 +146,7 @@ Eight sibling lints run in `pnpm test`. Seven enforce one invariant a spec state
 | `scripts/deploy-lint.mjs` (`pnpm lint:deploy`) | `docs/specs/security-remote.md` -> "Credentials at rest" and "Network posture (self-hosted)": the installer controls binding all three of `deploy/local/install-{macos,windows,linux}`. |
 | `scripts/workflow-lint.mjs` (`pnpm lint:workflows`) | The workflow-file `FAIL IF` lines of `docs/specs/security-ci.md`: commit-pinned actions, triggers, effective permissions, where publish and tagging credentials are read. |
 | `scripts/ps1-cmdlet-lint.mjs` (`pnpm lint:deploy`) | Every `Verb-Noun` call in `deploy/local/install-windows.ps1` uses an approved verb and a noun outside this project's vocabulary. CI's Windows leg runs only its rollback functions (`scripts/installer-windows-rollback-test.ps1`), so elsewhere this lint alone catches a misnamed cmdlet. |
-| `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) | The structural half of `docs/specs/security-remote.md` -> "Remote Control": one Noise suite with no selector, one ACL writer, no JavaScript curve, no legacy relay discriminant, no Relay-side protocol-v1 type, no one-time reader in the Relay or `BurrowRuntime`, no store in the one-time phone, no one-time page or phone route in Hosted's relay Worker, no presence window outside the Burrow, no checked-in service worker, no optional field on a ciphertext or transcript; and `docs/specs/security-hosted.md`: no frame read in Hosted's one-time room, or decoded or kept in its `RelayRoom`. |
+| `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) | The structural half of `docs/specs/security-remote.md` -> "Remote Control": no Noise suite but the three the IK sunset narrows, the Client's chosen at one site and each responder's fixed at its call, one ACL writer, no JavaScript curve, no legacy relay discriminant, no Relay-side protocol-v1 type, no one-time reader in the Relay or `BurrowRuntime`, no store in the one-time phone, no one-time page or phone route in Hosted's relay Worker, no presence window outside the Burrow, no checked-in service worker, no optional field on a ciphertext or transcript; and `docs/specs/security-hosted.md`: no frame read in Hosted's one-time room, or decoded or kept in its `RelayRoom`. |
 
 `scripts/spec-lint-selftest.mjs` plants a defect for each finding check in the spec lint, not for every message. The `deploy`, `e2e`, `loopback`, and `outbound` lints carry self-tests that mutate their rules (every rule of the first two, most of the last two) in whichever direction each points: a present-control rule has its control deleted (and, for exact-count rules, a copy added), a `forbidden` rule has the banned text appended. `scripts/e2e-lint-selftest.mjs` is mostly the second kind; `scripts/deploy-lint-selftest.mjs` mostly the first. Either way the lint must go red. **A rule added to one of these lints without its self-test case is not enforced** — it is a claim that something is checked. They share plumbing, and only that, through `scripts/lint-kit.mjs`, which re-runs each in a sandbox copy of the tree: **a self-test must never write the checkout**. The root `pnpm test` runs them all through `scripts/lint-selftest-isolation.test.mjs`, which fails if one does. `scripts/installer-verify-test.mjs` (also `pnpm lint:deploy`) runs the installer shell helpers lint can only read, extracted from the shipped files; `scripts/ps1-cmdlet-lint-selftest.mjs` carries the `ps1-cmdlet` lint's mutations. `scripts/workflow-lint.test.mjs` plants each workflow-lint violation in an in-memory copy of the files. `pnpm test` also runs `scripts/clamp-issue-body-selftest.mjs`, the test for `scripts/clamp-issue-body.mjs` (the helper the audit workflows use to keep an issue body postable); it lives at the repo root because its callers do. A stale seed in `.github/audit/canaries/` fails `scripts/security-audit-canary.test.mjs`.
 
@@ -162,6 +163,7 @@ See [PRODUCT.md](PRODUCT.md) for users, brand personality, and aesthetic directi
 3. **Status at a glance** — Scannable in under a second across many terminals.
 4. **No chrome, all content** — Minimize UI chrome. Terminals are the content.
 5. **Theme-adaptive** — Never hardcode colors. Support light and dark from day one.
+6. **Keyboard as full as the mouse** — Number every choice; a key sinks its control on keydown and acts on keyup ([DESIGN.md](DESIGN.md) → Keyboard Choices).
 
 The concrete type scale, color strategy (surfaces, foregrounds, header palette, dynamic door bg, selection ring), and shared chrome constants live in [`lib/src/components/design.tsx`](lib/src/components/design.tsx) — read it before adding or changing any `text-*`, `bg-*`, `text-color-*`, or border class anywhere in `lib/src/`. `docs/specs/theme.md` → "Runtime model" owns how the token files are split; `DESIGN.md` → "Don't" owns what adding one costs.
 

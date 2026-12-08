@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FOLDER_BODY_LIMIT } from "@dor-tools/suite/folder-viewer-page";
 import { IMAGE_BOUND, IMAGE_CSP, VERSION_HEADER } from "@dor-tools/suite/image-format";
 import { stateSequence } from "@dor-tools/api/osc";
+
+/** The run's key each viewer here tells its host under. */
+const KEY = "Kx7_-Kx7_-Kx7_-Kx7_-Kx";
 import { parseToolFile } from "dormouse-lib/host/tool-registry";
 import { createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
 import { CLOSED_MESSAGE, respond, type RelayMessage } from "./sw-relay";
@@ -37,7 +40,7 @@ const bytes = async (response: ViewerResponse | null) => new Uint8Array(await (r
 
 describe("the snapshot", () => {
   it("is exactly the tracked files of dor-tools/api", () => {
-    const tracked = execFileSync("git", ["ls-files", "dor-tools/api"], { cwd: new URL("../../../../", import.meta.url), encoding: "utf8" })
+    const tracked = execFileSync("git", ["ls-files", "--recurse-submodules", "dor-tools/api"], { cwd: new URL("../../../../", import.meta.url), encoding: "utf8" })
       .trim().split("\n").map((path) => path.slice("dor-tools/api/".length));
     expect(Object.keys(SNAPSHOT_FILES).sort()).toEqual(tracked.sort());
   });
@@ -162,7 +165,7 @@ describe("PlaygroundViewers", () => {
     const fs = createPlaygroundFs();
     const viewers = new PlaygroundViewers(fs, (id, data) => writes.push([id, data]), "https://dormouse.sh");
     const open = (verb: string, args: string[], cwd = "/") => {
-      const viewer = viewers.open("t1", verb, args, cwd);
+      const viewer = viewers.open("t1", verb, args, cwd, KEY);
       if (viewer instanceof Error) throw viewer;
       return { ...viewer, handle: (request: ViewerRequest) => viewers.handle(viewer.token, request) };
     };
@@ -177,10 +180,10 @@ describe("PlaygroundViewers", () => {
     expect((await viewer.handle(post("position", { mode: "source", top: 30 })))!.status).toBe(200);
     expect(viewer.reading).toEqual({ fragment: "setup", position: { mode: "source", top: 30 } });
     for (const href of ["#setup", "README.md#setup", "./README.md#setup"]) {
-      expect(JSON.parse(await text(await viewer.handle(post("open", { href, disposition: "current" }))))).toEqual({ status: "here" });
+      expect(JSON.parse(await text(await viewer.handle(post("open", { href, place: "self" }))))).toEqual({ status: "here" });
     }
     expect(writes).toEqual([]);
-    expect(JSON.parse(await text(await viewer.handle(post("open", { href: "LICENSE#x", disposition: "current" }))))).toEqual({ status: "sent" });
+    expect(JSON.parse(await text(await viewer.handle(post("open", { href: "LICENSE#x", place: "self" }))))).toEqual({ status: "sent" });
     expect(writes).toHaveLength(1);
   });
 
@@ -230,7 +233,7 @@ describe("PlaygroundViewers", () => {
     expect(fs.data(README)).toEqual(encode("# saved"));
     expect(await viewer.handle(post("save", { text: 1, version }))).toMatchObject({ status: 400 });
     expect((await viewer.handle(post("state", { page: PAGE, dirty: true })))!.status).toBe(200);
-    expect(writes).toEqual([["t1", stateSequence({ dirty: true })]]);
+    expect(writes).toEqual([["t1", stateSequence({ dirty: true }, KEY)]]);
   });
 
   it("names a pasted image as the Node viewer does, beside the document, and reports the paste", async () => {
@@ -315,7 +318,7 @@ describe("PlaygroundViewers", () => {
     expect(fs.bytes(`${PLAYGROUND_CWD}/shot.png`)).toEqual(PNG_EDITED);
     expect(await viewer.handle(upload("image", PNG, "image/png"))).toMatchObject({ status: 404 });
     expect((await viewer.handle(post("state", { page: PAGE, dirty: false })))!.status).toBe(200);
-    expect(writes).toEqual([["t1", stateSequence({ dirty: false })]]);
+    expect(writes).toEqual([["t1", stateSequence({ dirty: false }, KEY)]]);
     expect(() => open("__view-file", ["anim.gif"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
     fs.write(`${PLAYGROUND_CWD}/huge.png`, HUGE_PNG);
     expect(() => open("__view-file", ["huge.png"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
@@ -345,7 +348,7 @@ describe("PlaygroundViewers", () => {
     const listing = JSON.parse(await text(await viewer.handle(get("list", "?dir=src"))));
     expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["new.ts", "osc.ts", "sanitize.ts"]);
     expect((await viewer.handle(post("select", { path: "src/osc.ts" })))!.status).toBe(200);
-    expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","preview":true`);
+    expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","place":"preview","trusted":true`);
     // The same body rules as the Node folder viewer's.
     expect(await viewer.handle({ ...post("select", { path: "src/osc.ts" }), contentType: "text/plain" })).toMatchObject({ status: 415 });
     expect(await viewer.handle(post("select", { path: "x".repeat(FOLDER_BODY_LIMIT) }))).toMatchObject({ status: 413 });

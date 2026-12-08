@@ -20,9 +20,10 @@ function rich(text: string): string {
   );
 }
 
-/** The email's opening line in the display face, as the homepage sets its headline. */
-export const title = (text: string) =>
-  `<h1 style="margin:0 0 24px;font-family:${DISPLAY};font-size:24px;line-height:1.3;font-weight:400;color:#dedede">${escapeHtml(text)}</h1>`;
+/** The email's opening line in the display face, as the homepage sets its headline;
+ * `boxed` draws a rule around it. */
+export const title = (text: string, boxed = false) =>
+  `<h1 style="margin:0 0 24px;font-family:${DISPLAY};font-size:24px;line-height:1.3;font-weight:400;color:#dedede${boxed ? ";padding:12px 16px;border:2px solid #dedede" : ""}">${escapeHtml(text)}</h1>`;
 
 /** A section heading in the display face. */
 export const heading = (text: string) =>

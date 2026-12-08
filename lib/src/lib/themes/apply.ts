@@ -1,8 +1,8 @@
-import type { DormouseTheme } from './types';
-import { getAllThemes, getBundledThemes, getStoredActiveThemeId, setActiveThemeId } from './store';
-import { completeThemeVars } from './vscode-color-resolver';
-import { flattenSelectionAlpha } from './flatten-alpha';
-import { getThemePaintProfile, rememberThemePaint, type ThemePaint, type ThemePaintProfile } from './boot-paint';
+import type { DormouseTheme } from './types.ts';
+import { getAllThemes, getBundledThemes, getStoredActiveThemeId, setActiveThemeId } from './store.ts';
+import { completeThemeVars } from './vscode-color-resolver.ts';
+import { flattenSelectionAlpha } from './flatten-alpha.ts';
+import { getThemePaintProfile, rememberThemePaint, type ThemePaint, type ThemePaintProfile } from './boot-paint.ts';
 
 let appliedThemeSnapshot: AppliedThemeSnapshot | null = null;
 

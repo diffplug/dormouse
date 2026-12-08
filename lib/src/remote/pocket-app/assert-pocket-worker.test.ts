@@ -45,6 +45,12 @@ describe('assertPocketWorker', () => {
     expect(check(fixture({ [WORKER_FILE]: CLASSIC_WORKER }))).toBe(CLASSIC_WORKER.length);
   });
 
+  it('accepts an identifier that starts with import', () => {
+    // A minified object method, as the worker's store carries one.
+    const source = 'var w=(function(){return{async importPairingKeys(e){return e}}})();\n';
+    expect(check(fixture({ [WORKER_FILE]: source }))).toBe(source.length);
+  });
+
   it('fails when the worker is missing', () => {
     expect(() => check(fixture({}))).toThrow(/exactly one root script/);
     expect(() => check(join(tmpdir(), 'no-such-pocket-build'))).toThrow(/does not exist/);
@@ -61,6 +67,7 @@ describe('assertPocketWorker', () => {
     for (const source of [
       'import { openPush } from "./chunk.js";\nvar w=1;\n',
       'import"./chunk.js";var w=1;\n',
+      'import w from"./chunk.js";w();\n',
       'var w=1;export{w};\n',
       'var w=1;export default w;\n',
       'var w=1;export const x=2;\n',

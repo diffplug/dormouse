@@ -22,6 +22,9 @@ import {
   PUSH_SEND_DEADLINE_MS,
   boundedPushText,
   knownPairingDeviceLabel,
+  pushUrl,
+  PUSH_URL_REFUSAL,
+  type PushPlaintext,
   utf8Encode,
   type BurrowAclRecord,
   type PushDevicesResponse,
@@ -80,8 +83,8 @@ const PUSH_SEND_MARGIN_MS = 5_000;
  * `boundedPushText` in `remote-lib-common`, shared with the worker that
  * re-bounds at the render sink; this wrapper only names the limit and fallback.
  */
-export function toPushText(label: string): string {
-  return boundedPushText(label, { limit: PUSH_TITLE_LIMIT, fallback: 'terminal' });
+export function toPushText(label: unknown, fallback = 'terminal'): string {
+  return boundedPushText(label, { limit: PUSH_TITLE_LIMIT, fallback });
 }
 
 /** A `BurrowFetchOptions`'s Relay and guarded fetch, plus the authority on who is reached. */
@@ -89,14 +92,11 @@ export interface AlertPushDeps extends Pick<BurrowFetchOptions, 'enrollment' | '
   /** The Burrow's active ACL records — the authority on who may be reached. */
   readonly activeRecords: () => readonly BurrowAclRecord[];
   /**
-   * Seal one plaintext to one paired Client's static, or `null` when that
-   * Client's static will not seal. A capability, never the key
+   * Seal one plaintext to one paired Client's record, or `null` when it will
+   * not seal. A capability, never the key
    * (`docs/specs/remote-security-model.md` -> Push sealing).
    */
-  readonly seal: (
-    clientStaticPublicKey: string,
-    plaintext: Uint8Array,
-  ) => Promise<SealedPushV1 | null>;
+  readonly seal: (record: BurrowAclRecord, plaintext: Uint8Array) => Promise<SealedPushV1 | null>;
 }
 
 /**
@@ -149,6 +149,40 @@ export async function sendPush(
   sessionId: string,
   title: string,
 ): Promise<PushSendSummary> {
+  return sendSealed(deps, {
+    title: toPushText(title),
+    body: PUSH_BODY,
+    tag: boundedPushText(sessionId, { limit: PUSH_TAG_LIMIT, fallback: 'dormouse' }),
+  });
+}
+
+/** One collapse key for every pushed page, so the latest replaces the last. */
+const URL_PUSH_TAG = 'dormouse-url';
+/** Longest page address shown as the notification's body, the worker's own cap; the push opens the whole URL. */
+const URL_BODY_LIMIT = 200;
+
+/**
+ * Push to phone (`docs/specs/dor-browser.md` -> "Push to phone"): a
+ * notification whose tap opens `url`, to the same targets as {@link sendPush}.
+ * Throws for a URL `pushUrl` refuses.
+ */
+export async function sendUrlPush(deps: AlertPushDeps, url: unknown, title: unknown): Promise<PushSendSummary> {
+  const href = pushUrl(url);
+  if (!href) throw new Error(PUSH_URL_REFUSAL);
+  const { hostname } = new URL(href);
+  return sendSealed(deps, {
+    title: toPushText(title, hostname),
+    body: boundedPushText(href.replace(/^https?:\/\//, ''), { limit: URL_BODY_LIMIT, fallback: hostname }),
+    tag: URL_PUSH_TAG,
+    url: href,
+  });
+}
+
+/** Seal `fields` to each target's own Client static and send them through the Relay. */
+async function sendSealed(
+  deps: AlertPushDeps,
+  fields: PushPlaintext,
+): Promise<PushSendSummary> {
   // Read at send time, so a revocation during the ring delay takes effect
   // (`docs/specs/alert.md` -> Push notifications owns the recipient rule).
   const all = deps.activeRecords();
@@ -163,16 +197,10 @@ export async function sendPush(
   // Bounded here, before it is sealed, because this is the last layer that can
   // read it: what the worker re-sanitizes at the sink is whatever this
   // produced.
-  const plaintext = utf8Encode(
-    JSON.stringify({
-      title: toPushText(title),
-      body: PUSH_BODY,
-      tag: boundedPushText(sessionId, { limit: PUSH_TAG_LIMIT, fallback: 'dormouse' }),
-    }),
-  );
+  const plaintext = utf8Encode(JSON.stringify(fields));
   const recipients: SealedPushRecipient[] = [];
   for (const record of records) {
-    const sealed = await deps.seal(record.clientStaticPublicKey, plaintext);
+    const sealed = await deps.seal(record, plaintext);
     if (sealed) recipients.push({ deliveryId: record.deliveryId, sealed });
   }
   if (recipients.length === 0) {

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url":"https://hosted.example.test/"}
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CHECKOUT_KEY, CHECKOUT_TTL_MS, planOffers, takeCheckout, takeConfirmation } from "./billing";
-import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "../../website/src/lib/hosted-pricing.ts";
+import { CHECKOUT_KEY, CHECKOUT_TTL_MS, foundingOffer, planOffer, takeCheckout, takeConfirmation } from "./billing";
+import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "dormouse-lib/site/hosted-pricing";
 
 const at = (path: string) => history.replaceState(null, "", path);
 const path = () => location.pathname + location.search;
@@ -60,10 +60,9 @@ it("takes the checkout Stripe returned from off the address bar, ending the kept
 });
 
 it("offers founding at the open cohort's step, and drops it once founding closes", () => {
-  expect(planOffers({ cohort: 2, seatsLeft: 7 }).map(({ id, price }) => [id, price])).toEqual([
-    ["founding", FOUNDING_LADDER[2]],
-    ["yearly", LIST_ANNUAL],
-    ["monthly", LIST_MONTHLY],
-  ]);
-  expect(planOffers(null).map(({ id }) => id)).toEqual(["yearly", "monthly"]);
+  const open = foundingOffer({ cohort: 2, seatsLeft: 7 });
+  expect(planOffer("founding", open)).toMatchObject({ id: "founding", price: FOUNDING_LADDER[2] });
+  expect(planOffer("yearly", open)).toMatchObject({ id: "yearly", price: LIST_ANNUAL });
+  expect(planOffer("monthly", open)).toMatchObject({ id: "monthly", price: LIST_MONTHLY });
+  expect(planOffer("founding", foundingOffer(null))).toBeNull();
 });

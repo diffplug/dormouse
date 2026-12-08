@@ -22,11 +22,11 @@ import {
   XCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import tinyIconUrl from "../../assets/icon-tiny-dark.png";
+import tinyIconUrl from "dormouse-lib/site/icon-tiny-dark.png";
 import agentStill from "../../assets/demo-stills/agent.webp";
 import portsStill from "../../assets/demo-stills/ports.webp";
 import videoStill from "../../assets/demo-stills/video.webp";
-import type { SceneName } from "./scenes";
+import type { VsCodeSceneName as SceneName } from "./scenes";
 
 /** The Walls' module, which the homepage also fetches ahead, once it has loaded. */
 export const loadVsCodeDemoWall = () => import("./VsCodeDemoWall");

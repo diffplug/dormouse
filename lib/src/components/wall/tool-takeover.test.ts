@@ -52,13 +52,14 @@ describe('isNakedToolInvocation', () => {
 describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb) => {
   const passing: ToolTakeoverGate = {
     verb,
+    linked: false,
     explicitSurface: false,
     minimized: false,
     preview: false,
     workspaceActive: true,
     visible: true,
     kind: 'terminal',
-    oscDriven: true,
+    launchable: true,
     rawCommandLine: verb === 'tool' ? 'dor tool storybook' : 'dor open README.md',
     cwdMatches: true,
     auxPresent: false,
@@ -70,6 +71,7 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
 
   it('splits when any condition fails', () => {
     const splits: Array<[string, Partial<ToolTakeoverGate>]> = [
+      ['a link or a Tool\'s output asked, whatever the shell reports', { linked: true }],
       ['--surface named a reference', { explicitSurface: true }],
       ['--minimize asked for a background surface', { minimized: true }],
       ['--preview asked for the preview slot', { preview: true }],
@@ -78,7 +80,7 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
       ['the caller has an aux terminal', { auxPresent: true }],
       ['the caller is already a tool', { kind: 'tool' }],
       ['the caller is a browser', { kind: 'browser' }],
-      ['the shell reports no OSC 633', { oscDriven: false }],
+      ['the host sees no prompt in the shell', { launchable: false }],
       ['the line is not naked', { rawCommandLine: 'claude' }],
       ['the line is compound', { rawCommandLine: `${passing.rawCommandLine} && echo done` }],
       ['the verb does not match', { rawCommandLine: verb === 'tool' ? 'dor open README.md' : 'dor tool storybook' }],
@@ -95,13 +97,14 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
 describe('after the prompt wait', () => {
   const passing: ToolTakeoverGate = {
     verb: 'tool',
+    linked: false,
     explicitSurface: false,
     minimized: false,
     preview: false,
     workspaceActive: true,
     visible: true,
     kind: 'terminal',
-    oscDriven: true,
+    launchable: true,
     rawCommandLine: null,
     cwdMatches: true,
     auxPresent: false,

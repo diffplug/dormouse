@@ -8,10 +8,12 @@
 
 import { act } from 'react';
 import {
+  PAIRING_INVITATION_VERSION,
   formatPairingInvitationUrl,
   generateNoiseKeyPair,
   randomBase64Url,
   toBase64Url,
+  type LinkVersion,
   type PairingInvitation,
 } from 'remote-lib-common';
 
@@ -26,9 +28,11 @@ import { testRoutingId } from '../test-e2e-client';
 export async function invitationUrl(
   origin: string,
   expiry: number = Math.floor(Date.now() / 1000) + 300,
+  version: LinkVersion = PAIRING_INVITATION_VERSION,
 ): Promise<{ url: string; invitation: PairingInvitation }> {
   const keyPair = await generateNoiseKeyPair();
   const invitation: PairingInvitation = {
+    version,
     burrowId: testRoutingId(),
     inviteId: testRoutingId(),
     expiry,

@@ -38,6 +38,8 @@ Three origins (decided 2026-09-30):
 
 ## Production releases
 
+- In the December 2026 restore failure (#2040), migration 030’s added column carried PostgreSQL's internal `pg_attver` attribute option. The 18.6 dump client emitted it as DDL and the 18.6 restore target rejected it. PostgreSQL 18.7 filters the internal option when dumping and accepts it from older dumps.
+
 - Deploy order (2026-09-30): the account's `v2` deleted the `OneTimeRoom` namespace the relay's `v1` replaced, and a deployed migration is a rollback floor. Deploying the account first would have made the deletion permanent before the replacement was known to deploy. The relay's `v3` repeats the shape for the try Worker's `v1` (2026-11-02): the implementer deploys and smokes first, since a binding names a class that must exist, and the relay redirects to a page that must be served.
 - Relay smoke before the account (2026-10-01): a relay deploy can succeed while its custom domain or rendezvous does not serve, and the full smoke runs only after the account deployed, so by then `v2` had already deleted the old room. Smoking the relay right after its deploy keeps the deletion behind a proven replacement.
 - Relay readiness before the account (2026-10-03): the relay connects as `dormouse_relay`, and a grant the role lacks fails only the queries that need it, which the revision, push, and rendezvous checks never run. `/api/ready` runs the session lookup's shape, so a role that cannot log in, or lacks that lookup's grants, stops the release before the voice or account deploys; the rest of the grants are pinned by `hosted/server/tests/runtime-roles.test.ts`, not the release.
@@ -103,3 +105,7 @@ A failed attempt keeps a hold that names a subscription because it is the only t
 Production's endpoint renders events at the version it was created with. Through pgstencil 0.5.1 the webhook refused any event whose `api_version` differed from the installed `stripe` SDK's `STRIPE_API_VERSION`, which the SDK moves in every minor release, and every test builds its events from that constant, so a routine bump passed the whole suite and would have refused every production webhook (2026-11, stripe 22.6.2 at `2026-08-26.dahlia`, a v23 update at `2026-10-28.endive` waiting). Hosted pinned `stripe` with `~` and held both packages for approval, which left it without SDK fixes: stripe-node never patches an older minor.
 
 Stripe's monthly versions within a major release add fields and break none (its versioning docs: an endpoint can move to any version of the same major release "without making changes to your integration"), so pgstencil 0.5.2 accepts every version of one major release, `STRIPE_API_RELEASE`. The test now pins production's endpoint version and fails only when a pgstencil release moves to another major release; Renovate holds only `stripe` majors.
+
+## Billing notices
+
+France's [Article L215-1](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000034072591/) asks for a renewal notice one to three months ahead that states the non-renewal deadline in a prominent box (read through search summaries on 2026-12-02). A separate boxed cancel-by date a day earlier was tried in #2008 and dropped as confusing beside the title's date (2026-12-02), so the box goes around the title, whose renewal date the text names as the day to cancel before.

@@ -68,7 +68,7 @@ describe('viewer socket connection', () => {
     expect(socket().closed).toBe(true);
   });
 
-  it('decodes each binary frame, and forwards url and a popped-out page as events', async () => {
+  it('decodes each binary frame, and forwards url as an event', async () => {
     const { connection } = connect();
     const events: unknown[] = [];
     connection.subscribe((event) => { events.push(event); });
@@ -81,7 +81,6 @@ describe('viewer socket connection', () => {
     socket().emitMessage(new Uint8Array([9, 0, 0]).buffer);
     socket().emitMessage(JSON.stringify({ type: 'url', url: 'https://example.com/slow' }));
     socket().emitMessage(JSON.stringify({ type: 'url' }));
-    socket().emitMessage(JSON.stringify({ type: 'page', url: 'https://example.com/headed', title: 'Headed' }));
     expect(events.map((event) => {
       const e = event as { type: string; kind?: string; jpeg?: Uint8Array };
       return e.type === 'frame' ? { ...e, jpeg: [...e.jpeg!] } : e;
@@ -90,7 +89,6 @@ describe('viewer socket connection', () => {
       { type: 'frame', kind: 'provisional', jpeg: [0xff, 0xd8, 1], size: { width: 800, height: 600 } },
       { type: 'frame', kind: 'crisp', jpeg: [0xff, 0xd8, 2] },
       { type: 'url', url: 'https://example.com/slow' },
-      { type: 'page', url: 'https://example.com/headed', title: 'Headed' },
     ]);
     connection.dispose();
   });

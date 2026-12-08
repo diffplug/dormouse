@@ -1265,6 +1265,46 @@ test('webview takes iframe\'s targets: a schemeless host:port is http, a surface
   assert.deepEqual(refused.requests, []);
 });
 
+test('iframe and webview default a schemeless hostname to https, and a loopback one to http', async () => {
+  for (const [target, url] of [
+    ['example.com', 'https://example.com/'],
+    ['example.com/docs', 'https://example.com/docs'],
+    ['www.example.com?q=1', 'https://www.example.com/?q=1'],
+    ['192.168.1.5', 'https://192.168.1.5/'],
+    ['localhost', 'http://localhost/'],
+    ['LOCALHOST/app', 'http://localhost/app'],
+    ['127.0.0.1/x', 'http://127.0.0.1/x'],
+    ['app.localhost', 'http://app.localhost/'],
+    ['[::1]', 'http://[::1]/'],
+  ]) {
+    for (const command of ['iframe', 'webview']) {
+      const client = fixtureClient();
+      const result = await runCli([command, target], { client });
+      assert.equal(result.exitCode, 0, `${command} ${target}: ${result.stderr}`);
+      assert.equal(client.requests[0].request.url, url, `${command} ${target}`);
+    }
+  }
+  // No dot, or a dotted number that is no IPv4 address, port or none: not a hostname.
+  for (const target of ['example', '1.2', '1.2:80']) {
+    const client = fixtureClient();
+    const result = await runCli(['webview', target], { client });
+    assert.equal(result.exitCode, 1, target);
+    assert.deepEqual(client.requests, [], target);
+  }
+});
+
+test('webview forwards --fresh, and prints a reused surface as existing', async () => {
+  const client = fixtureClient();
+  client.webviewSurface = async function (request) {
+    this.requests.push({ method: 'webviewSurface', request });
+    return { status: 'existing', surfaceId: 'surface:2', url: request.url, minimized: false };
+  };
+  const reused = await runCli(['webview', 'https://example.com/'], { client });
+  assert.equal(reused.stdout, 'existing surface:2  "https://example.com/"\n');
+  await runCli(['webview', '--fresh', 'https://example.com/'], { client });
+  assert.deepEqual(client.requests.map((entry) => entry.request.fresh), [undefined, true]);
+});
+
 test('iframe surfaces a zero-port resolution error to stderr with exit 1', async () => {
   const result = await runCli(['iframe', 'surface:2'], { client: fixtureClient() });
   assert.equal(result.exitCode, 1);
@@ -1410,6 +1450,12 @@ test('agent-browser open defaults a schemeless host:port to http, overriding age
   // agent-browser would prepend https:// itself; dor forces http for the dev server.
   assert.equal(ab.calls[0][4], 'http://localhost:5173/');
   assert.equal(client.requests.some((entry) => entry.method === 'resolveOpenTarget'), false);
+});
+
+test('agent-browser open forwards a schemeless hostname for its provider to default', async () => {
+  const ab = fakeAgentBrowser();
+  await runCli(['agent-browser', 'open', 'example.com'], { client: fixtureClient(), execAgentBrowser: ab.exec });
+  assert.equal(ab.calls[0][4], 'example.com');
 });
 
 test('agent-browser open does not treat a bare-integer n:n as a host:port target', async () => {
@@ -2043,6 +2089,8 @@ test('reopen asks the host once and names what came back', async () => {
   await snapshot('reopen-workspace', await runCli(['reopen'], { client: workspace, env: standaloneEnv }));
   const window = { async reopenClosed() { return { status: 'reopened', kind: 'window' }; } };
   await snapshot('reopen-window', await runCli(['reopen'], { client: window, env: standaloneEnv }));
+  const tab = { async reopenClosed() { return { status: 'reopened', kind: 'tab', surfaceId: 'surface:5' }; } };
+  await snapshot('reopen-tab-json', await runCli(['reopen', '--json'], { client: tab, env: standaloneEnv }));
 });
 
 test('reopen passes a host refusal through, and names a host that predates it', async () => {
@@ -2836,4 +2884,22 @@ test('send --stdin=true keeps its position among ordered events', async () => {
   const result = await runCli(['send', 'surface:1', '--text', 'first', '--stdin=true', '--key', 'Enter'], { client, readStdin: async () => 'second' });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(client.requests[0].request.events, [{ text: 'first' }, { text: 'second' }, { key: 'Enter' }]);
+});
+
+test('dor __tool-key prints the key its launch id redeems, and nothing for one the host refuses, which still exits 0', async () => {
+  const launch = '0123456789abcdef0123456789abcdef';
+  const redeemed = [];
+  const client = {
+    async redeemToolLaunch(id) {
+      redeemed.push(id);
+      if (redeemed.length > 1) throw new Error('unknown or spent Tool launch');
+      return { key: 'Kx7_-Kx7_-Kx7_-Kx7_-Kx' };
+    },
+  };
+  assert.deepEqual(await runCli(['__tool-key', launch], { client }), { stdout: 'Kx7_-Kx7_-Kx7_-Kx7_-Kx', stderr: '', exitCode: 0 });
+  const spent = await runCli(['__tool-key', launch], { client });
+  // A nonzero exit would stop a line under pwsh's native-command error preference.
+  assert.deepEqual([spent.stdout, spent.exitCode], ['', 0]);
+  assert.match(spent.stderr, /unknown or spent Tool launch/);
+  assert.deepEqual(redeemed, [launch, launch]);
 });

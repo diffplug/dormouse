@@ -27,6 +27,10 @@ export const isHostedRef = (value: unknown): value is HostedRef => REFS.includes
 /** The query parameter a `ref` travels in. */
 export const HOSTED_REF_PARAM = 'ref';
 
+/** The query parameter carrying the site's theme to Hosted, whose origin cannot
+ *  read the site's storage. */
+export const HOSTED_THEME_PARAM = 'theme';
+
 /** `page` with `ref` in its query, ahead of the `fragment`. */
 export function withHostedRef(page: string, ref: HostedRef, fragment?: string): string {
   return `${page}?${HOSTED_REF_PARAM}=${ref}${fragment ? `#${fragment}` : ''}`;

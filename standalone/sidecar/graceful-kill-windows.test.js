@@ -29,7 +29,7 @@ for (const phase of ['ready', 'before ready', 'cleanup during close']) {
     if (phase === 'cleanup during close') mgr.killAll();
     await done;
     assert.ok(Date.now() - started < 5_000, 'must finish before the 60s deadline');
-    assert.equal(mgr.hasPty('probe'), false);
+    assert.equal(mgr.shellOf('probe'), undefined);
     if (phase !== 'cleanup during close') assert.ok(events.some(({ event }) => event === 'exit'));
     assert.deepEqual(events.at(-1), { event: 'gracefulKillDone', data: { requestId: 'native-close' } });
     // Explicit cleanup removes the map entry before native exit; still join

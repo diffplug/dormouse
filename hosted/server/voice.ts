@@ -164,14 +164,16 @@ export function voiceBearerRoutes(app: Hono<any>, host: (c: Context) => SpeakHos
       if (!synthesize)
         return fail(c, 503, "Managed voice is not configured on this server.");
       const counted = await db.query(
-        `WITH touched AS (
-          UPDATE dormouse_voice_tokens SET "lastUsedAt" = now() WHERE id = $2
+        `WITH counted AS (
+          INSERT INTO dormouse_voice_usage ("userId", day, count)
+          VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
+          ON CONFLICT ("userId", day) DO UPDATE SET count = dormouse_voice_usage.count + 1
+          WHERE dormouse_voice_usage.count < $3
+          RETURNING count
+        ), touched AS (
+          UPDATE dormouse_voice_tokens SET "lastUsedAt" = now() WHERE id = $2 AND EXISTS (SELECT FROM counted)
         )
-        INSERT INTO dormouse_voice_usage ("userId", day, count)
-        VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
-        ON CONFLICT ("userId", day) DO UPDATE SET count = dormouse_voice_usage.count + 1
-        WHERE dormouse_voice_usage.count < $3
-        RETURNING count`,
+        SELECT count FROM counted`,
         [owner.userId, owner.id, VOICE_DAILY_CAP],
       );
       if (!counted.rows.length) {

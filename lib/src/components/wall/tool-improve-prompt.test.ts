@@ -12,7 +12,7 @@ describe('toolImprovePrompt', () => {
       ...LEAD,
       'This is a Dor Tool running in Dormouse: `docs`, a project Tool.',
       'It is declared in `/Users/me/repo/dormouse.yml` → `tools.docs`.',
-      'It is running in Surface `surface:4`: read its terminal and look at its page there to judge your work.',
+      'I am using this Tool right now in `surface:4`. Look at its terminal and browser in that surface to help me.',
       '',
       'What I want changed:',
       '',
@@ -26,7 +26,7 @@ describe('toolImprovePrompt', () => {
       'This is a Dor Tool running in Dormouse: `prs`, a user Tool.',
       'It is declared in `/Users/me/supertools/dormouse.yml` → `tools.pr-dashboard`.',
       'It is imported as `prs` by `/Users/me/.config/dormouse/dormouse.yml`.',
-      'It is running in Surface `surface:4`: read its terminal and look at its page there to judge your work.',
+      'I am using this Tool right now in `surface:4`. Look at its terminal and browser in that surface to help me.',
       '',
       'What I want changed:',
       '',
@@ -40,7 +40,7 @@ describe('toolImprovePrompt', () => {
     expect(prompt({ command: 'python3 -m http.server 0' })).toBe([
       ...LEAD,
       'This is an anonymous Dor Tool running in Dormouse: no dormouse.yml declares it.',
-      'It is running in Surface `surface:4`: read its terminal and look at its page there to judge your work.',
+      'I am using this Tool right now in `surface:4`. Look at its terminal and browser in that surface to help me.',
       '`dor list --json` shows its command.',
       'Declaring it in a dormouse.yml gives it a name and a home.',
       '',
@@ -90,7 +90,7 @@ describe('a launch a `dor` caller made', () => {
       'It is declared in `/config/dormouse.yml` → `tools.viewer`.',
       'It was started as `view` `/repo/a b.md` `--raw`, one code span per argument.',
       'It was started in `/repo/docs`.',
-      'It is running in Surface `surface:4`',
+      'I am using this Tool right now in `surface:4`.',
     ].join('\n'));
     // A string `run` is the entry's own shell text.
     expect(prompt({ toolName: 'docs', toolLaunch: { cwd: '/repo' } })).toContain('It was started as `pnpm docs`.\nIt was started in `/repo`.');
@@ -101,12 +101,18 @@ describe('a launch a `dor` caller made', () => {
 
   it('reproduces it with one command from that directory and those arguments', () => {
     const reproduce = (params: Record<string, unknown>) => toolImprovePrompt(toolImproveFacts(SURFACE, tool(params))!, 'reproduce').split('\n').find(line => line.startsWith('1. '));
+    // The steps' paragraph names the running one, once.
+    expect(toolImprovePrompt(toolImproveFacts(SURFACE, tool(VIEWER))!, 'reproduce'))
+      .toContain('`/repo/docs`.\n\nIt is running in `surface:4`. Before changing anything, reproduce my situation in a second copy of this Tool, and leave that one as it is:\n1. ');
     expect(reproduce(VIEWER)).toBe("1. Start the copy with `dor tool --fresh --global --cwd /repo/docs viewer -- -x 'a b.md'`, which prints its Surface id. Keep `--fresh`: without it the command reveals the running one instead.");
     expect(reproduce({ toolName: 'docs', toolLaunch: { cwd: '/repo' } })).toContain('`dor tool --fresh --cwd /repo docs`');
     expect(reproduce({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'], toolLaunch: { cwd: '/srv' } }))
       .toBe('1. Start the copy with `dor tool --cwd /srv -- python3 -m http.server 0`, which prints its Surface id.');
     expect(reproduce({ toolName: 'file', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))
       .toContain('`dor open --fresh --tool builtin:file /repo/a.md`');
+    // A built-in's names the running one once too.
+    expect(toolImprovePrompt(toolImproveFacts(SURFACE, tool({ toolName: 'file', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))!, 'reproduce')
+      .match(/surface:4/g)).toHaveLength(1);
     // `dor open --tool md notes.md` records its file as the target and no arguments.
     expect(reproduce({ toolName: 'md', toolScope: 'user', toolTarget: '/repo/my notes.md', toolLaunch: { cwd: '/repo' } }))
       .toContain("`dor open --fresh --cwd /repo --tool md '/repo/my notes.md'`");

@@ -592,6 +592,30 @@ describe('parking', () => {
   });
 });
 
+describe('a tab opened at a page while parked', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('waits for the pane to be live again, then opens it (a Reopen into a hidden pane)', async () => {
+    const host = installBrowserHost();
+    const controller = withPort('id', { session: 'sess' }, 4321);
+    controller.attachView(makeSink());
+    await vi.advanceTimersByTimeAsync(0);
+    const inputs = { docVisible: true, hostShown: true, workspaceActive: false, parked: false, covered: false };
+    controller.setSight(inputs);
+    await vi.advanceTimersByTimeAsync(HIDDEN_PARK_DELAY_MS + 50);
+    expect(controller.isParked()).toBe(true);
+
+    getAgentBrowserScreenController('id')!.tabs!.open!('https://reopened.example/');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.requests('tab')).toEqual([]);
+
+    controller.setSight({ ...inputs, workspaceActive: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.requests('tab')).toEqual([expect.objectContaining({ action: 'new', url: 'https://reopened.example/' })]);
+  });
+});
+
 describe('diagnostics', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -1587,8 +1611,9 @@ describe('relaunch (pop-out / pop-in)', () => {
       void screen.actions.applyViewportSetting?.({ mode: 'fixed', width: 1024, height: 768, dpr: 2 }).catch(() => {});
       screen.actions.engageSync();
       const [first, second] = controller.snapshot().tabs;
-      controller.selectTab(second);
-      controller.closeTab(first);
+      controller.tabActions.select(second.tabId);
+      controller.tabActions.close(first.tabId);
+      controller.tabActions.open!();
       pane.resize(900, 700);
       await vi.advanceTimersByTimeAsync(250);
       controller.handleKeyDownLike({ key: 'a', code: 'KeyA', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false });
@@ -1975,5 +2000,75 @@ describe('Playwright provider', () => {
     expect(sink.requestRenderSwap).toHaveBeenCalledWith('agent-browser-screencast', undefined);
     controller.updateParams({ renderMode: 'playwright-popout', session: 'shared-name', cwd: '/first-project' });
     expect(getAgentBrowserScreenController('pw')!.snapshot().renderMode).toBe('playwright-popout');
+  });
+});
+
+describe('tabs across relaunches (docs/specs/dor-browser.md → "Tabs")', () => {
+  const [A, B, C] = ['https://a.example/', 'https://b.example/', 'https://c.example/'];
+  type Tab = { tabId: string; url: string; active?: boolean };
+  const tabsMessage = (port: number, tabs: Tab[]) => streamSocket(port)?.emitMessage(JSON.stringify({
+    type: 'tabs', tabs: tabs.map((tab) => ({ title: null, active: false, ...tab })),
+  }));
+  /** The param writes naming tabs, in order. */
+  const tabWrites = (sink: ReturnType<typeof makeSink>) => sink.updateParameters.mock.calls.map(([params]) => params).filter((params) => 'tabs' in params);
+
+  it('names its http(s) tabs in params, with the page it is on, in one write: in order, the active one\'s index, a blank active tab\'s left neighbour, none for one page', async () => {
+    const controller = withPort('id', { session: 'sess', url: A }, 1111);
+    const sink = makeSink();
+    controller.attachView(sink);
+    await flushMicrotasks();
+
+    tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't2', url: 'about:blank' }, { tabId: 't3', url: C, active: true }]);
+    tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't3', url: C }, { tabId: 't4', url: 'chrome://newtab/', active: true }]);
+    tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't4', url: 'about:blank', active: true }, { tabId: 't3', url: C }]);
+    tabsMessage(1111, [{ tabId: 't1', url: A, active: true }]);
+    expect(tabWrites(sink)).toEqual([
+      { url: C, tabs: [A, C], activeTab: 1 },
+      { tabs: [A, C], activeTab: 0 },
+      { url: A, tabs: undefined, activeTab: undefined },
+    ]);
+    expect(sink.updateParameters).not.toHaveBeenCalledWith({ url: C });
+  });
+
+  it('names none for a Tool, whose page is one document', async () => {
+    const controller = withPort('id', { surfaceType: 'tool', session: 'sess', url: A }, 1111);
+    const sink = makeSink();
+    controller.attachView(sink);
+    await flushMicrotasks();
+    tabsMessage(1111, [{ tabId: 't1', url: A, active: true }, { tabId: 't2', url: B }]);
+    expect(tabWrites(sink)).toEqual([]);
+  });
+
+  it('a restored pane asks its attach to reopen the tabs params name, opening none itself', async () => {
+    const host = installBrowserHost({ attach: async () => ({ ok: true, stream: 2222, relaunched: true }) });
+    acquireAgentBrowserSurfaceController('id', { session: 'sess', url: B, tabs: [A, B, C], activeTab: 1 }).attachView(makeSink());
+    await flushMicrotasks();
+    expect(host.requests('attach')).toEqual([expect.objectContaining(onSess({ op: 'attach', url: B, tabs: { urls: [A, B, C], active: 1 }, headed: false }))]);
+    expect(host.requests('tab')).toEqual([]);
+  });
+
+  it('a session-less pane launches with its tabs', async () => {
+    const host = installBrowserHost({ launch: async () => ({ ok: true, session: 'dormouse_1_gui-abc', stream: 4321 }) });
+    acquireAgentBrowserSurfaceController('id', { renderMode: 'agent-browser-screencast', url: B, tabs: [A, B, C], activeTab: 1 }).attachView(makeSink());
+    await flushMicrotasks();
+    expect(host.requests('launch')).toEqual([expect.objectContaining({ op: 'launch', url: B, tabs: { urls: [A, B, C], active: 1 } })]);
+  });
+
+  it('a pop-out and a pop-in carry every tab, a navigation pending in the active one\'s place', async () => {
+    const host = installBrowserHost({ launch: async () => ({ ok: true, stream: 3456 }) });
+    const controller = withPort('id', { session: 'sess', url: A }, 1111);
+    controller.attachView(makeSink());
+    await flushMicrotasks();
+    tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't2', url: B, active: true }]);
+
+    getAgentBrowserScreenController('id')!.actions.setRenderMode?.('agent-browser-popout');
+    await flushMicrotasks();
+    expect(host.requests('launch')).toEqual([expect.objectContaining(onSess({ op: 'launch', url: B, tabs: { urls: [A, B], active: 1 }, headed: true }))]);
+
+    getAgentBrowserScreenController('id')!.actions.setRenderMode?.('agent-browser-screencast', { url: C });
+    await flushMicrotasks();
+    expect(host.requests('launch').at(-1)).toEqual(expect.objectContaining(onSess({ op: 'launch', url: C, tabs: { urls: [A, C], active: 1 }, headed: false })));
+    // The relaunch opened it: no page loads twice.
+    expect(opens(host)).toEqual([]);
   });
 });

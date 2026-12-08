@@ -49,6 +49,12 @@ export interface ProcessedPtyStreamOptions {
   /** This machine's hostname, so an OSC 7 naming it reports a local directory.
    *  Absent where the owner runs on no machine of its own. */
   localHost?: string;
+  /** The nonce this PTY generation's shell integration signs with
+   *  (`TerminalProtocolParser`). Absent where nothing issues one. */
+  shellNonce?: string;
+  /** Read signed from the first byte: a later stream of a generation whose
+   *  shell already signed with {@link shellNonce}. */
+  signed?: boolean;
   /**
    * Everything one chunk's parse produced, delivered once per chunk and never
    * per sink — a response fanned out per attachment would be written to the PTY
@@ -78,6 +84,9 @@ export interface ProcessedPtyStream {
   subscribe(sink: (chunk: ProcessedPtyChunk) => void): () => void;
   /** Whether any {@link subscribe} sink is still attached. */
   readonly hasSinks: boolean;
+  /** The shell's nonce once it has signed a boundary with it: a replay of this
+   *  stream is then read signed from its first byte. */
+  readonly signedNonce: string | undefined;
 }
 
 interface Subscription {
@@ -87,7 +96,7 @@ interface Subscription {
 }
 
 export function createProcessedPtyStream(options: ProcessedPtyStreamOptions): ProcessedPtyStream {
-  const parser = new TerminalProtocolParser(options.colorProvider, options.localHost);
+  const parser = new TerminalProtocolParser(options.colorProvider, options.localHost, options.shellNonce, options.signed);
   const subscriptions = new Set<Subscription>();
 
   function deliver(piece: string): void {
@@ -139,6 +148,10 @@ export function createProcessedPtyStream(options: ProcessedPtyStreamOptions): Pr
 
     get hasSinks(): boolean {
       return subscriptions.size > 0;
+    },
+
+    get signedNonce(): string | undefined {
+      return parser.signedNonce;
     },
   };
 }

@@ -19,7 +19,7 @@ Pocket is:
 
 > auth screens + `MobileTerminalUi`/`MobileWall` + **`RemotePtyAdapter`**
 
-— the composition [mobile-terminal-ui.md](./mobile-terminal-ui.md) owns, also wired on `FakePtyAdapter` (`website/src/components/PocketTerminalExperience.tsx`). **Everything outside the PTY core no-ops or is absent** — `getCwd` → null, shells/clipboard empty, alerts inert, `alertAwait` settling `cancelled` rather than never resolving.
+— the composition [mobile-terminal-ui.md](./mobile-terminal-ui.md) owns. **Everything outside the PTY core no-ops or is absent** — `getCwd` → null, shells/clipboard empty, alerts inert, `alertAwait` settling `cancelled` rather than never resolving.
 
 **Scanning is the only way in** — no setup password, no typed credential; the code on the computer's screen is both account setup and pairing.
 
@@ -82,22 +82,23 @@ Source of truth: `restorePocketTheme` in `lib/src/remote/pocket-app/pocket-theme
 
 ## Installable web app
 
-Pocket ships a web app manifest and a service worker: installable to a home screen, able to receive Web Push while backgrounded or closed.
+Pocket ships a web app manifest and a service worker, so it installs to a home screen and receives Web Push while backgrounded or closed.
 
 **Must request iOS push permission from a user gesture in a Home Screen web app.** Pocket declares `display: standalone`; installation is manual.
 
-**The worker is built, not copied.** It decrypts sealed pushes ([remote-security-model.md](./remote-security-model.md) -> Push sealing), so it imports the shared crypto, the IndexedDB records, and `boundedPushText` rather than mirroring them. It is one classic IIFE at the stable, unhashed `/sw.js`, registered with `scope: '/'` and **no `type: 'module'`**. **A worker that is not one classic self-contained script fails the build**: `lib/scripts/assert-pocket-worker.mjs` runs last in `build:pocket`, which root `pnpm build` runs (rationale).
+**The worker is built, not copied.** It decrypts sealed pushes ([remote-security-model.md](./remote-security-model.md) -> Push sealing), so it imports the shared crypto, the IndexedDB records, and `boundedPushText` rather than mirroring them. It is one classic IIFE at the stable, unhashed `/sw.js`, registered with `scope: '/'` and **no `type: 'module'`**, plus `?safari` from a page on iOS or iPadOS, which the worker cannot tell from a Mac (`docs/specs/dor-browser.md` -> "Push to phone"). **A worker that is not one classic self-contained script fails the build**: `lib/scripts/assert-pocket-worker.mjs` runs last in `build:pocket`, which root `pnpm build` runs (rationale).
 
 - **The worker caches nothing and registers no `fetch` handler** (rationale). It handles `push`, `notificationclick`, and `install`/`activate` to take over immediately (`skipWaiting` + `clients.claim`) — nothing else.
 - **Every delivery ends in a notification.** `userVisibleOnly: true` promises it (rationale), so a push with no payload, an unknown `burrowId`, a `pairing-required` record, a failed decrypt, or malformed plaintext shows the generic content-free notice rather than returning early. What does decrypt is re-validated and re-bounded here ([alert.md](./alert.md) -> Push notifications owns the rule).
 - **Registration is best-effort and never awaited**: a failure warns and boot continues (rationale) — ordinary without support and on an insecure origin, since service workers need a secure context.
-- **Must focus an existing app window on notification click, preserving its screen, or open `/` if none exists.** Pushes carry no Pane navigation target.
+- **Must focus an existing app window on notification click, preserving its screen, or open `/` if none exists.** Pushes carry no Pane navigation target; a pushed page opens itself instead (`docs/specs/dor-browser.md` -> "Push to phone").
+- **The open page, `/open/`, must hand Safari only a page the worker handed it, once**, by a nonce in its address, so a link to it opens nothing.
 
 **The installed app is a separate storage partition from the browser tab** — iOS Safari and a Home Screen web app share no cookies, `localStorage`, or IndexedDB — so the install mints its own per-Burrow statics, signs in once on its own, and is a *different Client*, **needing its own pairing approval on each Burrow**. (rationale) **The two cannot be merged**, so Pocket's pairing label, from `PAIRING_DEVICE_LABELS`, names the mode for the laptop's approval modal and Alarm settings.
 
 **Signing in *is* enough to ask.** `SigninFinishResponse` returns the asserted passkey's public key, which a Client needs to build a presence proof, so a profile that never registered can still pair (rationale); holding that public key authorizes nothing ([remote-security-model.md](./remote-security-model.md) -> Client statics). **If the cached copy disappears mid-session, Pocket clears the session token and returns to sign-in** (`PasskeyUnavailableError`).
 
-Source of truth: `lib/pocket/public/manifest.webmanifest`; `lib/src/remote/pocket-app/sw.ts` with `lib/vite.sw.config.ts`; `registerPushServiceWorker` in `lib/src/remote/pocket-app/service-worker.ts`; `deviceLabel` in `lib/src/remote/pocket-app/views.tsx`.
+Source of truth: `lib/pocket/public/manifest.webmanifest`; `lib/src/remote/pocket-app/sw.ts` with `lib/vite.sw.config.ts`; `lib/src/remote/pocket-app/open-page.ts`; `registerPushServiceWorker` in `lib/src/remote/pocket-app/service-worker.ts`; `deviceLabel` in `lib/src/remote/pocket-app/views.tsx`.
 
 ### Detecting install state, and what cannot be detected
 
@@ -125,15 +126,15 @@ Source of truth: `getPushAvailability` / `subscribeToPushInBrowser` in `lib/src/
 
 ## What Pocket stores
 
-**Must have a successful current-page storage probe before a scan starts registration, sign-in, token retirement, or pairing**, selecting the Client static format per [remote-security-model.md](./remote-security-model.md) → Client statics. **Both formats failing shows a storage compatibility error without resetting pairing data**, pointing at `/diagnostics/index.html`; **it names the failed probe stage and an allowlisted exception name, never a browser exception message or key material.** (rationale)
+**Must have a successful current-page storage probe before a scan starts registration, sign-in, token retirement, or pairing**, selecting the formats of the Client static and the pairing subkeys per [remote-security-model.md](./remote-security-model.md) → Client statics and → Pairing secret. **Every probe failing shows a storage compatibility error without resetting pairing data**, pointing at `/diagnostics/index.html`; **it names the failed probe stage and an allowlisted exception name, never a browser exception message or key material.** (rationale)
 
 **Must use metadata-only summaries for listing, push registration and queries, removal, and re-pair identity checks**, so a corrupt key blocks none of them; connection and push decryption use full records. **A connection-record read failure shows fixed retry/scan text, never browser exception details, and changes no authorization**: a fresh scan keeps the Burrow pin and requires fresh approval. (rationale)
 
-**Page and worker decode both formats.** **The encrypted envelope (`aes-gcm-x25519-v1`, its context string included) is a persisted format**, so every later build must read it; **older builds cannot**, and rollback means a compatible build or pairing again.
+**Page and worker decode both formats.** **The encrypted envelopes (`aes-gcm-x25519-v1`, `aes-gcm-hkdf-v1`, context strings included) are persisted formats**, so every later build must read them; **older builds cannot**, and rollback means a compatible build or pairing again.
 
 **One module owns the IndexedDB name, its version, its upgrade, and every open** (rationale). `dormouse-pocket` is at **v4**: `known-burrows` (`KnownBurrowV1`, keyed by `burrowId`) and `pending-deletions` (`PendingDeliveryDeletionV1`, keyed `burrowId:deliveryId`); every earlier version upgrades to that shape. **A version bump is a compatibility event: it must never empty `pending-deletions` for a store already at v4**, which would discard owed deletions. **`navigator.storage.persist()` is requested best-effort**: a browser that refuses gets ordinary eviction-prone storage, which re-pairing survives ([remote-security-model.md](./remote-security-model.md) → Client static loss).
 
-**A `KnownBurrowV1` is this Client's whole authorization state** for one Burrow. **Of this Client's authorization, `localStorage` holds only the `:passkey:` cache, the `:push-endpoint` digest, and the Relay session** (`dormouse-pocket:session`: token, account, credential id, expiry; rationale); the theme and font-size preferences sit beside them. **A launch holding an unexpired session opens on the Burrows list once the capability gate passes and its first read answers**, which finds out whether the Relay still honors it. **Sign out forgets the session locally; nothing revokes it on the Relay.** **Sign out keeps every `KnownBurrowV1`, the `:passkey:` cache, and the push digest**, so signing in to the same account again restores access without pairing.
+**A `KnownBurrowV1` is this Client's whole authorization state** for one Burrow. **A pairing whose outcome carries a pairing secret keeps its two subkeys as `pairingKeys`, and a connection runs the PSK suite exactly when they are there** ([remote-security-model.md](./remote-security-model.md) -> "Pairing secret"). **Of this Client's authorization, `localStorage` holds only the `:passkey:` cache, the `:push-endpoint` digest, and the Relay session** (`dormouse-pocket:session`: token, account, credential id, expiry; rationale); the theme and font-size preferences sit beside them. **A launch holding an unexpired session opens on the Burrows list once the capability gate passes and its first read answers**, which finds out whether the Relay still honors it. **Sign out forgets the session locally; nothing revokes it on the Relay.** **Sign out keeps every `KnownBurrowV1`, the `:passkey:` cache, and the push digest**, so signing in to the same account again restores access without pairing.
 
 **Sign out and forget this phone asks first, then runs Remove for every record, of every account**, draining the deletion queue once; then it clears the `:passkey:` cache and the push digest, unsubscribes the scope's `PushSubscription` (rationale), and signs out, so the next launch is a first visit but for those preferences. **It reaches nothing on a Burrow**: each counts this phone among its paired phones until that Burrow revokes it or disconnects ([remote-security-model.md](./remote-security-model.md) → Revocation).
 
@@ -141,7 +142,7 @@ Source of truth: `PocketClient.forgetThisPhone` in `lib/src/remote/client/pocket
 
 ## Serving the built bundle
 
-**Caching is set explicitly.** A name under `/assets/` carrying Vite's content hash is `immutable`; everything else — `index.html`, the built `sw.js`, the root's `public/` passthroughs, an unhashed asset — is `no-cache`: revalidate before use, not never store, and load-bearing (rationale). Two rules make it hold:
+**Caching is set explicitly.** A name under `/assets/` carrying Vite's content hash is `immutable`; everything else — `index.html`, the built `sw.js`, the root's `public/` passthroughs, an unhashed asset — is `no-cache`: revalidate before use, not never store, and load-bearing (rationale):
 
 - **The class comes from the request path** (a hashed name under `/assets/` or not), never the platform-shaped resolved path (rationale).
 - **The SPA fallback overrides that class with the shell's, and 404s under `/assets/`**: the shell is never an answer to a subresource miss. (rationale)
@@ -152,14 +153,14 @@ Source of truth: `registerPocketServing` in `relay/src/app.ts`; `pocketRoutes` i
 
 ### The capability harness
 
-**Must serve the opt-in capability harness at `/diagnostics/index.html`**, built from `lib/pocket/diagnostics/` as a second Pocket HTML entry with its own manifest identity and start URL. Four rules make its evidence worth anything:
+**Must serve the opt-in capability harness at `/diagnostics/index.html`**, built from `lib/pocket/diagnostics/` as a second Pocket HTML entry with its own manifest identity and start URL:
 
 - **Never read pairing data, open a production database, request passkeys or media permissions, or upload results**; reports omit key material.
 - **Must use the production key codec, authenticated context included**, for the encrypted round-trip and restart tests. API presence is observational and certifies no platform, so a report states which browser/app context it measured; a crypto-storage pass requires reopening and using the key.
 - **Must retain a restart checkpoint only on explicit preparation**, in a diagnostic-only database, until explicit cleanup; verification needs a new page instance and derives the saved expected result with the recovered key.
 - **Never claim a page reload proves process termination.**
 
-**Must identify harness v3 production-format reports and reject legacy restart checkpoints with explicit cleanup/reprepare instructions**, never silently reclassifying experimental evidence. (rationale)
+**Must identify harness v5 production-format reports and reject legacy restart checkpoints with explicit cleanup/reprepare instructions**, never silently reclassifying experimental evidence (rationale). **A report runs Pocket's storage probe for each storage it can select, naming the one pairing selects, or none.**
 
 Source of truth: `runCapabilities` in `lib/pocket/diagnostics/capabilities.js`.
 
@@ -185,7 +186,7 @@ Source of truth: `PocketClient.connect` in `lib/src/remote/client/pocket-client.
 
 ## An expired session drops to sign-in
 
-Sessions expire ([relay.md](./relay.md)) and, on a self-host Relay, also end on every restart, while the passkey and paired Burrow records outlive both; Hosted also ends the session of an account no longer entitled (`docs/specs/hosted.md` -> "Relay"). **Pocket therefore treats a dead session as actionable, not reportable** (rationale): `PocketClient` clears its token, in memory and in storage, and throws `SessionExpiredError`; the app tears down any live adapter and returns to sign-in carrying that message. One passkey prompt restores the Burrows list, pairing and push registration intact.
+Sessions expire ([relay.md](./relay.md)) and, on a self-host Relay, also end on every restart, while the passkey and paired Burrow records outlive both; Hosted also ends the session of an account no longer entitled (`docs/specs/hosted.md` -> "Relay"). **Pocket treats a dead session as actionable, not reportable** (rationale): `PocketClient` clears its token, in memory and in storage, and throws `SessionExpiredError`; the app tears down any live adapter and returns to sign-in carrying that message. One passkey prompt restores the Burrows list, pairing and push registration intact.
 
 - **The trigger is the session gate specifically**, matched on the shared `UNAUTHORIZED_ERROR` from `remote-lib-common/src/remote/wire.ts` — a refused setup token answers 401 too. (rationale)
 - **A rejected relay upgrade carries no status**, so `openSocket` asks an authenticated route what happened, with the token the socket presented: a 401 there means expiry, anything else leaves it an ordinary socket failure.
@@ -212,8 +213,8 @@ A framed page (`docs/specs/remote-api.md` -> "Frames") runs at a frame origin: a
 - **The bootstrap page must expire every cookie it can see on the parent domain before the frame's page loads**, leaving this origin's own.
 
 - **Must declare `capabilities.frames` only at Hosted's production origins** (`frameDomainFor`), from Pocket and the one-time page alike: the frame Worker lets no other page frame it, and a preview has no wildcard to serve one on.
-- **Must let frames in through Pocket's and the one-time page's CSPs only for that domain**; a self-host Relay's Pocket names none. The one-time page's own CSP sandbox must grant what `IFRAME_SANDBOX` does, since a frame's is at most its parent's.
-- **Must sandbox a framed page as a local pane's, and its bootstrap page no less**, so it cannot navigate Pocket away, itself or through the sibling it can script.
+- **Must let frames in through Pocket's and the one-time page's CSPs only for that domain**; a self-host Relay's Pocket names none. The one-time page's own CSP sandbox must grant what `REMOTE_FRAME_SANDBOX` does, since a frame's is at most its parent's.
+- **Must sandbox a framed page as a local pane's less `allow-popups`, and its bootstrap page no less**, so it cannot navigate Pocket away or open a window, itself or through its scriptable sibling.
 - **Must keep a separate `frameOriginFor` salt per tab, in `sessionStorage`**, since a worker cannot tell whose page asked and two tabs sharing an origin would serve each other's requests; a reload keeps it, a browser's Duplicate Tab copies it, and losing it only moves frames to new origins. The one-time page holds its salt in memory alone.
 - **Must attach no terminal while a browser shows**, so a Tool on the phone holds no pane's size.
 - **Must keep up to `MAX_FRAMES_PER_SESSION` frames loaded**, dropping the oldest whose directory entry is not `dirty`.
@@ -232,7 +233,7 @@ One lib-owned bundle, two deployments:
 * **Selfhost:** the Relay serves the bundle (`lib/dist-pocket`); selfhost auth never depends on dormouse.sh existing.
 * **Hosted:** the relay Worker serves it at the root of `relay.dormouse.sh` beside the Hosted Relay's routes (`docs/specs/hosted.md` -> "Relay"); rpId is that host. The staging adds `deployment.json`, which tells the bundle Hosted serves it ([remote-network.md](./remote-network.md) → Anywhere).
 
-**The website stays fully static — playground and marketing pages — in both worlds**, sharing all terminal UI through `lib` and never duplicating Pocket code.
+**The website stays fully static in both worlds**, sharing terminal UI through `lib`.
 
 Source of truth: `pocketContentSecurityPolicy` in `remote-lib-common/src/remote/relay-common.ts`.
 

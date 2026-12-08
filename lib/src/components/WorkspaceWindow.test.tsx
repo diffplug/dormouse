@@ -322,8 +322,8 @@ describe('WorkspaceWindow', () => {
     const first = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
-    const press = async (key: string, location = 0) => {
-      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, location, bubbles: true, cancelable: true })); });
+    const press = async (key: string, code = '') => {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true })); });
       await flush();
     };
     await press('ArrowUp');
@@ -336,8 +336,8 @@ describe('WorkspaceWindow', () => {
     expect(wallFor('workspace:2').querySelector('[data-focused="true"]')).not.toBeNull();
     expect(container.querySelector('[data-workspace-rename-for]')).toBeNull();
 
-    await press('Shift', 1);
-    await press('Shift', 2);
+    await press('Alt', 'AltLeft');
+    await press('Alt', 'AltRight');
     await press('ArrowUp');
     await press('ArrowLeft');
     await press('ArrowDown');
@@ -345,8 +345,8 @@ describe('WorkspaceWindow', () => {
     await press('Enter');
     expect(wallFor('workspace:2').querySelector('[data-focused="true"]')).not.toBeNull();
 
-    await press('Shift', 1);
-    await press('Shift', 2);
+    await press('Alt', 'AltLeft');
+    await press('Alt', 'AltRight');
     await press('ArrowUp');
     await press('ArrowRight'); // +
     await press('Enter');
@@ -1081,6 +1081,7 @@ describe('Surface moves between Workspaces', () => {
         } }));
         if (method === SURFACE_CONTROL_METHODS.ensure) {
           const created = getWallHandle('workspace:2')!.surfaceIds().find(id => id !== 'pane-x' && id !== 'surface:31')!;
+          fake.spawnPty(created);
           terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]);
         }
       }); });
@@ -1243,6 +1244,14 @@ describe('Surface moves between Workspaces', () => {
     expect(prepared.meta.params?.session).toBe('dormouse_workspace-1_default');
   });
 
+  it('refuses to move a Tool whose command is not yet written', async () => {
+    const source = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    const meta = { component: 'tool', tabComponent: 'tool', title: 'viewer', params: { surfaceType: 'tool', command: 'view a.md', toolName: 'viewer', toolUnstarted: true } };
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { restoredLathLayout: { version: 1, tree: leafTree('tool'), leafMeta: { tool: meta } } }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /></>);
+    expect(() => getWallHandle(source)!.prepareSurfaceMove('tool')).toThrow('Wait for the Tool to start');
+  });
+
   /** A source holding only a plain iframe, beside two terminal Workspaces. */
   async function iframeWalls() {
     const source = getActiveWorkspaceId();
@@ -1382,12 +1391,10 @@ describe('Surface moves between Workspaces', () => {
       setOtherWindowWorkspaces([{ window: 'ws-2', workspaces: [{ id: 'workspace:9', name: 'far' }] }]);
       const source = await twoWalls();
       await act(async () => { root.render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { initialPaneIds: ['surface:a', 'surface:b'] }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /><MoveWorkspaceAction id="surface:a" sourceId={source} /></>); });
-      const select = container.querySelector<HTMLSelectElement>('select[aria-label="Move to workspace"]')!;
-      expect([...select.querySelectorAll('optgroup')].map(group => group.label)).toEqual(['This window', 'window:ws-2']);
-      await act(async () => {
-        select.value = 'ws-2 workspace:9';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Move to workspace"]')!.click());
+      const list = container.querySelector('[role="dialog"][aria-label="Move to workspace"]')!;
+      expect([...list.querySelectorAll(':scope > div')].map(heading => heading.textContent)).toEqual(['Move to workspace', 'This window', 'window:ws-2']);
+      await act(async () => list.querySelector<HTMLButtonElement>('button[aria-label="workspace:9 — far"]')!.click());
       await flush();
       const hop = (transferWorkspace.mock.calls[0] as unknown[])[0] as string;
       expect(transferWorkspace).toHaveBeenCalledWith(hop, 'ws-2', { surfaceArrival: arrival() });

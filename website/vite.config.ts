@@ -44,11 +44,32 @@ function redirectsInDev(): Plugin {
   };
 }
 
+/**
+ * `@standalone-latest`: the desktop update manifest, whose download links the
+ * home page shows. The release writes it into `public/` so it is served as is
+ * at `/standalone-latest.json`, and Vite's dev server warns on every import of
+ * a `public/` file, so this hands it over as a module instead of an alias.
+ */
+function standaloneLatest(): Plugin {
+  const file = path.resolve(import.meta.dirname, "public/standalone-latest.json");
+  const id = "\0standalone-latest";
+  return {
+    name: "dormouse-standalone-latest",
+    resolveId: (source) => (source === "@standalone-latest" ? id : null),
+    load(loadId) {
+      if (loadId !== id) return null;
+      this.addWatchFile(file);
+      return `export default ${fs.readFileSync(file, "utf8")};`;
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     mode === "test" ? null : reactRouter(),
     tailwindcss(),
     redirectsInDev(),
+    standaloneLatest(),
     // Settings → About names the playground's build.
     buildStampVitePlugin({ host: "playground" }),
   ],
@@ -63,10 +84,6 @@ export default defineConfig(({ mode }) => ({
       // statically imports `sharp`. The playground never builds a photo slot,
       // so keep the native module out of the bundle. See sharp-browser-stub.ts.
       sharp: path.resolve(import.meta.dirname, "src/lib/sharp-browser-stub.ts"),
-      "@standalone-latest": path.resolve(
-        import.meta.dirname,
-        "public/standalone-latest.json",
-      ),
     },
   },
   server: {

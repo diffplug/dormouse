@@ -9,4 +9,7 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
     alias: workspaceSourceAliases(),
   },
+  // Every interface, like the website's dev server, so a phone on the tailnet
+  // can open it. It serves the UI on the fake adapter and holds no token.
+  server: { host: true },
 });

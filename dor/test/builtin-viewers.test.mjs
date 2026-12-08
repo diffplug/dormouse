@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { stageDorCli } from '../../scripts/stage-dor-cli.mjs';
+import { RUN_KEY, TERMINAL_TO_STDOUT, unkeyed } from '../../dor-tools/suite/test/run-key.mjs';
 
 // The `dor __view-*` private entries that run @dor-tools/suite's viewers
 // (docs/specs/dor-tools-suite.md); the viewers themselves are tested there.
@@ -49,15 +50,19 @@ function post(viewer, action, body) {
     body: JSON.stringify(body),
   });
 }
-async function spawnViewer(verb, target, env = withoutControl(), extra = []) {
-  const child = spawn(process.execPath, [cli, verb, target, ...extra], { stdio: ['ignore', 'pipe', 'pipe'], env, cwd: root });
+/** A viewer run as its launch line runs it, under a run's key; what it tells
+ *  its host on the terminal is read from its standard output, unkeyed. */
+async function spawnViewer(verb, target, extra = []) {
+  const child = spawn(process.execPath, [...TERMINAL_TO_STDOUT, cli, verb, target, ...extra], {
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...withoutControl(), DOR_TOOL_KEY: RUN_KEY }, cwd: root,
+  });
   let output = '';
   const viewer = await new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('exit', code => reject(new Error(`viewer exited early: ${code}`)));
     child.stdout.on('data', chunk => {
-      output += chunk;
-      const match = /\x1b\]367;serve;(\{[^\x07]*\})\x07/.exec(output);
+      output = unkeyed(output + chunk);
+      const match = /\x1b\]367;serve;(\{[^\x1b]*\})\x1b\\/.exec(output);
       if (match) resolve(JSON.parse(match[1]));
     });
   });
@@ -65,7 +70,7 @@ async function spawnViewer(verb, target, env = withoutControl(), extra = []) {
 }
 function withoutControl() {
   const env = { ...process.env };
-  for (const key of ['DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN', 'DORMOUSE_SURFACE_ID']) delete env[key];
+  for (const key of ['DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN', 'DORMOUSE_SURFACE_ID', 'DOR_TOOL_KEY']) delete env[key];
   return env;
 }
 async function terminates(child, viewer) {
@@ -100,7 +105,7 @@ test('the file entry titles itself, announces its port and path, serves the stag
 // Unknown is not clean (docs/specs/dor-tool.md -> Unsaved changes): a view
 // that cannot change says so itself, while an editor reports once it loads.
 test('the file entry reports a read-only view clean at once, and leaves an editor to report itself', { timeout: 10_000 }, async () => {
-  const clean = '\x1b]367;state;{"v":1,"dirty":false}\x07';
+  const clean = '\x1b]367;state;{"v":1,"dirty":false}\x1b\\';
   const gif = join(root, 'pixel.gif');
   await writeFile(gif, 'GIF89a');
   // PNG and JPEG open in the image editor, unless past its 32 MiB bound.
@@ -160,12 +165,12 @@ test('the folder entry selects and activates with OSC 367 open, in the order the
     assert.deepEqual(JSON.parse((await post(viewer, 'select', { path: 'a.txt' })).body), { ok: true, status: 'sent' });
     assert.deepEqual(JSON.parse((await post(viewer, 'activate', { path: 'a.txt' })).body), { ok: true, status: 'sent' });
     const file = join(root, 'a.txt');
-    // stdout and the HTTP reply travel separately; wait for both requests to arrive.
-    const opens = () => [...read().matchAll(/\x1b\]367;open;(\{[^\x07]*\})\x07/g)].map(match => JSON.parse(match[1]));
+    // The terminal and the HTTP reply travel separately; wait for both requests to arrive.
+    const opens = () => [...read().matchAll(/\x1b\]367;open;(\{[^\x1b]*\})\x1b\\/g)].map(match => JSON.parse(match[1]));
     for (let tries = 0; opens().length < 2 && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(opens(), [
-      { v: 1, path: file, preview: true },
-      { v: 1, path: file, preview: false },
+      { v: 1, path: file, place: 'preview', trusted: true },
+      { v: 1, path: file, place: 'new', trusted: true },
     ]);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
@@ -177,7 +182,7 @@ test('the folder entry selects and activates with OSC 367 open, in the order the
 });
 
 test('the error entry titles itself after its target and serves the escaped message', { timeout: 10_000 }, async () => {
-  const { child, viewer, output } = await spawnViewer('__view-error', join(root, 'report.pdf'), withoutControl(), ['no Tool matches <report.pdf>']);
+  const { child, viewer, output } = await spawnViewer('__view-error', join(root, 'report.pdf'), ['no Tool matches <report.pdf>']);
   try {
     assert.ok(output.includes('\x1b]2;report.pdf\x07'), JSON.stringify(output));
     const page = await call(viewer, viewer.path);

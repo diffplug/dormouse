@@ -183,11 +183,18 @@ export const OverflowWidthTween: Story = {
   play: async ({ canvasElement }) => {
     const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(1)}"]`, 'Bravo tab');
     const animate = cfg.layout.animate;
+    const matchMedia = window.matchMedia;
     const animations: Animation[] = [];
     try {
       // Snapshot runs normally disable motion; this story checks its geometry
-      // at exact times, then finishes it before the screenshot.
+      // at exact times, then finishes it before the screenshot. Selfie also
+      // renders preferring reduced motion, which snaps the tween as well.
       cfg.layout.animate = true;
+      window.matchMedia = (query) => {
+        const list = matchMedia.call(window, query);
+        if (query.includes('prefers-reduced-motion')) Object.defineProperty(list, 'matches', { value: false });
+        return list;
+      };
       const before = tab.getBoundingClientRect().width;
       flushSync(() => renameWorkspace(ws(1), 'Bravo has a very long title'));
       animations.push(...canvasElement.getAnimations({ subtree: true }));
@@ -210,6 +217,7 @@ export const OverflowWidthTween: Story = {
     } finally {
       animations.forEach((animation) => animation.cancel());
       cfg.layout.animate = animate;
+      window.matchMedia = matchMedia;
     }
   },
 };
@@ -253,9 +261,9 @@ export const PinnedOverflow: Story = {
   },
 };
 
-/** Right-click (or Shift+F10 on a focused tab) opens the tab's menu under it,
- *  left edges aligned. A user-set name offers Use automatic name; a host with
- *  windows offers Move to new window. */
+/** Right-click (or Shift+F10 on a focused tab, or `?` on a highlighted one)
+ *  opens the tab's menu under it, left edges aligned, every row numbered. A row
+ *  that does not apply keeps its place and number, disabled. */
 export const TabMenu: Story = {
   args: { tearsOut: true },
   parameters: { primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Notes'], 1, undefined, [2]) },

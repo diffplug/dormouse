@@ -7,12 +7,15 @@ const { create } = require('../../standalone/sidecar/pty-core.js');
 const { createDorControlServer } = require('../../standalone/sidecar/dor-control-server.js');
 // Bundled from TypeScript by esbuild, as the standalone sidecar's `git-info.cjs` is.
 const { canonicalLocalDirectory, resolveBinaryPath } = require('../../lib/src/host/local-directory');
+const { createToolMessageSplitter } = require('../../lib/src/lib/tool-message-splitter');
 
 const mgr = create((event, data) => {
   process.send({ type: event, ...data });
 }, nodePty, {
   canonicalDirectory: canonicalLocalDirectory,
   resolveBinary: resolveBinaryPath,
+  // OSC 367 leaves the output here, ahead of the extension host's buffers.
+  splitOutput: createToolMessageSplitter,
   // Each queued slice of input, paced input's included, reaches the extension
   // host's flow control, which on Windows resumes a paused PTY for it.
   onInputWritten: (id) => process.send({ type: 'inputWritten', id }),
@@ -39,7 +42,7 @@ let dorControlEnv = null;
 
 process.on('message', (msg) => {
   switch (msg.type) {
-    case 'spawn':   mgr.spawn(msg.id, { cols: msg.cols, rows: msg.rows, cwd: msg.cwd, shell: msg.shell, args: msg.args, aux: msg.aux, resumeToken: msg.resumeToken, env: { ...msg.env, ...dorControlEnv } }); break;
+    case 'spawn':   mgr.spawn(msg.id, { cols: msg.cols, rows: msg.rows, cwd: msg.cwd, shell: msg.shell, args: msg.args, aux: msg.aux, resumeToken: msg.resumeToken, shellNonce: msg.shellNonce, env: { ...msg.env, ...dorControlEnv } }); break;
     case 'cancelInput': mgr.cancelSendInput(msg.id, msg.inputId); break;
     case 'sendInput':
       mgr.sendInput(msg.id, msg.events, msg.inputId).then(

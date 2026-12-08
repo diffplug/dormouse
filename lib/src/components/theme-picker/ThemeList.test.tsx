@@ -112,4 +112,12 @@ describe('ThemeList', () => {
     act(() => { contentHeight = 300; resize(); });
     expect(fades()).toEqual(['below']);
   });
+
+  it('numbers its rows only for a caller whose menu answers the digits', () => {
+    render();
+    expect(container.querySelector('[aria-keyshortcuts]')).toBeNull();
+    expect(container.textContent).not.toContain('[1]');
+    act(() => root.render(<ThemeList numbered themes={[dark, light]} activeId={dark.id} onSelect={onSelect} onUninstall={onUninstall} />));
+    expect(container.querySelector('[role="menuitemradio"]')!.getAttribute('aria-keyshortcuts')).toBe('1');
+  });
 });

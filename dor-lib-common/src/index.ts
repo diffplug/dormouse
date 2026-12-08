@@ -11,6 +11,7 @@ export {
 } from './resolve-binary.js';
 export {
   BROWSER_PROVIDERS,
+  agentBrowserSpawnEnv,
   parseStreamPort,
   sessionForKey,
   streamStatusArgs,

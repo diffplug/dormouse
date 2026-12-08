@@ -8,7 +8,7 @@
 
 **`dor` must work without `npm i -g`.** Both hosts stage `dor` (`scripts/stage-dor-cli.mjs`) before build and prepend its `bin` directory to every spawned PTY's `PATH`.
 
-**Both launchers must set `ELECTRON_RUN_AS_NODE=1` themselves** before `exec "$DORMOUSE_NODE" "$DORMOUSE_CLI_JS"`, or under VS Code `dor` silently does nothing and **exits 0** (rationale). **Dormouse-launched terminals must rely on injected env, never on a globally installed Node**; each launcher's `PATH`-`node` fallback is for developer/manual use. **Both launchers must return the CLI's exit status** (`dor/test/launcher.test.mjs`, including `dor.cmd` on Windows).
+**Both launchers must set `ELECTRON_RUN_AS_NODE=1` themselves** before `exec "$DORMOUSE_NODE" "$DORMOUSE_CLI_JS"`, or under VS Code `dor` silently does nothing and **exits 0** (rationale). **Dormouse-launched terminals must rely on injected env, never on a globally installed Node**; each launcher's `PATH`-`node` fallback is for developer/manual use. **Both launchers must return the CLI's exit status** (`dor/test/launcher.test.mjs`, including `dor.cmd` on Windows). **`dor.cmd` must give its shell the prompt back after a Ctrl+C stops the CLI**, never stop at cmd's "Terminate batch job (Y/N)?": the host's in-place retarget and navigation wait for that prompt (`docs/specs/dor-tool.md` → Run end; `standalone/sidecar/shell-conformance.test.js`).
 
 **Must supply the current directory as `PWD` from the Windows launcher**, replacing stale inherited values.
 
@@ -43,7 +43,7 @@ Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, 
 
 ### WSL interop
 
-**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one**, keeping unrelated user entries. (rationale)
+**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one but `DOR_TOOL_KEY`**, keeping unrelated user entries; a Tool's launch line sets that one in the distro for a built-in Tool's Windows runtime. (rationale)
 
 - **Must run the bundled Windows runtime from WSL**, translating only its executable path; script and pipe paths stay opaque. Requires WSL's Windows interop.
 - **Must translate the caller's `PWD` back to Windows for the CLI only**, never for other Windows programs, and forward its distro name.
@@ -127,9 +127,11 @@ One extension host can hold multiple Dormouse webviews, so the request carries `
 
 **Must answer a malformed control request with an error before forwarding it, and keep serving later connections** (`standalone/sidecar/dor-control-server.test.js`).
 
-**Some requests outlive their client.** Standalone routes their cancel by request id, which requires that **`dor-*` request ids never collide with Rust's own `req-*` invoke ids**; VS Code broadcasts it, since only the webview holding that id has anything to abort. **A handler that parks must release whatever it armed when the signal fires** — nothing it responds with afterwards can reach the client.
+**Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires** — nothing it responds with afterwards can reach the client.
 
-**Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; during initial integration detection it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
+**Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; before its command is typed it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
+
+**`ensure --restart` must refuse, interrupting nothing, when the matched Surface's process directory differs from `--cwd`**: the command line and directory it matched on are the shell's reports. The host compares the two canonically (the `runsIn` terminal context operation), since the process directory is physical and `--cwd` may pass through a link. Where the host cannot read a process directory (Windows), the reports alone decide (`docs/specs/security.md` -> "What is not defended").
 
 **Must exclude Surfaces with a Wall closure in progress from reuse.**
 
@@ -198,7 +200,7 @@ Where `stricli` cannot express a shape, a command may declare narrow, snapshot-t
 
 - `read` returns clean, ANSI-free rendered lines; line limits count rendered lines.
 - `kill` accepts browser Surfaces.
-- `ensure` against an unintegrated shell other than `cmd.exe` times out and closes the temporary Surface.
+- `ensure` answers `created` only once it typed its command; an unintegrated shell closes the temporary Surface, cmd at its first prompt and another at the timeout, unless the user typed into it first (`docs/specs/dor-tool.md` → Lifecycle).
 - `list` **owns every Workspace read**.
 - Every command exits 1 on a usage or target error; besides 0, only `await` (2, 3; help) and the browser providers ([Browser Surface Addressing](#browser-surface-addressing)) use others. `await` prints no terminal text (rationale).
 - **`await --until quiet` must keep parsing as `rest`**, its name in 2.0.0.
@@ -258,17 +260,27 @@ Source of truth: `dor/src/commands/app.ts`, `handleAppControl` in `lib/src/compo
 
 **`dor reopen` is the Reopen verb (`docs/specs/reopen.md` → "Reopen verb"), answered by the webview's control router before any Workspace resolves** ([Handle Model](#handle-model)); Rust delivers it by the caller's Surface ([Standalone](#standalone)), so it reopens into the caller's Window.
 
-- **Must stay focus-neutral** and answer what came back: a Surface's handles, a Workspace's, or a window.
+- **Must stay focus-neutral** and answer what came back: a Surface's handles (for a tab, its Surface's), a Workspace's, or a window.
 - **Must refuse an empty stack** rather than answer nothing.
 - **A Dormouse older than the verb answers `unsupported Dormouse control method 'window.reopen'`**, which the CLI names as a host that predates it.
 
 Source of truth: `dor/src/commands/reopen.ts`, `handleReopenControl` in `lib/src/components/wall/reopen.ts`.
 
+## dor webview and dor iframe
+
+**`dor webview` must show its URL in the Workspace's webview Surface — a plain browser Surface on the `webview` renderer, visible or a Door, never a Tool or an automated browser — opening one only when there is none or `--fresh` is given.**
+
+- **Must select the tab already showing the page** (URLs equal ignoring `#fragment`), else open a new active tab. Of several Surfaces, the one showing the page wins, else the selected one, else the oldest.
+- **`dor iframe` must reveal an iframe Surface already showing the page** unless `--fresh` is given; any other URL opens a new Surface.
+- A reuse reveals a Door unless `--minimize` and answers `existing`; focus follows [Focus intent](#focus-intent), and `--from` places only a Surface the request opens.
+
+Source of truth: `openBrowserPage` in `lib/src/components/wall/use-dor-control.ts`.
+
 ## Browser Open Target Resolution
 
-`dor agent-browser open <target>`, `dor iframe <target>`, and `dor webview <target>` accept, wherever they take an absolute URL, a terminal **`surface:` handle** ([Handle Model](#handle-model)) or a schemeless **`host:port`** (including `:port`). `host:port` inference is a string rewrite and works outside Dormouse; a Surface handle requires a live control endpoint.
+`dor agent-browser open <target>`, `dor iframe <target>`, and `dor webview <target>` accept, wherever they take an absolute URL, a terminal **`surface:` handle** ([Handle Model](#handle-model)) or a schemeless **`host:port`** (including `:port`); `dor iframe` and `dor webview` also take a schemeless **hostname**, with an optional path: dotted, `localhost`, or a bracketed IPv6 literal. Scheme inference is a string rewrite and works outside Dormouse; a Surface handle requires a live control endpoint.
 
-**The explicit port, never the hostname, is the signal for the `http` default** (rationale). An explicit scheme is always honored. This overrides `agent-browser`'s own `https` default for a bare `host:port`. **`dor iframe` and `dor webview` reject** an input that is neither an http(s) URL nor a `host:port`, including a purely numeric "host" like `800:600` (rationale); `dor agent-browser` forwards any such target to the provider unchanged. **`dor webview` is refused before any pane opens on a host without pane webviews**, naming `dor iframe <url>` for an `http:` target and `dor agent-browser open <url>` otherwise.
+**The explicit port is the signal for the `http` default; a hostname without one defaults to `https`, except `http` for `localhost` and loopback addresses** (rationale). An explicit scheme is always honored. This overrides `agent-browser`'s own `https` default for a bare `host:port`. **`dor iframe` and `dor webview` reject** an input that is none of these, including a purely numeric "host" like `800:600` or `1.2` (rationale); `dor agent-browser` forwards any such target, a portless hostname included, to the provider unchanged. **`dor webview` is refused before any pane opens on a host without pane webviews**, naming `dor iframe <url>` for an `http:` target and `dor agent-browser open <url>` otherwise.
 
 **Must resolve navigation targets CLI-side before forwarding to the browser provider.** Only the first target of a navigation verb is eligible. Skip known option values; an unknown option leaves the argv unchanged rather than guessing its arity. The provider descriptors and `resolveOpenTargetArgs` own recognized verbs and option arities.
 
@@ -354,7 +366,13 @@ Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-ser
 
 **The router answers `tool.list` (`dor tool --list` and its bare picker) and `tool.openHandlers` (the `dor open` picker) first**, like `app.*` ([Handle Model](#handle-model)).
 
-Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`.
+### Tool runs
+
+A Tool's launch line sets `DOR_TOOL_KEY` from `dor __tool-key <launch>` in the pane's own shell (`docs/specs/dor-tool.md` → OSC 367). It redeems the launch with `tool.redeem`, which the PTY owner answers before any webview sees it, and prints the key.
+
+- **Must print nothing and exit 0, its error on stderr, when the launch is unknown or spent**, so the command after it runs without a key in every shell, including pwsh with `$PSNativeCommandUseErrorActionPreference` set.
+
+Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`; `toolKeyResult` in `lib/src/host/owner-pty.ts`; `runCli` in `dor/src/cli-core.ts`.
 
 ## Future
 

@@ -39,7 +39,7 @@ Source of truth: `beginPromotion` / `cancelPromotion` / `finishPromotion` / `aux
 
 **Must make diagnostic text drag-selectable**, including detail-dialog errors, without focusing the aux terminal. Copy routing follows `docs/specs/mouse-and-clipboard.md` → "Terminal context input".
 
-Port action overflow follows `docs/specs/layout.md` → "Header context menu".
+The port row's launch list follows `docs/specs/layout.md` → "Header context menu".
 
 The Window-host workspace picker follows `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 
@@ -47,13 +47,13 @@ Source of truth: `TerminalContextView` in `lib/src/components/wall/TerminalConte
 
 ## Tool context
 
-**Must show a Tool's primary Session in Terminal Context instead of creating an aux terminal**; one whose run ended is a plain terminal with an aux terminal (`docs/specs/dor-tool.md` → Run end). Reuse the title explanation, directory, port, and alert presentation, showing Tool command status without aux terminal Reset or Promote controls; a preview slot's adds Keep open (`docs/specs/layout.md` → Pane header). Pending approval cannot open context.
+**Must show a Tool's primary Session in Terminal Context instead of creating an aux terminal**; one whose run ended is a plain terminal with an aux terminal (`docs/specs/dor-tool.md` → Run end). Reuse the directory and alert presentation, showing Tool command status without aux terminal Reset or Promote controls. **Never show a port row in a Tool's context**; a serving Tool's shows a switch row instead, swapping its browser in place among its declared renders (`docs/specs/dor-tool.md` → The tool capability set). Every Tool's adds Break (`docs/specs/dor-tool.md` → Run end), and a preview slot's Keep open (`docs/specs/layout.md` → Pane header). Pending approval cannot open context.
 
 **Must mount only one terminal view for the Tool at a time**, moving its retained xterm between the full pane and context without disposing the Session. Context keystrokes, including terminal clipboard chords, belong to that terminal and never reach the browser underneath. Closing context preserves both processes and browser state.
 
 **Never put Tool-emitted or page-supplied text in a Tool's improve modal or the prompt it copies** (announced serve path or name, page title or URL, terminal output, title candidates, the reported directory), since the user hands the prompt to an agent with their authority. They carry only the entry's name and kind, the Surface id, the host lookup's declaring file, and, only where a `dor` caller launched the Tool, its command, target, directory, and arguments (`docs/specs/dor-tool.md` → Persistence and hosts).
 
-**Must make Open terminal here a plain terminal in the declaring file's directory**, split beside the Tool and focused, with nothing typed into it; a Tool without that file offers none.
+**Must make the improve modal's terminal action open a plain terminal in the declaring file's directory**, split beside the Tool and selected, with nothing typed into it, and leave the modal open so its prompt stays to copy; a Tool without that file offers none.
 
 Source of truth: `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`; `TerminalContextView` in `lib/src/components/wall/TerminalContextView.tsx`; `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`; `ToolImproveModalHost` in `lib/src/components/wall/ToolImproveModal.tsx`; `toolImprovePrompt` in `lib/src/components/wall/tool-improve-prompt.ts`. Tests: `lib/src/components/wall/TerminalContext.test.tsx`, `lib/src/components/wall/ToolImproveModal.test.tsx`, `lib/src/components/Wall.test.tsx`.
 

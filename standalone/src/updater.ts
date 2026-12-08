@@ -9,6 +9,7 @@ import type { UpdatesPort, UpdatesSnapshot } from 'dormouse-lib/lib/platform/typ
 import { checksForUpdates, isNetworkPolicyResult, type NetworkPolicy } from 'dormouse-lib/remote/network-policy';
 import type { UpdateBannerState } from './UpdateBanner';
 import type { Update } from '@tauri-apps/plugin-updater';
+import { invoke } from '@tauri-apps/api/core';
 
 const GITHUB_REPO_URL = 'https://github.com/diffplug/dormouse';
 const BROWSER_DEV_HOST = Boolean(import.meta.env.VITE_DORMOUSE_BROWSER_DEV_HOST);
@@ -41,11 +42,6 @@ async function getAppVersion(): Promise<string> {
   if (BROWSER_DEV_HOST) return 'browser-dev';
   const { getVersion } = await import('@tauri-apps/api/app');
   return getVersion();
-}
-
-async function invokeTauri<T>(cmd: string): Promise<T> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<T>(cmd);
 }
 
 // --- State ---
@@ -346,7 +342,7 @@ export async function buildDebugReport(error: string, toVersion: string): Promis
     getAppVersion().catch(() => ''),
     BROWSER_DEV_HOST
       ? Promise.resolve('(update log is unavailable in browser dev)')
-      : invokeTauri<string>('read_update_log').catch((e) => `(failed to read log: ${String(e)})`),
+      : invoke<string>('read_update_log').catch((e) => `(failed to read log: ${String(e)})`),
   ]);
 
   return [
@@ -563,7 +559,7 @@ export async function installPendingUpdate(): Promise<void> {
     // replace open files in place. Why, in full: docs/specs/auto-update.md
     // ("Sidecar teardown on Windows").
     if (IS_WINDOWS) {
-      await invokeTauri('kill_sidecar_now');
+      await invoke('kill_sidecar_now');
     }
     await update.install();
   } catch (e) {

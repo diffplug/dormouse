@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import { modalActionButton, PaneMessage, PopupButtonRow, popupButton, TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
 import { getPlatform } from '../../lib/platform';
@@ -18,14 +18,17 @@ import {
   type ScreenRegistration,
 } from './agent-browser-screen';
 import { isToolParams, toolFirstLoadUrl } from './browser-surface';
+import type { BrowserTabs } from './browser-tabs';
+import { useTabSwapGate } from './TabStrip';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
+import { connectIframeLeaderGesture } from '../../lib/iframe-leader-gesture';
 import { withToolEditorConsent } from '../../lib/tool-editor';
-import { BROWSER_PROVIDER_GUI, offeredRenderModes } from './browser-automation';
+import { BROWSER_PROVIDER_GUI, hostBrowserProviders, offeredRenderModes, surfaceProvider } from './browser-automation';
 import { preferredBrowserProvider } from './BrowserProviderSwitch';
 import { BROWSER_PROVIDER_IDS, renderModeFor } from 'dor-lib-common/browser-providers';
-import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './browser-url';
+import { browserSurfaceUrl, hostPathDisplay, iframeRefusal, sameUrl } from './browser-url';
 import { isRealBlur } from '../../lib/window-focus';
 import { isSeenObserved } from '../../lib/surface-sight';
 import { useSurfaceSight } from './use-surface-visibility';
@@ -50,6 +53,20 @@ const FIRST_PAINT_FALLBACK_MS = 1000;
 /** What shows a page the embed cannot, by name and the command that opens it. */
 interface Remedy { label: string; open: string }
 const WEBVIEW_REMEDY: Remedy = { label: 'webview', open: 'dor webview' };
+
+/** Whether an `open-window` already skipped the confirm under the app window's
+ * current activation, which every panel shares. Like a popup blocker, only the
+ * first does: a click handler looping `window.open()` gets prompts for the rest,
+ * and so does a second real click inside the same activation window. The flag
+ * clears once that activation lapses. */
+let openedThisActivation = false;
+function clearWhenActivationLapses() {
+  const timer = setInterval(() => {
+    if (navigator.userActivation?.isActive) return;
+    openedThisActivation = false;
+    clearInterval(timer);
+  }, 250);
+}
 
 type Resolution =
   | { kind: 'empty' }
@@ -96,20 +113,20 @@ function resolutionOf(url: string, result: IframeProxyResult): Resolution {
   return { kind: 'external', origin: originOf(url) || url, publicAddress: result.publicAddress === true, offer: result.offer };
 }
 
+/** The renderer an iframe page's new tab opens in: a pane webview where the
+ *  host has them, else an iframe, or, for a page the iframe would refuse, the
+ *  remembered provider's screencast where the host can launch one. */
+export function newTabRenderMode(url: string): RenderMode {
+  if (getPlatform().paneWebview) return 'webview';
+  const providers = iframeRefusal(url) !== null ? hostBrowserProviders() : [];
+  return providers.length ? renderModeFor(preferredBrowserProvider(providers), 'screencast') : 'iframe';
+}
+
 function originOf(url: string): string {
   try {
     return new URL(url).origin;
   } catch {
     return '';
-  }
-}
-
-function sameUrl(a: string, b: string): boolean {
-  if (a === b) return true;
-  try {
-    return new URL(a).href === new URL(b).href;
-  } catch {
-    return false;
   }
 }
 
@@ -194,8 +211,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const paramsRef = useRef(params);
   paramsRef.current = params;
   const [liveUrl, setLiveUrl] = useState(sourceUrl);
-  // A new-tab/window request from the proxy shim, pending the user's choice to
-  // open it as a new pane (docs/specs/dor-browser.md → "Iframe Shim").
+  // A new-tab/window request from the proxy shim with no click behind it,
+  // pending the user's choice to open it (docs/specs/dor-browser.md → "Iframe Shim").
   const [pendingOpenUrl, setPendingOpenUrl] = useState<string | null>(null);
   // The prompt hides every pane webview, so a pane out of sight holds it back.
   const seen = isSeenObserved(useSurfaceSight(parked, id));
@@ -310,6 +327,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     return connectIframeTheme(iframeRef.current, resolution.origin);
   }, [isTool, resolution]);
   useEffect(() => {
+    if (resolution.kind !== 'proxied' || !iframeRef.current) return;
+    return connectIframeLeaderGesture(iframeRef.current, resolution.origin);
+  }, [resolution]);
+  useEffect(() => {
     if (!sourceUrl) {
       setResolution({ kind: 'empty' });
       return;
@@ -413,7 +434,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     },
   }), [id, isTool, paneWrite, commitUrl, goToHistoryIndex]);
   // The iframe src is driven only by sourceUrl; the chrome follows liveUrl.
-  const setRenderMode = useUndrivenScreen(id, 'iframe', renderModes, liveUrl, title ?? null, chromeActions);
+  const { setRenderMode } = useUndrivenScreen(id, 'iframe', renderModes, liveUrl, title ?? null, chromeActions);
   // At the pane's size, as the Display modal preselects for an embed (`viewportSetting`).
   const openInProvider = setRenderMode && remedyProvider
     ? () => setRenderMode(renderModeFor(remedyProvider, 'screencast'), { viewport: { mode: 'pane-sync' } }) : undefined;
@@ -447,12 +468,15 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // this document first. A frame without focus moves no selection, mode, or focus.
   useEffect(() => {
     if (!proxyOrigin) return;
+    const fromFocusedFrame = (e: MessageEvent) => {
+      const frame = iframeRef.current;
+      return document.activeElement === frame && e.source === frame?.contentWindow;
+    };
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== proxyOrigin) return;
       const data = e.data as { __dormouse?: unknown; url?: unknown; loaded?: unknown; nav?: unknown; from?: unknown } | null;
       if (data?.__dormouse === 'pointerdown' || data?.__dormouse === 'leader') {
-        const frame = iframeRef.current;
-        if (document.activeElement !== frame || e.source !== frame?.contentWindow) return;
+        if (!fromFocusedFrame(e)) return;
         if (data.__dormouse === 'leader') actions.onFrameLeader();
         else actions.onClickPanel(id);
         return;
@@ -465,7 +489,17 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         const mapped = browserSurfaceUrl(
           upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin) ?? data.url,
         );
-        if (mapped) setPendingOpenUrl(mapped);
+        if (!mapped) return;
+        // A click is behind it: this window's transient activation, which a
+        // click in a child frame gives its ancestors and no page can give this
+        // window, while this frame holds focus, and the first open under it.
+        // Otherwise the user confirms.
+        const activated = navigator.userActivation?.isActive ?? false;
+        if (activated && !openedThisActivation && fromFocusedFrame(e)) {
+          openedThisActivation = true;
+          clearWhenActivationLapses();
+          actions.onOpenBrowserPane?.(id, mapped);
+        } else setPendingOpenUrl(mapped);
         return;
       }
       if (data?.__dormouse === 'navigate' && typeof data.url === 'string') {
@@ -560,9 +594,9 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     requestAnimationFrame(() => onReadyRef.current?.());
   }, [onFrameLoad]);
 
-  // Where the Wall will open a new tab (`onOpenBrowserPane` decides the same way): a webview
-  // where the host has them, so only an iframe refuses.
-  const webviews = !!getPlatform().paneWebview;
+  // Where the Wall opens a new tab, which the prompt names.
+  const newTab = pendingOpenUrl ? newTabRenderMode(pendingOpenUrl) : 'iframe';
+  const newTabLabel = newTab === 'webview' ? WEBVIEW_REMEDY.label : newTab === 'iframe' ? null : BROWSER_PROVIDER_GUI[surfaceProvider(newTab)].label;
   const newTabRefusal = pendingOpenUrl ? iframeRefusal(pendingOpenUrl) : null;
   return (
     <div
@@ -635,8 +669,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       {pendingOpenUrl && seen && (
         <NewTabPrompt
           url={pendingOpenUrl}
-          refusal={webviews || remedyProvider ? newTabRefusal : null}
-          remedyLabel={!webviews ? provider.label : newTabRefusal ? WEBVIEW_REMEDY.label : undefined}
+          label={newTabLabel}
+          hint={newTabLabel
+            ? newTabRefusal && `It is an https:// page, and ${newTabRefusal}.`
+            : `Pages that open many tabs work better in ${provider.label} — open the chip → Display.`}
           onOpen={() => {
             setPendingOpenUrl(null);
             actions.onOpenBrowserPane?.(id, pendingOpenUrl);
@@ -652,7 +688,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
  * Registers the browser chrome of a renderer no agent drives, on every host:
  * the URL bar and the far-left chip show for each such Surface. It renders at
  * the pane size, so a swap to a screencast follows the pane. Returns the swap
- * to another of `renderModes`, absent with none to offer.
+ * to another of `renderModes`, absent with none to offer, and the confirm a
+ * swap that would close its `tabs` waits on.
  */
 export function useUndrivenScreen(
   id: string,
@@ -661,20 +698,24 @@ export function useUndrivenScreen(
   url: string,
   title: string | null,
   chromeActions: ChromeActions,
-): ScreenActions['setRenderMode'] {
+  tabs?: BrowserTabs,
+): { setRenderMode: ScreenActions['setRenderMode']; swapConfirm: ReactNode } {
   const actions = useContext(WallActionsContext);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const { gate, overlay } = useTabSwapGate(tabs?.snapshot().length ?? 0);
   const swapCapable = renderModes.some((mode) => mode !== renderMode);
   const screenActions = useMemo<ScreenActions>(() => ({
     engageSync() {},
     openModal() { openAgentBrowserScreenModal(id); },
     setRenderMode: swapCapable ? (mode, opts) => {
       if (mode === renderMode || !renderModes.includes(mode)) return;
-      if (opts?.viewport) actionsRef.current.onSwapRenderMode(id, mode, opts.viewport);
-      else actionsRef.current.onSwapRenderMode(id, mode);
+      gate(mode, () => {
+        if (opts?.viewport) actionsRef.current.onSwapRenderMode(id, mode, opts.viewport);
+        else actionsRef.current.onSwapRenderMode(id, mode);
+      });
     } : undefined,
-  }), [id, renderMode, swapCapable, renderModes]);
+  }), [id, renderMode, swapCapable, renderModes, gate]);
   const chrome = useMemo<ChromeSnapshot>(() => ({ url, displayUrl: hostPathDisplay(url), title, key: null }), [url, title]);
   const registrationRef = useRef<ScreenRegistration | null>(null);
   useEffect(() => {
@@ -683,15 +724,16 @@ export function useUndrivenScreen(
       actions: screenActions,
       chrome,
       chromeActions,
+      tabs,
       hostCapable: false,
       renderModes,
       viewportSetting: () => ({ mode: 'pane-sync' }),
     });
     registrationRef.current = registration;
     return () => { registration.dispose(); registrationRef.current = null; };
-  }, [id, renderMode, screenActions, chromeActions, renderModes]);
+  }, [id, renderMode, screenActions, chromeActions, tabs, renderModes]);
   useEffect(() => { registrationRef.current?.updateChrome(chrome); }, [chrome]);
-  return screenActions.setRenderMode;
+  return { setRenderMode: screenActions.setRenderMode, swapConfirm: overlay };
 }
 
 // What it asks is where the page is: a public address never frames, and a
@@ -765,12 +807,11 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, o
   );
 }
 
-export function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
+function NewTabPrompt({ url, label, hint, onOpen, onCancel }: {
   url: string;
-  /** Why an iframe cannot show it, so it opens in `remedyLabel` instead. */
-  refusal: string | null;
-  /** Absent: no other renderer to recommend. */
-  remedyLabel?: string;
+  /** The renderer the page opens in, as `newTabRenderMode` decides; null for a new iframe pane. */
+  label: string | null;
+  hint: string | null;
   onOpen: () => void;
   onCancel: () => void;
 }) {
@@ -788,7 +829,7 @@ export function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
           onClick={(e) => { e.stopPropagation(); onOpen(); }}
           className={modalActionButton({ tone: 'primary' })}
         >
-          {refusal ? `Open in ${remedyLabel}` : 'Open in new pane'}
+          {label ? `Open in ${label}` : 'Open in new pane'}
         </button>
         <button
           type="button"
@@ -799,13 +840,7 @@ export function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
           Cancel
         </button>
       </div>
-      {remedyLabel && (
-        <div className="text-xs text-muted/80">
-          {refusal
-            ? `It is an https:// page, and ${refusal}.`
-            : `Pages that open many tabs work better in ${remedyLabel} — open the chip → Display.`}
-        </div>
-      )}
+      {hint && <div className="text-xs text-muted/80">{hint}</div>}
     </div>
   );
 }

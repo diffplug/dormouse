@@ -130,6 +130,8 @@ const FORMS = [
  *   - `loopback` — reaches only this machine over TCP.
  *   - `local-ipc` — the host bridge, a Unix socket, or a named pipe.
  *   - `phone` — runs on the phone (`PHONE_DIRS`), never on this computer.
+ *   - `site` — runs on dormouse.sh or Hosted's account page (`SITE_DIRS`),
+ *     never in Dormouse.
  *   - `dev-only` — loaded only by the dev harness; ships in no build.
  */
 const OUTBOUND_SITES = {
@@ -238,6 +240,10 @@ const OUTBOUND_SITES = {
     class: 'loopback',
     reason: 'Replays a remote session\'s frame requests and sockets against the iframe proxy grant it minted, on 127.0.0.1 only; the grant is what reaches the page.',
   },
+  'lib/src/host/tcp-accepts.ts': {
+    class: 'loopback',
+    reason: 'Opens and closes one TCP connection to an address of this machine: agent-browser\'s CDP port on 127.0.0.1, and a page\'s port on this machine\'s own address on each allowed network, which tells Push to phone whether a phone could load it there.',
+  },
   'lib/src/host/tool-save.ts': {
     class: 'loopback',
     reason: 'POSTs a Tool\'s save request to 127.0.0.1 or ::1 only, at a port its Session\'s process tree listens on (requestToolSave), when the user presses Save in the close prompt.',
@@ -295,6 +301,23 @@ const OUTBOUND_SITES = {
   'lib/src/remote/pocket-app/deployment.ts': {
     class: 'phone',
     reason: 'Pocket reads deployment.json from its own origin.',
+  },
+  // --- site ---
+  'lib/src/site/PlanCards.tsx': {
+    class: 'site',
+    reason: 'The Free card\'s source link, opened only when the reader clicks it.',
+  },
+  'lib/src/site/hosted-cohorts.ts': {
+    class: 'site',
+    reason: 'The plan cards read the open cohort from their own origin\'s /api/hosted/cohorts.',
+  },
+  'lib/src/site/hosted-pricing.ts': {
+    class: 'site',
+    reason: 'The checkout link a buy button opens on a click.',
+  },
+  'lib/src/site/site-paths.ts': {
+    class: 'site',
+    reason: 'The site\'s origin, for its canonical URLs and the links Hosted makes back to it.',
   },
   // --- dev-only ---
   'standalone/src/browser-sidecar-adapter.ts': {
@@ -358,6 +381,18 @@ const REMOTE_LITERALS = {
     hosts: ['github.com'],
     reason: 'The issue tracker link in copied prompt text.',
   },
+  'lib/src/site/PlanCards.tsx': {
+    hosts: ['github.com'],
+    reason: 'The Free card\'s source link.',
+  },
+  'lib/src/site/hosted-pricing.ts': {
+    hosts: ['hosted.dormouse.sh', 'schema.org'],
+    reason: 'The checkout link, and the JSON-LD vocabulary, which nothing dereferences.',
+  },
+  'lib/src/site/site-paths.ts': {
+    hosts: ['dormouse.sh'],
+    reason: 'The site\'s origin.',
+  },
 };
 
 /** Where the global transport may be named in a `guarded:` file: where the choke point builds its guard. */
@@ -374,7 +409,9 @@ const RUNTIME_OWNER = 'lib/src/host/remote/service.ts';
 const PANE_WEBVIEW = 'standalone/src-tauri/src/pane_webview.rs';
 
 const CHOKES = new Set(['burrow-service', 'managed-voice', 'updater']);
-const PLAIN_CLASSES = new Set(['loopback', 'local-ipc', 'phone', 'dev-only']);
+const PLAIN_CLASSES = new Set(['loopback', 'local-ipc', 'phone', 'site', 'dev-only']);
+/** Code that runs in a browser on dormouse.sh or Hosted's account page. */
+const SITE_DIRS = ['lib/src/site/'];
 
 // -----------------------------------------------------------------------------
 
@@ -537,9 +574,11 @@ function checkClass(rel, entry) {
     problems.push(`${rel}: OUTBOUND_SITES entry needs a class and a reason a reviewer can check.`);
     return null;
   }
-  const isPhone = PHONE_DIRS.some((dir) => rel.startsWith(dir));
-  if (cls === 'phone' && !isPhone) problems.push(`${rel}: classed phone, but is not under ${PHONE_DIRS.join(', ')}.`);
-  if (isPhone && cls !== 'phone') problems.push(`${rel}: phone code classed ${cls}; it runs on the phone.`);
+  for (const [placed, dirs, where] of [['phone', PHONE_DIRS, 'the phone'], ['site', SITE_DIRS, 'dormouse.sh or Hosted']]) {
+    const inside = dirs.some((dir) => rel.startsWith(dir));
+    if (cls === placed && !inside) problems.push(`${rel}: classed ${placed}, but is not under ${dirs.join(', ')}.`);
+    if (inside && cls !== placed) problems.push(`${rel}: ${placed} code classed ${cls}; it runs on ${where}.`);
+  }
   if (cls.startsWith('guarded:')) {
     if (!CHOKES.has(cls.slice('guarded:'.length))) problems.push(`${rel}: unknown choke point in ${cls}.`);
   } else if (cls.startsWith('user:')) {

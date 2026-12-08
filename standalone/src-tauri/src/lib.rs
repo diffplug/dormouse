@@ -1387,23 +1387,15 @@ fn pty_write(
     id: String,
     data: String,
     user_input: Option<bool>,
-    launch: Option<bool>,
 ) {
-    send_to_sidecar(&state, pty_input_message(&id, &data, user_input, launch));
+    send_to_sidecar(&state, pty_input_message(&id, &data, user_input));
 }
 
 /// One `pty:input` line. **Human input carries `userInput` on the write itself**,
 /// never a separate alert command racing it: the sidecar acknowledges it and
 /// opens the echo window before the bytes reach the PTY (docs/specs/alert.md
-/// → Engagement). `launch` rides it the same way, arming the PTY's OSC 367
-/// `open` latch before the shell can report the run (docs/specs/dor-tool.md →
-/// OSC 367). Each flag is present only when true.
-fn pty_input_message(
-    id: &str,
-    data: &str,
-    user_input: Option<bool>,
-    launch: Option<bool>,
-) -> String {
+/// → Engagement). The flag is present only when true.
+fn pty_input_message(id: &str, data: &str, user_input: Option<bool>) -> String {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct PtyInput<'a> {
@@ -1411,8 +1403,6 @@ fn pty_input_message(
         data: &'a str,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         user_input: bool,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        launch: bool,
     }
     sidecar_line(
         "pty:input",
@@ -1420,7 +1410,6 @@ fn pty_input_message(
             id,
             data,
             user_input: user_input == Some(true),
-            launch: launch == Some(true),
         },
     )
 }
@@ -1567,7 +1556,7 @@ fn pty_context(state: tauri::State<'_, SidecarState>, request: JsonValue) -> Res
 
 /// Every id's cwd in one sidecar round trip. A save probes each terminal pane,
 /// and the sidecar resolves N pids with one process scan rather than N spawns
-/// (docs/specs/transport.md -> "Persisted session").
+/// (docs/specs/transport.md -> "Persisted session types").
 #[tauri::command(async)]
 fn pty_get_cwds(
     state: tauri::State<'_, SidecarState>,
@@ -5102,6 +5091,7 @@ pub fn run() {
             browser_request,
             ui_watchdog_arm,
             pane_webview::pane_webview_supported,
+            pane_webview::pane_webview_leader_gesture,
             pane_webview::pane_webview_open,
             pane_webview::pane_webview_place,
             pane_webview::pane_webview_navigate,
@@ -5619,16 +5609,12 @@ mod tests {
     #[test]
     fn user_input_rides_the_write_it_describes() {
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "y", Some(true), None)),
+            parse_line(&super::pty_input_message("t1", "y", Some(true))),
             serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "y", "userInput": true } })
         );
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "\x1b[I", Some(false), Some(false))),
+            parse_line(&super::pty_input_message("t1", "\x1b[I", Some(false))),
             serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "\x1b[I" } })
-        );
-        assert_eq!(
-            parse_line(&super::pty_input_message("t1", "view\r", None, Some(true))),
-            serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "view\r", "launch": true } })
         );
     }
 

@@ -10,13 +10,13 @@
  */
 
 import { base64UrlLength, fromBase64Url, isExactBase64Url } from './bytes.js';
-import { parseLinkFragment, type LinkUrlShape } from './link-url.js';
+import { isLinkVersion, parseLinkFragment, type LinkUrlShape, type LinkVersion } from './link-url.js';
 import { NOISE_KEY_LENGTH } from './noise.js';
 import { e2ePairingPrologue } from './noise-transport.js';
 import { getWebCrypto, type WebCryptoLike } from './webcrypto.js';
 
-/** The E2E wire version the fragment leads with. Any other value is rejected, never negotiated. */
-export const PAIRING_INVITATION_VERSION = '1';
+/** The `v` this build's Burrow mints; a phone reads either of `LINK_VERSIONS`. */
+export const PAIRING_INVITATION_VERSION: LinkVersion = '2';
 
 /** The one hash prefix a pairing URL may carry. */
 export const PAIRING_HASH_PREFIX = '#pair?';
@@ -87,6 +87,8 @@ export const INVITATION_CLOCK_SKEW_MS = 10 * 60_000;
 
 /** One invitation, as the Burrow holds it and the Client reads it back. */
 export interface PairingInvitation {
+  /** The fragment's `v`: whether this Burrow answers the hybrid suite. */
+  readonly version: LinkVersion;
   /** The relay destination, base64url of 16 bytes. */
   readonly burrowId: string;
   /** Single-use invitation id, base64url of 16 bytes; lives only in Burrow memory. */
@@ -119,10 +121,10 @@ export function formatInvitationExpiry(expirySeconds: number): string {
  * read like a bug in the suite.
  */
 export function pairingInvitationFields(
-  invitation: Pick<PairingInvitation, 'inviteId' | 'expiry' | 'setupToken' | 'ephPubBase64Url'>,
+  invitation: Pick<PairingInvitation, 'version' | 'inviteId' | 'expiry' | 'setupToken' | 'ephPubBase64Url'>,
 ): string[] {
   return [
-    PAIRING_INVITATION_VERSION,
+    invitation.version,
     invitation.inviteId,
     formatInvitationExpiry(invitation.expiry),
     invitation.setupToken,
@@ -193,7 +195,7 @@ export async function parsePairingInvitationUrl(
     string,
     string,
   ];
-  if (version !== PAIRING_INVITATION_VERSION) return null;
+  if (!isLinkVersion(version)) return null;
   if (!isExactBase64Url(burrowId, ROUTING_ID_LENGTH) || !isExactBase64Url(inviteId, ROUTING_ID_LENGTH))
     return null;
   if (!isExactBase64Url(setupToken, SECRET_LENGTH) || !isExactBase64Url(ephPubBase64Url, SECRET_LENGTH))
@@ -219,7 +221,7 @@ export async function parsePairingInvitationUrl(
   } catch {
     return null;
   }
-  return { burrowId, inviteId, expiry, setupToken, ephPub, ephPubBase64Url };
+  return { version, burrowId, inviteId, expiry, setupToken, ephPub, ephPubBase64Url };
 }
 
 /**

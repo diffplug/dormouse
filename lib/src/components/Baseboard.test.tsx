@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/platform', () => ({
   IS_MAC: false,
+  IS_WINDOWS: false,
   getPlatform: () => ({ alertPublishSettings: vi.fn() }),
   getPlatformOrNull: () => ({ alertPublishSettings: vi.fn() }),
 }));
@@ -218,7 +219,7 @@ describe('Baseboard settings controls', () => {
     act(() => trigger.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain('This workspace: Builds');
-    expect(dialog.querySelector('[aria-label="Voice for this workspace"]')).not.toBeNull();
+    expect(dialog.querySelector('[aria-label^="Voice for this workspace:"]')).not.toBeNull();
     expect(dialog.textContent).not.toContain('Theme:');
     expect(keyboardActive.current).toBe(true);
     const reset = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Use application defaults')!;
@@ -278,6 +279,24 @@ describe('Baseboard settings controls', () => {
     act(() => button.click());
     expect(getAlertSettings()).toEqual(DEFAULT_ALERT_SETTINGS);
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('holds the preview while the window is hidden, then shows it its full time', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    act(() => container.querySelector<HTMLButtonElement>('[data-alarm-setting="push"]')!.click());
+    act(() => vi.advanceTimersByTime(1000));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(10_000));
+    const preview = document.querySelector('[role="status"]');
+    expect(preview?.classList.contains('opacity-100')).toBe(true);
+    visibility.mockRestore();
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(1999));
+    expect(preview?.classList.contains('opacity-100')).toBe(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(preview?.classList.contains('opacity-0')).toBe(true);
   });
 
   it('keeps cached push targets in the preview and refreshes them when Settings opens', () => {
@@ -402,7 +421,7 @@ describe('Baseboard settings controls', () => {
     act(() => document.querySelector<HTMLButtonElement>('[aria-label="Shell: Ubuntu"]')?.click());
 
     const rows = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-    expect(rows.map((row) => row.textContent)).toEqual(['Ubuntu', 'Debian']);
+    expect(rows.map((row) => row.textContent)).toEqual(['Ubuntu[1]', 'Debian[2]']);
     expect(rows.map((row) => row.getAttribute('aria-checked'))).toEqual(['true', 'false']);
   });
 

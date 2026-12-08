@@ -1,0 +1,3 @@
+[submodule "dor-tools"]
+	path = dor-tools
+	url = https://github.com/diffplug/dor-tools.git

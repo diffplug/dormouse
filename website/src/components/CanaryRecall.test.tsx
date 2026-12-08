@@ -5,8 +5,8 @@ import CanaryRecall, {
   type CanaryRecallSnapshot,
   labelsAbove,
   recallWeeks,
-  runLabel,
   weekDescription,
+  weekFacts,
   weekLabel,
   weekTicks,
 } from "./CanaryRecall";
@@ -119,30 +119,24 @@ describe("the second-opinion audit", () => {
     for (const w of recallWeeks(SECOND_OPINION)) if (w.codex) expect(w.codex.eitherPercent).toBeGreaterThanOrEqual(w.percent!);
   });
 
-  it("says all three in each description and run", () => {
+  it("says all three in each description", () => {
     const week = Object.fromEntries(recallWeeks(SECOND_OPINION).map((w) => [w.start, w]));
     expect(weekDescription(week["2026-10-05"])).toBe(
-      "Week of Oct 5: caught 7 of 8 over 1 run (88%); Codex caught 5 of 8 over 1 run (63%); caught by either: 8 of 8 (100%)",
+      "Week of Oct 5: Claude caught 7 of 8 over 1 run (88%); Codex caught 5 of 8 over 1 run (63%); Caught by either: 8 of 8 (100%)",
     );
-    expect(week["2026-10-12"].runs.map(runLabel)).toEqual(["Oct 12: 6 of 8*; Codex 4*, either 7", "Oct 14: no record", "Oct 16: 8 of 8"]);
   });
 
-  it("draws three lines under a legend only once the second-opinion audit has a point", () => {
+  it("draws Claude and Codex under a legend only once the second-opinion audit has a point, either in words only", () => {
     const html = renderToStaticMarkup(<CanaryRecall snapshot={SECOND_OPINION} />);
     const shown = text(html);
-    for (const label of ["Claude, the release gate", "Codex, second opinion", "Caught by either"]) expect(shown).toContain(label);
+    for (const label of ["Claude, the release gate", "Codex, second opinion"]) expect(shown).toContain(label);
     expect(shown).toContain("its line covers only those runs");
-    // Either and Codex span Oct 5 and Oct 12; Claude keeps its own two segments.
+    // Codex spans Oct 5 and Oct 12; Claude keeps its own two segments.
     const lines = [...html.matchAll(/<polyline points="([^"]+)"/g)].map(([, points]) => points);
-    expect(lines).toEqual([
-      `${slot(2, 4)},0 ${slot(3, 4)},6`,
-      `${slot(2, 4)},37 ${slot(3, 4)},50`,
-      `${slot(0, 4)},50`,
-      `${slot(2, 4)},12 ${slot(3, 4)},12`,
-    ]);
-    expect(html).toContain('stroke-dasharray="5 4"');
+    expect(lines).toEqual([`${slot(2, 4)},37 ${slot(3, 4)},50`, `${slot(0, 4)},50`, `${slot(2, 4)},12 ${slot(3, 4)},12`]);
+    expect(html).not.toContain("stroke-dasharray");
     const plain = text(renderToStaticMarkup(<CanaryRecall snapshot={SNAPSHOT} />));
-    expect(plain).not.toContain("Caught by either");
+    expect(plain).not.toContain("Codex, second opinion");
   });
 });
 
@@ -157,32 +151,29 @@ describe("an either count that was not computed", () => {
   it("leaves that week's either empty, never zero, and keeps Codex's own count", () => {
     expect(week["2026-10-12"].codex).toEqual({ runs: 1, seeded: 8, caught: 4, percent: 50, either: null, eitherPercent: null });
     expect(week["2026-10-05"].codex).toMatchObject({ either: 8, eitherPercent: 100 });
-    expect(weekDescription(week["2026-10-12"])).toContain("caught by either: not computed");
-    expect(week["2026-10-12"].runs[0] && runLabel(week["2026-10-12"].runs[0])).toBe("Oct 12: 6 of 8*; Codex 4*, either not computed");
+    expect(weekFacts(week["2026-10-12"])).toEqual(["Claude caught 14 of 16 over 2 runs (88%)", "Codex caught 4 of 8 over 1 run (50%)", "1 run with a domain that left no finished report", "1 run left no record"]);
   });
 
-  it("plots no point on the either line that week", () => {
-    const html = renderToStaticMarkup(<CanaryRecall snapshot={UNCOMPUTED} />);
-    const lines = [...html.matchAll(/<polyline points="([^"]+)"/g)].map(([, points]) => points);
-    expect(lines).toEqual([`${slot(2, 4)},0`, `${slot(2, 4)},37 ${slot(3, 4)},50`, `${slot(0, 4)},50`, `${slot(2, 4)},12 ${slot(3, 4)},12`]);
-    // One diamond in the legend, one for Oct 5's either point; none for Oct 12's.
-    expect(html.match(/rotate\(45 /g)).toHaveLength(2);
-    expect(renderToStaticMarkup(<CanaryRecall snapshot={SECOND_OPINION} />).match(/rotate\(45 /g)).toHaveLength(3);
+  it("mentions either in the intro only once some week has it", () => {
+    expect(text(renderToStaticMarkup(<CanaryRecall snapshot={SECOND_OPINION} />))).toContain("the seeds either audit caught");
+    const none = { ...SECOND_OPINION, runs: SECOND_OPINION.runs.map((run) => (run.codex ? { ...run, codex: { ...run.codex, either: null } } : run)) };
+    const shown = text(renderToStaticMarkup(<CanaryRecall snapshot={none} />));
+    expect(shown).toContain("its line covers only those runs.");
+    expect(shown).not.toContain("either audit caught");
   });
 });
 
 describe("week labels", () => {
-  it("say counts in words, never with a slash, and list each run", () => {
+  it("say counts in words, never with a slash", () => {
     const week = Object.fromEntries(recallWeeks(SNAPSHOT).map((w) => [w.start, w]));
     expect(weekLabel(week["2026-10-12"])).toBe("14 of 16*");
     expect(weekLabel(week["2026-09-21"])).toBe("3 of 6");
     expect(weekLabel(week["2026-09-28"])).toBe("no record");
     expect(weekLabel({ ...week["2026-09-28"], runs: [], unrecorded: 0 })).toBeNull();
     expect(weekDescription(week["2026-10-12"])).toBe(
-      "Week of Oct 12: caught 14 of 16 over 2 runs (88%); 1 run with a domain that left no finished report; 1 run left no record",
+      "Week of Oct 12: Claude caught 14 of 16 over 2 runs (88%); 1 run with a domain that left no finished report; 1 run left no record",
     );
-    expect(weekDescription(week["2026-10-05"])).toBe("Week of Oct 5: caught 7 of 8 over 1 run (88%)");
-    expect(week["2026-10-12"].runs.map(runLabel)).toEqual(["Oct 12: 6 of 8*", "Oct 14: no record", "Oct 16: 8 of 8"]);
+    expect(weekDescription(week["2026-10-05"])).toBe("Week of Oct 5: Claude caught 7 of 8 over 1 run (88%)");
   });
 
   it("sit away from the line, and flip rather than meet a close neighbour's", () => {
@@ -225,23 +216,17 @@ describe("CanaryRecall", () => {
     expect(tops).toEqual([[slot(0, 4), 50], [slot(1, 4), 100], [slot(2, 4), 12], [slot(3, 4), 12]]);
   });
 
-  it("opens each week's point onto a link to every run, under a description a screen reader reads", () => {
+  it("describes each week's point for a screen reader, and links no run but the list of every run", () => {
     const html = renderToStaticMarkup(<CanaryRecall snapshot={SNAPSHOT} />);
     const list = html.match(/<ol aria-label="Percent caught per week, oldest first"[^>]*>(.*)<\/ol>/s)?.[1];
-    expect(list).toBeDefined();
-    const weeks = [...list!.matchAll(/<details.*?<\/details>/gs)].map(([week]) => ({
-      description: week.match(/<span class="sr-only">([^<]+)<\/span>/)?.[1].replace(/&#x27;/g, "'"),
-      links: [...week.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, href, label]) => [href, label]),
-    }));
-    expect(weeks).toEqual([
-      { description: "Week of Sep 21: caught 3 of 6 over 1 run (50%)", links: [[RUN(1), "Sep 23: 3 of 6"]] },
-      { description: "Week of Sep 28: no counts; 1 run left no record", links: [[RUN(6), "Sep 30: no record"]] },
-      { description: "Week of Oct 5: caught 7 of 8 over 1 run (88%)", links: [[RUN(2), "Oct 11: 7 of 8"]] },
-      {
-        description: "Week of Oct 12: caught 14 of 16 over 2 runs (88%); 1 run with a domain that left no finished report; 1 run left no record",
-        links: [[RUN(3), "Oct 12: 6 of 8*"], [RUN(4), "Oct 14: no record"], [RUN(5), "Oct 16: 8 of 8"]],
-      },
+    const descriptions = [...list!.matchAll(/<span class="sr-only">([^<]+)<\/span>/g)].map(([, d]) => d.replace(/&#x27;/g, "'"));
+    expect(descriptions).toEqual([
+      "Week of Sep 21: Claude caught 3 of 6 over 1 run (50%)",
+      "Week of Sep 28: no counts; 1 run left no record",
+      "Week of Oct 5: Claude caught 7 of 8 over 1 run (88%)",
+      "Week of Oct 12: Claude caught 14 of 16 over 2 runs (88%); 1 run with a domain that left no finished report; 1 run left no record",
     ]);
+    expect([...html.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href)).toEqual([BASE.runsUrl.replace(/&/g, "&amp;")]);
   });
 
   it("shows no percentage and no graph when no canary ran in the window", () => {

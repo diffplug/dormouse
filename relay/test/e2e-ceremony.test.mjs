@@ -18,6 +18,8 @@ import assert from 'node:assert/strict';
 import {
   API_ROUTES,
   MAX_TOKENS_PER_BURROW,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
   PAIRING_DEVICE_LABELS,
   PRESENCE_WINDOW,
   REMOTE_METHODS,
@@ -157,8 +159,10 @@ test('a phone scans, registers off the token, pairs, and is told everything it p
       passkeyCredentialId: authenticator.credentialId,
       passkeyPublicKeyHash: await hashPasskeyPublicKey(authenticator.publicKey),
       deliveryId: paired.outcome.deliveryId,
+      pairingSecret: paired.outcome.pairingSecret,
     });
     assert.match(paired.outcome.deliveryId, /^[A-Za-z0-9_-]{43}$/, '32 bytes, base64url');
+    assert.match(paired.outcome.pairingSecret, /^[A-Za-z0-9_-]{43}$/, '32 bytes, base64url');
 
     // One record, binding all four identities plus the delivery capability.
     const [record] = fixture.burrow.acl.activeRecords();
@@ -166,6 +170,7 @@ test('a phone scans, registers off the token, pairs, and is told everything it p
     assert.equal(record.passkeyCredentialId, authenticator.credentialId);
     assert.equal(record.clientStaticPublicKey, toBase64Url(client.staticKeyPair.publicKey));
     assert.equal(record.deliveryId, paired.outcome.deliveryId);
+    assert.equal(record.pairingSecret, paired.outcome.pairingSecret);
     assert.equal(record.label, PAIRING_DEVICE_LABELS[0]);
 
     // The invitation is spent whatever the outcome: a code answered once can
@@ -219,10 +224,15 @@ test('a paired phone connects and speaks protocol-v1 inside the session', async 
     const { authenticator, client } = await fixture.phone({
       credential: { setupToken: invitation.setupToken },
     });
-    assert.equal((await client.pair({ invitation, authenticator })).ok, true);
+    const paired = await client.pair({ invitation, authenticator });
+    assert.equal(paired.ok, true);
+    // A `v` 2 code pairs in the hybrid suite, and its outcome's pairing
+    // secret keys every connection after it.
+    assert.equal(paired.suite, NOISE_IKHFS_PROTOCOL_NAME);
 
     const connected = await client.connect({ authenticator });
     assert.equal(connected.ok, true, JSON.stringify(connected.outcome));
+    assert.equal(connected.suite, NOISE_IKHFS_PSK2_PROTOCOL_NAME);
     assert.deepEqual(connected.outcome, { ok: true, burrowLabel: BURROW_LABEL });
 
     // protocol-v1 rides the established session's byte stream; nothing about it

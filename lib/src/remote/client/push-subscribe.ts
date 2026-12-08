@@ -6,7 +6,7 @@ import {
   type PushSubscriptionPayload,
 } from 'remote-lib-common';
 import { getPushServiceWorkerRegistration } from '../pocket-app/service-worker';
-import { isInstalledWebApp } from './install-state';
+import { isInstalledWebApp, isIos } from './install-state';
 
 /** Why the user cannot subscribe now, or `ready`; see pocket-app.md. */
 export type PushAvailability =
@@ -16,11 +16,6 @@ export type PushAvailability =
   | 'no-worker'
   | 'denied';
 
-/** `navigator.standalone` presence identifies iOS without unreliable UA parsing. */
-export function requiresInstallForPush(): boolean {
-  return typeof (navigator as Navigator & { standalone?: boolean }).standalone === 'boolean';
-}
-
 /**
  * iOS running in a browser tab. Exported on its own because it gates more than
  * push: everything partition-bound — the device key, the cached passkey — is
@@ -28,7 +23,7 @@ export function requiresInstallForPush(): boolean {
  * rather than waiting on the push machinery `getPushAvailability` probes.
  */
 export function needsHomeScreenInstall(): boolean {
-  return requiresInstallForPush() && !isInstalledWebApp();
+  return isIos() && !isInstalledWebApp();
 }
 
 export async function getPushAvailability(): Promise<PushAvailability> {

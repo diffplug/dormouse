@@ -10,7 +10,8 @@ import { required, hyperdriveOrigin } from "./preview.mjs";
 // Only the encrypted archive leaves the runner, after decrypt-and-restore succeeds.
 const temporary = await mkdtemp(join(tmpdir(), "hosted-backup-"));
 const container = `hosted-restore-${randomUUID()}`;
-const image = "postgres:18.6-alpine";
+// Keep 18.7 or later: 18.6's pg_dump emits pg_attver and its restore server rejects it (#2040).
+const image = "postgres:18.7-alpine";
 function run(step, command, args, env = process.env) {
   const result = spawnSync(command, args, {
     env,
@@ -45,6 +46,12 @@ try {
     "-y",
     identity,
   ]);
+  // The archive is uploaded to a public repository, so a classic X25519
+  // recipient would let anyone keep it and read it once X25519 falls. Refuse before the dump.
+  if (!recipient.startsWith("age1pq1"))
+    throw new Error(
+      "BACKUP_AGE_IDENTITY is not a post-quantum age identity; replace it with one from `age-keygen -pq` (hosted/README.md)",
+    );
   run(
     "database dump",
     "docker",

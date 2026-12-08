@@ -15,11 +15,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
+import { tcpAccepts } from './tcp-accepts';
 // All external spawns go through dor-lib-common's spawnAndCapture, which owns the
 // Windows recipe (cross-spawn for PATHEXT/.cmd, windowsHide, exit-vs-close). The
 // GUI host needs it even for the absolute `binaryPath` dor agent-browser resolved.
 import {
   BROWSER_PROVIDERS,
+  agentBrowserSpawnEnv,
   isDirectory,
   resolveBinaryPath,
   parseStreamPort,
@@ -32,7 +34,7 @@ import {
 import { WebSocket } from 'ws';
 import { isAllowedAgentBrowserBinary } from '../lib/agent-browser-binary';
 import { neutralBrowserCwd } from './browser-neutral-cwd';
-import { parseAgentBrowserTabs } from '../lib/agent-browser-tab';
+import { parseAgentBrowserTabs, type AgentBrowserTab, type ListedTab } from '../lib/agent-browser-tab';
 import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerInput, type ViewerState } from '../lib/platform/browser-automation';
 import type { BrowserAct, BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
 import { CAPTURE_TIMEOUT_MS } from './browser-capture';
@@ -41,7 +43,7 @@ import { measuredViewport, type MeasuredViewport, type Upstream, type ViewerSink
 const SESSION_ARGS = BROWSER_PROVIDERS['agent-browser'].sessionArgs;
 
 // `tab`'s own verbs, which a tab id rendered after `tab` would run instead.
-const TAB_VERBS = new Set(['new', 'close', 'list']);
+const TAB_VERBS = new Set(['new', 'close', 'list', 'keep']);
 
 /** The agent-browser argv for an operation — rebuilt from its validated
  *  fields, so no caller token reaches the CLI as it came; null for a tab id
@@ -51,6 +53,8 @@ function actArgv(act: BrowserAct): string[] | null {
     case 'navigate': return ['open', act.url];
     case 'history': return [act.dir];
     case 'tab':
+      // The URL `parseBrowserRequest` let through is http(s): never an option.
+      if (act.action === 'new') return ['tab', 'new', ...(act.url === undefined ? [] : [act.url])];
       if (TAB_VERBS.has(act.tabId)) return null;
       return act.action === 'select' ? ['tab', act.tabId] : ['tab', 'close', act.tabId];
     case 'viewport': return ['set', 'viewport', String(act.width), String(act.height), ...(act.dpr === undefined ? [] : [String(act.dpr)])];
@@ -159,6 +163,28 @@ function windowPage(info: unknown): { targetId: string; url: string; title?: unk
   return t.url.startsWith('devtools://') ? undefined : { targetId: t.targetId, url: t.url, title: t.title };
 }
 
+/** One of a headed window's pages, as its browser's CDP reports it. */
+type WindowPage = { url: string; title: string | null };
+
+/**
+ * A headed window's tabs: its pages as the browser reports them, in the order
+ * the daemon lists the tabs it tracks — Chrome's own target list follows no
+ * strip order — then the rest as they opened, each named by the daemon's id
+ * where it has one. The page shown is the active one, else the daemon's.
+ */
+function windowTabs(pages: ReadonlyMap<string, WindowPage>, listed: readonly ListedTab[], shown: string | undefined): AgentBrowserTab[] {
+  const rank = (targetId: string) => {
+    const at = listed.findIndex((tab) => tab.targetId === targetId);
+    return at < 0 ? listed.length : at;
+  };
+  const active = shown ?? listed.find((tab) => tab.active)?.targetId;
+  return [...pages.keys()].sort((a, b) => rank(a) - rank(b)).map((targetId) => ({
+    tabId: listed.find((tab) => tab.targetId === targetId)?.tabId ?? targetId,
+    ...pages.get(targetId)!,
+    active: targetId === active,
+  }));
+}
+
 /** Calls over a CDP `socket`: each answers its result, or undefined for an
  *  error or a closed socket; every event goes to `event`. */
 function cdpCalls(socket: WebSocket, event: (method: string, params: Record<string, unknown> | undefined) => void = () => {}) {
@@ -248,7 +274,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
 
     // Never the host's own cwd, which the CLI would read project config from
     // and in VS Code can be a workspace folder.
-    const given = { ...options, cwd: options.cwd ?? neutralBrowserCwd(), env: b.env };
+    const given = { ...options, cwd: options.cwd ?? neutralBrowserCwd(), env: { ...env, ...agentBrowserSpawnEnv(env) } };
     let lastError = '';
     for (const candidate of candidates) {
       const binary = resolveBinaryPath(candidate, env);
@@ -333,16 +359,6 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     }
   }
 
-  function portAccepts(port: number): Promise<boolean> {
-    return new Promise((resolve) => {
-      const socket = net.connect({ host: '127.0.0.1', port });
-      const settle = (accepted: boolean) => { socket.destroy(); resolve(accepted); };
-      socket.once('connect', () => settle(true));
-      socket.once('error', () => settle(false));
-      socket.setTimeout(PORT_PROBE_TIMEOUT_MS, () => settle(false));
-    });
-  }
-
   function processAlive(pid: number): boolean {
     try {
       process.kill(pid, 0);
@@ -355,7 +371,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   /** The port `<session>.stream` names, when something accepts on it. */
   async function acceptingStreamPort(b: ProviderBinding): Promise<number | undefined> {
     const port = await readStateNumber(b, 'stream');
-    return port !== undefined && await portAccepts(port) ? port : undefined;
+    return port !== undefined && await tcpAccepts('127.0.0.1', port, PORT_PROBE_TIMEOUT_MS) ? port : undefined;
   }
 
   /**
@@ -710,6 +726,14 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       await browserCall(b, 'Target.closeTarget', { targetId: tabId });
     },
 
+    // By the daemon's own id: `tab list` names its tabs in strip order.
+    async selectTab(b, index) {
+      const listed = await drive(b, ['tab', 'list', '--json']);
+      const tabId = parseAgentBrowserTabs((JSON.parse(listed.stdout) as { data?: { tabs?: unknown } }).data?.tabs)[index]?.tabId;
+      const selected = tabId === undefined ? undefined : await drive(b, ['tab', tabId]);
+      if (selected?.exitCode !== 0) throw new Error(selected ? cliError(selected) : `no tab ${index} to select`);
+    },
+
     async act(b, act): Promise<BrowserResult> {
       // agent-browser's omitted scale defaults to 1, so read and pass the
       // current ratio when a size-only request promises to preserve it.
@@ -761,8 +785,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * they changed, so each is compared raw against the last and dropped when
    * equal: only a changed frame is parsed, decoded once and passed on. A
    * headed viewer gets no frames: its window is followed over the browser's
-   * CDP (`observeWindow`) — navigations made in the window itself, which the
-   * stream does not report, its pages, and its viewport.
+   * CDP (`observeWindow`) — its tabs, which the stream refreshes only when a
+   * CLI command completes, and its viewport.
    *
    * `port` is the one `dor agent-browser` read after its command, or a launch or attach
    * answered: it is only ever dialed on loopback, only the stream's own
@@ -785,21 +809,29 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     // A headed window has no screencast; `daemonAction` proves the daemon.
     const rebinds = !headed;
     let unwatch: (() => void) | undefined;
+    // The stream's raw `status` and `tabs` last seen, dropped unparsed when re-sent.
     const lastState = new Map<string, string>();
+    // Every state message re-renders the pane: only a change goes on.
+    const sent = new Map<ViewerState['type'], string>();
+    const send = (message: ViewerState) => {
+      const json = JSON.stringify(message);
+      if (sent.get(message.type) === json) return;
+      sent.set(message.type, json);
+      sink.state(message);
+    };
     // The stream's status names the daemon's configured viewport, which a
     // headed window does not follow: the window's own, as its page reports
     // it, replaces it.
     let status: Extract<ViewerState, { type: 'status' }> | undefined;
     let windowViewport: MeasuredViewport | undefined;
-    let sentStatus: string | undefined;
-    const sendStatus = () => {
-      if (!status) return;
-      const message = { ...status, ...windowViewport };
-      const json = JSON.stringify(message);
-      if (json === sentStatus) return;
-      sentStatus = json;
-      sink.state(message);
-    };
+    // The daemon's tab list; a headed window's tabs (`windowTabs`) once the
+    // observer has listed its pages and the one it shows.
+    let listed: ListedTab[] = [];
+    let windowPages: ReadonlyMap<string, WindowPage> | undefined;
+    let shownPage: string | undefined;
+    const stripped = () => listed.map(({ targetId: _, ...tab }) => tab);
+    const sendWindowTabs = () => send({ type: 'tabs', tabs: windowPages ? windowTabs(windowPages, listed, shownPage) : stripped() });
+    const sendStatus = () => { if (status) send({ ...status, ...windowViewport }); };
     socket.on('error', (error) => log(`[agent-browser] stream error: ${error.message}`));
     const open = new Promise<void>((resolve, reject) => {
       socket.once('open', () => {
@@ -849,10 +881,13 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       lastState.set(message.type, text);
       if (message.type === 'tabs') {
         if (!Array.isArray(message.tabs)) return;
-        const tabs = parseAgentBrowserTabs(message.tabs);
-        sink.state({ type: 'tabs', tabs });
+        listed = parseAgentBrowserTabs(message.tabs);
+        // The stream's list goes on whenever its raw text changed, never held
+        // back by `send`: a `url` clears the active title until a `tabs` restates it.
+        if (headed) sendWindowTabs();
+        else sink.state({ type: 'tabs', tabs: stripped() });
         // The daemon's tab ids (`t1`, `t2`, …) are never reused while it runs.
-        const active = tabs.find((tab) => tab.active)?.tabId;
+        const active = listed.find((tab) => tab.active)?.tabId;
         if (active !== undefined && !closing) {
           sink.shown(active);
           followActiveTab(b, port, streamActive, active, !rebinds);
@@ -872,9 +907,18 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     await open;
     if (rebinds) unwatch = screencastWatched(b, port);
     if (headed) {
-      observer = observeWindow(b, port, sink, (measured) => {
-        windowViewport = measured;
-        sendStatus();
+      observer = observeWindow(b, port, sink, {
+        pages: (pages) => {
+          windowPages = pages;
+          sendWindowTabs();
+        },
+        measured: (measured, targetId) => {
+          windowViewport = measured;
+          sendStatus();
+          if (shownPage === targetId) return;
+          shownPage = targetId;
+          sendWindowTabs();
+        },
       });
     }
     const forward = (message: object) => {
@@ -897,64 +941,58 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   }
 
   /**
-   * Follow a headed window over its browser's CDP: the URL and title of each
-   * page target as it is created or changes, and each main-frame navigation;
+   * Follow a headed window over its browser's CDP: each page target's URL and
+   * title as it is created or changes (`watch.pages`), listed whole first;
    * how many pages it has, DevTools' aside, which the host reads as the
    * window closing once none is left (`ViewerSink.pages`); and each second,
-   * the shown page's viewport and device pixel ratio (`measured`). The CDP
-   * socket stays in the host.
+   * the page shown and its viewport and device pixel ratio (`watch.measured`).
+   * The CDP socket stays in the host.
    */
-  function observeWindow(b: ProviderBinding, stream: number, sink: ViewerSink, measured: (viewport: MeasuredViewport) => void): { close(): void } {
+  function observeWindow(b: ProviderBinding, stream: number, sink: ViewerSink, watch: {
+    pages(pages: ReadonlyMap<string, WindowPage>): void;
+    measured(viewport: MeasuredViewport, targetId: string): void;
+  }): { close(): void } {
     let closed = false;
     let cdp: WebSocket | null = null;
     let measuring: ReturnType<typeof setTimeout> | undefined;
-    const page = (url: unknown, title: unknown) => {
-      if (typeof url === 'string') sink.state({ type: 'page', url, title: typeof title === 'string' ? title : null });
-    };
     void cdpEndpoint(b, stream).then((url) => {
       if (closed || !url) return;
       const socket = cdp = new WebSocket(url, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
 
-      // The window's pages by target id, each with the session it is
-      // measured on once attached. Counted only once listed whole.
-      const pages = new Map<string, string | undefined>();
+      // The window's pages by target id, in the order they were seen, and
+      // the session each is measured on once attached. Reported only once
+      // listed whole.
+      const pages = new Map<string, WindowPage>();
+      const sessions = new Map<string, string>();
       let listed = false;
-      const count = () => { if (listed) sink.pages(pages.size); };
+      const report = () => {
+        if (!listed) return;
+        sink.pages(pages.size);
+        watch.pages(pages);
+      };
       const track = (info: unknown) => {
         const target = windowPage(info);
-        if (!target) return;
-        if (!pages.has(target.targetId)) pages.set(target.targetId, undefined);
-        page(target.url, target.title);
+        if (target) pages.set(target.targetId, { url: target.url, title: typeof target.title === 'string' ? target.title : null });
       };
       const call = cdpCalls(socket, (method, params) => {
-        switch (method) {
-          case 'Target.targetCreated':
-          case 'Target.targetInfoChanged':
-            track(params?.targetInfo);
-            count();
-            break;
-          case 'Target.targetDestroyed':
-            if (typeof params?.targetId === 'string') pages.delete(params.targetId);
-            count();
-            break;
-          case 'Page.frameNavigated': {
-            const frame = params?.frame as { parentId?: unknown; url?: unknown; name?: unknown } | undefined;
-            if (!frame?.parentId) page(frame?.url, frame?.name);
-            break;
-          }
-        }
+        if (method === 'Target.targetCreated' || method === 'Target.targetInfoChanged') track(params?.targetInfo);
+        else if (method === 'Target.targetDestroyed' && typeof params?.targetId === 'string') {
+          pages.delete(params.targetId);
+          sessions.delete(params.targetId);
+        } else return;
+        report();
       });
 
       // The first page shown — a background tab may keep its old size.
       const measure = async () => {
         for (const targetId of [...pages.keys()]) {
-          const attached = pages.get(targetId) ?? (await call('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: unknown } | undefined)?.sessionId;
+          const attached = sessions.get(targetId) ?? (await call('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: unknown } | undefined)?.sessionId;
           if (typeof attached !== 'string' || !pages.has(targetId)) continue;
-          pages.set(targetId, attached);
+          sessions.set(targetId, attached);
           const answer = await call('Runtime.evaluate', { expression: MEASURE_SCRIPT, returnByValue: true }, attached) as { result?: { value?: unknown } } | undefined;
           const viewport = measuredViewport(answer?.result?.value);
           if (viewport) {
-            measured(viewport);
+            watch.measured(viewport, targetId);
             return;
           }
         }
@@ -971,12 +1009,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
           for (const info of infos) track(info);
           // A window that closed before this observer came has none.
           listed = true;
-          count();
+          report();
           void measure().finally(() => { if (!closed) measureAgain(); });
         });
-        // Were the endpoint a page's rather than the browser's, its own events
-        // would be the navigation source.
-        void call('Page.enable');
       });
       socket.on('error', (error) => {
         log(`[agent-browser] CDP observer error: ${error.message}`);

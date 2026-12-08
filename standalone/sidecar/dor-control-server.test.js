@@ -148,7 +148,7 @@ test('dor control server forwards valid requests and writes responses', async ()
 
   try {
     const exchange = sendSocketRequest(socketPath, {
-      requestId: 'request-1',
+      requestId: 'dor-request-1',
       surfaceId: 'pane-1',
       method: 'surface.list',
       params: { pane: 'focused' },
@@ -159,7 +159,7 @@ test('dor control server forwards valid requests and writes responses', async ()
     assert.deepEqual(sent, [{
       event: 'dor:controlRequest',
       data: {
-        requestId: 'request-1',
+        requestId: 'dor-request-1',
         surfaceId: 'pane-1',
         method: 'surface.list',
         params: { pane: 'focused' },
@@ -167,7 +167,7 @@ test('dor control server forwards valid requests and writes responses', async ()
     }]);
 
     server.respond({
-      requestId: 'request-1',
+      requestId: 'dor-request-1',
       ok: true,
       result: { surfaces: [] },
     });
@@ -181,7 +181,7 @@ test('dor control server forwards valid requests and writes responses', async ()
       proof: proveToken('secret', SERVER_PROOF_DOMAIN, nonce),
     });
     assert.deepEqual(lines[2], {
-      requestId: 'request-1',
+      requestId: 'dor-request-1',
       ok: true,
       result: { surfaces: [] },
     });
@@ -235,7 +235,7 @@ test('dor control server hangs up on a client that cannot prove the token', asyn
   try {
     const { lines, closed } = await sendSocketRequest(
       socketPath,
-      { requestId: 'request-1', method: 'surface.list' },
+      { requestId: 'dor-request-1', method: 'surface.list' },
       { token: 'wrong' },
     );
 
@@ -267,7 +267,7 @@ test('dor control server hangs up on a hello that is not a hello', async () => {
     // The pre-handshake wire shape: a request that carries the token the way the
     // old protocol did must not be honoured.
     const { lines, closed } = await sendSocketRequest(socketPath, null, {
-      hello: { requestId: 'request-1', token: 'secret', method: 'surface.list' },
+      hello: { requestId: 'dor-request-1', token: 'secret', method: 'surface.list' },
     });
 
     assert.equal(closed, true);
@@ -294,7 +294,7 @@ test('dor control server cancels a pending request when the client disconnects',
 
   try {
     const socket = await openSocketRequest(socketPath, {
-      requestId: 'request-1',
+      requestId: 'dor-request-1',
       method: 'surface.await',
     });
     await waitFor(() => sent.some((entry) => entry.event === 'dor:controlRequest'), 'the forwarded request');
@@ -305,11 +305,11 @@ test('dor control server cancels a pending request when the client disconnects',
     await waitFor(() => sent.some((entry) => entry.event === 'dor:controlCancel'), 'the cancel');
     assert.deepEqual(
       sent.filter((entry) => entry.event === 'dor:controlCancel'),
-      [{ event: 'dor:controlCancel', data: { requestId: 'request-1' } }],
+      [{ event: 'dor:controlCancel', data: { requestId: 'dor-request-1' } }],
     );
 
     // The entry is gone, so a late webview answer is a silent no-op.
-    server.respond({ requestId: 'request-1', ok: true, result: {} });
+    server.respond({ requestId: 'dor-request-1', ok: true, result: {} });
   } finally {
     server.close();
   }
@@ -332,12 +332,12 @@ test('dor control server cancels a pending request when its own timeout fires', 
 
   try {
     const { lines } = await sendSocketRequest(socketPath, {
-      requestId: 'request-1',
+      requestId: 'dor-request-1',
       method: 'surface.list',
     });
 
     assert.deepEqual(lines[2], {
-      requestId: 'request-1',
+      requestId: 'dor-request-1',
       ok: false,
       error: 'timed out waiting for surface.list',
     });
@@ -347,7 +347,7 @@ test('dor control server cancels a pending request when its own timeout fires', 
     await delay(30);
     assert.deepEqual(
       sent.filter((entry) => entry.event === 'dor:controlCancel'),
-      [{ event: 'dor:controlCancel', data: { requestId: 'request-1' } }],
+      [{ event: 'dor:controlCancel', data: { requestId: 'dor-request-1' } }],
     );
   } finally {
     server.close();
@@ -371,7 +371,7 @@ test('a request timeoutMs stretches the server deadline past the option default'
 
   try {
     const socket = await openSocketRequest(socketPath, {
-      requestId: 'request-1',
+      requestId: 'dor-request-1',
       method: 'surface.await',
       timeoutMs: 200,
     });
@@ -408,13 +408,13 @@ for (const bogus of ['soon', -1, 0, Infinity, NaN, null]) {
 
     try {
       const { lines } = await sendSocketRequest(socketPath, {
-        requestId: 'request-1',
+        requestId: 'dor-request-1',
         method: 'surface.list',
         timeoutMs: bogus,
       });
 
       assert.deepEqual(lines[2], {
-        requestId: 'request-1',
+        requestId: 'dor-request-1',
         ok: false,
         error: 'timed out waiting for surface.list',
       });
@@ -518,7 +518,7 @@ test('a lost bind is fatal to the channel, not to the host', { skip: process.pla
 });
 
 
-test('authenticated null and non-object requests are rejected without crashing the control server', async () => {
+test('authenticated malformed requests and invalid or in-flight ids are rejected without crashing the control server', async () => {
   const sent = [];
   const server = createDorControlServer({ socketPath: testSocketPath('malformed-request'), token: 'secret', send: (...args) => sent.push(args) });
   await server.ready;
@@ -527,10 +527,17 @@ test('authenticated null and non-object requests are rejected without crashing t
       const { lines } = await sendSocketRequest(server.socketPath, request, { sendNull: true });
       assert.deepEqual(lines[2], { ok: false, error: 'invalid Dormouse control request' });
     }
+    for (const requestId of ['req-1', 'dor-', 'dor-a b', `dor-${'a'.repeat(129)}`]) {
+      const { lines } = await sendSocketRequest(server.socketPath, { requestId, method: 'surface.list' });
+      assert.deepEqual(lines[2], { ok: false, error: 'invalid Dormouse control request' }, requestId);
+    }
     assert.deepEqual(sent, []);
-    const response = sendSocketRequest(server.socketPath, { requestId: 'after-invalid', method: 'surface.list' });
+    const response = sendSocketRequest(server.socketPath, { requestId: 'dor-after-invalid', method: 'surface.list' });
     await waitFor(() => sent.length === 1, 'request after malformed input');
-    server.respond({ requestId: 'after-invalid', ok: true, result: { surfaces: [] } });
+    const duplicate = await sendSocketRequest(server.socketPath, { requestId: 'dor-after-invalid', method: 'surface.list' });
+    assert.deepEqual(duplicate.lines[2], { ok: false, error: 'invalid Dormouse control request' });
+    assert.equal(sent.length, 1);
+    server.respond({ requestId: 'dor-after-invalid', ok: true, result: { surfaces: [] } });
     assert.equal((await response).lines[2].ok, true);
   } finally { server.close(); }
 });
@@ -549,7 +556,7 @@ test('host aux terminal identity survives forwarding and cannot be supplied by t
   await server.ready;
   try {
     for (const surfaceId of ['aux', 'ordinary']) {
-      await sendSocketRequest(socketPath, { requestId: surfaceId, surfaceId,
+      await sendSocketRequest(socketPath, { requestId: `dor-${surfaceId}`, surfaceId,
         auxParentId: 'forged', method: 'surface.split', params: { workspace: 'workspace:other' } });
     }
     assert.equal(forwarded[0].surfaceId, 'aux');

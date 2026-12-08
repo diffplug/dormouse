@@ -23,6 +23,7 @@ import {
 import type { WallMode, WallSelectionKind } from './wall-types';
 import type { ContextPanel } from './lath-wall-engine';
 import { cfg } from '../../cfg';
+import { FOCUS_MOTION_MS } from '../design';
 import { ringPerimeter } from '../../lib/ring-geometry';
 import type { RingFrame } from '../../lib/rect-tween';
 import { resetWorkspaceUi, setRenamingWorkspace } from '../../lib/workspace-ui-store';
@@ -247,7 +248,7 @@ describe('WorkspaceSelectionOverlay ring travel', () => {
     await act(async () => root.render(<Harness selectedId="b" mode="passthrough" store={store} panes={panes} />));
     expect(frames.pending).toBe(1);
 
-    await frame(110); // ~halfway through the 220ms travel
+    await frame(FOCUS_MOTION_MS / 2); // halfway through the travel
     const mid = ringRect()!;
     // Strictly between A and B on every axis — actually moving, not snapped.
     expect(mid.top).toBeGreaterThan(A.top - INFLATE);
@@ -257,7 +258,7 @@ describe('WorkspaceSelectionOverlay ring travel', () => {
     expect(mid.width).toBeGreaterThan(A.width + INFLATE * 2);
     expect(mid.width).toBeLessThan(B.width + INFLATE * 2);
 
-    await frame(200); // now past 220ms total
+    await frame(FOCUS_MOTION_MS); // now past the travel
     expect(ringRect()).toEqual({ top: B.top - INFLATE, left: B.left - INFLATE, width: B.width + INFLATE * 2, height: B.height + INFLATE * 2 });
     // Tween cleared: the loop stops scheduling.
     expect(frames.pending).toBe(0);
@@ -319,7 +320,7 @@ describe('WorkspaceSelectionOverlay ring travel', () => {
 
 describe('SelectionRing settled render', () => {
   // A resting ring (first-appearance snap → no tween → null velocity) carries no
-  // motion smear at all — this is what keeps Argos snapshots deterministic — and the
+  // motion smear at all — this is what keeps Selfie renders deterministic — and the
   // passthrough ring is a 1px solid stroke, pixel-parity with the retired CSS border.
   it('is a 1px non-dashed stroke with no motion smear', async () => {
     const store = makeStore();

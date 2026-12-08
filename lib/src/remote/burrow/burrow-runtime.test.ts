@@ -11,6 +11,9 @@ import {
   DEFAULT_PAIRING_TTL_MS,
   DEFAULT_CHALLENGE_TTL_MS,
   MAX_TOKENS_PER_BURROW,
+  DELIVERY_ID_BYTE_LENGTH,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   PAIRING_DEVICE_LABELS,
   PAIRING_UNKNOWN_DEVICE_LABEL,
   NoiseTransportSession,
@@ -25,7 +28,12 @@ import {
   e2eConnectionPrologue,
   fromBase64Url,
   generateNoiseKeyPair,
+  hashPasskeyPublicKey,
+  isPairingSecret,
   mintNoiseStaticKeyPair,
+  mintPairingSecret,
+  openPush,
+  pairingSubkeys,
   pairingInvitationPrologue,
   pushDeliveryKey,
   toBase64Url,
@@ -33,12 +41,14 @@ import {
   utf8Encode,
   type BurrowAclRecord,
   type NoiseKeyPair,
+  type NoiseSuite,
   type PairingInvitation,
   type PresenceBinding,
   type PresenceProofV1,
 } from 'remote-lib-common';
 import { BurrowRuntime, type BurrowOptions } from './burrow-runtime';
 import { deviceIdFor, type AccessLogEntry } from './access-log';
+import { filterAclRecords } from './acl';
 import type { BurrowEnrollment } from './enrollment';
 import type { RemoteApiSessionLike } from './established-session';
 import type { PendingPairing } from './pairing-approval';
@@ -49,6 +59,7 @@ import {
   flushUntil,
   openConnectionSession,
   openPairingSession,
+  pairingSecretFor,
   presenceProofFor,
   randomBase64Url,
   readOutcome,
@@ -135,6 +146,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     options: {
       saveAcl?: BurrowOptions['saveAcl'];
       onPolicyRaised?: BurrowOptions['onPolicyRaised'];
+      onPasskeysStale?: BurrowOptions['onPasskeysStale'];
     } = {},
   ): BurrowRuntime {
     const created = new BurrowRuntime({
@@ -149,6 +161,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       dismissApproval: (clientId) => dismissed.push(clientId),
       onInvitationChanged: recordInvitation,
       onPolicyRaised: options.onPolicyRaised,
+      onPasskeysStale: options.onPasskeysStale,
       onAccess: (entry) => accessEntries.push(entry),
       createSession: ({ send, label }) => {
         const entry = { handled: [] as unknown[], disposed: false, send, label };
@@ -200,6 +213,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     clientId: string,
     invitation: PairingInvitation,
     clientStatic: NoiseKeyPair,
+    suite?: NoiseSuite,
   ): Promise<NoiseTransportSession | null> {
     return openPairingSession({
       socket,
@@ -207,6 +221,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       clientId,
       invitation,
       clientStatic,
+      suite,
     });
   }
 
@@ -220,11 +235,12 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       invitation?: PairingInvitation;
       clientStatic?: NoiseKeyPair;
       accountId?: string;
+      suite?: NoiseSuite;
     } = {},
   ) {
     const invitation = options.invitation ?? (await mintInvitation());
     const clientStatic = options.clientStatic ?? (await generateNoiseKeyPair());
-    const session = await openPairing(clientId, invitation, clientStatic);
+    const session = await openPairing(clientId, invitation, clientStatic, options.suite);
     if (!session) throw new Error('the Burrow refused the pairing handshake');
     const code = options.code ?? '42';
     const binding: PresenceBinding = {
@@ -317,6 +333,19 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     // The invitation is spent by the outcome, whichever way it went.
     expect(burrow.invitationState(invitation.inviteId)).toBe('consumed');
     expect(dismissed).toEqual(['c1']);
+  });
+
+  it('asks about passkeys again once a pairing publishes its record, so one removed while the digits waited is caught', async () => {
+    // The active records each ask would read; the first, at the socket's open, precedes the return.
+    const asks: number[] = [];
+    let created: BurrowRuntime | undefined;
+    created = makeBurrow(undefined, { onPasskeysStale: () => asks.push(created?.activeRecords.length ?? 0) });
+    expect(asks).toEqual([0]);
+    const { invitation, session, code } = await requestPairing('c1', await newAuthenticator());
+    await approvals[0]!.approve(code);
+    expect(await outcome(session, 'pairing', invitation.inviteId)).toMatchObject({ ok: true });
+
+    expect(asks).toEqual([0, 1]);
   });
 
   it('publishes an approval only after its durable write succeeds', async () => {
@@ -741,8 +770,20 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     return { authenticator, clientStatic, record: savedRecords[0]!, deliveryId: answer.deliveryId };
   }
 
-  /** Run the connection IK handshake; returns the session and the Burrow challenge. */
-  function openConnection(clientId: string, clientStatic: NoiseKeyPair, connectionId: string) {
+  /**
+   * Run the connection handshake; returns the session and the Burrow challenge.
+   * Keyed by the pairing secret the saved ACL holds for the static, as its
+   * phone holds it, and IK where none does or `pairingSecret` says none.
+   */
+  function openConnection(
+    clientId: string,
+    clientStatic: NoiseKeyPair,
+    connectionId: string,
+    { ik = false, pairingSecret = ik ? undefined : pairingSecretFor([...savedRecords, ...burrow.activeRecords], clientStatic) }: {
+      ik?: boolean;
+      pairingSecret?: string;
+    } = {},
+  ) {
     return openConnectionSession({
       socket,
       burrowId: enrollment.burrowId,
@@ -750,7 +791,26 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       connectionId,
       clientStatic,
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
+      pairingSecret,
     });
+  }
+
+  /** Prove presence on an opened connection and read the Burrow's outcome. */
+  async function proveAndRead(
+    opened: Awaited<ReturnType<typeof openConnection>>,
+    connectionId: string,
+    authenticator: TestAuthenticator,
+  ) {
+    const binding = connectionBinding(connectionId, opened.burrowChallenge, opened.session, authenticator.credentialId);
+    sendE2e(
+      'c1',
+      'connection',
+      connectionId,
+      'transport',
+      toBase64Url(opened.session.sendControl({ presence: await presenceProofFor(authenticator, binding) })),
+    );
+    await settle();
+    return await outcome(opened.session, 'connection', connectionId);
   }
 
   function connectionBinding(
@@ -769,7 +829,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     };
   }
 
-  it('connects: IK against the pinned static, presence, then protocol-v1 inside', async () => {
+  it('connects: the PSK suite against the pinned static, presence, then protocol-v1 inside', async () => {
     makeBurrow();
     const { authenticator, clientStatic } = await pairedClient();
     const connectionId = testRoutingId();
@@ -807,6 +867,110 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     expect(receipt.kind).toBe('app');
     if (receipt.kind !== 'app') throw new Error('unreachable');
     expect(JSON.parse(utf8Decode(receipt.messages[0]!))).toEqual({ requestId: 'r1', ok: true });
+  });
+
+  it('pairs in the hybrid suite, hands the record its pairing secret, and connects in the PSK suite', async () => {
+    makeBurrow();
+    const authenticator = await newAuthenticator();
+    const { invitation, clientStatic, session, code } = await requestPairing('c1', authenticator);
+    // Only an ML-KEM ciphertext makes message 2 this long.
+    expect(fromBase64Url(e2eFrames('pairing', invitation.inviteId)[0]!.ct as string).length > 1088).toBe(true);
+    approvals[0]!.approve(code);
+    const paired = await outcome(session, 'pairing', invitation.inviteId);
+    expect(savedRecords).toHaveLength(1);
+    expect(isPairingSecret(savedRecords[0]!.pairingSecret)).toBe(true);
+    expect(paired).toMatchObject({ ok: true, pairingSecret: savedRecords[0]!.pairingSecret });
+
+    const connectionId = testRoutingId();
+    const opened = await openConnection('c1', clientStatic, connectionId);
+    expect(await proveAndRead(opened, connectionId, authenticator)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+  });
+
+  it('answers no pairing sent in IK', async () => {
+    makeBurrow();
+    const invitation = await mintInvitation();
+    const session = await openPairing('c1', invitation, await generateNoiseKeyPair(), NOISE_IK_PROTOCOL_NAME);
+    expect(session).toBeNull();
+    expect(burrow.invitationState(invitation.inviteId)).toBe('live');
+  });
+
+  it('drops a record paired before the pairing secret, so its phone reads pairing-required over IK', async () => {
+    const authenticator = await newAuthenticator();
+    const clientStatic = await generateNoiseKeyPair();
+    const { pairingSecret: _dropped, ...seedless } = {
+      burrowId: enrollment.burrowId,
+      accountId: ACCOUNT,
+      passkeyCredentialId: authenticator.credentialId,
+      passkeyPublicKeyHash: await hashPasskeyPublicKey(authenticator.publicKey),
+      clientStaticPublicKey: toBase64Url(clientStatic.publicKey),
+      deliveryId: randomBase64Url(DELIVERY_ID_BYTE_LENGTH),
+      pairingSecret: undefined,
+      approvedAt: clock,
+      approvedBy: 'burrow-user',
+      label: POCKET_LABEL,
+      revokedAt: null,
+    };
+    makeBurrow(() => filterAclRecords(enrollment.burrowId, [seedless]));
+    expect(burrow.activeRecords).toEqual([]);
+    const connectionId = testRoutingId();
+    const opened = await openConnection('c1', clientStatic, connectionId);
+    expect(await proveAndRead(opened, connectionId, authenticator)).toEqual({ ok: false, code: 'pairing-required' });
+  });
+
+  it('authorizes no IK session for a phone whose record holds a pairing secret', async () => {
+    // The static's private key and the passkey, without the secret: what a
+    // broken X25519 would hand someone.
+    makeBurrow();
+    const { authenticator, clientStatic } = await pairedClient();
+    const connectionId = testRoutingId();
+    const opened = await openConnection('c1', clientStatic, connectionId, { ik: true });
+    expect(await proveAndRead(opened, connectionId, authenticator)).toEqual({ ok: false, code: 'pairing-required' });
+    expect(sessions).toHaveLength(0);
+  });
+
+  it('offers an IK session no window, so it cannot tell whether a seeded phone has one open', async () => {
+    makeBurrow();
+    const { clientStatic } = await pairedClient();
+    const ik = await openConnection('c1', clientStatic, testRoutingId(), { ik: true });
+    expect(ik.offer).toBe('none');
+    // The window pairing opened is still there for the phone itself.
+    expect(await rideWindow('c2', clientStatic)).toMatchObject({ offer: PRESENCE_WINDOW, outcome: success });
+  });
+
+  it('answers an unknown static in the PSK suite with a message 2 that never authenticates, and allocates nothing', async () => {
+    makeBurrow();
+    const connectionId = testRoutingId();
+    await expect(
+      openConnection('c1', await generateNoiseKeyPair(), connectionId, { pairingSecret: mintPairingSecret() }),
+    ).rejects.toThrow();
+    expect(e2eFrames('connection', connectionId).filter((frame) => frame.step === 'response')).toHaveLength(1);
+    expect(burrow.pendingChallengeCount).toBe(0);
+    expect(burrow.trackedClientCount).toBe(0);
+  });
+
+  it('keys a revoked phone with its own record, so it reads its denial', async () => {
+    makeBurrow();
+    const { authenticator, clientStatic } = await pairedClient();
+    burrow.revoke({ clientStaticPublicKey: toBase64Url(clientStatic.publicKey) }, 'settings');
+    const connectionId = testRoutingId();
+    const opened = await openConnection('c1', clientStatic, connectionId);
+    expect(await proveAndRead(opened, connectionId, authenticator)).toEqual({ ok: false, code: 'pairing-required' });
+  });
+
+  it('seals a push its phone opens only under both the push subkey and its static', async () => {
+    makeBurrow();
+    const { clientStatic, record } = await pairedClient();
+    const sealed = await burrow.sealPushForClient(record, utf8Encode('hello'));
+    const open = (pushKey?: CryptoKey) =>
+      openPush({
+        clientStaticPrivateKey: clientStatic.privateKey,
+        burrowStaticPublicKey: fromBase64Url(enrollment.noiseStaticPublicKey!),
+        pushKey,
+        sealed: sealed!,
+      });
+    const { push } = await pairingSubkeys(record.pairingSecret, record.burrowId, record.clientStaticPublicKey);
+    expect(utf8Decode((await open(push as CryptoKey))!)).toBe('hello');
+    expect(await open()).toBeNull();
   });
 
   it('shows and records a pairing label only as a member of the closed set', async () => {
@@ -1138,9 +1302,9 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
    * Open a connection and redeem the window over it, whatever was offered.
    * `offer` is what message 2 said; `session` stays usable when it succeeded.
    */
-  async function rideWindow(clientId: string, clientStatic: NoiseKeyPair) {
+  async function rideWindow(clientId: string, clientStatic: NoiseKeyPair, pairingSecret?: string) {
     const connectionId = testRoutingId();
-    const { session, offer } = await openConnection(clientId, clientStatic, connectionId);
+    const { session, offer } = await openConnection(clientId, clientStatic, connectionId, { pairingSecret });
     return { offer, outcome: await redeemWindow(clientId, connectionId, session), session, connectionId };
   }
 
@@ -1370,8 +1534,10 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       ok: false,
       code: 'user-denied',
     });
-    // No window opened for a record that never went live.
-    expect((await rideWindow('c3', clientStatic)).offer).toBe('none');
+    // No window opened for a record that never went live, under the secret
+    // the Burrow holds for it: the last write's.
+    const held = pairingSecretFor(saveAcl.mock.calls.at(-1)![1], clientStatic);
+    expect((await rideWindow('c3', clientStatic, held)).offer).toBe('none');
   });
 
   it('refuses an approval still queued when its phone was revoked, writing nothing for it', async () => {
@@ -1861,6 +2027,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair: await generateNoiseKeyPair(),
       remoteStaticPublicKey: invitation.ephPub,
+      suite: NOISE_IKHFS_PROTOCOL_NAME,
     });
     sendE2e(clientId, 'pairing', invitation.inviteId, 'init', toBase64Url(await handshake.writeMessage()));
   }

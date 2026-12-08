@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
-import { FRAME_BOOTSTRAP_PATH, type DirectPath, type DirectRelayCause } from 'remote-lib-common';
+import { FRAME_BOOTSTRAP_PATH, REMOTE_FRAME_SANDBOX, type DirectPath, type DirectRelayCause } from 'remote-lib-common';
 import { MobileBrowserPane, type MobileBrowserStatus } from '../../components/MobileBrowserPane';
 import { ExternalLinkModal } from '../../components/ExternalLinkModal';
 import { inspectExternalUri } from '../../lib/external-links';
@@ -15,7 +15,7 @@ import type { FrameClient, OpenFrame } from '../client/frame-client';
 import { embedderOrigins } from '../../lib/embedder-origins';
 import { messageOf } from '../../lib/errors';
 import { serveFrame } from '../frame-origin/frame-bridge';
-import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
+import { IFRAME_ALLOW } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 
 /** Past a slow first registration of the worker on a phone. */
@@ -183,7 +183,7 @@ export function PocketBrowserFrame({
             key={opened.frame.id}
             title={title}
             allow={IFRAME_ALLOW}
-            sandbox={IFRAME_SANDBOX}
+            sandbox={REMOTE_FRAME_SANDBOX}
             src={`${opened.origin}${opened.frame.path}`}
             onLoad={() => setLoaded(true)}
             className="block h-full w-full border-0 bg-white"

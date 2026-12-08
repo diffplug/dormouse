@@ -16,6 +16,9 @@ const SERVER_PROOF_DOMAIN = 'dor-control/server';
 // answer a challenge it already has the token for.
 const HANDSHAKE_BUDGET_MS = 10_000;
 
+// The ids `dor` mints (dor/src/control-client.ts); see docs/specs/dor-cli.md -> "Deadlines And Cancellation".
+const REQUEST_ID_RE = /^dor-[A-Za-z0-9_-]{1,128}$/;
+
 function proveToken(token, domain, nonce) {
   return crypto.createHmac('sha256', token).update(`${domain} ${nonce}`).digest('hex');
 }
@@ -262,7 +265,8 @@ function createDorControlServer({ socketPath, socketDir, token, send, getAuxPare
     }
 
     if (!request || typeof request !== 'object' || Array.isArray(request)
-      || typeof request.requestId !== 'string' || typeof request.method !== 'string') {
+      || typeof request.requestId !== 'string' || !REQUEST_ID_RE.test(request.requestId)
+      || pending.has(request.requestId) || typeof request.method !== 'string') {
       writeResponse(socket, { ok: false, error: 'invalid Dormouse control request' });
       return;
     }

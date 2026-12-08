@@ -1,10 +1,12 @@
 # Dormouse PowerShell shell integration (OSC 633).
 #
-# Delivered via `pwsh -NoExit -Command ". '<this>'"` (also `powershell.exe` for
-# Windows PowerShell). Dormouse omits `-NoProfile`, so the user's profile loads
-# first and defines their `prompt`; we then dot-source this file, which captures
-# that prompt and wraps it so every render emits the OSC 633 prompt/command
-# boundaries.
+# Delivered by `pwsh -NoExit -Command` (also `powershell.exe` for Windows
+# PowerShell), which dot-sources this file's *text* as a script block so no
+# execution policy blocks it (`powerShellLoad` in pty-core.js); so
+# `$PSScriptRoot` and `$PSCommandPath` are empty here. Dormouse omits
+# `-NoProfile`, so the user's profile loads first and defines their `prompt`;
+# this script then captures that prompt and wraps it so every render emits the
+# OSC 633 prompt/command boundaries.
 #
 # Command start is reported the way bash/zsh report it from `preexec`: PowerShell
 # has no preexec, but PSReadLine's `PSConsoleHostReadLine` is called to read each
@@ -27,9 +29,18 @@ $Global:__dormouse_633_installed = $true
 $Global:__dormouse_633_esc = [char]0x1b
 $Global:__dormouse_633_bel = [char]0x07
 
-# Wrap an OSC 633 body (e.g. "C", "D;0", "P;Cwd=...") in the ESC...BEL framing.
+# The host's nonce for this shell, which signs every boundary but P
+# (docs/specs/terminal-state.md -> "Shell-integration injection"). Held in a
+# session global, out of the environment every command inherits.
+$Global:__dormouse_633_sig = ''
+if ($env:DORMOUSE_SHELL_NONCE -match '^[A-Za-z0-9_-]+$') { $Global:__dormouse_633_sig = ";$env:DORMOUSE_SHELL_NONCE" }
+Remove-Item Env:DORMOUSE_SHELL_NONCE -ErrorAction SilentlyContinue
+
+# Wrap an OSC 633 body (e.g. "C", "D;0", "P;Cwd=...") in the ESC...BEL framing,
+# signed but for P, whose path runs to the end.
 function Global:__dormouse_633_osc([string]$body) {
-	return "$($Global:__dormouse_633_esc)]633;$body$($Global:__dormouse_633_bel)"
+	$sig = if ($body.StartsWith('P;')) { '' } else { $Global:__dormouse_633_sig }
+	return "$($Global:__dormouse_633_esc)]633;$body$sig$($Global:__dormouse_633_bel)"
 }
 
 # Preserve the user's prompt so we can chain to it. `$function:prompt` is the
@@ -120,6 +131,8 @@ function Global:prompt() {
 	# Capture exit status FIRST, before any command below clobbers $? / $LASTEXITCODE.
 	$succeeded = $?
 	$nativeExit = $global:LASTEXITCODE
+	# A Tool's run is over, so its key goes too.
+	$env:DOR_TOOL_KEY = $null
 
 	# $? only distinguishes success from failure, so a failure reports a generic 1
 	# unless $LASTEXITCODE is the command's own: it changed since the last prompt,

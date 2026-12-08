@@ -27,7 +27,7 @@ export interface LocalPathFs {
   realpath?(path: string): Promise<string>;
 }
 
-export type LocalPathModule = Pick<typeof nodePath, 'isAbsolute' | 'join' | 'parse' | 'resolve' | 'sep'>;
+export type LocalPathModule = Pick<typeof nodePath, 'dirname' | 'isAbsolute' | 'join' | 'parse' | 'resolve' | 'sep'>;
 
 export interface LocalPathOptions {
   fs?: LocalPathFs;
@@ -59,14 +59,21 @@ type WalkStep = ['lstat' | 'readlink' | 'realpath', string];
 /** The resolution, written once for the async and sync drivers below. */
 function* walkLocal(input: string, path: LocalPathModule): Generator<WalkStep, LocalPath, unknown> {
   if (!path.isAbsolute(input) || isUncOrDevicePath(input)) throw new NonLocalPathError();
-  // `..` is resolved lexically first, as `realpath` does.
+  // The input's own `..` is resolved lexically first, as `realpath` does.
   const start = path.resolve(input);
   let current = path.parse(start).root;
-  let pending = components(start, current, path.sep);
+  let pending = components(start.slice(current.length), path.sep);
   let stats: Stats | undefined;
   let links = 0;
   while (pending.length > 0) {
-    const next = path.join(current, pending.shift()!);
+    const name = pending.shift()!;
+    if (name === '..') {
+      // A link target's `..`, after the links before it: `current` is link-free.
+      current = path.dirname(current);
+      stats = undefined;
+      continue;
+    }
+    const next = path.join(current, name);
     const entry = (yield ['lstat', next]) as Stats;
     if (!entry.isSymbolicLink()) {
       current = next;
@@ -76,12 +83,11 @@ function* walkLocal(input: string, path: LocalPathModule): Generator<WalkStep, L
     if (++links > MAX_LINKS) throw Object.assign(new Error('too many symbolic links'), { code: 'ELOOP' });
     const target = (yield ['readlink', next]) as string;
     if (isUncOrDevicePath(target)) throw new NonLocalPathError();
-    // A relative target resolves against the link's own directory, which
-    // `current` already is, free of links.
-    const resolved = path.resolve(current, target);
-    // The target may itself pass through links, so walk it from its root.
-    current = path.parse(resolved).root;
-    pending = [...components(resolved, current, path.sep), ...pending];
+    // A rooted target is walked from its drive's root, a relative one from
+    // the link's own directory, `current`; its `..` stay components.
+    const root = path.parse(target).root;
+    if (root) current = path.parse(path.resolve(current, root)).root;
+    pending = [...components(target.slice(root.length), path.sep), ...pending];
     stats = undefined;
   }
   stats ??= (yield ['lstat', current]) as Stats;
@@ -148,6 +154,7 @@ export async function canonicalLocalDirectory(input: unknown, options?: LocalPat
   }
 }
 
-function components(absolute: string, root: string, sep: string): string[] {
-  return absolute.slice(root.length).split(sep).filter(Boolean);
+/** `rest`'s names, `..` kept; Windows also takes `/` as a separator. */
+function components(rest: string, sep: string): string[] {
+  return rest.split(sep === '\\' ? /[\\/]/ : sep).filter(name => name !== '' && name !== '.');
 }

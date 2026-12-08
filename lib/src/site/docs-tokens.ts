@@ -35,15 +35,17 @@ export const ACCENT_BORDER_CLASS = "border-[var(--docs-accent)]";
  *  (both pinned in lib/src/site/docs-accent.test.ts). */
 export const ACTION_TEXT_CLASS = "text-[var(--docs-button-text)]";
 
+/** A slight sink on press, as the app's `PRESS_SHRINK_CLASS`; reduced motion drops it. */
 const SITE_BUTTON_BASE = "inline-flex items-center justify-center rounded-md border font-display text-base "
+  + "transition motion-safe:active:scale-[0.97] "
   + "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)] "
   + "disabled:pointer-events-none disabled:opacity-50";
 const SITE_BUTTON_TONE = {
   accent: `hover:underline ${ACCENT_BORDER_CLASS} ${ACCENT_TEXT_CLASS}`,
   // The one action a view leads with: the accent outline filled with its tint,
   // text corrected against the stronger hover tint.
-  primary: `transition-colors bg-[var(--docs-accent)]/10 hover:bg-[var(--docs-accent)]/20 ${ACCENT_BORDER_CLASS} ${ACTION_TEXT_CLASS}`,
-  neutral: `border-[var(--color-text)]/30 transition-colors ${ACCENT_HOVER_BORDER_CLASS} ${ACCENT_HOVER_TEXT_CLASS}`,
+  primary: `bg-[var(--docs-accent)]/10 hover:bg-[var(--docs-accent)]/20 ${ACCENT_BORDER_CLASS} ${ACTION_TEXT_CLASS}`,
+  neutral: `border-[var(--color-text)]/30 ${ACCENT_HOVER_BORDER_CLASS} ${ACCENT_HOVER_TEXT_CLASS}`,
 };
 const SITE_BUTTON_SIZE = {
   full: "min-h-12 w-full px-4 py-3",
@@ -234,6 +236,9 @@ export const TABLE_WRAP_CLASS = "overflow-x-auto";
  */
 export const DOCS_WIDE_CLASS =
   "md:-mx-[max(0px,50vw-22.5rem)] lg:mx-0 lg:w-[min(51.5rem,50vw+10.75rem)]";
+/** Hosted's column for the plan cards: the 51.5rem `DOCS_WIDE_CLASS` gives them
+ *  on the Hosted page, plus its own 1.5rem gutters, so a card keeps its size. */
+export const CARDS_WIDTH_CLASS = "max-w-[54.5rem]";
 export const WIDE_TABLE_WRAP_CLASS = `${TABLE_WRAP_CLASS} ${DOCS_WIDE_CLASS}`;
 export const TABLE_CLASS = "w-full border-collapse text-left";
 export const TABLE_ROW_CLASS = "border-b border-[var(--color-text)]/10";

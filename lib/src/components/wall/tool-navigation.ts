@@ -6,8 +6,8 @@ import type { ToolKeyScope } from '../../lib/platform/tool-types';
 
 /** `scope` picks the route that re-resolves `handler`: a project Tool by a
  * named lookup under its project's grant, a user Tool or built-in through open
- * dispatch. `dehydrate` is the payload its run wrote as the Surface left it. */
-export interface ToolLocation { target: string; handler?: string; scope: ToolKeyScope | 'project'; cwd: string; dehydrate?: string }
+ * dispatch. `state` is the one its run kept, as JSON, as the Surface left it. */
+export interface ToolLocation { target: string; handler?: string; scope: ToolKeyScope | 'project'; cwd: string; state?: string }
 export interface ToolHistory { entries: readonly ToolLocation[]; index: number }
 
 /** In leaf params so it follows live transfers and moves. The persistence
@@ -48,6 +48,18 @@ export function linkOpenNeedsConfirmation(scope: unknown, name: unknown, target:
   return handler !== 'builtin:code' && handler !== 'builtin:folder';
 }
 
+/**
+ * Whether a Tool's `trusted` open of the resolved `target` stands: only for a
+ * file inside the folder that Tool shows, the one place its page lists for the
+ * user to pick from. The claim itself is terminal output, which can carry
+ * whatever the Tool echoes, so alone it vouches for nothing.
+ */
+export function trustedOpenStands(toolTarget: unknown, target: string): boolean {
+  if (typeof toolTarget !== 'string') return false;
+  const folder = toolTarget.replace(/[\\/]+$/, '');
+  return folder !== '' && target.length > folder.length + 1 && target.startsWith(folder) && /[\\/]/.test(target[folder.length]!);
+}
+
 export function toolLocation(params: Record<string, unknown>, cwd: string): ToolLocation | null {
   if (typeof params.toolTarget !== 'string') return null;
   return { target: params.toolTarget, handler: toolHandlerName(params.toolScope, params.toolName), scope: toolScopeFromParams(params) ?? 'project', cwd };
@@ -69,5 +81,5 @@ export function commitToolHistory(previous: ToolHistory | null, current: ToolLoc
 
 export function requestToolHistory(id: string, direction: 'back' | 'forward'): void {
   dispatchDorControlRequest({ requestId: `tool-history-${crypto.randomUUID()}`, surfaceId: id, method: SURFACE_CONTROL_METHODS.tool,
-    params: { history: direction, disposition: 'current' } }, () => {});
+    params: { history: direction, link: 'current' } }, () => {});
 }

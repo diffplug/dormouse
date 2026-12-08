@@ -246,6 +246,8 @@ export const WEBVIEW_COMMANDS: ReadonlyArray<readonly [cmd: string, params?: unk
   ['pairingQueue'],
   ['pushDevices'],
   ['pushTest'],
+  ['phoneUrls', { url: 'http://localhost:5173/' }],
+  ['pushUrl', { url: 'http://192.168.1.5:5173/', title: 'App' }],
   ['setupQr'],
   ['reconnect'],
   ['enroll', { password: 'p'.repeat(32), label: 'Laptop' }],

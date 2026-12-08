@@ -1,12 +1,14 @@
 /**
- * The `webview` renderer (`docs/specs/webview-pane.md`): a native view the host
- * keeps per Surface id and places over this panel's placeholder. The view is
- * not in the DOM and paints above it, so the placeholder only marks where it
- * goes and shows why it is absent.
+ * The `webview` renderer (`docs/specs/webview-pane.md`): a native view per
+ * tab, which the host keeps by a view id derived from the Surface id, the
+ * active tab's placed over this panel's placeholder. A view is not in the DOM
+ * and paints above it, so the placeholder only marks where it goes and shows
+ * why it is absent.
  */
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type MutableRefObject, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { modalActionButton, PaneMessage, TERMINAL_BOTTOM_RADIUS_CLASS, TextInput } from '../design';
 import { getPlatform } from '../../lib/platform';
+import { isBlankUrl } from '../../lib/platform/browser-automation';
 import type { PaneWebviewEvent, PaneWebviewPage } from '../../lib/platform/types';
 import { rectsEqual } from '../../lib/rect-tween';
 import { registerSurfaceFocusHandle } from '../../lib/terminal-registry';
@@ -22,7 +24,10 @@ import { subscribePaneMotion } from './pane-motion';
 import type { ChromeActions } from './agent-browser-screen';
 import { offeredRenderModes } from './browser-automation';
 import { browserSurfaceUrl, tabDisplayTitle } from './browser-url';
-import { NewTabPrompt, useUndrivenScreen } from './IframePanel';
+import { consumeTabChord } from './browser-tabs';
+import { useUndrivenScreen } from './IframePanel';
+import { TabStrip } from './TabStrip';
+import { acquireWebviewTabs, type WebviewTab, type WebviewTabs } from './webview-tabs';
 
 /** How long a pane's rect must hold still before its page is worth a still. */
 const STILL_AFTER_MOVE_MS = 300;
@@ -35,17 +40,6 @@ export const DOWNLOAD_REFUSED = {
   asker: 'This page tried to download a file.',
   dialog: { dialog: 'alert', message: 'A webview pane downloads nothing.' },
 } as const;
-
-/** The app's CSP admits no `data:` image, so a still is decoded for a canvas. */
-async function decodeStill(url: string | null): Promise<ImageBitmap | null> {
-  if (!url) return null;
-  try {
-    const bytes = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
-    return await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
-  } catch {
-    return null;
-  }
-}
 
 function Still({ image }: { image: ImageBitmap }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -62,32 +56,85 @@ function Still({ image }: { image: ImageBitmap }) {
 }
 
 export function WebviewPanel({ id, params, parked }: PaneProps) {
-  // BrowserPanel mounts this panel only on a host that has pane webviews.
+  const actions = useContext(WallActionsContext);
+  const passthroughPaneId = useContext(PassthroughPaneIdContext);
+  const paneWrite = useContext(PaneWriteContext);
+  const elRef = useRef<HTMLDivElement>(null);
+  usePaneChrome(id, elRef);
+
+  // Made from params the first time the Surface shows here, and kept past
+  // this panel: later params are its own writes, and a swap mounts anew.
+  const tabs = useMemo(() => acquireWebviewTabs(id, params), [id]);
+  const all = useSyncExternalStore(tabs.subscribe, tabs.snapshot);
+  const active = all.find((tab) => tab.active)!;
+
+  // Params name the tabs a relaunch reopens, so only what they name rewrites them.
+  const named = all.map((tab) => `${tab.n}${tab.active ? '*' : ''}${tab.target}`).join('\n');
+  useEffect(() => {
+    paneWrite.updateParams(id, tabs.params());
+  }, [tabs, named, id, paneWrite]);
+  const title = active.url ? tabDisplayTitle(active) : null;
+  useEffect(() => {
+    if (title) paneWrite.setTitle(id, title);
+  }, [id, title, paneWrite]);
+
+  // The header drives the active tab's view, whichever that is now.
+  const viewChrome = useRef<ChromeActions | null>(null);
+  const chromeActions = useMemo<ChromeActions>(() => ({
+    navigate: (url) => viewChrome.current?.navigate(url),
+    back: () => viewChrome.current?.back(),
+    forward: () => viewChrome.current?.forward(),
+    reload: () => viewChrome.current?.reload(),
+  }), []);
+  const renderModes = useMemo(() => offeredRenderModes(false, null), []);
+  const { swapConfirm } = useUndrivenScreen(id, 'webview', renderModes, active.url, active.title, chromeActions, tabs);
+
+  return (
+    <div
+      ref={elRef}
+      className={`relative flex h-full w-full flex-col overflow-hidden bg-terminal-bg ${TERMINAL_BOTTOM_RADIUS_CLASS}`}
+      onMouseDown={() => actions.onClickPanel(id)}
+      // A chord the app webview hears: its focus is parked here, or no view is shown.
+      onKeyDown={(e) => { if (passthroughPaneId === id) consumeTabChord(id, e); }}
+    >
+      <TabStrip surfaceId={id} tabs={all} />
+      <WebviewTabView key={active.tabId} surfaceId={id} tab={active} tabs={tabs} parked={parked} chromeRef={viewChrome} />
+      {swapConfirm}
+    </div>
+  );
+}
+
+/** The active tab's view, mounted anew for each tab it shows. */
+function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
+  surfaceId: string;
+  tab: WebviewTab;
+  tabs: WebviewTabs;
+  parked: boolean | undefined;
+  /** Where the header's actions reach this view. */
+  chromeRef: MutableRefObject<ChromeActions | null>;
+}) {
+  // WebviewPanel mounts only on a host that has pane webviews.
   const host = getPlatform().paneWebview!;
+  const viewId = tab.tabId;
   const actions = useContext(WallActionsContext);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const passthroughPaneId = useContext(PassthroughPaneIdContext);
-  const paneWrite = useContext(PaneWriteContext);
-  const paneWriteRef = useRef(paneWrite);
-  paneWriteRef.current = paneWrite;
   const subscribeLayoutFrames = useContext(LayoutFramesContext);
   const elRef = useRef<HTMLDivElement>(null);
-  usePaneChrome(id, elRef);
 
-  const rawUrl = typeof params?.url === 'string' ? params.url : '';
+  const rawUrl = tab.target;
   const url = browserSurfaceUrl(rawUrl);
   const urlRef = useRef(url);
   urlRef.current = url;
-  const [status, setStatus] = useState<Status>({ kind: 'opening' });
+  // A view already open here is placed at once, with no round trip to adopt it.
+  const [status, setStatus] = useState<Status>(() => ({ kind: tabs.isOpen(viewId) ? 'open' : 'opening' }));
   const statusRef = useRef(status);
   statusRef.current = status;
   // Bumped to open again after a failure.
   const [attempt, setAttempt] = useState(0);
-  const [page, setPage] = useState<{ url: string; title: string | null }>(() => ({ url: url ?? rawUrl, title: null }));
-  const [pendingOpenUrl, setPendingOpenUrl] = useState<string | null>(null);
   // The page waits on its alert, confirm, or prompt until it is answered, so
-  // every way out of this panel answers it: no, by default.
+  // every way out of this view answers it: no, by default.
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const dialogRef = useRef<PageDialog | null>(null);
   // The host refuses every download, which the page shows no sign of.
@@ -96,8 +143,8 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
     if (!dialogRef.current) return;
     dialogRef.current = null;
     setDialog(null);
-    host.answer(id, accept, text);
-  }, [host, id]);
+    host.answer(viewId, accept, text);
+  }, [host, viewId]);
   useEffect(() => () => answer(false), [answer]);
   // The app document's focus parks on the placeholder, and a press on the
   // prompt's backdrop lands there too; either way it belongs in the prompt.
@@ -105,60 +152,41 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
   const setDialogFocus = useCallback((element: HTMLElement | null) => { dialogFocusRef.current = element; }, []);
   // A URL-bar entry made while the view is opening, which the host would drop.
   const pendingNavRef = useRef<string | null>(null);
-  // A still of the page the placeholder shows while the view is hidden. Hiding
+  // The placeholder shows the tab's still while the view is hidden. Hiding
   // never waits for one, so it is taken while the view is shown, as the user
-  // leaves the page: before any overlay can open. It never outlives its page.
-  const [still, setStill] = useState<ImageBitmap | null>(null);
-  const pageUrlRef = useRef(page.url);
+  // leaves the page: before any overlay can open.
   const shownRef = useRef(false);
   const takeStill = useCallback(() => {
-    if (!shownRef.current) return;
-    const at = pageUrlRef.current;
-    void host.snapshot(id).then(decodeStill).then((image) => { if (image && pageUrlRef.current === at) setStill(image); });
-  }, [host, id]);
-
-  // Unlike the iframe's, every URL the host reports is persisted: the page
-  // cannot forge it.
-  const showPage = useCallback((next: PaneWebviewPage) => {
-    if (!next.url) return;
-    if (next.url !== pageUrlRef.current) setStill(null);
-    pageUrlRef.current = next.url;
-    setPage({ url: next.url, title: next.title || null });
-    paneWriteRef.current.setTitle(id, tabDisplayTitle(next));
-    const committed = browserSurfaceUrl(next.url);
-    if (committed && committed !== urlRef.current) paneWriteRef.current.updateParams(id, { url: committed });
-  }, [id]);
+    if (shownRef.current) tabs.takeStill(viewId);
+  }, [tabs, viewId]);
 
   // A view left with no page at all is closed, so that Reload opens a new one
   // rather than adopting it. The host reports no focus change for a view it
   // removes, so a view that held the keyboard gives it up here.
   const fail = useCallback((error: string) => {
     answer(false);
-    host.close(id);
-    setPaneWebviewFocus(id, false);
-    setStill(null);
+    tabs.closeView(viewId);
+    setPaneWebviewFocus(viewId, false);
     setStatus({ kind: 'error', error });
-  }, [host, id, answer]);
+  }, [tabs, viewId, answer]);
   const settle = useCallback((next: PaneWebviewPage) => {
-    if (next.url || next.loading) {
-      showPage(next);
-      // A page nobody points at or types in still needs a still to hide behind.
-      if (!next.loading) takeStill();
-    } else fail('Couldn’t open the page — it did not load.');
-  }, [showPage, takeStill, fail]);
+    if (!next.url && !next.loading) fail('Couldn’t open the page — it did not load.');
+    // A page nobody points at or types in still needs a still to hide behind.
+    else if (!next.loading) takeStill();
+  }, [takeStill, fail]);
   // What the host last reported while the view was opening: it can be newer
   // than the page `open` answers with, and is not reported again.
   const reportedRef = useRef<PaneWebviewPage | null>(null);
 
-  // Opens the view, or adopts the one this Surface already has: it outlives
-  // the panel, and only `closeBrowserSurface` destroys it.
+  // Opens the tab's view, or adopts the one it already has: it outlives the
+  // panel, and only closing its tab or `closeBrowserSurface` destroys it.
   const hasUrl = url !== null;
   useEffect(() => {
-    if (!hasUrl) return;
+    if (!hasUrl || statusRef.current.kind === 'open') return;
     let live = true;
     reportedRef.current = null;
     setStatus({ kind: 'opening' });
-    void host.open(id, urlRef.current!).then((result) => {
+    void tabs.openView(viewId, urlRef.current!).then((result) => {
       if (!live) return;
       // A failed open drops the entry, which no later open should take.
       const entry = pendingNavRef.current;
@@ -170,17 +198,17 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
       // Read by the event listener before the next render.
       statusRef.current = { kind: 'open' };
       setStatus(statusRef.current);
-      if (entry) {
-        showPage(result.page);
-        host.navigate(id, entry);
-      } else settle(reportedRef.current ?? result.page);
+      // The page an adopted view is on, unless the host has reported since.
+      const page = reportedRef.current ?? result.page;
+      tabs.report(viewId, page);
+      if (entry) host.navigate(viewId, entry);
+      else settle(page);
     });
     return () => { live = false; };
-  }, [host, id, hasUrl, attempt, showPage, settle]);
+  }, [host, viewId, tabs, hasUrl, attempt, settle]);
 
   useEffect(() => {
-    const unsubscribe = host.onEvent((event) => {
-      if (event.id !== id) return;
+    const unsubscribe = tabs.onViewEvent(viewId, (event) => {
       switch (event.kind) {
         case 'page':
           if (statusRef.current.kind === 'open') settle(event);
@@ -190,13 +218,13 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
         case 'pointerleave': takeStill(); break;
         case 'leader': actionsRef.current.onFrameLeader(); break;
         case 'focus':
-          setPaneWebviewFocus(id, event.focused);
+          setPaneWebviewFocus(viewId, event.focused);
           if (!event.focused) takeStill();
           break;
         case 'open-window': {
-          // Its prompt hides every pane webview, so only a page on screen may raise it.
+          // Only a page on screen may open a tab, and the host already took a press.
           const next = shownRef.current ? browserSurfaceUrl(event.url) : null;
-          if (next) setPendingOpenUrl(next);
+          if (next) tabs.open(next);
           break;
         }
         case 'dialog':
@@ -204,7 +232,7 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
           if (shownRef.current) {
             dialogRef.current = event;
             setDialog(event);
-          } else host.answer(id, false);
+          } else host.answer(viewId, false);
           break;
         case 'download-refused':
           if (shownRef.current) setDownloadRefused(true);
@@ -213,9 +241,9 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
         case 'closed': fail('The page closed itself.'); break;
       }
     });
-    // An unmounted panel's view is hidden, and a hidden view never holds focus.
-    return () => { unsubscribe(); setPaneWebviewFocus(id, false); };
-  }, [host, id, settle, takeStill, fail]);
+    // A hidden view never holds focus.
+    return () => { unsubscribe(); setPaneWebviewFocus(viewId, false); };
+  }, [host, id, viewId, tabs, settle, takeStill, fail]);
 
   // Shown only while its pane is in sight and no overlay is open, following
   // the placeholder's laid-out rect. Its page's own prompt draws inside this
@@ -234,13 +262,13 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
   // keyboard comes back to the app webview it lands on this pane.
   const takeKeyboard = useCallback(() => {
     elRef.current?.focus({ preventScroll: true });
-    host.focus(id);
-  }, [host, id]);
+    host.focus(viewId);
+  }, [host, viewId]);
   useEffect(() => {
     if (!keyboard) return;
     takeKeyboard();
-    return () => host.blur(id);
-  }, [host, keyboard, takeKeyboard]);
+    return () => host.blur(viewId);
+  }, [host, viewId, keyboard, takeKeyboard]);
 
   useLayoutEffect(() => {
     if (!shown) return;
@@ -251,7 +279,7 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
       const box = elRef.current!.getBoundingClientRect();
       if (placed && rectsEqual(placed, box)) return;
       placed = box;
-      host.place(id, { x: box.x, y: box.y, width: box.width, height: box.height });
+      host.place(viewId, { x: box.x, y: box.y, width: box.width, height: box.height });
       clearTimeout(resettled);
       resettled = setTimeout(takeStill, STILL_AFTER_MOVE_MS);
     };
@@ -260,9 +288,9 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
     return () => {
       unsubscribe();
       clearTimeout(resettled);
-      host.place(id, null);
+      host.place(viewId, null);
     };
-  }, [host, id, shown, takeStill, subscribeLayoutFrames]);
+  }, [host, viewId, shown, takeStill, subscribeLayoutFrames]);
 
   useEffect(() => {
     if (status.kind !== 'open') return;
@@ -270,70 +298,60 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
       // The Wall defers its focus calls by a frame, and one for a pane that
       // has since lost passthrough would take the keyboard from its successor.
       focus: () => { if (keyboardRef.current) takeKeyboard(); },
-      blur: () => host.blur(id),
+      blur: () => host.blur(viewId),
     });
-  }, [host, id, status.kind, takeKeyboard]);
+  }, [host, id, viewId, status.kind, takeKeyboard]);
 
   // With no view to navigate, a URL-bar entry is where one opens.
   const chromeActions = useMemo<ChromeActions>(() => ({
     navigate(next) {
       answer(false);
-      if (statusRef.current.kind === 'open') host.navigate(id, next);
+      if (statusRef.current.kind === 'open') host.navigate(viewId, next);
       else if (statusRef.current.kind === 'opening' && urlRef.current !== null) pendingNavRef.current = next;
       else {
-        paneWriteRef.current.updateParams(id, { url: next });
+        tabs.retarget(viewId, next);
         setAttempt((n) => n + 1);
       }
     },
     back() {
       answer(false);
-      if (statusRef.current.kind === 'open') host.history(id, 'back');
+      if (statusRef.current.kind === 'open') host.history(viewId, 'back');
     },
     forward() {
       answer(false);
-      if (statusRef.current.kind === 'open') host.history(id, 'forward');
+      if (statusRef.current.kind === 'open') host.history(viewId, 'forward');
     },
     reload() {
       answer(false);
-      if (statusRef.current.kind === 'open') host.history(id, 'reload');
+      if (statusRef.current.kind === 'open') host.history(viewId, 'reload');
       else setAttempt((n) => n + 1);
     },
-  }), [host, id, answer]);
-  const renderModes = useMemo(() => offeredRenderModes(false, null), []);
-  useUndrivenScreen(id, 'webview', renderModes, page.url, page.title, chromeActions);
+  }), [host, viewId, tabs, answer]);
+  useLayoutEffect(() => {
+    chromeRef.current = chromeActions;
+    return () => { if (chromeRef.current === chromeActions) chromeRef.current = null; };
+  }, [chromeRef, chromeActions]);
 
   return (
     <div
       ref={elRef}
       // Focusable so the focus handle can park the app document's focus here.
       tabIndex={-1}
-      className={`relative h-full w-full overflow-hidden bg-terminal-bg outline-none ${TERMINAL_BOTTOM_RADIUS_CLASS}`}
-      onMouseDown={() => actions.onClickPanel(id)}
+      className="relative min-h-0 w-full flex-1 outline-none"
       onFocus={(e) => { if (e.target === e.currentTarget) dialogFocusRef.current?.focus(); }}
     >
       {!rawUrl ? (
         <PaneMessage className="text-muted">No URL was provided.</PaneMessage>
-      ) : url === null ? (
+      ) : isBlankUrl(rawUrl) ? null : url === null ? (
         <PaneMessage className="text-muted" contentClassName="flex flex-col gap-2">
           <div>Can’t open this URL — a webview opens http:// and https:// pages only.</div>
           <div className="text-xs text-muted/80">Enter an http:// or https:// address in the URL bar above.</div>
         </PaneMessage>
       ) : status.kind === 'error' ? (
         <PaneMessage className="text-muted">{status.error}</PaneMessage>
-      ) : still && !shown && status.kind === 'open' ? (
-        <Still image={still} />
+      ) : tab.still && !shown && status.kind === 'open' ? (
+        <Still image={tab.still} />
       ) : null}
-      {pendingOpenUrl && seen && (
-        <NewTabPrompt
-          url={pendingOpenUrl}
-          refusal={null}
-          onOpen={() => {
-            setPendingOpenUrl(null);
-            actions.onOpenBrowserPane?.(id, pendingOpenUrl);
-          }}
-          onCancel={() => setPendingOpenUrl(null)}
-        />
-      )}
       {dialog && seen ? (
         <PageDialogPrompt
           asker={`${dialog.origin || 'This page'} says:`}

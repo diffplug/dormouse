@@ -9,3 +9,11 @@ export function isInstalledWebApp(): boolean {
   if (nav.standalone === true) return true;
   return globalThis.matchMedia?.('(display-mode: standalone)').matches ?? false;
 }
+
+/**
+ * iOS or iPadOS, by `navigator.standalone`'s presence: the property is theirs
+ * alone, and a user agent cannot tell an iPad from a Mac.
+ */
+export function isIos(): boolean {
+  return typeof (navigator as Navigator & { standalone?: boolean }).standalone === 'boolean';
+}

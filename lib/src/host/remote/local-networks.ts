@@ -8,30 +8,22 @@
 import { isIP } from 'node:net';
 import { networkInterfaces, type NetworkInterfaceInfo as OsAddress } from 'node:os';
 import type { DirectPathPolicy } from '../../remote/direct/direct-peer';
-import { PRIVATE_RANGES, allowedAddressTest, canonicalAddress, isOfferedAddress } from './network-interfaces';
+import { PRIVATE_RANGES, allowedAddressTest, allowedAddresses, canonicalAddress } from './network-interfaces';
 
 /**
  * The one address of `raw` an attempt's socket binds under `allowed`, or `null`
  * to bind every interface: the spec's single-address rule, over the addresses
- * the Allowed networks list offers ({@link isOfferedAddress}).
+ * the Allowed networks list offers ({@link allowedAddresses}).
  */
 export function bindAddressFor(
   allowed: readonly string[],
   raw: NodeJS.Dict<OsAddress[]>,
 ): string | null {
-  const inAllowed = allowedAddressTest(allowed);
-  let only: { id: string; v4: string[]; v6: string[] } | null = null;
-  for (const [id, addresses] of Object.entries(raw)) {
-    for (const entry of addresses ?? []) {
-      if (!isOfferedAddress(entry) || !inAllowed(entry.address)) continue;
-      if (only && only.id !== id) return null;
-      only ??= { id, v4: [], v6: [] };
-      (isIP(entry.address) === 4 ? only.v4 : only.v6).push(entry.address);
-    }
-  }
-  if (!only) return null;
-  const family = only.v4.length > 0 ? only.v4 : only.v6;
-  return family.length === 1 ? family[0]! : null;
+  const held = allowedAddresses(allowed, raw);
+  if (held.length === 0 || held.some(({ id }) => id !== held[0]!.id)) return null;
+  // IPv4 sorts first: the preferred family is the first address's.
+  const family = held.filter(({ address }) => isIP(address) === isIP(held[0]!.address));
+  return family.length === 1 ? family[0]!.address : null;
 }
 
 /** Splits an SDP into lines at any of CRLF, LF, or CR. */

@@ -420,22 +420,18 @@ describe('TerminalProtocolParser', () => {
     ]);
   });
 
-  it('leaves a C1 device-attributes run inside a forwarded payload alone', () => {
-    // `\x9b>q` is only a query in ground text. Inside a sixel or Kitty payload
-    // those are the sequence's own bytes: deleting them corrupts the image on
-    // its way to xterm.js and answers a query nobody asked. The `ESC` spelling
-    // cannot reach here — it would have ended the string.
+  it('answers a C1 device-attributes query that ends a forwarded payload, as xterm.js reads it', () => {
+    // A C1 CSI ends any string control in xterm.js and starts a CSI, so
+    // `\x9b>q` inside a DCS is the query its `ESC [` spelling would be.
     const complete = new TerminalProtocolParser();
     const result = complete.process('\x1bPq\x9b>qAAA\x1b\\');
+    expect(result.visibleData).not.toContain('\x9b');
+    expect(result.events).toEqual([{ kind: 'response', data: ITERM2_DEVICE_ATTRIBUTES_RESPONSE }]);
 
-    expect(result.visibleData).toBe('\x1bPq\x9b>qAAA\x1b\\');
-    expect(result.events).toEqual([]);
-
-    // Ground text either side of the same chunk is still answered.
     const mixed = new TerminalProtocolParser();
     const both = mixed.process('a\x1b[>q\x1bPq\x9b>qAAA\x1b\\b');
-    expect(both.visibleData).toBe('a\x1bPq\x9b>qAAA\x1b\\b');
     expect(both.events).toEqual([
+      { kind: 'response', data: ITERM2_DEVICE_ATTRIBUTES_RESPONSE },
       { kind: 'response', data: ITERM2_DEVICE_ATTRIBUTES_RESPONSE },
     ]);
   });
@@ -666,6 +662,46 @@ describe('TerminalProtocolParser', () => {
     ]);
   });
 
+  describe('a shell that signs its boundaries', () => {
+    const NONCE = 'n0nce_of-twenty-two-chars';
+    const signed = (body: string) => `\x1b]633;${body};${NONCE}\x07`;
+    const run = [
+      { kind: 'semantic', event: { type: 'commandLine', commandLine: 'pnpm dev' } },
+      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
+      { kind: 'semantic', event: { type: 'commandFinish', exitCode: 1 } },
+      { kind: 'semantic', event: { type: 'promptStart' } },
+      { kind: 'semantic', event: { type: 'promptEnd' } },
+    ];
+
+    it('reads each signed boundary and command line without its nonce', () => {
+      const parser = new TerminalProtocolParser(undefined, undefined, NONCE);
+      expect(parser.process(signed('E;pnpm dev') + signed('C') + signed('D;1') + signed('A') + signed('B')).events).toEqual(run);
+      expect(parser.signedNonce).toBe(NONCE);
+    });
+
+    it('ignores an unsigned boundary or command line once the shell has signed one, whatever printed it', () => {
+      const parser = new TerminalProtocolParser(undefined, undefined, NONCE);
+      parser.process(signed('A'));
+      expect(parser.process([
+        '\x1b]633;E;npm run dev\x07\x1b]633;C\x07\x1b]633;D;0\x07\x1b]633;A\x07',
+        '\x1b]633;E;npm run dev;wrong-nonce\x07\x1b]633;C;wrong-nonce\x07',
+        '\x1b]133;C;cmdline_url=npm%20run%20dev\x07\x1b]133;D;0\x07',
+      ].join('')).events).toEqual([]);
+      // The directory stays a display report, which the shell sends unsigned.
+      expect(parser.process('\x1b]633;P;Cwd=/repo\x07').events).toEqual([
+        { kind: 'semantic', event: { type: 'cwd', cwd: expect.objectContaining({ path: '/repo' }) } },
+      ]);
+    });
+
+    it('reads unsigned boundaries until the shell signs, unless told it already has', () => {
+      const unsigned = '\x1b]633;C\x07\x1b]133;D;0\x07';
+      expect(new TerminalProtocolParser(undefined, undefined, NONCE).process(unsigned).events).toHaveLength(2);
+      expect(new TerminalProtocolParser(undefined, undefined, NONCE, true).process(unsigned).events).toEqual([]);
+      // With no nonce issued, nothing can sign, and every boundary is read.
+      expect(new TerminalProtocolParser(undefined, undefined, undefined, true).process(unsigned).events).toHaveLength(2);
+    });
+  });
+
   // The command line is *retained* per Session — re-tokenized on every header
   // derivation, and the key `dor ensure --restart` matches on — so it is bounded
   // and sanitized like a title rather than stored as it arrived. The `\xNN`
@@ -879,7 +915,8 @@ describe('TerminalProtocolParser', () => {
 
   it('bounds and strips the remembered OSC 1337 host before any CurrentDir report', () => {
     const parser = new TerminalProtocolParser();
-    const host = 'p\x00\x01\x7f\x80rod'.repeat(MAX_CWD_LENGTH);
+    // A C1 control would end the OSC, as in xterm.js.
+    const host = 'p\x00\x01\x7frod'.repeat(MAX_CWD_LENGTH);
     parser.process(`\x1b]1337;RemoteHost=user@${host}\x07`);
     // Inspect retention itself: the downstream CWD sanitizer could hide a leak.
     expect(parser['remoteHost']).toBe('prod'.repeat(MAX_CWD_LENGTH / 4));

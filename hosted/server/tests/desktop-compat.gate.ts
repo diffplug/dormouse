@@ -10,8 +10,12 @@ import { createTestContext } from "pgstencil/testing";
 import { queryDatabase } from "pgstencil/postgres";
 import {
   API_ROUTES,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   REMOTE_METHODS,
   generateNoiseKeyPair,
+  linkAcceptsHybrid,
   parsePairingInvitationUrl,
   signinChallenge,
 } from "remote-lib-common";
@@ -21,7 +25,7 @@ import { migrations } from "../migrations";
 import { entitledAccount } from "./accounts";
 import { workerDatabases } from "./worker-roles";
 import { ENTRIES, ORIGINS, TEST_ENROLL_SECRET, alone, bundleWorker, miniflareOptions, testVapidKeys } from "./bundle";
-import { OUT } from "../../scripts/desktop-builds.mjs";
+import { CURRENT, OUT } from "../../scripts/desktop-builds.mjs";
 
 // The desktop compatibility gate (`docs/specs/hosted.md` -> "Desktop
 // compatibility"): each supported release's own `BurrowService`, built from its
@@ -29,7 +33,8 @@ import { OUT } from "../../scripts/desktop-builds.mjs";
 // against this revision's production relay Worker, over real HTTP and
 // WebSocket. Nothing of the release's transport is swapped out: its sockets,
 // headers, and requests are the ones it ships. The phone is today's: Pocket
-// ships with Hosted.
+// ships with Hosted. This checkout's own service runs beside them as
+// `current`, so the hybrid suite is proven end to end before a release ships it.
 
 /** The Burrow resolves `localhost`; Miniflare listens on IPv4. */
 setDefaultResultOrder("ipv4first");
@@ -108,12 +113,14 @@ async function call(route: string, body: unknown, bearer?: string) {
   return { status: response.status, json: (text ? JSON.parse(text) : null) as Record<string, any> };
 }
 
-/** The release's service, its webview played by `command` and `until`. */
-function desktop(release: Release) {
+/**
+ * The release's service, its webview played by `command` and `until`, on a
+ * fresh state directory unless handed the one an earlier run left.
+ */
+function desktop(release: Release, stateDir = mkdtempSync(path.join(tmpdir(), "dormouse-compat-"))) {
   const events: { name: string; [key: string]: unknown }[] = [];
   const results = new Map<string, { result?: unknown; error?: string }>();
   const waiters = new Set<() => void>();
-  const stateDir = mkdtempSync(path.join(tmpdir(), "dormouse-compat-"));
   const service = new release.BurrowService({
     store: new release.FileBurrowStateStore(stateDir),
     provider: {
@@ -161,25 +168,44 @@ function desktop(release: Release) {
     if (answer.error !== undefined) throw new Error(`${cmd}: ${answer.error}`);
     return answer.result as T;
   }
+  /** Wait for `status` to read as `done` says. */
+  async function untilStatus(done: (status: any) => boolean, what: string, ms = 45_000): Promise<any> {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const status = await command("status");
+      if (done(status)) return status;
+      if (Date.now() > deadline) throw new Error(`${what}: ${JSON.stringify(status)}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  let disposed = false;
+  const stop = () => {
+    if (!disposed) service.dispose();
+    disposed = true;
+  };
   return {
     service,
+    stateDir,
     events,
     command,
     until,
+    untilStatus,
+    /** Quit, leaving the state directory for the next run. */
+    stop,
     close() {
-      service.dispose();
+      stop();
       rmSync(stateDir, { recursive: true, force: true });
     },
   };
 }
 
-describe.each(releases)("%s", (tag) => {
+describe.each([...releases, CURRENT])("%s", (tag) => {
   let release: Release;
   beforeAll(async () => {
     release = (await import(pathToFileURL(path.join(OUT, `${tag}.mjs`)).href)) as Release;
   });
 
-  test("enrolls by device code, holds the relay socket, and pairs and answers a phone", async ({ onTestFinished }) => {
+  test("enrolls by device code, holds the relay socket, pairs and answers a phone, and drops it once its passkey goes", async ({ onTestFinished }) => {
     const userId = await entitledAccount(context.database.url);
     const dormouse = desktop(release);
     onTestFinished(() => dormouse.close());
@@ -197,19 +223,17 @@ describe.each(releases)("%s", (tag) => {
       [userCode, userId, waiting.confirmDigits],
     );
     // Its own poll redeems it, and the relay socket opens and stays open.
-    let status: any;
-    const deadline = Date.now() + 45_000;
-    for (;;) {
-      status = await dormouse.command("status");
-      if (status.enrolled && status.connection === "connected") break;
-      if (Date.now() > deadline) throw new Error(`never connected: ${JSON.stringify(status)}`);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    await dormouse.untilStatus((status) => status.enrolled && status.connection === "connected", "never connected");
 
     // Set up a phone: the QR it shows, scanned by today's Pocket.
     const qr = await dormouse.command("setupQr");
     const invitation = await parsePairingInvitationUrl(qr.url, origin);
     expect(invitation, qr.url).not.toBeNull();
+    // Each Burrow is spoken to in the suite its code names: IK through 2.1.0,
+    // the hybrid one from the first release that answers it, this one included.
+    const hybrid = linkAcceptsHybrid(invitation!.version);
+    if (tag === CURRENT) expect(hybrid).toBe(true);
+    const suite = hybrid ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
     const authenticator = await newAuthenticator(rpId);
     const begun = await call(API_ROUTES.setupBegin, { setupToken: invitation!.setupToken });
     expect(begun.status).toBe(200);
@@ -250,11 +274,14 @@ describe.each(releases)("%s", (tag) => {
     );
     const [item] = pending.queue as { kind: string; clientId: string; pairingId: string }[];
     await dormouse.command("approve", { kind: item.kind, clientId: item.clientId, pairingId: item.pairingId, code });
-    expect((await paired).ok).toBe(true);
+    expect(await paired).toMatchObject({ ok: true, suite });
 
-    // The phone connects, and the computer answers it.
+    // The phone connects, and the computer answers it: under the pairing
+    // secret where its outcome carried one, which this checkout's does.
+    if (tag === CURRENT) expect(phone.pairingKeys).not.toBeNull();
     const connected = await phone.connect({ authenticator });
     expect(connected.ok, JSON.stringify(connected.outcome)).toBe(true);
+    expect(connected.suite).toBe(phone.pairingKeys ? NOISE_IKHFS_PSK2_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME);
     const hello = await phone.remoteRequest({
       requestId: "r1",
       method: REMOTE_METHODS.hello,
@@ -263,5 +290,14 @@ describe.each(releases)("%s", (tag) => {
     expect(hello.ok, JSON.stringify(hello)).toBe(true);
     expect(hello.result.burrowId).toBe(invitation!.burrowId);
     expect((await dormouse.command("status")).pairedClients).toBe(1);
+
+    // The account removes the phone's passkey while the computer is off: at its
+    // next relay socket it asks, in the request it shipped, and the pairing goes.
+    dormouse.stop();
+    await sql(`DELETE FROM dormouse_relay_passkeys WHERE "credentialId" = $1`, [authenticator.credentialId]);
+    const restarted = desktop(release, dormouse.stateDir);
+    onTestFinished(() => restarted.close());
+    await restarted.service.start();
+    await restarted.untilStatus((status) => status.pairedClients === 0, "the removed passkey's pairing stayed");
   });
 });

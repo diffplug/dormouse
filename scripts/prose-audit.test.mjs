@@ -15,7 +15,7 @@ function fixture(t) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   };
-  for (const name of ['prose-audit.mjs', 'spec-md.mjs']) {
+  for (const name of ['prose-audit.mjs', 'spec-md.mjs', 'lint-kit.mjs', 'submodules.mjs']) {
     mkdirSync(join(root, 'scripts'), { recursive: true });
     copyFileSync(join(source, name), join(root, 'scripts', name));
   }

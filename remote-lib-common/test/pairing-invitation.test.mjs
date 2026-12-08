@@ -25,6 +25,7 @@ import {
   pairingInvitationFields,
   pairingInvitationPrologue,
   parsePairingInvitationUrl,
+  linkAcceptsHybrid,
 } from '../dist/index.js';
 
 const ORIGIN = 'https://pocket.example';
@@ -40,6 +41,7 @@ const EXPIRY = 1_700_000_300;
 const NOW = 1_700_000_000_000;
 
 const INVITATION = {
+  version: '2',
   burrowId: BURROW_ID,
   inviteId: INVITE_ID,
   expiry: EXPIRY,
@@ -50,7 +52,7 @@ const INVITATION = {
 
 /** The exact URL a Burrow with this origin and this invitation must render. */
 const EXPECTED_URL =
-  'https://pocket.example/#pair?1.AAECAwQFBgcICQoLDA0ODw.8O_u7ezr6uno5-bl5OPi4Q.1700000300' +
+  'https://pocket.example/#pair?2.AAECAwQFBgcICQoLDA0ODw.8O_u7ezr6uno5-bl5OPi4Q.1700000300' +
   '.gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
 
 /** The fragment of {@link EXPECTED_URL}, for building one-field mutations. */
@@ -239,10 +241,17 @@ test('the fragment is six fields, no more and no fewer', async () => {
   );
 });
 
-test('the version is a literal, never negotiated', async () => {
-  for (const version of ['2', '0', 'v']) {
+test('the version is 1 or 2, never negotiated, and the prologue binds which', async () => {
+  for (const version of ['3', '0', 'v']) {
     assert.equal(await parsePairingInvitationUrl(urlWithField(0, version), ORIGIN, NOW), null);
   }
+  const older = await parsePairingInvitationUrl(urlWithField(0, '1'), ORIGIN, NOW);
+  assert.equal(older.version, '1');
+  assert.equal(linkAcceptsHybrid(older.version), false);
+  assert.equal(formatPairingInvitationUrl(ORIGIN, older), urlWithField(0, '1'));
+  const newer = await parsePairingInvitationUrl(EXPECTED_URL, ORIGIN, NOW);
+  assert.equal(linkAcceptsHybrid(newer.version), true);
+  assert.notDeepEqual(pairingInvitationPrologue(older), pairingInvitationPrologue(newer));
 });
 
 test('every field is canonical base64url at its exact length', async () => {
@@ -330,7 +339,7 @@ test('nothing the parser refuses on another rule is ever called expired', async 
     ['the wrong hash prefix', `${ORIGIN}/#setup?${FIELDS.join('.')}`],
     ['a short fragment', `${ORIGIN}/${PAIRING_HASH_PREFIX}${FIELDS.slice(0, 5).join('.')}`],
     ['a long fragment', `${EXPECTED_URL}.x`],
-    ['a version that is not 1', urlWithField(0, '2')],
+    ['a version that is neither 1 nor 2', urlWithField(0, '3')],
     ['a padded burrowId', urlWithField(1, `${BURROW_ID.slice(0, 21)}=`)],
     ['a base64 inviteId', urlWithField(2, `${INVITE_ID.slice(0, 21)}+`)],
     ['a non-numeric expiry', urlWithField(3, '+123456789')],

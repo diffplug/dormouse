@@ -38,6 +38,7 @@ import {
   createTestAuthenticator,
   e2eFramesFor,
   openConnectionSession,
+  pairingSecretFor,
   openDirectPath,
   pairThroughSocket,
   presenceProofFor,
@@ -174,6 +175,7 @@ describe('BurrowRuntime direct-only sessions', () => {
       clientId,
       connectionId,
       clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     const binding: PresenceBinding = {

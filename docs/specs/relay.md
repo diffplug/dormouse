@@ -105,7 +105,7 @@ Paths and shapes are `API_ROUTES` / `WS_ROUTES` and their types in `remote-lib-c
 | `POST /api/reauth/finish` | session token | Verifies the presence assertion (`docs/specs/remote-security-model.md` -> "Presence proofs") |
 | `POST /api/burrow/enroll` | setup password or enroll token | Exactly one credential, else 400. **Takes no label.** A foreign `origin` is a 409 `ORIGIN_MISMATCH_ERROR` naming the Relay's, ahead of the credential (rationale), and a missing or non-string one a 400. `MAX_ENROLLED_BURROWS` is a 409 naming `burrows.json`, checked after the credential (rationale) |
 | `POST /api/burrow/setup-token` | burrow token | Mints the token behind this Burrow's QR (below) |
-| `POST /api/burrow/passkeys/removed` | burrow token | Takes at most `MAX_PASSKEY_QUERY_IDS` `credentialIds`, else 400; answers `{ removed }`, those of them the account no longer holds and nothing else. **No `account.json` names none**; one that will not parse is a 5xx |
+| `POST /api/burrow/passkeys/removed` | burrow token | Takes at most `MAX_PASSKEY_QUERY_IDS` `passkeys`, each a credential id and its key's hash, else 400 (an older desktop's `{ credentialIds }` included); answers `{ removed }`, the ids of those the account no longer holds with that key and nothing else. **No `account.json` names none**; one that will not parse is a 5xx |
 | `GET /api/burrows` | session token | Enrolled Burrows and whether each is connected |
 | `GET /api/push/config` | — | The public VAPID key, or `null` when push is off |
 | `POST /api/push/subscribe` | session token | Upserts `(burrowId, deliveryId)`; 404 for an unknown `burrowId` (rationale); 403 `UNMINTED_DELIVERY_ID_ERROR` for an id its Burrow did not mint ("Web Push") |
@@ -137,12 +137,14 @@ An enrolled Burrow mints a setup token over its own authenticated channel; the a
 
 | Field | Encoding, exact length | Purpose |
 | --- | --- | --- |
-| `v` | literal `1`, one character | E2E wire version; any other value is rejected, never negotiated |
+| `v` | literal `1` or `2`, one character | `2` if the Burrow answers the hybrid Noise suite ([remote-security-model.md](./remote-security-model.md) -> "Noise suite"); this build mints `2`; any other value is rejected, never negotiated. Whether the pairing hands over a pairing secret is its outcome's, never `v`'s |
 | `burrowId` | 16 bytes as 22-character unpadded base64url | relay destination |
 | `inviteId` | 16 bytes as 22-character unpadded base64url | single-use invitation held only in Burrow memory |
 | `expiry` | unsigned 32-bit epoch seconds as exactly 10 decimal digits | phone fail-fast, `INVITATION_CLOCK_SKEW_MS` late; Burrow memory authoritative |
 | `setupToken` | 32 bytes as 43-character unpadded base64url | credential for `/api/setup/*` |
 | `ephPub` | 32-byte X25519 public key as 43-character unpadded base64url | one-use Burrow Noise responder key for this invitation |
+
+**A self-host Relay must be updated with or before a desktop carrying the [pairing secret](./remote-security-model.md#pairing-secret)**: an older Pocket keeps no pairing secret, so it cannot connect to that desktop.
 
 **`PAIRING_QR_URL_MAX_LENGTH` (256) is enforced before any encoder runs**, so a mint over it fails naming the origin; the origin bound it sets is in "Relay origin".
 

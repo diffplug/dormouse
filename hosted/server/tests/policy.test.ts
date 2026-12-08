@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { LOGIN_FRESH_AGE_MS, TERMS_VERSION } from "../policy-constants";
+import { LOGIN_FRESH_AGE_MS, TERMS_VERSION, initialsOf, isFounderInitials } from "../policy-constants";
 import { authPolicy, providerBindings } from "../policy";
 import { allowedDevRequest } from "../dev-host-guard";
 import type { IncomingMessage } from "node:http";
@@ -48,4 +48,15 @@ test("the sign-in notice names the terms revision the policy pages print", () =>
     "utf8",
   );
   expect(layout).toContain(`Last updated <time dateTime="${TERMS_VERSION}">`);
+});
+
+test("the founders row offers initials, never a name", () => {
+  expect(initialsOf("Ned Twigg")).toBe("NT");
+  expect(initialsOf("  ada  de la lovelace ")).toBe("AL");
+  expect(initialsOf("Cher")).toBe("C");
+  expect(initialsOf("")).toBe("");
+  expect(initialsOf("🐭 Mouse")).toBe("🐭M");
+  for (const initials of ["N", "NT", "JRR", "🐭M"]) expect(isFounderInitials(initials), initials).toBe(true);
+  for (const refused of ["", " NT", "NT ", "N\u200bT", "Ned Twigg"])
+    expect(isFounderInitials(refused), JSON.stringify(refused)).toBe(false);
 });

@@ -98,7 +98,16 @@ export function unwrap(text, options) {
 }
 
 function trackedMarkdown() {
-  return execFileSync('git', ['ls-files', '-z', '*.md', '*.mdx'], { cwd: ROOT, encoding: 'utf8' })
+  // `scripts/submodules.mjs`'s check, inline: the merge driver imports this
+  // file, so it runs no code outside workflow-audit's window
+  // (docs/specs/security-ci.md -> "Audit visibility").
+  const absent = execFileSync('git', ['submodule', 'status'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n').filter((line) => line.startsWith('-')).map((line) => line.split(' ')[1]);
+  if (absent.length) {
+    console.error(`md-unwrap: ${absent.join(', ')} not checked out. Run, from the repository root:\n\n  git submodule update --init\n`);
+    process.exit(1);
+  }
+  return execFileSync('git', ['ls-files', '-z', '--recurse-submodules', '*.md', '*.mdx'], { cwd: ROOT, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean)
     .filter((file) => !lstatSync(new URL(file, pathToFileURL(ROOT))).isSymbolicLink());

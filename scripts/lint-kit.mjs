@@ -14,6 +14,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSubmodulesCheckedOut, submodulePaths } from './submodules.mjs';
 
 /**
  * The repo root, resolved from this file's own location rather than by shelling
@@ -63,15 +64,39 @@ export function tempDir(t, prefix) {
   return dir;
 }
 
-/** NUL-separated repo-relative paths from `git ls-files` with `args`, in the checkout. */
-export function gitPaths(...args) {
+function lsFiles(cwd, args) {
   return execFileSync('git', ['ls-files', '-z', ...args], {
-    cwd: repoRoot,
+    cwd,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })
     .split('\0')
     .filter(Boolean);
+}
+
+/**
+ * Repo-relative paths from `git ls-files` with `args`, in the checkout, every
+ * submodule's files included: plain `ls-files` lists a submodule as one path,
+ * so a lint would pass on files it never read, and for the same reason an
+ * unchecked-out submodule throws.
+ */
+export function gitPaths(...args) {
+  assertSubmodulesCheckedOut();
+  return lsFiles(repoRoot, ['--recurse-submodules', ...args]);
+}
+
+/**
+ * Untracked files git does not ignore, in the checkout and in each submodule:
+ * `--recurse-submodules` lists only the index, so each submodule is asked
+ * itself.
+ */
+export function untrackedPaths() {
+  assertSubmodulesCheckedOut();
+  const own = ['--others', '--exclude-standard'];
+  return [
+    ...lsFiles(repoRoot, own),
+    ...submodulePaths().flatMap((dir) => lsFiles(join(repoRoot, dir), own).map((rel) => `${dir}/${rel}`)),
+  ];
 }
 
 /** The NUL-separated file list a sandbox's processes read in place of `git ls-files`. */
@@ -152,8 +177,13 @@ export const replaceText = (from, to) => (path) => {
 /** A lint run past this is stuck, and must not count as the lint failing. */
 const LINT_TIMEOUT_MS = 2 * 60_000;
 
-/** Run one of the lints in a child and capture the result. */
-function runLint(script) {
+/**
+ * Run one of the lints in a child and capture the result. `running` names the
+ * case, so a stuck run reports which mutation it was under and what the child
+ * printed before it stalled.
+ */
+function runLint(script, running) {
+  const started = Date.now();
   try {
     return {
       ok: true,
@@ -164,18 +194,22 @@ function runLint(script) {
       }),
     };
   } catch (error) {
-    if (error?.code === 'ETIMEDOUT') throw new Error(`self-test: ${script} was still running after ${LINT_TIMEOUT_MS / 60_000} minutes`);
-    return {
-      ok: false,
-      stdout: typeof error?.stdout === 'string' ? error.stdout : '',
-      stderr: typeof error?.stderr === 'string' ? error.stderr : '',
-    };
+    const stdout = typeof error?.stdout === 'string' ? error.stdout : '';
+    const stderr = typeof error?.stderr === 'string' ? error.stderr : '';
+    if (error?.code === 'ETIMEDOUT') {
+      throw new Error(
+        `self-test: ${script} was still running after ${LINT_TIMEOUT_MS / 60_000} minutes`
+          + ` (killed after ${Date.now() - started} ms) during ${running}\n`
+          + `--- its stdout so far ---\n${stdout || '(none)'}\n--- its stderr so far ---\n${stderr || '(none)'}`,
+      );
+    }
+    return { ok: false, stdout, stderr };
   }
 }
 
 /** Run one of the lints in a child, so a thrown rule cannot pass as a failure. */
-function lintFails(script) {
-  return !runLint(script).ok;
+function lintFails(script, running) {
+  return !runLint(script, running).ok;
 }
 
 /** Set, to the sandbox's directory, in a self-test running inside one. */
@@ -214,7 +248,7 @@ function makeSandbox() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), `${SANDBOX_PREFIX}${process.pid}-`)));
   const root = join(dir, 'repo');
   const files = trackedFiles();
-  for (const rel of [...files, ...gitPaths('--others', '--exclude-standard')]) {
+  for (const rel of [...files, ...untrackedPaths()]) {
     const from = join(repoRoot, rel);
     // Deleted in the working tree, so absent to the lint as well. A link is
     // copied as the file it reaches, so nothing in the copy leads back out.
@@ -259,7 +293,7 @@ export function makeSelftest(script) {
   if (!process.env[SANDBOX_ENV]) rerunInSandbox();
   const weak = [];
   let held = 0;
-  const pristine = runLint(script);
+  const pristine = runLint(script, 'the unmutated sandbox');
   if (!pristine.ok) {
     throw new Error(`self-test: ${script} fails the unmutated sandbox, so no case could prove anything\n${pristine.stdout}${pristine.stderr}`);
   }
@@ -270,7 +304,7 @@ export function makeSelftest(script) {
     const original = existsSync(path) ? readFileSync(path) : null;
     try {
       mutate(path);
-      if (check()) held += 1;
+      if (check(`the case "${label.split('\n')[0]}" (mutating ${relative})`)) held += 1;
       else weak.push(label);
     } finally {
       if (original === null) rmSync(path, { force: true });
@@ -282,7 +316,7 @@ export function makeSelftest(script) {
     weak,
     /** Apply any mutation and require the lint to fail. */
     withMutation(relative, mutate, label) {
-      runMutation(relative, mutate, () => lintFails(script), label);
+      runMutation(relative, mutate, (running) => lintFails(script, running), label);
     },
     /**
      * Apply any mutation and require the lint to fail *with `expected` in its
@@ -293,8 +327,8 @@ export function makeSelftest(script) {
       runMutation(
         relative,
         mutate,
-        () => {
-          const result = runLint(script);
+        (running) => {
+          const result = runLint(script, running);
           return !result.ok && result.stderr.includes(expected);
         },
         label,
@@ -305,7 +339,7 @@ export function makeSelftest(script) {
       runMutation(
         relative,
         appendText(text),
-        () => lintFails(script),
+        (running) => lintFails(script, running),
         label,
       );
     },
@@ -314,8 +348,8 @@ export function makeSelftest(script) {
       runMutation(
         relative,
         appendText(text),
-        () => {
-          const result = runLint(script);
+        (running) => {
+          const result = runLint(script, running);
           return result.ok && result.stdout.includes(expected);
         },
         label,

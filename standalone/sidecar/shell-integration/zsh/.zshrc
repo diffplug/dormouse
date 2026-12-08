@@ -91,23 +91,24 @@ if [[ -z ${DORMOUSE_SHELL_INTEGRATION} ]]; then
   # of command output (C).
   __dormouse_633_preexec() {
     __dormouse_633_escape "$1"
-    builtin printf '\e]633;E;%s\a' "$__dormouse_633_out"
-    builtin printf '\e]633;C\a'
+    builtin printf '\e]633;E;%s%s\a' "$__dormouse_633_out" "$__dormouse_633_sig"
+    builtin printf '\e]633;C%s\a' "$__dormouse_633_sig"
   }
 
   # precmd: a command just finished (D, with its exit code) and a new prompt is
   # about to render. Emit cwd (P) and the prompt-start marker (A). Emitting A
   # here rather than from PS1 keeps it working under prompt frameworks that
-  # rebuild PS1 on every prompt.
+  # rebuild PS1 on every prompt. A Tool's run is over, so its key goes too.
   __dormouse_633_precmd() {
     local exit_code=$?
+    unset DOR_TOOL_KEY
     if [[ -z ${__dormouse_633_first_prompt} ]]; then
-      builtin printf '\e]633;D;%s\a' "$exit_code"
+      builtin printf '\e]633;D;%s%s\a' "$exit_code" "$__dormouse_633_sig"
     fi
     __dormouse_633_first_prompt=
     __dormouse_633_safe_cwd "$PWD"
     builtin printf '\e]633;P;Cwd=%s\a' "$__dormouse_633_out"
-    builtin printf '\e]633;A\a'
+    builtin printf '\e]633;A%s\a' "$__dormouse_633_sig"
   }
 
   add-zsh-hook preexec __dormouse_633_preexec
@@ -119,5 +120,7 @@ if [[ -z ${DORMOUSE_SHELL_INTEGRATION} ]]; then
   # Mark prompt end / input start (B) at the tail of the prompt. Wrapped in %{%}
   # so zsh counts it as zero width. Best-effort: a prompt that fully rebuilds PS1
   # without re-running this loses B, but A/C/D/E/P still come from the hooks.
-  PS1="${PS1}%{"$'\e]633;B\a'"%}"
+  PS1="${PS1}%{"$'\e]633;B'"${__dormouse_633_sig}"$'\a'"%}"
+  # PS1 now holds the nonce, which an exported PS1 would hand every child.
+  builtin typeset +x PS1
 fi

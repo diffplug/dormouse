@@ -428,6 +428,119 @@ describe('createBrowserHost', () => {
     expect(fake.calls.filter((call) => call.startsWith('tab s2'))).toEqual([]);
   });
 
+  it('opens a new tab only once the launch\'s sweep has run, so the sweep never closes it', async () => {
+    const fake = fakeProvider();
+    const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => fake.provider } });
+    const s1 = { provider: 'agent-browser', binding: { session: 's1' } } as const;
+    const page = { tabId: 't1', url: 'http://localhost:5173/' };
+    fake.setTabs([page]);
+    const act = fake.provider.act;
+    fake.provider.act = async (b, request) => {
+      const result = await act(b, request);
+      if (request.op === 'tab' && request.action === 'new') fake.setTabs([page, { tabId: 't2', url: 'about:blank' }]);
+      return result;
+    };
+    fake.gate('open s1 http://localhost:5173/');
+    await host.request({ ...s1, op: 'launch', url: 'http://localhost:5173/', headed: false });
+    // ⌘T while the page still loads.
+    const opened = host.request({ ...s1, op: 'tab', action: 'new' });
+    await flush();
+    fake.release('open s1 http://localhost:5173/');
+    expect(await opened).toMatchObject({ ok: true });
+    await flush();
+    expect(fake.calls.filter((call) => call.startsWith('tab'))).toEqual(['tab s1 new blank']);
+    await host.close();
+  });
+
+  describe('a launch\'s tabs (docs/specs/dor-browser.md → "Tabs")', () => {
+    const [a, b, c] = ['http://a.test/', 'http://b.test/', 'http://c.test/'];
+    const tabs = { urls: [a, b, c], active: 1 };
+    const s1 = { provider: 'agent-browser', binding: { session: 's1' } } as const;
+    function tabHost() {
+      const fake = fakeProvider();
+      const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => fake.provider } });
+      return { fake, host, tabCalls: (session = 's1') => fake.calls.filter((call) => call.startsWith(`tab ${session}`)) };
+    }
+
+    it('come up at the first, the rest opening in order after the sweep, the active one selected, before the launch answers', async () => {
+      const { fake, host, tabCalls } = tabHost();
+      fake.setTabs([{ tabId: 't0', url: 'about:blank' }, { tabId: 't1', url: a }]);
+      fake.gate(`open s1 ${a}`);
+      fake.gate('tab s1 select #1');
+      let answered = false;
+      const launched = host.request({ ...s1, op: 'launch', url: b, tabs, headed: false }).then((result) => { answered = true; return result; });
+      await flush();
+      expect(fake.calls).toContain(`open s1 ${a}`);
+      expect(tabCalls()).toEqual([]);
+      fake.release(`open s1 ${a}`);
+      await flush();
+      expect(tabCalls()).toEqual(['tab s1 close t0', `tab s1 new ${b}`, `tab s1 new ${c}`, 'tab s1 select #1']);
+      expect(answered).toBe(false);
+      fake.release('tab s1 select #1');
+      expect(await launched).toMatchObject({ ok: true, stream: 4321 });
+      await host.close();
+    });
+
+    it('open none in a browser found live, by an attach or a named launch', async () => {
+      const { fake, host, tabCalls } = tabHost();
+      fake.provider.find = async () => ({ stream: 4321 });
+      expect(await host.request({ ...s1, op: 'attach', url: b, tabs })).toMatchObject({ ok: true });
+      expect(await host.request({ ...s1, op: 'launch', url: b, tabs, headed: false })).toMatchObject({ ok: true });
+      await flush();
+      expect(fake.calls).not.toContain(`open s1 ${a}`);
+      expect(tabCalls()).toEqual([]);
+      await host.close();
+    });
+
+    it('stop at one that fails to open, and the launch still answers', async () => {
+      const { fake, host, tabCalls } = tabHost();
+      const act = fake.provider.act;
+      fake.provider.act = async (binding, op) => {
+        const result = await act(binding, op);
+        return op.op === 'tab' && op.action === 'new' && op.url === b ? { ok: false, error: 'boom' } : result;
+      };
+      expect(await host.request({ ...s1, op: 'launch', url: c, tabs: { urls: [a, b, c], active: 2 }, headed: false })).toMatchObject({ ok: true });
+      expect(tabCalls()).toEqual([`tab s1 new ${b}`]);
+      await host.close();
+    });
+
+    it('stop at the request\'s deadline, and the launch still answers', async () => {
+      vi.useFakeTimers();
+      try {
+        const { fake, host, tabCalls } = tabHost();
+        fake.gate(`tab s1 new ${b}`);
+        let launched: unknown;
+        void host.request({ ...s1, op: 'launch', url: b, tabs, headed: false }).then((result) => { launched = result; });
+        await vi.advanceTimersByTimeAsync(BROWSER_REQUEST_TIMEOUT_MS - 2_000);
+        expect(launched).toMatchObject({ ok: true });
+        expect(tabCalls()).toEqual([`tab s1 new ${b}`]);
+        await host.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('are dropped, the launch opening its page alone, unless two to 64 bounded http(s) pages and an index among them', async () => {
+      const { fake, host, tabCalls } = tabHost();
+      const refused = [
+        { urls: ['javascript:alert(1)', b], active: 1 },
+        { urls: [b], active: 0 },
+        { urls: Array.from({ length: 65 }, (_, i) => `http://t${i}.test/`), active: 0 },
+        { urls: [a, `http://b.test/${'x'.repeat(8192)}`], active: 0 },
+        { urls: [a, b], active: 2 },
+        { urls: [a, b], active: 0.5 },
+        [a, b],
+      ];
+      for (const [i, bad] of refused.entries()) {
+        const session = `bad${i}`;
+        expect(await host.request({ provider: 'agent-browser', binding: { session }, op: 'launch', url: b, tabs: bad, headed: false } as never)).toMatchObject({ ok: true });
+        expect(fake.calls).toContain(`open ${session} ${b}`);
+        expect(tabCalls(session)).toEqual([]);
+      }
+      await host.close();
+    });
+  });
+
   it('makes each provider on its first request, and shuts down closing only the browsers launched headed', async () => {
     const fake = fakeProvider();
     const playwright = vi.fn(() => fake.provider);

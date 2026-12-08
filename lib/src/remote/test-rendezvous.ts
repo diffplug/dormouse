@@ -55,6 +55,7 @@ import {
   WS_CLOSE_ONE_TIME_UNAVAILABLE,
   WS_CLOSE_ONE_TIME_VIOLATION,
   createNoiseInitiator,
+  NOISE_IKHFS_PROTOCOL_NAME,
   fromBase64Url,
   generateNoiseKeyPair,
   oneTimeLinkPrologue,
@@ -62,6 +63,7 @@ import {
   toBase64Url,
   utf8Encode,
   type NoiseHandshake,
+  type NoiseSuite,
   type OneTimeBurrowFrame,
   type OneTimeClientFrame,
   type OneTimeLink,
@@ -406,15 +408,20 @@ export function oneTimeEndReason(runtime: { readonly state: OneTimeState }): str
   return state.status === 'ended' ? state.reason : null;
 }
 
-/** A phone's message 1 against `link`, under `prologue` where a case forges one. */
+/**
+ * A phone's message 1 against `link`, under `prologue` where a case forges one,
+ * in `suite` where a case sends another than every Client's own.
+ */
 export async function oneTimeInitiator(
   link: OneTimeLink,
   prologue = oneTimeLinkPrologue(link),
+  suite?: NoiseSuite,
 ): Promise<NoiseHandshake> {
   return await createNoiseInitiator({
     prologue,
     staticKeyPair: await generateNoiseKeyPair(),
     remoteStaticPublicKey: link.ephPub,
+    suite: suite ?? NOISE_IKHFS_PROTOCOL_NAME,
   });
 }
 
@@ -456,10 +463,11 @@ export class TestOneTimePhone {
 export async function joinOneTimeRoom(
   rendezvous: TestRendezvous,
   link: OneTimeLink,
+  suite?: NoiseSuite,
 ): Promise<TestOneTimePhone> {
   const socket = rendezvous.createClientSocket(rendezvous.clientUrl(link.roomId));
   await flushUntil(() => (socket.readyState === 1 ? true : undefined));
-  const handshake = await oneTimeInitiator(link);
+  const handshake = await oneTimeInitiator(link, oneTimeLinkPrologue(link), suite);
   socket.send(oneTimeFrameText('init', await handshake.writeMessage()));
   const response = await flushUntil(() => socket.frames().find((f) => f.step === 'response'));
   await handshake.readMessage(fromBase64Url(response.ct as string));

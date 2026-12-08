@@ -1,9 +1,10 @@
 //! docs/specs/webview-pane.md: the native child webviews that render a
-//! `webview` browser Surface, one per Surface id, built with wry directly on
-//! the app window. Every view, and the registry, live on the main thread.
-//! A command from a window that does not own the view does nothing: a panel
-//! unmounting in the source of a move must not hide the view its target
-//! adopted.
+//! `webview` browser Surface, one per tab, keyed by an opaque view id, built
+//! with wry directly on the app window. Every view, and the registry, live on
+//! the main thread. A command from a window that does not own the view does
+//! nothing, but `close`: a panel unmounting in the source of a move must not
+//! hide the view its target adopted, while a kill in the target closes the
+//! background tabs it has not yet adopted.
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Webview};
@@ -27,6 +28,12 @@ pub struct Rect {
     y: f64,
     width: f64,
     height: f64,
+}
+
+/// The command-mode gesture to watch a focused view's keys for, on every view.
+#[tauri::command]
+pub fn pane_webview_leader_gesture(gesture: LeaderGesture) {
+    *leader_gesture() = Some(gesture);
 }
 
 #[tauri::command]
@@ -113,31 +120,59 @@ fn may_load(url: &str) -> bool {
     matches!(scheme(url).as_deref(), Some("http" | "https" | "about" | "blob" | "data"))
 }
 
-#[cfg(any(target_os = "macos", windows))]
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A key as `KeyboardEvent.code` names it: the modifiers a gesture may use,
+/// and every other key.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 enum Key {
-    LeftMeta,
-    RightMeta,
-    LeftShift,
-    RightShift,
+    MetaLeft,
+    MetaRight,
+    AltLeft,
+    AltRight,
+    ControlLeft,
+    ControlRight,
+    ShiftLeft,
+    ShiftRight,
+    #[serde(skip)]
     Other,
 }
 
-/// `dualTap` in lib/src/lib/dual-tap.ts, which this must match: true when
-/// `key` completes left-then-right Meta, or Shift, under 500 ms apart.
+/// `LeaderGesture` in lib/src/lib/dual-tap.ts: the app sends it whole.
+#[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub struct LeaderGesture {
+    first: Key,
+    second: Key,
+}
+
+/// The app's gesture, which it sends at boot and on each change; none matches
+/// until then, as in the iframe shim.
+static LEADER_GESTURE: std::sync::Mutex<Option<LeaderGesture>> = std::sync::Mutex::new(None);
+
+fn leader_gesture() -> std::sync::MutexGuard<'static, Option<LeaderGesture>> {
+    LEADER_GESTURE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The gesture's first key, while it is pending: when it went down, and
+/// whether AltGr's left Control has come since.
 #[cfg(any(target_os = "macos", windows))]
-fn dual_tap(left: &mut Option<(Key, f64)>, key: Key, now_ms: f64) -> bool {
-    let previous = left.take();
-    let pair = match key {
-        Key::LeftMeta | Key::LeftShift => {
-            *left = Some((key, now_ms));
-            return false;
-        }
-        Key::RightMeta => Key::LeftMeta,
-        Key::RightShift => Key::LeftShift,
-        Key::Other => return false,
-    };
-    previous.is_some_and(|(key, time)| key == pair && now_ms - time < 500.0)
+type Pending = Option<(f64, bool)>;
+
+/// `dualTap` in lib/src/lib/dual-tap.ts, which this must match.
+#[cfg(any(target_os = "macos", windows))]
+fn dual_tap(gesture: Option<LeaderGesture>, pending: &mut Pending, key: Key, now_ms: f64) -> bool {
+    let previous = pending.take();
+    let Some(gesture) = gesture else { return false };
+    let alt_gr_control = key == Key::ControlLeft && gesture.second == Key::AltRight && gesture.first != Key::ControlLeft;
+    if let (true, Some((time, false))) = (alt_gr_control, previous) {
+        *pending = Some((time, true));
+        return false;
+    }
+    if key == gesture.first {
+        *pending = Some((now_ms, false));
+        return false;
+    }
+    key == gesture.second && previous.is_some_and(|(time, _)| now_ms - time < 500.0)
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -161,6 +196,126 @@ fn report(app: &AppHandle, id: &str, kind: &str, payload: serde_json::Value) {
 #[cfg(any(target_os = "macos", windows))]
 const DIALOG_TEXT_MAX: usize = 4000;
 
+/// A key as a tab chord reads it: by its position, as `KeyboardEvent.code`
+/// names it, but a letter, the one it types on a Latin layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg(any(target_os = "macos", windows))]
+enum ChordKey {
+    Digit(u8),
+    Letter(char),
+    Tab,
+    BracketLeft,
+    BracketRight,
+    PageUp,
+    PageDown,
+    F4,
+    Other,
+}
+
+#[derive(Clone, Copy, Default)]
+#[cfg(any(target_os = "macos", windows))]
+struct Held {
+    ctrl: bool,
+    meta: bool,
+    shift: bool,
+    alt: bool,
+}
+
+/// `tabChord` in lib/src/components/wall/browser-tabs.ts, which this must
+/// match: the `TabCommand` (lib/src/lib/platform/types.ts) Chrome binds to the
+/// chord on this platform, or none. macOS takes ⌘ (and ⌃Tab), Windows Ctrl;
+/// ⌘⇧T is Reopen's menu item.
+#[cfg(any(target_os = "macos", windows))]
+fn tab_chord(key: ChordKey, held: Held, mac: bool) -> Option<serde_json::Value> {
+    use serde_json::json;
+    if held.alt {
+        return None;
+    }
+    if held.ctrl && !held.meta && key == ChordKey::Tab {
+        return Some(json!(if held.shift { "prev" } else { "next" }));
+    }
+    let primary = if mac { held.meta && !held.ctrl } else { held.ctrl && !held.meta };
+    if !primary {
+        return None;
+    }
+    if held.shift {
+        return match key {
+            ChordKey::BracketRight if mac => Some(json!("next")),
+            ChordKey::BracketLeft if mac => Some(json!("prev")),
+            _ => None,
+        };
+    }
+    match key {
+        ChordKey::Digit(9) => Some(json!("last")),
+        ChordKey::Digit(n) => Some(json!(n)),
+        ChordKey::Letter('t') => Some(json!("open")),
+        ChordKey::Letter('w') => Some(json!("close")),
+        ChordKey::F4 if !mac => Some(json!("close")),
+        ChordKey::PageDown if !mac => Some(json!("next")),
+        ChordKey::PageUp if !mac => Some(json!("prev")),
+        _ => None,
+    }
+}
+
+/// An AppKit key event's key: `key_code` its position (ANSI virtual key
+/// codes), `typed` its characters ignoring modifiers.
+#[cfg(any(target_os = "macos", windows))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_chord_key(key_code: u16, typed: &str) -> ChordKey {
+    let digit = match key_code {
+        18 => 1,
+        19 => 2,
+        20 => 3,
+        21 => 4,
+        23 => 5,
+        22 => 6,
+        26 => 7,
+        28 => 8,
+        25 => 9,
+        // The keypad's.
+        83..=89 => key_code - 82,
+        91 => 8,
+        92 => 9,
+        _ => 0,
+    };
+    if digit > 0 {
+        return ChordKey::Digit(digit as u8);
+    }
+    let mut chars = typed.chars();
+    if let (Some(letter), None) = (chars.next(), chars.next()) {
+        if letter.is_ascii_alphabetic() {
+            return ChordKey::Letter(letter.to_ascii_lowercase());
+        }
+    }
+    match key_code {
+        48 => ChordKey::Tab,
+        33 => ChordKey::BracketLeft,
+        30 => ChordKey::BracketRight,
+        // A non-Latin layout's letter, by position.
+        17 => ChordKey::Letter('t'),
+        13 => ChordKey::Letter('w'),
+        _ => ChordKey::Other,
+    }
+}
+
+/// A Windows virtual key's: a letter's follows the layout as a typed one does,
+/// a digit's is its position on every layout.
+#[cfg(any(target_os = "macos", windows))]
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_chord_key(virtual_key: u32) -> ChordKey {
+    match virtual_key {
+        0x31..=0x39 => ChordKey::Digit((virtual_key - 0x30) as u8),
+        // The keypad's, with Num Lock on.
+        0x61..=0x69 => ChordKey::Digit((virtual_key - 0x60) as u8),
+        0x41..=0x5A => ChordKey::Letter(char::from(virtual_key as u8).to_ascii_lowercase()),
+        0x09 => ChordKey::Tab,
+        0x21 => ChordKey::PageUp,
+        0x22 => ChordKey::PageDown,
+        0x73 => ChordKey::F4,
+        _ => ChordKey::Other,
+    }
+}
+
 #[cfg(all(test, any(target_os = "macos", windows)))]
 mod tests {
     use super::*;
@@ -168,32 +323,117 @@ mod tests {
 
     /// The cases of lib/src/lib/dual-tap.test.ts: each press with its ms
     /// since the previous one.
-    fn leaders(presses: &[(Key, f64)]) -> usize {
-        let (mut left, mut now) = (None, 1000.0);
+    fn leaders(gesture: LeaderGesture, presses: &[(Key, f64)]) -> usize {
+        let (mut pending, mut now) = (None, 1000.0);
         presses
             .iter()
             .filter(|(key, ms)| {
                 now += ms;
-                dual_tap(&mut left, *key, now)
+                dual_tap(Some(gesture), &mut pending, *key, now)
             })
             .count()
     }
 
     #[test]
     fn dual_tap_matches_the_webview_gesture() {
-        let cases: &[(&str, &[(Key, f64)], usize)] = &[
-            ("left-then-right Meta", &[(LeftMeta, 0.0), (RightMeta, 200.0)], 1),
-            ("left-then-right Shift", &[(LeftShift, 0.0), (RightShift, 100.0)], 1),
-            ("the right press at 500ms (exclusive)", &[(LeftMeta, 0.0), (RightMeta, 500.0)], 0),
-            ("right-then-left", &[(RightMeta, 0.0), (LeftMeta, 100.0)], 0),
-            ("left Meta then right Shift", &[(LeftMeta, 0.0), (RightShift, 100.0)], 0),
-            ("the other modifier between the taps", &[(LeftShift, 0.0), (LeftMeta, 50.0), (RightShift, 50.0)], 0),
-            ("another key between the taps", &[(LeftShift, 0.0), (Other, 50.0), (Other, 50.0), (RightShift, 50.0)], 0),
-            ("a third right press after a completed gesture", &[(LeftMeta, 0.0), (RightMeta, 100.0), (RightMeta, 100.0)], 1),
-        ];
-        for (name, presses, want) in cases {
-            assert_eq!(leaders(presses), *want, "{name}");
+        const fn gesture(first: Key, second: Key) -> LeaderGesture {
+            LeaderGesture { first, second }
         }
+        const ALT: LeaderGesture = gesture(AltLeft, AltRight);
+        const META: LeaderGesture = gesture(MetaLeft, MetaRight);
+        let cases: &[(&str, LeaderGesture, &[(Key, f64)], usize)] = &[
+            ("left-then-right Alt", ALT, &[(AltLeft, 0.0), (AltRight, 100.0)], 1),
+            ("left-then-right Meta", META, &[(MetaLeft, 0.0), (MetaRight, 200.0)], 1),
+            ("a gesture set right-then-left", gesture(ShiftRight, ShiftLeft), &[(ShiftRight, 0.0), (ShiftLeft, 100.0)], 1),
+            ("keys the gesture does not name", ALT, &[(MetaLeft, 0.0), (MetaRight, 100.0)], 0),
+            ("the second press at 500ms (exclusive)", ALT, &[(AltLeft, 0.0), (AltRight, 500.0)], 0),
+            ("second-then-first", ALT, &[(AltRight, 0.0), (AltLeft, 100.0)], 0),
+            ("another modifier between the taps", ALT, &[(AltLeft, 0.0), (MetaLeft, 50.0), (AltRight, 50.0)], 0),
+            ("another key between the taps", ALT, &[(AltLeft, 0.0), (Other, 50.0), (Other, 50.0), (AltRight, 50.0)], 0),
+            ("a third press after a completed gesture", ALT, &[(AltLeft, 0.0), (AltRight, 100.0), (AltRight, 100.0)], 1),
+            ("left Alt, then AltGr with its left Control", ALT, &[(AltLeft, 0.0), (ControlLeft, 100.0), (AltRight, 0.0)], 1),
+            ("AltGr after 500ms, timed from the left Alt", ALT, &[(AltLeft, 0.0), (ControlLeft, 450.0), (AltRight, 50.0)], 0),
+            ("left Control with no first key before it", ALT, &[(ControlLeft, 0.0), (AltRight, 100.0)], 0),
+            ("two left Controls after the first key", ALT, &[(AltLeft, 0.0), (ControlLeft, 50.0), (ControlLeft, 10.0), (AltRight, 10.0)], 0),
+            ("a right Control after the first key", ALT, &[(AltLeft, 0.0), (ControlRight, 50.0), (AltRight, 50.0)], 0),
+            ("left Control when the second key is not AltRight", META, &[(MetaLeft, 0.0), (ControlLeft, 50.0), (MetaRight, 50.0)], 0),
+            ("left Control as the first key", gesture(ControlLeft, AltRight), &[(ControlLeft, 0.0), (AltRight, 100.0)], 1),
+        ];
+        for (name, gesture, presses, want) in cases {
+            assert_eq!(leaders(*gesture, presses), *want, "{name}");
+        }
+        // Before the app sends its gesture, nothing completes one.
+        assert!(!dual_tap(None, &mut Some((1000.0, false)), MetaRight, 1100.0));
+    }
+
+    #[test]
+    fn the_gesture_arrives_as_the_app_names_its_keys() {
+        let gesture: LeaderGesture = serde_json::from_str(r#"{"first":"ControlLeft","second":"AltRight"}"#).unwrap();
+        assert_eq!((gesture.first, gesture.second), (ControlLeft, AltRight));
+        assert!(serde_json::from_str::<LeaderGesture>(r#"{"first":"Other","second":"AltRight"}"#).is_err());
+    }
+
+    /// The cases `tabChord` in lib/src/components/wall/browser-tabs.test.ts runs.
+    #[test]
+    fn tab_chords_match_the_app_webview() {
+        let cases: Vec<(bool, String, String, String, serde_json::Value)> =
+            serde_json::from_str(include_str!("../../../lib/src/components/wall/tab-chord-cases.json")).unwrap();
+        for (mac, mods, key, code, command) in cases {
+            let held = |name| mods.split('+').any(|held| held == name);
+            let held = Held { ctrl: held("ctrl"), meta: held("meta"), shift: held("shift"), alt: held("alt") };
+            // The key as `tabChord` reads `key` and `code`.
+            let typed = key.chars().next().filter(|letter| letter.is_ascii_alphabetic() && key.len() == 1);
+            let letter = typed.or_else(|| code.strip_prefix("Key")?.chars().next());
+            let digit = code.strip_prefix("Digit").and_then(|digit| digit.parse().ok()).filter(|&digit| digit > 0);
+            let chord_key = match (digit, letter) {
+                (Some(digit), _) => ChordKey::Digit(digit),
+                (None, Some(letter)) => ChordKey::Letter(letter.to_ascii_lowercase()),
+                _ => match code.as_str() {
+                    "Tab" => ChordKey::Tab,
+                    "BracketLeft" => ChordKey::BracketLeft,
+                    "BracketRight" => ChordKey::BracketRight,
+                    "PageUp" => ChordKey::PageUp,
+                    "PageDown" => ChordKey::PageDown,
+                    "F4" => ChordKey::F4,
+                    _ => ChordKey::Other,
+                },
+            };
+            let expected = Some(command).filter(|command| !command.is_null());
+            assert_eq!(tab_chord(chord_key, held, mac), expected, "{mods} {key} {code} on macOS {mac}");
+        }
+    }
+
+    #[test]
+    fn a_chord_key_is_its_position_but_a_typed_latin_letter() {
+        use ChordKey::*;
+        assert_eq!(mac_chord_key(13, "w"), Letter('w'));
+        // Dvorak's T sits where QWERTY's K does, and types a Y where QWERTY's T is.
+        assert_eq!(mac_chord_key(40, "t"), Letter('t'));
+        assert_eq!(mac_chord_key(17, "y"), Letter('y'));
+        // Russian ЙЦУКЕН: Е is on the T key.
+        assert_eq!(mac_chord_key(17, "е"), Letter('t'));
+        // AZERTY's 1 key types &.
+        assert_eq!(mac_chord_key(18, "&"), Digit(1));
+        assert_eq!(mac_chord_key(25, "9"), Digit(9));
+        assert_eq!(mac_chord_key(83, "1"), Digit(1));
+        assert_eq!(mac_chord_key(91, "8"), Digit(8));
+        assert_eq!(mac_chord_key(92, "9"), Digit(9));
+        assert_eq!(mac_chord_key(48, "\t"), Tab);
+        assert_eq!(mac_chord_key(30, "}"), BracketRight);
+        assert_eq!(mac_chord_key(33, "{"), BracketLeft);
+        assert_eq!(mac_chord_key(29, "0"), Other);
+
+        assert_eq!(windows_chord_key(0x57), Letter('w'));
+        assert_eq!(windows_chord_key(0x54), Letter('t'));
+        assert_eq!(windows_chord_key(0x31), Digit(1));
+        assert_eq!(windows_chord_key(0x39), Digit(9));
+        assert_eq!(windows_chord_key(0x61), Digit(1));
+        assert_eq!(windows_chord_key(0x69), Digit(9));
+        assert_eq!(windows_chord_key(0x30), Other);
+        assert_eq!(windows_chord_key(0x09), Tab);
+        assert_eq!(windows_chord_key(0x21), PageUp);
+        assert_eq!(windows_chord_key(0x22), PageDown);
+        assert_eq!(windows_chord_key(0x73), F4);
     }
 
     #[test]
@@ -656,8 +896,8 @@ mod imp {
     }
 
     pub fn close(webview: Webview, id: String) -> Result<(), String> {
-        command(webview, true, move |panes, webview, owner| {
-            Ok(remove(panes, |pane_id, pane| pane_id == id && pane.owner == owner, Some(webview)))
+        command(webview, true, move |panes, webview, _| {
+            Ok(remove(panes, |pane_id, _| pane_id == id, Some(webview)))
         })
     }
 
@@ -830,27 +1070,41 @@ mod imp {
         });
 
         let app = app.clone();
-        let (left, over, zoom_at) = (Cell::new(None), Cell::new(None), Cell::new(0.0));
+        let seen = Seen::default();
         let block = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
             // SAFETY: AppKit hands the monitor a live event, on the main thread.
             let (ev, mtm) = unsafe { (event.as_ref(), MainThreadMarker::new_unchecked()) };
-            on_event(&app, ev, mtm, &left, &over, &zoom_at);
+            // A tab chord goes to neither webview.
+            if on_event(&app, ev, mtm, &seen) {
+                return std::ptr::null_mut();
+            }
             event.as_ptr()
         });
         // tao's windows accept mouse-moved events, so the monitor sees every move.
         let mask = NSEventMask::KeyDown | NSEventMask::FlagsChanged | NSEventMask::LeftMouseDown | NSEventMask::MouseMoved;
-        // SAFETY: the block returns the event it was given.
+        // SAFETY: the block returns the event it was given, or null.
         let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
         // Never removed: it lives as long as the app.
         std::mem::forget(monitor);
     }
 
-    /// `over` is the id and owner of the shown view the pointer was last over.
-    fn on_event(
-        app: &AppHandle, event: &NSEvent, mtm: MainThreadMarker, left: &Cell<Option<(Key, f64)>>,
-        over: &Cell<Option<(String, String)>>, zoom_at: &Cell<f64>,
-    ) {
-        let Some(window) = event.window(mtm) else { return };
+    /// What the event monitor carries from one event to the next.
+    #[derive(Default)]
+    struct Seen {
+        /// The leader's first key, while it is pending.
+        left: Cell<Pending>,
+        /// The id and owner of the shown view the pointer was last over.
+        over: Cell<Option<(String, String)>>,
+        /// The last `keyDown`'s timestamp: WebKit sends a key back through the
+        /// app with the same one only when its page left it unhandled.
+        zoom_at: Cell<f64>,
+    }
+
+    /// Whether to withhold the event from both webviews: a tab chord a pane
+    /// webview holding the keyboard would get, which its pane runs instead.
+    fn on_event(app: &AppHandle, event: &NSEvent, mtm: MainThreadMarker, seen: &Seen) -> bool {
+        let kind = event.r#type();
+        let Some(window) = event.window(mtm) else { return false };
         // The id and owner of this window's view that `test` picks.
         let find = |test: &dyn Fn(&WryWebView) -> bool| {
             PANES.with(|panes| {
@@ -861,31 +1115,44 @@ mod imp {
                 })
             })
         };
-        let kind = event.r#type();
         if kind == NSEventType::LeftMouseDown || kind == NSEventType::MouseMoved {
             let point = event.locationInWindow();
             let hit = find(&|view| !view.isHidden() && view.mouse_inRect(view.convertPoint_fromView(point, None), view.bounds()));
             if kind == NSEventType::MouseMoved {
                 // The app webview hears no move while a pane webview is under the pointer.
-                if let Some((id, owner)) = over.replace(hit.clone()).filter(|was| Some(was) != hit.as_ref()) {
+                if let Some((id, owner)) = seen.over.replace(hit.clone()).filter(|was| Some(was) != hit.as_ref()) {
                     emit(app, &owner, &id, "pointerleave", json!({}));
                 }
             } else if let Some((id, owner)) = hit {
                 emit(app, &owner, &id, "pointerdown", json!({}));
             }
-            return;
+            return false;
         }
         let responder = window.firstResponder().and_then(|responder| responder.downcast::<NSView>().ok());
         let Some((id, owner)) = responder.and_then(|responder| find(&|view| responder.isDescendantOf(view))) else {
-            left.set(None);
-            return;
+            seen.left.set(None);
+            return false;
         };
-        // WebKit sends a key through the app again only when its page left it
-        // unhandled, so a page that takes a zoom chord itself keeps it.
-        let unhandled = kind == NSEventType::KeyDown && zoom_at.replace(event.timestamp()) == event.timestamp();
-        if unhandled && event.modifierFlags().contains(NSEventModifierFlags::Command) {
+        let modifiers = event.modifierFlags();
+        let held = Held {
+            ctrl: modifiers.contains(NSEventModifierFlags::Control),
+            meta: modifiers.contains(NSEventModifierFlags::Command),
+            shift: modifiers.contains(NSEventModifierFlags::Shift),
+            alt: modifiers.contains(NSEventModifierFlags::Option),
+        };
+        // Every tab and zoom chord holds ⌘ or ⌃ without ⌥. Only a key event has
+        // characters: AppKit raises for any other.
+        let typed = (kind == NSEventType::KeyDown && (held.meta || held.ctrl) && !held.alt)
+            .then(|| event.charactersIgnoringModifiers().map(|typed| typed.to_string()))
+            .flatten();
+        let chord = typed.as_deref().and_then(|typed| tab_chord(mac_chord_key(event.keyCode(), typed), held, true));
+        if let Some(command) = &chord {
+            emit(app, &owner, &id, "tab-key", json!({ "command": command }));
+        }
+        // A page that takes a zoom chord itself keeps it.
+        let unhandled = kind == NSEventType::KeyDown && seen.zoom_at.replace(event.timestamp()) == event.timestamp();
+        if unhandled && held.meta {
             let view = PANES.with(|panes| Some(panes.try_borrow().ok()?.get(&id)?.view.webview()));
-            let typed = event.charactersIgnoringModifiers().map(|typed| typed.to_string());
             if let Some((view, typed)) = view.zip(typed) {
                 // SAFETY: plain property access on a live view, on the main thread.
                 unsafe {
@@ -895,13 +1162,15 @@ mod imp {
                 }
             }
         }
-        let flags = event.modifierFlags().bits() as u64;
-        let Some(key) = pressed(kind == NSEventType::FlagsChanged, event.keyCode(), flags) else { return };
-        let mut state = left.take();
-        if dual_tap(&mut state, key, event.timestamp() * 1000.0) {
+        let Some(key) = pressed(kind == NSEventType::FlagsChanged, event.keyCode(), modifiers.bits() as u64) else {
+            return false;
+        };
+        let mut state = seen.left.take();
+        if dual_tap(*leader_gesture(), &mut state, key, event.timestamp() * 1000.0) {
             emit(app, &owner, &id, "leader", json!({}));
         }
-        left.set(state);
+        seen.left.set(state);
+        chord.is_some()
     }
 
     /// The page zoom a ⌘ chord asks for, as a browser has it: `=` in, `-` out,
@@ -917,21 +1186,21 @@ mod imp {
 
     /// What a key event presses, or `None` for a modifier's release, which
     /// raises no `keydown`. The masks are IOKit's device-dependent bits, set
-    /// while that one key is down, so releasing one Shift with the other held
+    /// while that one key is down, so releasing one Option with the other held
     /// is still a release.
     fn pressed(flags_changed: bool, key_code: u16, flags: u64) -> Option<Key> {
         if !flags_changed {
             return Some(Key::Other);
         }
         let (key, mask) = match key_code {
-            55 => (Key::LeftMeta, 0x8),
-            54 => (Key::RightMeta, 0x10),
-            56 => (Key::LeftShift, 0x2),
-            60 => (Key::RightShift, 0x4),
-            59 => (Key::Other, 0x1),
-            62 => (Key::Other, 0x2000),
-            58 => (Key::Other, 0x20),
-            61 => (Key::Other, 0x40),
+            55 => (Key::MetaLeft, 0x8),
+            54 => (Key::MetaRight, 0x10),
+            58 => (Key::AltLeft, 0x20),
+            61 => (Key::AltRight, 0x40),
+            56 => (Key::ShiftLeft, 0x2),
+            60 => (Key::ShiftRight, 0x4),
+            59 => (Key::ControlLeft, 0x1),
+            62 => (Key::ControlRight, 0x2000),
             _ => return Some(Key::Other),
         };
         (flags & mask != 0).then_some(key)
@@ -1018,12 +1287,17 @@ mod imp {
 
         #[test]
         fn only_presses_count() {
-            assert_eq!(pressed(true, 55, 0x8), Some(LeftMeta));
-            assert_eq!(pressed(true, 54, 0x10), Some(RightMeta));
-            // Releasing left Shift while right Shift is held.
-            assert_eq!(pressed(true, 56, 0x4), None);
+            assert_eq!(pressed(true, 55, 0x8), Some(MetaLeft));
+            assert_eq!(pressed(true, 54, 0x10), Some(MetaRight));
+            assert_eq!(pressed(true, 58, 0x20), Some(AltLeft));
+            assert_eq!(pressed(true, 61, 0x40), Some(AltRight));
+            // Releasing left Option while right Option is held.
+            assert_eq!(pressed(true, 58, 0x40), None);
+            assert_eq!(pressed(true, 56, 0x2), Some(ShiftLeft));
+            assert_eq!(pressed(true, 60, 0x4), Some(ShiftRight));
+            assert_eq!(pressed(true, 62, 0x2000), Some(ControlRight));
             assert_eq!(pressed(true, 59, 0), None);
-            assert_eq!(pressed(true, 59, 0x1), Some(Other));
+            assert_eq!(pressed(true, 59, 0x1), Some(ControlLeft));
             assert_eq!(pressed(false, 0, 0), Some(Other));
         }
     }
@@ -1045,13 +1319,14 @@ mod imp {
     use tauri::{Manager, WebviewWindow};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Settings8, ICoreWebView2_11, ICoreWebView2_18, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
         COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PROCESS_FAILED_KIND,
         COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
         COREWEBVIEW2_SCRIPT_DIALOG_KIND, COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT, COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD,
         COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM, COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT,
     };
     use webview2_com::{
-        take_pwstr, CapturePreviewCompletedHandler, ContextMenuRequestedEventHandler, DocumentTitleChangedEventHandler, FocusChangedEventHandler,
+        take_pwstr, AcceleratorKeyPressedEventHandler, CapturePreviewCompletedHandler, ContextMenuRequestedEventHandler, DocumentTitleChangedEventHandler, FocusChangedEventHandler,
         HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
         NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
         ScriptDialogOpeningEventHandler, SourceChangedEventHandler, WindowCloseRequestedEventHandler,
@@ -1066,6 +1341,9 @@ mod imp {
     use windows::Win32::System::Com::{StructuredStorage::{IPropertyBag2, PROPBAG2}, IStream, STREAM_SEEK_END, STREAM_SEEK_SET};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
     use windows::Win32::UI::Input::{KeyboardAndMouse::GetFocus, GetRawInputData, GetRegisteredRawInputDevices, HRAWINPUT};
     use windows::Win32::UI::Input::{RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIM_TYPEKEYBOARD};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SHCreateMemStream, SetWindowSubclass};
@@ -1086,6 +1364,7 @@ mod imp {
     /// `RAWKEYBOARD.Flags` bits and the overrun code (winuser.h, ntddkbd.h).
     const RI_KEY_BREAK: u16 = 0x1;
     const RI_KEY_E0: u16 = 0x2;
+    const RI_KEY_E1: u16 = 0x4;
     const KEYBOARD_OVERRUN_MAKE_CODE: u16 = 0xFF;
     /// A snapshot's longest side in pixels: a full high-DPI pane would be
     /// megabytes of base64 for a stand-in.
@@ -1147,7 +1426,7 @@ mod imp {
         static APP: OnceCell<AppHandle> = const { OnceCell::new() };
         /// The pane that held the keyboard when its window went inactive.
         static RESUME: Cell<Option<String>> = const { Cell::new(None) };
-        static LEFT: Cell<Option<(Key, f64)>> = const { Cell::new(None) };
+        static LEFT: Cell<Pending> = const { Cell::new(None) };
         /// The shown pane the pointer was last over.
         static OVER: Cell<Option<String>> = const { Cell::new(None) };
         static POINTER_TIMER: Cell<usize> = const { Cell::new(0) };
@@ -1532,6 +1811,36 @@ mod imp {
         on_change!(core, add_SourceChanged, SourceChangedEventHandler);
         on_change!(core, add_HistoryChanged, HistoryChangedEventHandler);
         on_change!(core, add_DocumentTitleChanged, DocumentTitleChangedEventHandler);
+        // The tab chords, which the page must neither see nor keep: raw input
+        // observes keys but cannot withhold one.
+        let keys = (app.clone(), id.to_string());
+        controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND::default(), 0u32);
+                args.KeyEventKind(&mut kind)?;
+                args.VirtualKey(&mut key)?;
+                let key = windows_chord_key(key);
+                if key == ChordKey::Other {
+                    return Ok(());
+                }
+                let down = |key: VIRTUAL_KEY| GetKeyState(i32::from(key.0)) < 0;
+                let held = Held {
+                    ctrl: down(VK_CONTROL),
+                    meta: down(VK_LWIN) || down(VK_RWIN),
+                    shift: down(VK_SHIFT),
+                    alt: down(VK_MENU),
+                };
+                let Some(command) = tab_chord(key, held, false) else { return Ok(()) };
+                // Its release too, so the page hears no key it never saw pressed.
+                args.SetHandled(true)?;
+                if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                    report(&keys.0, &keys.1, "tab-key", json!({ "command": command }));
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         // Focus is read in `sync`, not heard: these events come in bursts and pairs.
         on_change!(controller, add_GotFocus, FocusChangedEventHandler);
         on_change!(controller, add_LostFocus, FocusChangedEventHandler);
@@ -1661,9 +1970,8 @@ mod imp {
         Ok(())
     }
 
-    pub fn close(webview: Webview, id: String) -> Result<(), String> {
-        let owner = label(&webview);
-        remove(|pane_id, pane| pane_id == id && pane.owner == owner, true);
+    pub fn close(_: Webview, id: String) -> Result<(), String> {
+        remove(|pane_id, _| pane_id == id, true);
         Ok(())
     }
 
@@ -1923,7 +2231,7 @@ mod imp {
     }
 
     /// No key reaches a window of this process while a webview has the
-    /// keyboard, and the page sees the leader's Shift taps too late to stop
+    /// keyboard, and the page sees the leader's taps too late to stop
     /// them. tao registers keyboard Raw Input without `RIDEV_INPUTSINK`, which
     /// delivers every key while this process is in front and none otherwise:
     /// observe it on tao's target window.
@@ -2004,7 +2312,7 @@ mod imp {
         let Some(key) = pressed(keyboard.MakeCode, keyboard.Flags) else { return };
         let now = EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0;
         let mut left = LEFT.take();
-        let leader = dual_tap(&mut left, key, now);
+        let leader = dual_tap(*leader_gesture(), &mut left, key, now);
         LEFT.set(left);
         if leader {
             tell(&owner, &id, "leader", json!({}));
@@ -2050,11 +2358,16 @@ mod imp {
         let e0 = flags & RI_KEY_E0 != 0;
         match (make_code, e0) {
             (KEYBOARD_OVERRUN_MAKE_CODE, _) => None,
-            (0x2A, false) => Some(Key::LeftShift),
-            (0x36, false) => Some(Key::RightShift),
+            // E1 1D is the start of Pause, not a Control.
+            (0x1D, false) if flags & RI_KEY_E1 == 0 => Some(Key::ControlLeft),
+            (0x1D, true) => Some(Key::ControlRight),
+            (0x38, false) => Some(Key::AltLeft),
+            (0x38, true) => Some(Key::AltRight),
+            (0x2A, false) => Some(Key::ShiftLeft),
+            (0x36, false) => Some(Key::ShiftRight),
             (0x2A | 0x36, true) => None,
-            (0x5B, true) => Some(Key::LeftMeta),
-            (0x5C, true) => Some(Key::RightMeta),
+            (0x5B, true) => Some(Key::MetaLeft),
+            (0x5C, true) => Some(Key::MetaRight),
             _ => Some(Key::Other),
         }
     }
@@ -2069,17 +2382,22 @@ mod imp {
 
         #[test]
         fn only_presses_count() {
-            assert_eq!(pressed(0x2A, 0), Some(LeftShift));
-            assert_eq!(pressed(0x36, 0), Some(RightShift));
-            assert_eq!(pressed(0x5B, RI_KEY_E0), Some(LeftMeta));
-            assert_eq!(pressed(0x5C, RI_KEY_E0), Some(RightMeta));
-            assert_eq!(pressed(0x2A, RI_KEY_BREAK), None);
+            assert_eq!(pressed(0x38, 0), Some(AltLeft));
+            assert_eq!(pressed(0x38, RI_KEY_E0), Some(AltRight));
+            assert_eq!(pressed(0x2A, 0), Some(ShiftLeft));
+            assert_eq!(pressed(0x36, 0), Some(ShiftRight));
+            assert_eq!(pressed(0x5B, RI_KEY_E0), Some(MetaLeft));
+            assert_eq!(pressed(0x5C, RI_KEY_E0), Some(MetaRight));
+            assert_eq!(pressed(0x38, RI_KEY_BREAK), None);
+            assert_eq!(pressed(0x1D, 0), Some(ControlLeft));
+            assert_eq!(pressed(0x1D, RI_KEY_E0), Some(ControlRight));
+            assert_eq!(pressed(0x1D, RI_KEY_E1), Some(Other));
             assert_eq!(pressed(0x5C, RI_KEY_E0 | RI_KEY_BREAK), None);
             // The fake Shifts around an extended key, such as an arrow with Num Lock on.
             assert_eq!(pressed(0x2A, RI_KEY_E0), None);
             assert_eq!(pressed(0x36, RI_KEY_E0), None);
             assert_eq!(pressed(KEYBOARD_OVERRUN_MAKE_CODE, 0), None);
-            // `A`, and the Shift-like codes without their E0.
+            // `A`, and the Windows-key codes without their E0.
             assert_eq!(pressed(0x1E, 0), Some(Other));
             assert_eq!(pressed(0x5B, 0), Some(Other));
         }

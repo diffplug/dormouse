@@ -35,6 +35,7 @@ import {
   lengthPrefixedConcat,
   utf8Encode,
   writeUint32BE,
+  NOISE_IK_PROTOCOL_NAME,
 } from '../dist/index.js';
 
 /** A completed IK handshake, wrapped both ends in transport sessions. */
@@ -46,7 +47,7 @@ async function established({ prologue = e2eConnectionPrologue('h', 'c') } = {}) 
     staticKeyPair: clientStatic,
     remoteStaticPublicKey: burrowStatic.publicKey,
   });
-  const responder = await createNoiseResponder({ prologue, staticKeyPair: burrowStatic });
+  const responder = await createNoiseResponder({ prologue, staticKeyPair: burrowStatic, suites: [NOISE_IK_PROTOCOL_NAME] });
   await responder.readMessage(await initiator.writeMessage());
   await initiator.readMessage(await responder.writeMessage());
   return {
@@ -473,6 +474,7 @@ test('the transcript binds the prologue: a mismatch fails message 1', async () =
   const responder = await createNoiseResponder({
     prologue: e2eConnectionPrologue('burrow-1', 'conn-2'),
     staticKeyPair: burrowStatic,
+    suites: [NOISE_IK_PROTOCOL_NAME],
   });
   const message1 = await initiator.writeMessage();
   await assert.rejects(() => responder.readMessage(message1), NoiseError);

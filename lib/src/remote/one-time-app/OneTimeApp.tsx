@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import {
   ONE_TIME_UNKNOWN_DEVICE_LABEL,
+  linkAcceptsHybrid,
   parseOneTimeLinkUrl,
   probeNoiseSupport,
   type OneTimeDeviceLabel,
@@ -145,7 +146,14 @@ type Phase =
   /** `code` is null between the tap and the handshake's two digits. */
   | { readonly at: 'code'; readonly code: string | null }
   | { readonly at: 'connecting' }
-  | { readonly at: 'wall'; readonly burrowLabel: string; readonly adapter: RemotePtyAdapter; readonly session: FrameSession }
+  | {
+      readonly at: 'wall';
+      readonly burrowLabel: string;
+      readonly adapter: RemotePtyAdapter;
+      readonly session: FrameSession;
+      /** The link's `v` names a computer that answers only IK: see `ConnectResult.classical`. */
+      readonly classical: boolean;
+    }
   /** Terminal: fixed copy, and no way back but a new link. */
   | { readonly at: 'ended'; readonly message: string };
 
@@ -255,7 +263,13 @@ export function OneTimeApp({
         disposeWall();
         return;
       }
-      setPhase({ at: 'wall', burrowLabel: result.burrowLabel, adapter, session: client });
+      setPhase({
+        at: 'wall',
+        burrowLabel: result.burrowLabel,
+        adapter,
+        session: client,
+        classical: !linkAcceptsHybrid(link.version),
+      });
     },
     [createClient, disposeWall, end],
   );
@@ -282,7 +296,13 @@ export function OneTimeApp({
       return <OneTimeConnecting onCancel={endNow} />;
     case 'wall':
       return (
-        <OneTimeWall burrowLabel={phase.burrowLabel} adapter={phase.adapter} session={phase.session} onEnd={endNow} />
+        <OneTimeWall
+          burrowLabel={phase.burrowLabel}
+          adapter={phase.adapter}
+          session={phase.session}
+          classical={phase.classical}
+          onEnd={endNow}
+        />
       );
     case 'ended':
       return <OneTimeNotice title={ONE_TIME_NOT_CONNECTED_TITLE} message={phase.message} />;
@@ -386,11 +406,13 @@ function OneTimeWall({
   burrowLabel,
   adapter,
   session,
+  classical,
   onEnd,
 }: {
   burrowLabel: string;
   adapter: RemotePtyAdapter;
   session: FrameSession;
+  classical: boolean;
   /** End, and a wall that fails under the session, both end the page. */
   onEnd: () => void;
 }): React.ReactElement {
@@ -414,10 +436,13 @@ function OneTimeWall({
       browsers={browsers}
       onError={onEnd}
       persist={false}
+      // A classical session opens on its notice.
+      initialView={classical ? 'sessions' : 'terminal'}
       sessionsHeader={(
         <ConnectionHeader
           title={burrowLabel}
           transport={{ path: 'direct', cause: null }}
+          classical={classical}
           trailing={(
             <button type="button" className={pkButton({ tone: 'ghost', size: 'sm' })} onClick={onEnd}>
               {ONE_TIME_END_LABEL}

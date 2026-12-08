@@ -25,10 +25,12 @@ const PUBLISHED: Record<string, string> = {
   "privacy/2026-11-03": "97b754d37b337864dc8be72ea822c4ffcc3be82a9fb181440d61932c8cb8d1fc",
   "privacy/2026-11-05": "50a36635e1ca5091e9616609059f783cab5cce9d4aee5e8fc1f00f73213aad56",
   "privacy/2026-11-15": "25cb1b14b61099e5472ed344c6518dd953dcb854473e444dfab565e8e7d2ca42",
+  "privacy/2026-12-02": "26a1e451c15c940ce72f9802e858d3f7bc6dac146d6b5858973535e76dd6cbf3",
   "terms/2026-10-30": "d4a503ae7844db998d774afc873bfba3aab09b4c3fb93f43aa2278746da803bf",
   "terms/2026-11-03": "e470548890e0fe385c597d81a78b24a000e01631bd4a9763bbab28de0b32762e",
   "terms/2026-11-05": "9e53cca0c1539a420118623903cef59375da1b6389b544da2af39ab830c5a8c3",
   "terms/2026-11-15": "6a11ddad25068fb9cbd290b82c65a010ea7532f7ea55ab1dcd7aacbceb415fd2",
+  "terms/2026-12-02": "218e3e26b7867795c60b3804c96e7fa8bf4659ec9873f51465e3bb076fd7dad6",
 };
 
 const PUBLIC = resolve(dirname(fileURLToPath(import.meta.url)), "../../public");

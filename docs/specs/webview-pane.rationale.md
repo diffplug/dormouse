@@ -16,6 +16,8 @@ Evidence behind [webview-pane.md](webview-pane.md), keyed by its headings. Measu
 
 Removing the view from its window and adding it back kept the page: no reload, form state intact.
 
+**Why `close` alone is heard from any window.** The host carries out a command only on a view the sending window owns, so a panel unmounting in a move's source cannot hide the view its target adopted, and a view changes owner only when a window opens it. A background tab's view stays with the source window until shown in the target, where a kill must still reach it. Until then a dialog it raises goes to the source, which answers no, and the source window's end destroys it, so the tab reloads once selected.
+
 A first load that fails leaves the view with no page at all, and `open` adopts an existing view without navigating it, so Reload would adopt an empty view.
 
 **Why a Windows view is never dropped.** wry's `Drop` for a child view sends its parent the message that removes the app webview's own subclass; after one drop the app webview no longer followed window resizes or took the keyboard on activation. Closing the controller and destroying its container still ended the profile's browser processes.
@@ -42,6 +44,8 @@ wry turns WebView2's own zoom off by default; with it on, `Ctrl+=` took a page f
 
 On Windows `AcceleratorKeyPressed` never fired for Shift alone, and no `WM_KEYDOWN` reached the process while a webview held focus. Raw Input under tao's existing registration, flags 0, saw all 70 test keys while either webview held focus and none while another app was foreground; left and right Shift differ by make code. `WM_PARENTNOTIFY` on a view's container fired once per press, any button, focused or not. WebView2's focus events are not one per transition and arrive before `GetFocus` moves, while `GetFocus` with `IsChild`, read after a focus command, matched where keys went every time. Hiding a focused view stranded the keyboard in it, and a press from one pane into another let the first pane's release blur the second for 6 ms.
 
+**Why the tab chords are caught where they are.** On macOS the event monitor is the one hook that sees a chord before both the menu and the page, and the measurement above shows it removes a key it returns `nil` for from both. On Windows Raw Input only observes, and no key message reaches the process while a view has the keyboard, so the view's own `AcceleratorKeyPressed` is the one place to withhold a Ctrl chord: WebView2 raises it before the page for any key with Ctrl or Alt held, and a handled key never reaches the page (WebView2's documentation; not yet measured here, 2026-12-05). Both hard-code the table, which the Rust tests hold to `tabChord`'s cases, rather than take it from the app as the leader gesture is: the chords have no setting.
+
 No mouse report reached tao's mouse Raw Input registration on Windows for injected moves or presses, and no mouse message reaches the process from over a view, so the pointer leaving a shown view is polled.
 
 ## Page boundary
@@ -60,4 +64,4 @@ WebView2 draws its own dialogs in a window of their own, 896 px wide at scale 2:
 
 **Why Windows has no "Save as".** The engine's page menu item wrote the page and its images to the folder chosen, and the download handler never heard of it; "Save image as", "Save link as", and the PDF viewer's Save all reach that handler and write nothing (2026-11-19).
 
-**Why a new window takes a press.** On Windows `window.open` from a timer raised `NewWindowRequested` with `IsUserInitiated` false, and from a press true; on macOS `javaScriptCanOpenWindowsAutomatically` off leaves a scripted one unraised.
+**Why a new window takes a press.** On Windows `window.open` from a timer raised `NewWindowRequested` with `IsUserInitiated` false, and from a press true; on macOS `javaScriptCanOpenWindowsAutomatically` off leaves a scripted one unraised. The press is the gate, so the panel does not ask: the request becomes a tab in the source's own pane, which changes no layout, as Chrome and the agent-browser screencasts do.

@@ -114,6 +114,18 @@ test('with Windows semantics, refuses a repository that names a share before any
   }
 });
 
+test("with Windows semantics, reads the config git opens through a link whose `..` follows another link", async () => {
+  const fs = windowsRepo({
+    'C:\\outside': dir,
+    'C:\\outside\\sub': dir,
+    'C:\\outside\\settings': file('[include]\n\tpath = local.inc\n'),
+    'C:\\work\\.git\\escape': link('C:\\outside\\sub'),
+    'C:\\work\\.git\\settings': file('[core]\n\tbare = false\n'),
+    'C:\\work\\.git\\config': link('escape\\..\\settings'),
+  });
+  assert.equal(await localGitRepository('C:\\work', windows(fs)), null);
+});
+
 // A FIFO (or socket, or device) git opens blocks git, and any reader of it, forever.
 test('refuses a repository where git would open an entry that is neither a file nor a directory', async () => {
   const fifo = {};

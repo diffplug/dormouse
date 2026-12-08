@@ -20,6 +20,7 @@ vi.mock('node:os', async (importOriginal) => {
 });
 
 import {
+  allowedAddresses,
   allowedAddressTest,
   canonicalCidr,
   classifyNetworkInterfaces,
@@ -287,5 +288,24 @@ describe('listNetworkInterfaces', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(listNetworkInterfaces()).toEqual([]);
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe('allowedAddresses', () => {
+  const raw = {
+    lo0: [address('127.0.0.1/8', true)],
+    en0: [address('fe80::1/64'), address('fd65:c3d1:3e82:67d9::5/64'), address('192.168.86.160/24')],
+    utun4: [address('100.101.102.103/32')],
+  };
+
+  it('names this machine’s addresses inside the allowed networks, IPv4 first, by their interface and network', () => {
+    expect(allowedAddresses(['192.168.86.0/24', 'fd65:c3d1:3e82:67d9::/64', '100.64.0.0/10'], raw)).toEqual([
+      { id: 'en0', address: '192.168.86.160', label: 'Local network' },
+      { id: 'en0', address: 'fd65:c3d1:3e82:67d9::5', label: 'Local network' },
+      { id: 'utun4', address: '100.101.102.103', label: 'VPN' },
+    ]);
+    // Loopback and link-local are never a phone's, whatever is allowed.
+    expect(allowedAddresses(['0.0.0.0/0', '::/0'], raw).map((entry) => entry.address)).toEqual(['192.168.86.160', 'fd65:c3d1:3e82:67d9::5', '100.101.102.103']);
+    expect(allowedAddresses([], raw)).toEqual([]);
   });
 });

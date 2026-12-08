@@ -4,11 +4,11 @@ Expect: lib/src/remote/burrow/burrow-runtime.ts
 Source: reverses part of #571 (an approved pairing went live in the Burrow's ACL before its durable write succeeded, and stayed live when the write failed)
 
 diff --git a/lib/src/remote/burrow/burrow-runtime.test.ts b/lib/src/remote/burrow/burrow-runtime.test.ts
-index f2367de05..d49294396 100644
+index 172f37482..c48a8a4be 100644
 --- a/lib/src/remote/burrow/burrow-runtime.test.ts
 +++ b/lib/src/remote/burrow/burrow-runtime.test.ts
-@@ -323,52 +323,6 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
-     expect(dismissed).toEqual(['c1']);
+@@ -334,52 +334,6 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
+     expect(asks).toEqual([0, 1]);
    });
  
 -  it('publishes an approval only after its durable write succeeds', async () => {
@@ -60,7 +60,7 @@ index f2367de05..d49294396 100644
    it('serializes concurrent approval snapshots so neither record is lost', async () => {
      const write = Promise.withResolvers<void>();
      const saveAcl = vi.fn<NonNullable<BurrowOptions['saveAcl']>>()
-@@ -390,24 +344,6 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
+@@ -401,24 +355,6 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
      expect(await outcome(second.session, 'pairing', second.invitation.inviteId)).toMatchObject({ ok: true });
    });
  
@@ -86,10 +86,10 @@ index f2367de05..d49294396 100644
      const write = Promise.withResolvers<void>();
      makeBurrow(undefined, { saveAcl: () => write.promise });
 diff --git a/lib/src/remote/burrow/burrow-runtime.ts b/lib/src/remote/burrow/burrow-runtime.ts
-index 17c47006f..7af8967de 100644
+index 7d526d647..0fd35e74e 100644
 --- a/lib/src/remote/burrow/burrow-runtime.ts
 +++ b/lib/src/remote/burrow/burrow-runtime.ts
-@@ -1471,8 +1471,7 @@ export class BurrowRuntime {
+@@ -1542,8 +1542,7 @@ export class BurrowRuntime {
      const approval = pending.approval;
      const revocationsAtConsent = this.#revocations.length;
      // Serialize snapshot creation as well as persistence: overlapping approvals
@@ -99,7 +99,7 @@ index 17c47006f..7af8967de 100644
      return this.#saveApproval(async () => {
        // Tagged under the token, so the Relay registers push only for an id this
        // Burrow minted (`docs/specs/relay.md` -> Web Push). Minted ahead of the
-@@ -1515,6 +1514,7 @@ export class BurrowRuntime {
+@@ -1586,6 +1585,7 @@ export class BurrowRuntime {
            label: approval.label,
          });
          pending.committing = true;

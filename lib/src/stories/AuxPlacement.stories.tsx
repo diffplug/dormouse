@@ -174,7 +174,7 @@ async function prepare(args: Props) {
 const meta = {
   title: 'App/Aux placement',
   component: PlacementWall,
-  // Argos replays stories for capture; unfinished input from the preceding run
+  // Storybook can replay a story in the same page; unfinished input from the preceding run
   // must not turn this run's fresh-aux-terminal fixture into a used aux terminal.
   beforeEach: ({ args }) => {
     for (const role of roles(args)) disposeAux(idOf(args, role));

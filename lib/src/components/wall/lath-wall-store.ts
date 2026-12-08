@@ -133,8 +133,8 @@ export type LathWallStore = {
    *  Reaches Doored leaves too — async browser metadata can arrive
    *  after minimization. */
   setTitle(id: LeafId, title: string): void;
-  /** Meta write: merge `patch` into a leaf's params. No-op if the leaf is absent.
-   *  Reaches Doored leaves too. */
+  /** Meta write: merge `patch` into a leaf's params. No-op if the leaf is absent
+   *  or every patched key already holds its value. Reaches Doored leaves too. */
   updateParams(id: LeafId, patch: Record<string, unknown>): void;
   /** Meta write: **replace** a leaf's whole meta in one commit, dropping
    *  anything the caller does not hand back — component pair included, which is
@@ -173,6 +173,12 @@ export type LathWallStore = {
 };
 
 const EMPTY_TREE: LathTree = { root: null };
+
+/** Whether a param already holds `value`: arrays by element. */
+function sameParam(old: unknown, value: unknown): boolean {
+  if (Array.isArray(old) && Array.isArray(value)) return old.length === value.length && old.every((item, i) => Object.is(item, value[i]));
+  return Object.is(old, value);
+}
 
 export function createLathWallStore(): LathWallStore {
   let snapshot: LathWallSnapshot = Object.freeze({
@@ -438,7 +444,9 @@ export function createLathWallStore(): LathWallStore {
     updateParams(id, patch) {
       const cur = snapshot.leafMeta.get(id);
       if (!cur) return;
-      const params = { ...(cur.params ?? {}), ...patch };
+      const old: Record<string, unknown> = cur.params ?? {};
+      if (Object.entries(patch).every(([key, value]) => sameParam(old[key], value))) return;
+      const params = { ...old, ...patch };
       commit({ leafMeta: new Map(snapshot.leafMeta).set(id, { ...cur, params }) });
     },
 

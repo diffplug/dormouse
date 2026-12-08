@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPlatform } from '../lib/platform';
 import { FakePtyAdapter } from '../lib/platform/fake-adapter';
 import { AlarmSettingsSection, SettingsDialog, SETTINGS_SCROLL_MS } from './SettingsDialog';
+import { LATH_EASING } from '../lib/lath/animator';
+import { cfg } from '../cfg';
 import { enrolledStatus, makeStubBurrowLink, UNENROLLED_STATUS } from '../host/remote/test-burrow-link';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import { makeStubManagedVoicePort } from '../lib/platform/test-ports';
@@ -125,7 +127,7 @@ describe('SettingsDialog navigation and search', () => {
     await render();
     await act(async () => byText('Notifications').click());
     await advanceScroll(SETTINGS_SCROLL_MS / 2);
-    expect(document.getElementById('settings-content')!.scrollTop).toBeCloseTo(250);
+    expect(document.getElementById('settings-content')!.scrollTop).toBeCloseTo(500 * LATH_EASING(0.5));
     sectionOffsets.notifications += 50;
     await advanceScroll(SETTINGS_SCROLL_MS / 2);
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 550, behavior: 'instant' });
@@ -149,19 +151,23 @@ describe('SettingsDialog navigation and search', () => {
     expect(scrollTo).not.toHaveBeenCalled();
     await scrollContent(150);
     expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
+    // The gap between two sections keeps the last one hovered.
+    await pointerOver(document.getElementById('settings-content')!, 'mouse');
+    expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
     await act(async () => {
       heading.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     });
     expect(byText('General').getAttribute('aria-current')).toBe('location');
   });
 
-  it('scrolls on mouse hover and click without hiding sections or reacting to touch hover', async () => {
+  it('scrolls on a click, never on a hover, without hiding sections', async () => {
     await render();
     scrollTo.mockClear();
-    await pointerOver(byText('Notifications'), 'touch');
+    await pointerOver(byText('Notifications'), 'mouse');
     await advanceScroll();
     expect(scrollTo).not.toHaveBeenCalled();
-    await pointerOver(byText('Notifications'), 'mouse');
+    expect(byText('General').getAttribute('aria-current')).toBe('location');
+    await act(async () => byText('Notifications').click());
     await advanceScroll();
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 500, behavior: 'instant' });
     expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
@@ -169,6 +175,35 @@ describe('SettingsDialog navigation and search', () => {
     await advanceScroll();
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
     expect(visible('[role="region"]')).toHaveLength(3);
+  });
+
+  it('keeps a chosen topic highlighted while its scroll passes the others, until the user scrolls', async () => {
+    await render();
+    await act(async () => byText('About').click());
+    await scrollContent(520);
+    expect(byText('About').getAttribute('aria-current')).toBe('location');
+    await advanceScroll();
+    await act(async () => document.getElementById('settings-content')!.dispatchEvent(new Event('wheel', { bubbles: true })));
+    await scrollContent(520);
+    expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
+    // Tab into the content moves focus there and the browser scrolls to it.
+    await act(async () => byText('About').click());
+    await advanceScroll();
+    await act(async () => document.querySelector<HTMLElement>('#settings-content button')!.focus());
+    await scrollContent(0);
+    expect(byText('General').getAttribute('aria-current')).toBe('location');
+  });
+
+  it('scrolls to a topic in one step while motion is instant', async () => {
+    await render();
+    cfg.layout.animate = false;
+    try {
+      await act(async () => byText('Notifications').click());
+      expect(document.getElementById('settings-content')!.scrollTop).toBe(500);
+      expect(frames.size).toBe(0);
+    } finally {
+      cfg.layout.animate = true;
+    }
   });
 
   it('keeps a topic chosen while the opened-at topic settles', async () => {

@@ -1,13 +1,12 @@
 /**
  * Hosted stories render `HostedPage`, the rendering seam (`App.tsx` owns the
  * state and handlers and passes them through), in `HostedFrame`, inside lib's
- * shared Storybook. Snapshot them from the repo root with
- * `pnpm --filter dormouse-lib test:argos ../hosted/src/stories`. The
+ * shared Storybook, so Selfie renders them with the rest of it. The
  * walkthroughs in `docs/stories/` render stories inline, which runs no `play`:
  * one whose pictured state comes from its `play` needs `autoplay` there, unless
  * it is an `inline: false` story, which plays in its own frame.
  */
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { HostedPage, type HostedPageProps } from "../HostedPage";
 import { HostedFrame } from "./HostedFrame";
 import { settledFrame } from "./canvas";
@@ -33,12 +32,12 @@ export const ACCOUNT = { session: SESSION, computers: COMPUTERS, passkeys: PASSK
 /** Billing open, no plan held, the first founding cohort on sale. */
 export const NO_PLAN: BillingSummary = {
   plan: null, price: null, active: false, until: null, renews: false, entitled: false, suspended: false,
-  founding: { cohort: 0, seatsLeft: 63 }, foundingLapsed: false, founder: { offered: false, name: null }, consent: null, withdrawal: null, withdrawn: null,
+  founding: { cohort: 0, seatsLeft: 63 }, foundingLapsed: false, founder: { offered: false, name: null, picture: false, useInitials: false }, consent: null, withdrawal: null, withdrawn: null,
 };
 /** A founding plan bought today, renewing next year. */
 export const FOUNDING: BillingSummary = {
   ...NO_PLAN, plan: "founding", price: 50, active: true, until: "2027-10-21T12:00:00Z", renews: true, entitled: true,
-  founder: { offered: true, name: null },
+  founder: { offered: true, name: null, picture: true, useInitials: false },
   consent: { termsVersion: TERMS_VERSION, consentedAt: "2026-10-21T12:00:00Z" },
 };
 /** The founding plan, bought in the EEA or UK a week ago: withdrawable online. */
@@ -61,13 +60,13 @@ type HostedStoryArgs = Partial<HostedPageProps> & { phone?: boolean; light?: boo
 const idle = async () => {};
 const nothing = () => {};
 
-/** Only form editing is local. Fixtures do not emulate authentication, polling,
+/** Only form editing and the plan chosen are local. Fixtures do not emulate authentication, polling,
  * or account mutations; App's DOM tests exercise those production handlers. */
 function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
   const [email, setEmail] = useState(args.email ?? "");
   const [code, setCode] = useState(args.code ?? "");
   const [enterCode, setEnterCode] = useState(args.enterCode ?? false);
-  const turnOffDialog = useRef<HTMLDialogElement>(null);
+  const [checkoutPlan, choosePlan] = useState(args.checkoutPlan ?? null);
   return <HostedFrame phone={phone} light={light}><HostedPage
     session={null} enabled={[...providers]} accounts={[]} hostedVoice={null}
     computers={null} passkeys={null} enrolling={null} noPlan={false} loading={false} busy=""
@@ -77,8 +76,9 @@ function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
     removeOne={idle} removeKey={idle} submit={(event) => event.preventDefault()}
     sendCode={idle} noteContinued={nothing} social={idle}
     {...args}
+    checkoutPlan={checkoutPlan} choosePlan={choosePlan}
     email={email} code={code} enterCode={enterCode}
-    setEmail={setEmail} setCode={setCode} haveCode={() => setEnterCode(true)} turnOffDialog={turnOffDialog}
+    setEmail={setEmail} setCode={setCode} haveCode={() => setEnterCode(true)}
     changeEmail={() => { setEnterCode(false); setCode(""); }}
   /></HostedFrame>;
 }

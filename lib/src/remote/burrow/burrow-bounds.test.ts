@@ -60,6 +60,7 @@ import {
   e2eFramesFor,
   flushUntil,
   openConnectionSession,
+  pairingSecretFor,
   openDirectPath,
   openPairingSession,
   pairThroughSocket,
@@ -113,6 +114,16 @@ function countCrypto() {
       for (const spy of Object.values(spies)) spy.mockRestore();
     },
   };
+}
+
+/**
+ * A message 1 of the full length a pairing's (empty-payload) one has —
+ * `e`, sealed `e1`, sealed `s`, the payload tag — so it clears the length
+ * check and spends the DH before its first decrypt fails. Random, so `e` is
+ * a usable point rather than a rejected low-order one.
+ */
+function undecryptableMessage1(): string {
+  return toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(32 + (1184 + 16) + (32 + 16) + 16)));
 }
 
 /** The one timer an open relay socket always holds: its heartbeat. */
@@ -219,6 +230,7 @@ describe('BurrowRuntime bounds', () => {
       clientId,
       connectionId,
       clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     const binding: PresenceBinding = {
@@ -384,7 +396,7 @@ describe('BurrowRuntime bounds', () => {
         kind: 'pairing',
         id: testRoutingId(),
         step: 'init',
-        ct: toBase64Url(new Uint8Array(96)),
+        ct: undecryptableMessage1(),
       });
     }
     await settle();
@@ -411,7 +423,7 @@ describe('BurrowRuntime bounds', () => {
           kind: 'pairing',
           id: inviteId,
           step: 'init',
-          ct: toBase64Url(new Uint8Array(96)),
+          ct: undecryptableMessage1(),
         });
       }
       // Quiescence, not a fixed settle: the Burrow answers a refused init with
@@ -421,7 +433,7 @@ describe('BurrowRuntime bounds', () => {
 
     // What one refused init costs is the unit everything else is measured in.
     const unit = await flood(1);
-    expect(unit).toBeGreaterThan(0);
+    expect(crypto.counts().deriveBits).toBeGreaterThan(0);
     expect(await flood(E2E_INIT_BURST - 1)).toBe(unit * (E2E_INIT_BURST - 1));
 
     // The burst is spent: the rest cost a map lookup each and nothing more.
@@ -471,7 +483,7 @@ describe('BurrowRuntime bounds', () => {
         deliver({
           t: 'e2e', clientId: 'stalled', burrowId: enrollment.burrowId,
           kind: 'pairing', id: invitation.inviteId, step: 'init',
-          ct: toBase64Url(new Uint8Array(96)),
+          ct: undecryptableMessage1(),
         });
         await settleUntil(() => entered);
         const frame = bound === 'count'
@@ -506,7 +518,7 @@ describe('BurrowRuntime bounds', () => {
         deliver({
           t: 'e2e', clientId: 'new-socket', burrowId: enrollment.burrowId,
           kind: 'connection', id: testRoutingId(), step: 'init',
-          ct: toBase64Url(new Uint8Array(96)),
+          ct: undecryptableMessage1(),
         });
         await settle();
         expect(crypto.total()).toBe(before);
@@ -593,6 +605,7 @@ describe('BurrowRuntime bounds', () => {
       clientId: 'c1-third',
       connectionId,
       clientStatic: first.clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, first.clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     await settle();
@@ -796,6 +809,7 @@ describe('BurrowRuntime bounds', () => {
       clientId: 'k1',
       connectionId,
       clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     expect(burrow.trackedClientCount).toBe(2);

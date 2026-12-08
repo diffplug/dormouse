@@ -14,9 +14,9 @@ const EDITOR_FONT_FAMILIES = "'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mo
 
 // Liberation Mono lacks symbols such as ❯ and ⬆︎. Name their Linux fallback
 // before the generic family so the snapshot font does not drift with the
-// browser: left implicit, Vitest 5 moved Chromium's ❯ from DejaVu Sans to
-// DejaVu Sans Mono (Chromium 153, 2026-09). The Argos job installs
-// fonts-dejavu-core.
+// browser: left implicit, Chromium 153 moved ❯ from DejaVu Sans to DejaVu Sans
+// Mono (2026-09). Selfie's pinned render image has no DejaVu (2026-12), so
+// there these symbols come from `monospace`.
 export const SNAPSHOT_EDITOR_FONT_FAMILY = `${EDITOR_FONT_FAMILIES}, 'DejaVu Sans', monospace`;
 
 const STORYBOOK_HOST_TYPOGRAPHY_VARS: Record<string, string> = {

@@ -124,7 +124,11 @@ The public body is built from what a domain cannot phrase. A domain writes its o
 
 `EMBARGO_TOKEN` stays out of the agent's step so an accidental print, or an agent talked into filing, cannot reach the private tracker or its history. The domains still need the open findings, so `List open findings` reads them with the token before the agent starts and hands over a file, never the token. The titles are private-tracker data, and the transcript the agent reads them into is already ciphertext; the step logs only the count, because a step's log is public and its `env:` is printed there, which rules out handing the titles on as step outputs. Running no repository code in the token's step stops a modified checkout swapping the script that handles it. Neither stops an agent that subverts the runner: a hosted runner grants passwordless `sudo`, and the agent's processes and files outlive its step; that is the known gap in `docs/specs/security.md`.
 
-`age` comes from the Ubuntu archive the runner image already trusts, as in `.github/workflows/hosted-production.yml`'s backup step; no new trust root and no pinned binary to bump. The recipient lives in a checked-in file so a key rotation is a one-line diff under `.github/audit/`, which `workflow-audit.yaml` watches.
+The recipient lives in a checked-in file so a key rotation is a one-line diff under `.github/audit/`, which `workflow-audit.yaml` watches.
+
+**Why a post-quantum recipient (2026-12).** The transcripts describe findings before they are fixed, and anyone can keep the public ciphertext, so a later break of its key exchange opens every transcript ever uploaded. The NSA advised an immediate move to post-quantum cryptography on 2026-12-02, and [Filippo Valsorda's reading](https://words.filippo.io/nsa-advisory/) is that 256-bit curves, X25519 included, may fall to a classical attack. The recipient is age 1.3's ML-KEM-768 + X25519 hybrid, which holds while either half does; age refuses to mix it with a classical recipient, so one classical line would fail the encryption rather than weaken it. Artifacts uploaded before the switch were sealed to the old X25519 key, which the maintainer keeps to read them.
+
+The Ubuntu archive's `age` is 1.2.1 on the `ubuntu-26.04` runner image (2026-12), too old to encrypt to a hybrid recipient, so each job installs the upstream release archive at a pinned version and SHA-256, as `ci.yml` installs actionlint. `go install filippo.io/age/cmd/age@<version>` would verify the module source through Go's checksum database, but it adds the runner's Go toolchain and a build to what the step trusts, every run.
 
 **Why one status issue (maintainer decision, 2026-10-11).** Once the detail moved to the private tracker, a user could no longer see that the nightly audit ran, or what it had found: a per-failure issue appeared only on bad nights and said nothing on good ones, and the ledger was invisible. A single pinned issue rewritten every run shows the latest outcome whatever it is, and notifies subscribers only when something changes.
 
@@ -210,13 +214,13 @@ gh secret set AUDIT_PAT --env security-audit --repo diffplug/dormouse --body 'gi
 
 ## Second-opinion audit
 
-**Why a second model family (2026-10).** Every domain, the canary's included, runs on one vendor's models, so a blind spot they share is invisible to the recall figure. Codex reads the same prompts and seeds, which isolates the model as the variable: the either line is what the two together would catch.
+**Why a second model family (2026-10).** Every domain, the canary's included, runs on one vendor's models, so a blind spot they share is invisible to the recall figure. Codex reads the same prompts and seeds, which isolates the model as the variable: the either count is what the two together would catch.
 
 **Why it never gates.** A gate needs a run that is reproducible on the release tag, with credentials CI holds; the second-opinion audit runs on a maintainer's machine and login. Its value is a second opinion and a recall comparison, not a pass.
 
 **Why a session per work stream (2026-10).** The first nightly runs handed Codex the whole preamble: with no subagents to wait for, it ran the delegate wait loop anyway and sat out its deadline, about 30 minutes per domain. `remote` in one session also left most of its rules not fully traced; a session per stream gives each its own context, as a Claude delegate has.
 
-**Why the either count may be empty (2026-10).** Claude's scorecard sits in its canary run's encrypted transcript, which not every machine that runs Codex can decrypt. Codex's own counts stand without it; a zero in its place would plot a false either point.
+**Why the either count may be empty (2026-10).** Claude's scorecard sits in its canary run's encrypted transcript, which not every machine that runs Codex can decrypt. Codex's own counts stand without it; a zero in its place would show a false either count, so the week leaves it out.
 
 **Why a file for the open findings (2026-10).** `ci-and-secrets` reads live GitHub state, so the Codex sandbox has the network and reaches the operator's `gh` login; a login that lists the ledger would hand the model every open finding's title, and through the same login its body.
 

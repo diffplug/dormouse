@@ -8,7 +8,7 @@ import { defaultBrowserViewportConfig } from "dor-lib-common/browser-viewports";
 import type { IframeProxyResult } from "dormouse-lib/lib/platform/iframe-proxy-types";
 import type { ToolControlResult, ToolHostRequest } from "dormouse-lib/lib/platform/tool-types";
 import { builtinOpenResult, noUserToolMessage, offerBuiltins } from "dormouse-lib/lib/tool-open-builtin";
-import { isLoopbackHostname } from "dormouse-lib/lib/ip-literal";
+import { isLoopbackHostname } from "dor-lib-common/ip-literal";
 import { USER_CONFIG, type VirtualFs } from "./vfs";
 import { VIEWER_SCOPE } from "./viewers";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../youtube";

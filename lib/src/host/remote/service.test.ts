@@ -78,6 +78,7 @@ import {
   utf8Encode,
   type EnrollmentOffer,
   type BurrowAclRecord,
+  type PasskeysRemovedRequest,
 } from 'remote-lib-common';
 import {
   ACCESS_LOG_MAX_ENTRIES,
@@ -188,6 +189,7 @@ function aclRecord(seed: string, label: string = BROWSER): BurrowAclRecord {
     passkeyPublicKeyHash: 'hash',
     clientStaticPublicKey: pad(`client-${seed}`),
     deliveryId: pad(`delivery-${seed}`),
+    pairingSecret: 'A'.repeat(43),
     approvedAt: 1,
     approvedBy: 'burrow-user',
     label,
@@ -2074,9 +2076,9 @@ describe('paired devices and revocation', () => {
       await afterFailedSave({ acl: { [BURROW_ID]: [PHONE, TABLET, ...twins] } }, [false, false, false, false]);
 
       const id = deviceIdFor(twins[0]!.clientStaticPublicKey);
-      expect((await command('revokeDevice', { id })).error).toMatch(/More than one/);
+      expect((await command('revokeDevice', { id })).result).toEqual({ revoked: 2, labels: [BROWSER, BROWSER] });
       await settle();
-      expect(revokedInStore()).toEqual([true, false, false, false]);
+      expect(revokedInStore()).toEqual([true, false, true, true]);
     });
 
     it('is saved again by a revoke of a target naming nothing, which answers for itself', async () => {
@@ -2210,17 +2212,17 @@ describe('paired devices and revocation', () => {
     expect(store.acl[BURROW_ID]![0]!.revokedAt).toBeNull();
   });
 
-  it('revokes neither of two phones whose keys share an id', async () => {
-    // Both keys open with the same eight bytes, as a paired phone grinding
-    // another's id would make them.
+  it('revokes every phone whose key shares the id', async () => {
+    // Both keys open with the same eight bytes: one Client's own two keys,
+    // since no phone can grind another's 64 bits.
     const twins = [aclRecord('twin-phone-1'), aclRecord('twin-phone-2')];
     expect(deviceIdFor(twins[0]!.clientStaticPublicKey)).toBe(deviceIdFor(twins[1]!.clientStaticPublicKey));
     createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: twins } });
     await service.start();
 
     const id = deviceIdFor(twins[0]!.clientStaticPublicKey);
-    expect((await command('revokeDevice', { id })).error).toMatch(/More than one/);
-    expect(store.acl[BURROW_ID]!.every((record) => record.revokedAt === null)).toBe(true);
+    expect((await command('revokeDevice', { id })).result).toEqual({ revoked: 2, labels: [BROWSER, BROWSER] });
+    expect(store.acl[BURROW_ID]!.every((record) => record.revokedAt !== null)).toBe(true);
   });
 
   it('answers no devices and refuses a revoke with no enrollment', async () => {
@@ -2284,7 +2286,8 @@ describe('Relay-named revocation', () => {
     return createService(seed, {
       fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
         if (!String(input).endsWith(API_ROUTES.burrowPasskeysRemoved)) return everythingElse(input, init);
-        const { credentialIds } = JSON.parse(String(init?.body)) as { credentialIds: string[] };
+        const { passkeys } = JSON.parse(String(init?.body)) as PasskeysRemovedRequest;
+        const credentialIds = passkeys.map(({ credentialId }) => credentialId);
         asks.push(credentialIds);
         return relay(credentialIds);
       }) as typeof globalThis.fetch,
@@ -2465,6 +2468,47 @@ describe('pushTest', () => {
     await service.start();
 
     expect((await command('pushTest')).error).toBeTruthy();
+  });
+});
+
+describe('pushUrl', () => {
+  it('offers no phone URL where no push could go: no Relay, or no paired phone', async () => {
+    createService();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([]);
+    await service.dispose();
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [] } });
+    await service.start();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([]);
+  });
+
+  it('offers a page off this machine as it is once a phone is paired', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([{ url: 'https://example.com/' }]);
+  });
+
+  it('refuses when this machine is not connected to a Relay', async () => {
+    createService();
+    expect((await command('pushUrl', { url: 'http://192.168.1.5:5173/' })).error).toContain('not connected');
+  });
+
+  it('seals the page to every authorized phone, its URL unreadable on the wire', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+
+    const { result } = await command('pushUrl', { url: 'http://192.168.1.5:5173/app', title: 'My app' });
+    expect(result).toEqual({ targeted: 1, delivered: 1, failed: 0 });
+    const raw = String(requests.find((request) => request.url.endsWith('/api/push/send'))!.init?.body);
+    expect(raw).not.toContain('192.168.1.5');
+    expect(raw).not.toContain('My app');
+  });
+
+  it('refuses a URL that is not http(s) before sending anything', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+
+    expect((await command('pushUrl', { url: 'javascript:alert(1)' })).error).toContain('http');
+    expect(requests.some((request) => request.url.endsWith('/api/push/send'))).toBe(false);
   });
 });
 

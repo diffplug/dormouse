@@ -9,6 +9,7 @@ import { enrolledStatus, SELF_HOST_UNENROLLED_STATUS, UNENROLLED_STATUS } from '
 import type { BuildStamp } from '../lib/build-info';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
+import { _resetCommandModeGestureForTesting, getLeaderGesture, setCommandModeGestureSetting } from '../lib/command-mode-gesture';
 
 /** The dialog renders into `document.body`, outside `canvasElement`
  *  (docs/specs/layout.md → "Selection overlay"), so play queries scope to the
@@ -43,19 +44,13 @@ function contentsButton(body: Body, name: string) {
 }
 
 function selectTopic(name: string) {
-  return async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-    const body = dialog(canvasElement);
-    await userEvent.click(contentsButton(body, name));
-    await waitForTopicScroll(body.getByRole('region', { name }));
-  };
+  return async ({ canvasElement }: { canvasElement: HTMLElement }) => clickTopic(dialog(canvasElement), name);
 }
 
-/** Hovers a contents entry and waits out the smooth scroll it starts. */
-async function hoverTopic(body: Body, name: string) {
-  const button = contentsButton(body, name);
-  await userEvent.hover(button);
+/** Clicks a contents entry and waits out the smooth scroll it starts. */
+async function clickTopic(body: Body, name: string) {
+  await userEvent.click(contentsButton(body, name));
   await waitForTopicScroll(body.getByRole('region', { name }));
-  return button;
 }
 
 async function waitForTopicScroll(section: HTMLElement) {
@@ -259,7 +254,7 @@ export const CustomTimings: Story = {
  *
  *  Storybook's `play` runs before the snapshot, but the menu positions itself
  *  from a measured trigger rect — one commit later. Settle before returning so
- *  Argos never captures the pre-measurement frame. */
+ *  Selfie never captures the pre-measurement frame. */
 function openPickerMenu(name: RegExp) {
   return async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     await userEvent.click(dialog(canvasElement).getByRole('button', { name }));
@@ -361,6 +356,15 @@ export const ShellMenuOpen: Story = {
   play: openPickerMenu(/^Shell:/),
 };
 
+/** The terminal font menu: every font numbered while among the first nine, and
+ *  Other… on 0 however many fonts there are. */
+export const FontMenuOpen: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  play: openPickerMenu(/^Terminal font:/),
+};
+
 /**
  * The VS Code host again: its native `dormouse.selectShell` QuickPick owns the
  * shell, so the row is absent despite shells being seeded (`hostOwnsShells`).
@@ -444,7 +448,7 @@ export const Notifications: Story = {
     await selectTopic('Notifications')({ canvasElement });
     const body = dialog(canvasElement);
     await expect(body.queryByText(/This workspace:/)).not.toBeInTheDocument();
-    await expect(body.queryByRole('combobox', { name: /for this workspace/ })).not.toBeInTheDocument();
+    await expect(body.queryByRole('radiogroup', { name: /for this workspace/ })).not.toBeInTheDocument();
   },
 };
 
@@ -536,21 +540,11 @@ export const ScrollFades: Story = {
   },
 };
 
-export const HoverContents: Story = {
-  ...WithRules,
-  play: async ({ canvasElement }) => {
-    const body = dialog(canvasElement);
-    const topic = await hoverTopic(body, 'Notifications');
-    await expect(topic).toHaveAttribute('aria-current', 'location');
-    await expect(body.getAllByRole('region')).toHaveLength(3);
-  },
-};
-
 export const ScrollFollowsContents: Story = {
   ...WithRules,
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    await userEvent.unhover(await hoverTopic(body, 'General'));
+    await clickTopic(body, 'General');
     const section = body.getByRole('region', { name: 'Notifications' });
     const content = section.parentElement!;
     // Manual input cancels any remaining topic-animation frame. A bare
@@ -647,5 +641,57 @@ export const AboutPlayground: Story = {
   play: async ({ canvasElement }) => {
     await aboutShows(/Web playground/)({ canvasElement });
     await expect(dialog(canvasElement).getByRole('button', { name: 'Download Dormouse' })).toBeVisible();
+  },
+};
+
+/**
+ * Command mode set to the user's own keys: Use the default offered, and
+ * neither picker offering the key the other holds.
+ */
+export const CommandModeCustom: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  beforeEach: () => {
+    setCommandModeGestureSetting({ useDefault: false, custom: { first: 'ControlLeft', second: 'ControlRight' } });
+    return _resetCommandModeGestureForTesting;
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    const useDefault = body.getByRole('button', { name: /^Use the default/ });
+    await expect(useDefault).toBeVisible();
+    // On the heading's line.
+    await expect(body.getByRole('heading', { name: 'Command mode' }).parentElement).toContainElement(useDefault);
+    const first = body.getByRole('button', { name: /^First key:/ });
+    await expect(first).toHaveAccessibleName('First key: Left Ctrl');
+    await userEvent.click(first);
+    // The other key's row stays, numbered and disabled.
+    await expect(await body.findByRole('menuitemradio', { name: /^Right Ctrl/ })).toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
+/** The gesture test after one good try and one with the second key too late. */
+export const CommandModeTest: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await userEvent.click(body.getByRole('button', { name: 'Test' }));
+    const test = await body.findByRole('dialog', { name: 'Test command mode' });
+    const { first, second } = getLeaderGesture();
+    const tap = (code: string) => fireEvent.keyDown(document.activeElement!, { key: code.replace(/Left|Right/, ''), code });
+    tap(first);
+    tap(second);
+    tap(first);
+    // A Selfie render freezes the clock, so the late tap moves it on itself.
+    const now = Date.now;
+    Date.now = () => now() + 600;
+    try {
+      tap(second);
+    } finally {
+      Date.now = now;
+    }
+    await waitFor(() => expect(within(test).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['2Faster', '1Good']));
   },
 };

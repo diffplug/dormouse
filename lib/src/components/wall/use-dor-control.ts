@@ -1,14 +1,14 @@
 import { validateInputEvents, encodeInputEvents } from '../../../../dor/src/input-events';
 import { moveSurface } from './surface-move';
 import { messageOf } from '../../lib/errors';
-import { clearHoldLapse, holdForHostInterrupt } from '../../lib/tool-run-hold';
+import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/tool-run-hold';
 import { recordToolDirty } from '../../lib/tool-dirty-store';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { getPlatform, PLATFORM_STRING } from '../../lib/platform';
 import { currentWindowRef, getActiveWorkspaceId } from '../../lib/workspace-store';
 import type { WorkspaceId } from '../../lib/session-types';
 import type { DorControlRequestPayload, DorControlResult } from 'dor/protocol';
-import { parseSurfaceTarget, SURFACE_CONTROL_METHODS, unsupportedControlMethodMessage, type ParsedSurfaceTarget } from 'dor/protocol';
+import { compareSurfaceIds, parseSurfaceTarget, SURFACE_CONTROL_METHODS, unsupportedControlMethodMessage, type ParsedSurfaceTarget } from 'dor/protocol';
 import type {
   BrowserAutomationProvider,
   Surface as DorSurface,
@@ -31,11 +31,17 @@ import {
   getTerminalInstance,
   getTerminalPaneState,
   getTerminalShellKind,
+  hasLaunchPrompt,
   isPaneOscDriven,
+  launchAtPrompt,
   markSessionTouched,
+  respawnTerminal,
   subscribeToTerminalPaneState,
+  waitForTerminalState,
+  type WaitOutcome,
 } from '../../lib/terminal-registry';
 import { stripTerminalControls } from '../../lib/terminal-controls';
+import { squeezed } from '../../lib/tool-launch-line';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
@@ -49,8 +55,11 @@ import {
   type ToolTakeoverGate,
 } from './tool-takeover';
 import { attachSurfacePorts } from './surface-ports';
-import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './browser-url';
-import { isBrowserProvider, isTcpPort, parseRenderMode, renderModeFor } from 'dor-lib-common/browser-providers';
+import { browserSurfaceUrl, hostPathDisplay, iframeRefusal, samePage } from './browser-url';
+import { flashSurface } from './surface-flash';
+import type { RenderMode } from './agent-browser-screen';
+import { showInWebviewTab } from './webview-tabs';
+import { isBrowserProvider, isTcpPort, parseRenderMode, renderModeFor, renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { BrowserResult } from '../../lib/platform/browser-automation';
 import { BROWSER_PROVIDER_GUI, browserHandle, headedRenderMode, isHeadedMode, providerUnavailable } from './browser-automation';
 import { defaultBrowserViewportConfig, isBrowserViewportSetting, resolveBrowserViewport, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
@@ -59,12 +68,15 @@ import { listWallHandles } from './wall-handles';
 import {
   agentBrowserSessionFromParams,
   browserBindingFromParams,
+  browserTabsFromParams,
   browserUrlFromParams,
   isPreviewSlotParams,
   isToolParams,
   matchesToolKey,
   namespacedToolKey,
+  resolveRenderMode,
   surfaceKindFromParams,
+  type LaunchFallback,
   toolKeysEqual,
   toolFace,
   toolPendingFromParams,
@@ -76,11 +88,12 @@ import { decidePreviewSlot, retargetToolLeaf, type PreviewSlotPin } from './prev
 import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
 import { retireToolRun, type HeldToolState } from './use-tool-serving';
+import { endToolDesignation } from './use-tool-run-end';
 import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, trustedOpenStands } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
@@ -97,7 +110,8 @@ import type { DooredItem } from './wall-types';
  *  verbs' own) are the router's, not a Wall's: `WindowControlParams` in
  *  `workspace-control.ts`. */
 export type DorControlParams = {
-  disposition?: unknown;
+  /** A document link's placement: in place of its source, or `new`. */
+  link?: unknown;
   fragment?: unknown;
   history?: unknown;
   destination?: unknown;
@@ -158,6 +172,10 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
    *  may make and whose failure shows in the preview slot. Never set by a
    *  control-socket request. */
   oscOpen?: true;
+  /** An `oscOpen` the Tool marked `trusted`, which spares the script question
+   *  only for a file in the folder it shows (`trustedOpenStands`). Never set by
+   *  a control-socket request. */
+  oscTrusted?: true;
   /** A click on a terminal link, which asks before a page that runs its own
    *  script. Never set by a control-socket request. */
   terminalLink?: true;
@@ -277,7 +295,6 @@ function readSurfaceText(surfaceId: string, lines: number | undefined, scrollbac
 // re-run it. Rather than guess at timings, poll the integration-derived
 // terminal state: a command is gone once `currentCommand` clears (commandFinish
 // → prompt) and back once the surface reports the same command live again.
-const TERMINAL_STATE_POLL_MS = 100;
 export const PROMPT_RETURN_TIMEOUT_MS = 15_000;
 const COMMAND_START_TIMEOUT_MS = 15_000;
 /** How long a preview retarget waits for the slot's prompt after its Ctrl+C:
@@ -326,39 +343,6 @@ function createToolSpawnQueue() {
  */
 export const queueToolSpawn = createToolSpawnQueue();
 
-type WaitOutcome = 'ready' | 'timeout' | 'aborted';
-
-/** Resolve once `predicate` holds for the surface's live state, the timeout
- *  passes, or `signal` aborts — whichever comes first. */
-function waitForTerminalState(
-  id: string,
-  predicate: (state: TerminalPaneState) => boolean,
-  timeoutMs: number,
-  signal?: AbortSignal,
-): Promise<WaitOutcome> {
-  if (signal?.aborted) return Promise.resolve('aborted');
-  if (predicate(getTerminalPaneState(id))) return Promise.resolve('ready');
-  return new Promise((resolve) => {
-    // By the clock, not by ticks: a hidden webview's timers can be throttled
-    // to about one a second, which would stretch a tick count tenfold.
-    const deadline = Date.now() + timeoutMs;
-    const finish = (outcome: WaitOutcome) => {
-      clearInterval(timer);
-      signal?.removeEventListener('abort', cancel);
-      resolve(outcome);
-    };
-    const cancel = () => finish('aborted');
-    const timer = setInterval(() => {
-      if (predicate(getTerminalPaneState(id))) {
-        finish('ready');
-      } else if (Date.now() >= deadline) {
-        finish('timeout');
-      }
-    }, TERMINAL_STATE_POLL_MS);
-    signal?.addEventListener('abort', cancel, { once: true });
-  });
-}
-
 /** A completed run proves startup only for this command and directory, and
  * only when it differs from the completion observed before injection. */
 function completedCommandMatches(
@@ -366,15 +350,6 @@ function completedCommandMatches(
 ): boolean {
   return state.lastCommand !== null && state.lastCommand.id !== previousRunId
     && surfaceRunsCommand({ ...state, currentCommand: state.lastCommand }, command, cwd);
-}
-
-/** A newly spawned Tool has no earlier command history. Its first command may
- * finish before the caller starts waiting, so a matching completion counts too.
- * Hold the launch queue through this wait; integration alone precedes injection. */
-export function waitForNewToolCommand(id: string, command: string, cwd: string, signal?: AbortSignal): Promise<WaitOutcome> {
-  return waitForTerminalState(id, state => surfaceRunsCommand(state, command, cwd)
-    || completedCommandMatches(state, command, cwd),
-  COMMAND_START_TIMEOUT_MS, signal);
 }
 
 /** What the pane shows of a launched command when replying: only evidence
@@ -405,30 +380,34 @@ export function toolCommandState(
 export const PREVIEW_OUTPUT_QUIET_MS = 250;
 
 /**
- * Call `onReady` when the command just typed into `id` (at its prompt when this
- * starts) has finished, or has printed visible text and then been quiet for
+ * Call `onReady` when the command whose `line` is about to be typed into `id`
+ * has finished, or has printed visible text and then been quiet for
  * `PREVIEW_OUTPUT_QUIET_MS` while `terminalFace` holds: a preview slot switch's
  * terminal ready signal (docs/specs/dor-tool.md -> Switching the slot). Text is
  * visible when something other than controls, OSC payloads, whitespace, and the
- * echo of `command` remains: a built-in viewer prints only OSC, and the echo can
- * share the chunk that starts the command. Returns its stop.
+ * whole echo of `line` remains: a built-in viewer prints only OSC, and the echo
+ * can arrive across reads or share one with the command's first output. Returns
+ * its stop.
  */
 export function watchTerminalReady(
   id: string,
-  command: string,
+  line: string,
   terminalFace: () => boolean,
   onReady: () => void,
 ): () => void {
   const platform = getPlatform();
   const before = getTerminalPaneState(id).lastCommand?.id ?? null;
-  const echo = command.replace(/\s+/g, '');
+  /** What of the echo is still to come, until something other than it is read. */
+  let echo: string | null = squeezed(line);
   let quiet: ReturnType<typeof setTimeout> | undefined;
   const onData = (detail: PtyDataDetail) => {
-    if (detail.id !== id || getTerminalPaneState(id).currentCommand === null) return;
-    const text = stripTerminalControls(detail.textData ?? detail.data).replace(/[\s\p{Cc}]+/gu, '');
-    if (text.replace(echo, '') === '') return;
+    if (detail.id !== id) return;
+    const text = squeezed(stripTerminalControls(detail.textData ?? detail.data));
+    if (!text) return;
+    echo = echo?.startsWith(text) ? echo.slice(text.length) : null;
     clearTimeout(quiet);
-    quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);
+    // An echo cut short by quiet was output the line starts with (echo off).
+    if (echo !== '') quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);
   };
   const onState = (changed?: string) => {
     if (changed !== undefined && changed !== id) return;
@@ -463,24 +442,25 @@ const CREATING_CONTROL_METHODS = new Set<string>([
 
 const ENSURE_CANCELLED = 'ensure was cancelled';
 
-/**
- * Interrupt a Surface's foreground command (Ctrl+C) and wait for its shell to
- * return to a prompt — the first half of every in-place restart, and of a
- * preview retarget. Returns a message on failure: `RESTART_CANCELLED` by
- * `signal`, `INTERRUPT_OUTLIVED` when the command still runs after `timeoutMs`.
- */
-async function interruptToPrompt(id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS): Promise<ParseResult<undefined>> {
+/** Bring a Surface back to a prompt for an in-place restart or retarget:
+ *  Ctrl+C and wait, or for a shell without integration (cmd, which would ask
+ *  `Terminate batch job (Y/N)?`), a fresh shell in `respawnIn`. Fails
+ *  `RESTART_CANCELLED` or `INTERRUPT_OUTLIVED`. */
+async function interruptToPrompt(
+  id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS, respawnIn?: string,
+): Promise<ParseResult<undefined>> {
   // Checked before the interrupt is written, not just before each wait.
   if (signal?.aborted) return RESTART_CANCELLED;
-  // A match can be a shell without integration — a launched command is seeded
-  // before any report, and the keystroke heuristic reports one for such a
-  // shell — so never fire Ctrl+C into one (e.g. cmd.exe popping `Terminate
-  // batch job (Y/N)?`).
-  if (!isPaneOscDriven(id)) return { ok: false, message: 'has no Dormouse shell integration to restart' };
+  const integrated = isPaneOscDriven(id);
+  if (!integrated && respawnIn === undefined) return { ok: false, message: 'has no Dormouse shell integration to restart' };
   // The interrupt is the host's own doing: never a command-exit ring or a
   // push, and never the end of a Tool's designation (docs/specs/dor-tool.md ->
   // Run end) until the host gives up on a successor.
   holdForHostInterrupt(id);
+  if (respawnIn !== undefined && !integrated) {
+    respawnTerminal(id, { ...getDefaultShellOpts(), cwd: respawnIn });
+    return { ok: true, value: undefined };
+  }
   getPlatform().writePty(id, '\x03');
   const interrupted = await waitForTerminalState(
     id,
@@ -506,10 +486,11 @@ export async function restartSurfaceInPlace(
   id: string, command: string, cwd: string, signal?: AbortSignal,
   options: { acceptCompletedRun?: boolean } = {},
 ): Promise<ParseResult<undefined>> {
+  const input = getSessionInputVersion(id);
   const interrupted = await interruptToPrompt(id, signal);
   if (!interrupted.ok) return interrupted;
   recordToolDirty(id, null);
-  const restarted = await typeToolCommand(id, command, cwd, signal, { acceptCompletedRun: options.acceptCompletedRun === true });
+  const restarted = await typeToolCommand(id, command, cwd, signal, { acceptCompletedRun: options.acceptCompletedRun === true, input });
   if (signal?.aborted || restarted === 'aborted') return RESTART_CANCELLED;
   if (restarted === 'timeout') return { ok: false, message: 'command did not restart' };
   return { ok: true, value: undefined };
@@ -533,45 +514,48 @@ async function runToolInCallerPane(
   /** Re-read after the wait, not only before it: the Workspace can close or
    *  transfer and the pane can be killed, minimized, or moved while `dor` exits. */
   stillEligible: () => boolean,
+  input: number,
   signal?: AbortSignal,
 ): Promise<void> {
-  const backAtPrompt = await waitForTerminalState(
-    id,
-    (state) => state.currentCommand === null,
-    PROMPT_RETURN_TIMEOUT_MS,
-    signal,
-  );
-  const meta = lath.getMeta(id);
-  if (signal?.aborted || backAtPrompt !== 'ready' || !meta || !stillEligible()) return;
-  // Whatever this Session framed or announced under its previous command is not
-  // this run's: a stale OSC 367 would hand the tool that port, or re-key it.
-  retireToolRun(lath, id);
+  // A line left untyped leaves the pane the plain terminal it was. Whatever
+  // this Session framed or announced under its previous command is not this
+  // run's, and is retired as its line is written: a shell that runs it at
+  // once (the playground's) announces before this resumes.
+  if (!await launchAtPrompt(id, tool.command, {
+    signal, input, timeoutMs: PROMPT_RETURN_TIMEOUT_MS, still: () => !!lath.getMeta(id) && stillEligible(), before: () => retireToolRun(lath, id),
+  })) return;
   // A lapse an earlier host restart left speaks for no Tool this pane becomes.
   clearHoldLapse(id);
+  const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
+  const meta = lath.getMeta(id)!;
   // The shell is the user's, not one spawned for this Tool: never stopped to
   // save memory (docs/specs/dor-tool.md -> Reaping). It lasts as long as the
   // shell: run end drops it with the designation, a resume keeps it, and a
   // restore that spawns a fresh PTY drops it.
   lath.store.setMeta(id, becomeToolMeta(meta, tool.become.title, { ...tool.become.params, toolSharesCallerShell: true }));
-  await typeToolCommand(id, tool.command, tool.cwd, signal);
+  await waitForToolRun(id, tool.command, tool.cwd, previousRun, signal);
 }
 
-/**
- * Type a Tool's command at its shell's prompt, then wait until it is observed
- * running or, unless `acceptCompletedRun` is false, newly completed in `cwd`.
- * The caller holds the spawn lock until this resolves: a pane typed into but
- * not yet reporting reads as an idle tool, which a queued invocation of the
- * same key would interrupt and retype. It ends on either outcome — a command
- * that dies on boot (a typo, a missing `pnpm`) can start and finish between two
- * samples, and waiting out the timeout for it would pin the lock for 15s. The
- * command is written before this returns.
- */
-function typeToolCommand(
+/** Type a Tool's command at its prompt (`launchAtPrompt`; left untyped, it
+ *  reads as aborted) and wait until it runs or, unless `acceptCompletedRun` is
+ *  false, has newly completed in `cwd`, as a boot failure can between samples.
+ *  The caller holds the spawn lock meanwhile, so a queued invocation of the
+ *  same key never retypes a pane not yet reporting. */
+async function typeToolCommand(
   id: string, command: string, cwd: string, signal?: AbortSignal,
-  { acceptCompletedRun = true }: { acceptCompletedRun?: boolean } = {},
+  { acceptCompletedRun = true, input, before }: { acceptCompletedRun?: boolean; input?: number; before?: (line: string) => void } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  getPlatform().writePty(id, `${command}\r`, { launch: true });
+  if (!await launchAtPrompt(id, command, { signal, input, before })) return 'aborted';
+  return waitForToolRun(id, command, cwd, previousRun, signal, acceptCompletedRun);
+}
+
+/** The wait once a Tool's command is typed: `previousRun` is the shell's last
+ *  finished run before the typing, none for a new shell, whose first command
+ *  may finish before the wait starts. */
+export function waitForToolRun(
+  id: string, command: string, cwd: string, previousRun: string | null = null, signal?: AbortSignal, acceptCompletedRun = true,
+): Promise<WaitOutcome> {
   return waitForTerminalState(
     id,
     (state) => surfaceRunsCommand(state, command, cwd)
@@ -580,14 +564,6 @@ function typeToolCommand(
     signal,
   );
 }
-
-// A `dor ensure -- <command>` command is typed into the shell programmatically,
-// which bypasses the keystroke heuristic — so only a shell whose integration
-// emits OSC 633 boundaries ever reports the command back, which is what makes the
-// surface matchable/restartable. `dor ensure` requires it. We give the shell this
-// long to draw its first integrated prompt (headroom for a cold-start shell
-// loading a profile / under AV) before concluding it has no integration.
-const INTEGRATION_DETECT_TIMEOUT_MS = 8_000;
 
 // Shown to the user (via the CLI's stderr) when `dor ensure` can't run because the
 // target shell has no OSC 633 integration. `shell` is a display name when known.
@@ -633,8 +609,7 @@ const COMMAND_CONTROLS_ERROR = 'command arguments cannot contain terminal contro
  */
 function dorCommandString(args: string[] | undefined): string | undefined {
   if (!args || args.join('').trim() === '') return undefined;
-  const shell = getDefaultShellOpts()?.shell;
-  return buildShellCommandForKind(shellCommandKind(shell, PLATFORM_STRING), args);
+  return toolRunCommand(args);
 }
 
 /** The command a resolved Tool types into its shell: a string `run` is literal
@@ -658,6 +633,20 @@ function promptToolCommand(run: string | readonly string[], terminalId: string):
   const kind = getTerminalShellKind(terminalId) ?? shellCommandKind(getDefaultShellOpts()?.shell, PLATFORM_STRING);
   return kind === 'posix' ? buildShellCommandForKind(kind, run) : buildWindowsPortableCommand(run);
 }
+
+/**
+ * Show a page in a plain browser Surface as `dor webview` and `dor iframe` do.
+ * Unless `fresh`, an open `params.renderMode` one — visible or a Door, never a
+ * Tool or an automated browser — that shows its page, else, for a tabbed
+ * renderer, the selected one, else the oldest: its tab showing the page is
+ * selected, else the page opens as a new tab, and it is revealed unless
+ * `minimized`, its header flashed. Else a new Surface opens at `place()`. An
+ * absent `focus` (a link click) focuses what it reveals, not what it opens.
+ */
+export type OpenBrowserPage = (
+  params: { surfaceType: 'browser'; renderMode: RenderMode; url: string; launchFallback?: LaunchFallback },
+  options: { minimized: boolean; focus?: boolean; fresh: boolean; place: () => ParseResult<DorSurface>; preserveSource?: boolean },
+) => ParseResult<{ status: 'created' | 'replaced' | 'existing'; id: string; minimized: boolean }>;
 
 /**
  * The `dor` control plane: the webview handler for `dormouse:control-request`
@@ -698,7 +687,7 @@ export function useDorControl({
     minimized: boolean;
     reference: DorSurface;
     cwd?: string;
-    requireIntegration?: boolean;
+    commanded?: boolean;
     focusNeutral?: boolean;
     leafMeta?: LeafMeta;
     deferTerminal?: boolean;
@@ -718,7 +707,7 @@ export function useDorControl({
   isClosingWorkspace: () => boolean;
   /** The user-visible closure path: aux terminal guard, then teardown. A string means
    *  the closure was refused, and is why; the Surface is still here. */
-  closeSurface: (id: string) => Promise<string | null>;
+  closeSurface: (id: string, editors?: readonly string[], stillRefused?: () => string | null) => Promise<string | null>;
   /** Reveal a Surface (reattaching a Door first) and report whether it ended up
    *  visible; `focusNeutral` leaves selection, mode, and keyboard focus put.
    *  `Wall.tsx` -> `revealSurface`. */
@@ -736,6 +725,8 @@ export function useDorControl({
   /** The live surface (visible pane or minimized door) whose params match, or
    *  null. Shared with the context's port launches in Wall.tsx. */
   findSurfaceByParams: (isMatch: (params: unknown) => boolean) => { id: string; minimized: boolean } | null;
+  /** Shared with an iframe page's new-tab request in Wall.tsx. */
+  openBrowserPage: OpenBrowserPage;
   /** Run one `dor` request against this Wall. `dor-control-router.ts` owns the
    *  window listener that chooses which Wall's handler runs. */
   handleDorControl: (detail: DorControlRequest) => void | Promise<void>;
@@ -898,6 +889,28 @@ export function useDorControl({
     return identity !== null && identity === match.nativeIdentity;
   }), [findSurfaceByParams]);
 
+  const openBrowserPage = useCallback<OpenBrowserPage>((params, { minimized, focus, fresh, place, preserveSource }) => {
+    const { renderMode, url } = params;
+    const paramsOf = (id: string) => lath.getMeta(id)?.params;
+    const shows = (id: string) => (browserTabsFromParams(paramsOf(id))?.urls ?? [browserUrlFromParams(paramsOf(id)) ?? ''])
+      .some((page) => samePage(page, url));
+    const open = fresh ? [] : [...lath.listPanes().map((pane) => pane.id), ...doorsRef.current.map((door) => door.id)]
+      .filter((id) => isTargetable(id) && surfaceKindFromParams(paramsOf(id)) === 'browser' && resolveRenderMode(paramsOf(id)) === renderMode)
+      .sort(compareSurfaceIds);
+    const reused = open.find(shows) ?? (renderModeHasTabs(renderMode)
+      ? open.find((id) => id === buildDorSurfaces().find((s) => s.focused)?.id) ?? open[0] : undefined);
+    if (reused) {
+      if (renderMode === 'webview') lath.store.updateParams(reused, showInWebviewTab(reused, paramsOf(reused), url));
+      const shown = minimized ? nav.hasPane(reused) : revealSurface(reused, { focusNeutral: focus === false });
+      if (shown) flashSurface(reused);
+      return { ok: true, value: { status: 'existing', id: reused, minimized: !shown } };
+    }
+    const target = place();
+    if (!target.ok) return target;
+    const created = createContentSurface({ minimized, params, reference: target.value, preserveSource, title: hostPathDisplay(url, true), focusNeutral: !focus });
+    return created.ok ? { ok: true, value: { ...created.value, minimized } } : created;
+  }, [buildDorSurfaces, createContentSurface, doorsRef, isTargetable, lath, nav, revealSurface]);
+
   // A bare Wall has no Workspace id, but its managed keys must not share names
   // with another bare Wall's (every VS Code webview is one): it mints a scope
   // for its own life. A Surface it restores keeps the session it was bound to.
@@ -955,7 +968,7 @@ export function useDorControl({
       || state.currentCommand !== null || toolCommandFromParams(meta.params) !== command
       || (run && (getSessionInputVersion(id) !== run.input || state.lastCommand?.id !== run.id))) return;
     retireToolRun(lath, id);
-    await typeToolCommand(id, command, state.cwd?.path ?? stringParam(meta.params?.cwd) ?? '');
+    await typeToolCommand(id, command, state.cwd?.path ?? stringParam(meta.params?.cwd) ?? '', undefined, { input: run?.input });
   }, [lath, isTargetable, isClosingWorkspace, workspaceScope]);
 
   /**
@@ -1111,6 +1124,18 @@ export function useDorControl({
       return true;
     };
 
+    // A new pane whose line was never written closes, unless the user typed
+    // into it first: then their command owns it, as a plain terminal.
+    const dropUnlaunched = async (id: string, reason: string): Promise<string> => {
+      const tookInput = () => (getSessionInputVersion(id) === 0 ? null : `surface '${id}' took input before its command was written, and is left to it`);
+      const refused = tookInput() ?? await closeSurface(id, [], tookInput);
+      if (!refused) return reason;
+      const took = tookInput();
+      if (!took) return `${reason}; temporary surface kept open: ${refused}`;
+      endToolDesignation(lath, id);
+      return took;
+    };
+
     // Resolve the split reference surface across listed Surfaces. A minimized
     // reference is valid: the Wall creates the new split as a sibling Door.
     const resolveSplitTarget = (): DorSurface | null => {
@@ -1189,22 +1214,26 @@ export function useDorControl({
     }
 
     if (detail.method === SURFACE_CONTROL_METHODS.tool) {
-      const documentLink = params.disposition !== undefined || params.history !== undefined;
+      const documentLink = params.link !== undefined || params.history !== undefined;
+      // What a `dor` caller passed is the caller's own. A page, a Tool's
+      // output, or a terminal link chose the others' file, and their directory
+      // is the one a shell reports or the file's own.
+      const linked = documentLink || detail.oscOpen === true || detail.terminalLink === true;
       const sourceId = detail.surfaceId;
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
       const sourceParams = sourceMeta?.params;
       const sourceRun = sourceId ? getTerminalPaneState(sourceId).currentCommand?.id : undefined;
+      // A takeover types into its caller only if nothing was typed there since
+      // the request arrived, queueing and lookup included.
+      const sourceInput = sourceId ? getSessionInputVersion(sourceId) : 0;
       const history = toolHistory(sourceParams);
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
-      // What the run this navigation starts gets in its first page load.
-      const fragment = typeof params.fragment === 'string' ? params.fragment : undefined;
-      const held: HeldToolState | undefined = documentLink && (historical?.dehydrate !== undefined || fragment !== undefined) ? { payload: historical?.dehydrate, fragment } : undefined;
       if (documentLink) {
-        if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
-          || (params.disposition !== 'current' && params.disposition !== 'other')
-          || (params.history !== undefined && (params.disposition !== 'current' || !historical))
+        if (!sourceId || !isToolParams(sourceParams)
+          || (params.link !== 'current' && params.link !== 'new')
+          || (params.history !== undefined && (params.link !== 'current' || !historical))
           || (params.fragment !== undefined && !validToolFragment(params.fragment))
           || params.preview || params.fresh || params.minimized) {
           detail.respond({ ok: false, error: 'invalid Tool navigation' });
@@ -1222,10 +1251,10 @@ export function useDorControl({
           respond(result);
         };
       }
-      // An OSC 367 `open` reaches here only from the run the host itself
-      // launched in that PTY (`ToolLaunchLatch`, at the PTY owner's parse), and
-      // acts only for a Tool Session. The command line the shell reports is
-      // output, so it never vouches for the run (docs/specs/dor-tool.md -> OSC 367).
+      // An OSC 367 `open` reaches here only under the key of the run the host
+      // itself launched in that PTY (`ToolRunKeys`, at the PTY owner), and acts
+      // only for a Tool Session. The command line the shell reports is output,
+      // so it never vouches for the run (docs/specs/dor-tool.md -> OSC 367).
       if (detail.oscOpen) {
         const tool = detail.surfaceId === undefined ? undefined : lath.getMeta(detail.surfaceId)?.params;
         if (!isToolParams(tool)) {
@@ -1265,7 +1294,10 @@ export function useDorControl({
           return error !== null;
         };
         if (unavailable()) return;
-        const cwd = documentLink ? historical?.cwd ?? directoryOf(String(sourceParams!.toolTarget)) : stringParam(params.cwd)?.trim();
+        // A link resolves from its document's directory; a Tool with no
+        // document opens from where a plain `open` would.
+        const sourceTarget = sourceParams?.toolTarget;
+        const cwd = documentLink && typeof sourceTarget === 'string' ? historical?.cwd ?? directoryOf(sourceTarget) : stringParam(params.cwd)?.trim();
         if (!cwd) {
           detail.respond({ ok: false, error: 'cwd is required' });
           return;
@@ -1298,13 +1330,8 @@ export function useDorControl({
         let port: 'announced' | 'auto' = 'auto';
         let openTarget: string | undefined;
         let origin: ToolOrigin | undefined;
-        const toolShell = getDefaultShellOpts()?.shell;
-        /** Approval and spawn both require an OSC 633-integrated shell. */
-        const refuseCmdShell = (): boolean => {
-          if (!toolShell || shellCommandKind(toolShell, PLATFORM_STRING) !== 'cmd') return false;
-          detail.respond({ ok: false, error: missingIntegrationError(toolShell) });
-          return true;
-        };
+        /** A failed preview's error page, which runs no script of the file's. */
+        let errorViewer = false;
         // `key` and `warnings` are read when called, after the lookup fills them.
         const respondTool = (
           status: ToolSurfaceResponse['status'],
@@ -1331,13 +1358,14 @@ export function useDorControl({
           const state = getTerminalPaneState(id);
           return {
             verb: opening ? 'open' : 'tool',
+            linked,
             explicitSurface: stringParam(params.surface) !== undefined,
             minimized: booleanParam(params.minimized),
             preview: previewSignal !== null,
             workspaceActive: !scope || getActiveWorkspaceId() === scope,
             visible: nav.hasPane(id) && isTargetable(id),
             kind: surfaceKindFromParams(lath.getMeta(id)?.params),
-            oscDriven: isPaneOscDriven(id),
+            launchable: hasLaunchPrompt(id),
             rawCommandLine: state.currentCommand?.rawCommandLine ?? null,
             cwdMatches: cwdPathsEqual(state.cwd?.path, toolCwd),
             auxPresent: !!getAux(id),
@@ -1447,7 +1475,6 @@ export function useDorControl({
               // answer below is the only one the first run of a tool ever sees
               // — the approval that follows has no `dor` left to answer to.
               warnings = lookup.warnings;
-              if (refuseCmdShell()) return;
               // The pane appears now and asks; the command spawns only on
               // approval (docs/specs/dor-tool.md -> Trust). Nothing from the
               // repo has executed to reach this point — the file was read and
@@ -1537,6 +1564,7 @@ export function useDorControl({
                 render = 'iframe';
                 port = 'announced';
                 openTarget = openFile;
+                errorViewer = true;
                 break;
               }
               detail.respond({ ok: false, error: lookup.message });
@@ -1565,10 +1593,15 @@ export function useDorControl({
         // depends on how a history entry got there. A terminal link's target is
         // whatever the output printed, an empty host claiming this machine, so
         // it asks too. Asked of the resolved target, so a symlink and a user's
-        // inert handler both answer for what would really open.
+        // inert handler both answer for what would really open. A Tool's own
+        // open asks too unless it marked the file the user's own pick, a mark
+        // that stands only for a file in the folder that Tool shows, and spares
+        // a document link the question as well.
         const leavesDocument = documentLink
           && !(sourceParams!.toolTarget === openTarget && sourceParams!.toolName === toolName && sourceParams!.toolScope === toolScope);
-        if (openTarget !== undefined && (detail.terminalLink || leavesDocument)
+        const trusted = detail.oscTrusted === true && openTarget !== undefined && trustedOpenStands(sourceParams?.toolTarget, openTarget);
+        const asks = detail.terminalLink || (!trusted && (leavesDocument || (detail.oscOpen && !documentLink)));
+        if (openTarget !== undefined && asks && !errorViewer
           && linkOpenNeedsConfirmation(toolScope, toolName, openTarget)) {
           // Nothing placed yet: every placement below reads the Wall afresh,
           // and `sourceChanged` notices a source that moved on meanwhile.
@@ -1580,10 +1613,7 @@ export function useDorControl({
           }
         }
 
-        // What a `dor` caller passed. A page, a Tool's output, or a terminal
-        // link chose the others' file, and their directory is the one a shell
-        // reports or the file's own.
-        const launch = documentLink || detail.oscOpen || detail.terminalLink ? undefined : readToolLaunch({ cwd, args: toolArgs });
+        const launch = linked ? undefined : readToolLaunch({ cwd, args: toolArgs });
         const identity: ToolIdentityParams = {
           command,
           ...(typeof toolRun === 'string' ? {} : { toolArgv: [...toolRun] }),
@@ -1597,6 +1627,11 @@ export function useDorControl({
           ...(origin ? { toolOrigin: origin } : {}),
           ...(launch ? { toolLaunch: launch } : {}),
         };
+        // What the run this navigation, or a Tool's own `open`, starts gets in
+        // its first page load; the error viewer gets nothing.
+        const fragment = (documentLink || detail.oscOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
+        const held: HeldToolState | undefined = !errorViewer && (historical?.state !== undefined || fragment !== undefined)
+          ? { state: historical?.state, fragment } : undefined;
         const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
@@ -1612,11 +1647,11 @@ export function useDorControl({
         };
         if (documentLink && sourceChanged()) return;
         /** Hand the switch's ghost to `id`'s terminal and retarget its leaf to
-         *  `command`, already quoted for its shell. */
-        const retargetInPlace = (id: string, command: string, token: number | null, pin: boolean): void => {
+         *  `command`, already quoted for its shell, as `line` runs it. */
+        const retargetInPlace = (id: string, command: string, line: string, token: number | null, pin: boolean): void => {
           if (token !== null) {
             commitPreviewTransition(id, token,
-              ready => watchTerminalReady(id, command, () => toolFace(lath.getMeta(id)?.params) === 'terminal', ready));
+              ready => watchTerminalReady(id, line, () => toolFace(lath.getMeta(id)?.params) === 'terminal', ready));
           }
           retargetToolLeaf(lath, id, { title: toolName ?? command, identity: { ...identity, command } }, pin ? previewSlot.pin : undefined);
         };
@@ -1643,7 +1678,9 @@ export function useDorControl({
             return true;
           }
           const nextCommand = promptToolCommand(toolRun, id);
-          if (nextCommand === null) return false;
+          // A takeover's shell is the user's: one without integration is never
+          // interrupted or replaced, and the destination opens beside it.
+          if (nextCommand === null || (source.toolSharesCallerShell === true && !isPaneOscDriven(id))) return false;
           const current = toolLocation(source, history?.entries[history.index]?.cwd ?? stringParam(source.cwd) ?? cwd)!;
           if (!await released(confirmToolEditorsClose([id]))) {
             detail.respond({ ok: false, error: NAVIGATION_CANCELLED_ERROR });
@@ -1654,23 +1691,24 @@ export function useDorControl({
           if (placedElsewhere()) return false;
           const token = beginSlotSwitch(id, () => lath.getMeta(id)?.params);
           const running = getTerminalPaneState(id).currentCommand;
-          const run = running ? { id: running.id, at: Date.now(), input: getSessionInputVersion(id) } : undefined;
+          const input = getSessionInputVersion(id);
+          const run = running ? { id: running.id, at: Date.now(), input } : undefined;
           lateRestores.current.get(id)?.();
-          // A run that declared `dehydrate` writes its state as it stops,
-          // which the entry it leaves keeps.
-          const dehydrates = getToolAnnounce(id)?.dehydrate === true;
+          // A run that declared `dehydrate` writes its state as it stops, which
+          // the entry it leaves keeps; cmd's is replaced, never interrupted.
+          const dehydrates = getToolAnnounce(id)?.dehydrate === true && isPaneOscDriven(id);
           if (dehydrates) beginToolStop(id);
-          const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
+          const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(id));
           if (dehydrates) {
-            // The payload and the shell's finish arrive in either order.
+            // The `dehydrate` and the shell's finish arrive in either order.
             if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
-            const payload = endToolStop(id);
-            if (payload !== null) current.dehydrate = payload;
+            const kept = endToolStop(id);
+            if (kept !== null) current.state = kept;
           }
           // `unavailable` answers the request itself, so it answers at most once.
           const gone = interrupted.ok && unavailable();
           if (!interrupted.ok || gone || !isTargetable(id)
-            || (run && getSessionInputVersion(id) !== run.input)) {
+            || getSessionInputVersion(id) !== input) {
             if (token !== null) endPreviewTransition(id, token);
             if (interrupted === INTERRUPT_OUTLIVED && run) restoreOnLatePrompt(id, run);
             else if (interrupted !== INTERRUPT_OUTLIVED) await restoreInterruptedRun(id, run);
@@ -1681,17 +1719,18 @@ export function useDorControl({
           // The destination entry is rewritten from live params when the
           // Surface leaves it; only its `cwd` outlives that.
           const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
-          retargetInPlace(id, nextCommand, token, isPreviewSlotParams(source));
-          lath.store.updateParams(id, { toolHistory: nextHistory, toolRehydrate: held });
           const previousRunId = getTerminalPaneState(id).lastCommand?.id ?? null;
           const nextCwd = runDirectory(id);
-          const started = await typeToolCommand(id, nextCommand, nextCwd, detail.signal, { acceptCompletedRun: true });
+          const started = await typeToolCommand(id, nextCommand, nextCwd, detail.signal, { acceptCompletedRun: true, input, before: (line) => {
+            retargetInPlace(id, nextCommand, line, token, isPreviewSlotParams(source));
+            lath.store.updateParams(id, { toolHistory: nextHistory, toolRehydrate: held });
+          } });
           if (started !== 'ready') {
             if (token !== null) endPreviewTransition(id, token);
             // Restore only into the untouched prompt we own, never into a
             // program or a line the user started after our interrupt.
             if (isTargetable(id) && getTerminalPaneState(id).currentCommand === null
-              && (!run || getSessionInputVersion(id) === run.input)) {
+              && getSessionInputVersion(id) === input) {
               holdForHostInterrupt(id);
               lath.store.setMeta(id, { ...sourceMeta!, params: { ...source, toolNavigating: detail.requestId } });
               await retypeInterruptedRun(id, undefined, String(source.command));
@@ -1704,32 +1743,28 @@ export function useDorControl({
           respondStanding('retargeted', id, revealTool(id), { command: nextCommand, cwd: nextCwd }, previousRunId);
           return true;
         };
-        if (params.disposition === 'current' && sourceId && sourceParams && openTarget
+        // One showing no document has nothing to replace: its in-place link
+        // (`place: "self"`) opens in another pane, as `new` does.
+        if (params.link === 'current' && sourceId && typeof sourceParams?.toolTarget === 'string' && openTarget
           && await navigateInPlace(sourceId, sourceParams, openTarget)) return;
 
-        /**
-         * Run the resolved Tool in the preview slot in place: interrupt it, then
-         * type the new command at its prompt, keeping its Session id and
-         * terminal (docs/specs/dor-tool.md -> Preview slot). `adopted` re-runs
-         * the slot's own Tool. A newer preview supersedes a preview during the
-         * interrupt; an open pins the slot. Answers the request, except when
-         * the slot went away, was kept during the interrupt — its own Tool
-         * then typed again — or is kept because its command outlived the
-         * interrupt's grace, where `false` leaves the caller to place the Tool
-         * elsewhere. No await separates the caller's mark check from the
-         * interrupt.
-         */
+        /** Run the resolved Tool in the preview slot in place
+         *  (docs/specs/dor-tool.md -> Preview slot); `adopted` re-runs its own.
+         *  Answers the request, or `false` for the caller to place the Tool
+         *  elsewhere: the slot went or was kept. No await separates the
+         *  caller's mark check from the interrupt. */
         const retargetPreviewSlot = async (slotId: string, status: 'retargeted' | 'adopted'): Promise<boolean> => {
           const pin = !previewSignal;
           const running = getTerminalPaneState(slotId).currentCommand;
-          const run = running ? { id: running.id, at: Date.now(), input: getSessionInputVersion(slotId) } : undefined;
+          const input = getSessionInputVersion(slotId);
+          const run = running ? { id: running.id, at: Date.now(), input } : undefined;
           // This retarget owns the slot now, whatever an earlier one left.
           lateRestores.current.get(slotId)?.();
           if (run) interruptedSlotRuns.current.set(slotId, run);
-          const interrupted = await interruptToPrompt(slotId, previewSignal ?? detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
-          // Only a cancelled wait leaves the run on its way out; one that
-          // survived the interrupt is live.
-          if (interrupted !== RESTART_CANCELLED) interruptedSlotRuns.current.delete(slotId);
+          const interrupted = await interruptToPrompt(slotId, previewSignal ?? detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(slotId));
+          // The run is on its way out until a successor's line is written; one
+          // that survived the interrupt is live.
+          if (interrupted === INTERRUPT_OUTLIVED) interruptedSlotRuns.current.delete(slotId);
           const previous = lath.getMeta(slotId)?.params;
           if (previous && !isPreviewSlotParams(previous)) {
             // Kept meanwhile — its header, or unsaved changes: no newer preview
@@ -1762,15 +1797,30 @@ export function useDorControl({
           if (!previous || !isTargetable(slotId)) return false;
           // Quoted for the slot's shell; the caller's directory is not the slot's.
           const slotCommand = toolRunCommand(toolRun, slotId);
-          retargetInPlace(slotId, slotCommand, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
           const visible = revealTool(slotId, true);
           const slotCwd = runDirectory(slotId);
-          const started = typeToolCommand(slotId, slotCommand, slotCwd, detail.signal);
+          const previousRun = getTerminalPaneState(slotId).lastCommand?.id ?? null;
+          // A newer preview superseding this one before the line is typed stops
+          // it, and the leaf is retargeted only as the line is written.
+          const stillSlot = () => isPreviewSlotParams(lath.getMeta(slotId)?.params);
+          if (!await launchAtPrompt(slotId, slotCommand, { signal: previewSignal ?? detail.signal, input, still: stillSlot, before: (line) => {
+            interruptedSlotRuns.current.delete(slotId);
+            retargetInPlace(slotId, slotCommand, line, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
+            if (held) lath.store.updateParams(slotId, { toolRehydrate: held });
+          } })) {
+            if (answeredSuperseded()) return true;
+            // Kept meanwhile: its own Tool runs again, and this one goes elsewhere.
+            if (!stillSlot()) { await restoreInterruptedRun(slotId); return unavailable(); }
+            // Given up: the slot's designation ends with the run it replaced.
+            releaseRunHold(slotId);
+            if (!unavailable()) detail.respond({ ok: false, error: `surface '${slotId}' did not start the Tool` });
+            return true;
+          }
           respondTool(status, { surfaceId: slotId, command: slotCommand, cwd: slotCwd, minimized: !visible });
           // Only the request's own cancellation ends this wait: a newer preview
           // interrupting a typed command before its shell reports it would race
           // the shell reading the line.
-          await started;
+          await waitForToolRun(slotId, slotCommand, slotCwd, previousRun, detail.signal);
           return true;
         };
         /** Whether a Surface's command runs: it is not at its prompt, and not
@@ -1843,7 +1893,7 @@ export function useDorControl({
             // Held like any launch until the command reports, so a queued
             // request for this key finds it running.
             if (rehydrated) {
-              if (await waitForNewToolCommand(match.id, rehydrated.command, rehydrated.cwd, detail.signal) !== 'ready') {
+              if (await waitForToolRun(match.id, rehydrated.command, rehydrated.cwd, null, detail.signal) !== 'ready') {
                 detail.respond({ ok: false, error: `surface '${match.id}' command did not restart` });
                 return;
               }
@@ -1888,15 +1938,17 @@ export function useDorControl({
             callerId,
             { command, cwd, become: { title: toolName ?? command, params: toolParams } },
             () => !workspaceGone() && callerStillPlaceable(readCallerGate(callerId, cwd)),
+            sourceInput,
             detail.signal,
           );
           return;
         }
 
-        // A tool is a shell-hosted PTY with the command typed into it, exactly
-        // as `dor ensure` spawns one — but with no command+cwd matching, and a
-        // leaf that renders both capabilities.
-        if (refuseCmdShell()) return;
+        // A tool is a shell-hosted PTY with the command typed into it, as `dor
+        // ensure` spawns one — but with no command+cwd matching, and a leaf
+        // that renders both capabilities. Typed here, not when the shell
+        // mounts, so the request's signal and the Session's input count reach
+        // the write, as a retarget's do.
         // A new preview slot splits from the slot pinned last while it is still
         // a visible pane, unless `--from` names a reference.
         const lastPinned = previewSlot.lastPinned.current;
@@ -1905,16 +1957,14 @@ export function useDorControl({
         const toolTarget = pinnedReference?.ok ? pinnedReference.value : resolveSplitTarget();
         if (!toolTarget) return;
         const created = createSplitSurface({
-          command,
           direction: autoDorDirection(toolTarget),
           minimized: booleanParam(params.minimized),
           reference: toolTarget,
           cwd,
-          requireIntegration: true,
           focusNeutral: !focus,
           // A preview slot is meant to be seen, even beside a Door reference.
           visible: previewSignal !== null || focus,
-          leafMeta: toolLeafMeta(toolName ?? command, previewSignal ? { ...toolParams, toolPreview: true } : toolParams),
+          leafMeta: toolLeafMeta(toolName ?? command, { ...toolParams, toolPreview: previewSignal ? true : undefined, toolUnstarted: true }),
         });
         if (!created.ok) {
           detail.respond({ ok: false, error: created.message });
@@ -1922,15 +1972,12 @@ export function useDorControl({
         }
         // A slot skipped as closing may yet survive a refused close.
         if (previewSignal) previewSlot.pinOthers(created.value.id);
-        const toolIntegrated = await waitForTerminalState(
-          created.value.id,
-          () => isPaneOscDriven(created.value.id),
-          INTEGRATION_DETECT_TIMEOUT_MS,
-          detail.signal,
-        );
-        if (detail.signal?.aborted || toolIntegrated !== 'ready') {
-          const refused = await closeSurface(created.value.id);
-          detail.respond({ ok: false, error: refused ?? (detail.signal?.aborted ? 'tool launch cancelled' : missingIntegrationError(toolShell)) });
+        // Past its lookup, a newer preview no longer supersedes it, and a pane
+        // that never ran its command goes before the next launch can see it.
+        if (!await launchAtPrompt(created.value.id, command, {
+          signal: detail.signal, seed: true, before: () => lath.store.updateParams(created.value.id, { toolUnstarted: undefined }),
+        })) {
+          detail.respond({ ok: false, error: await dropUnlaunched(created.value.id, 'the Tool launch was cancelled before its command was written') });
           return;
         }
         respondTool('created', {
@@ -1939,7 +1986,7 @@ export function useDorControl({
           cwd,
           minimized: created.value.minimized,
         });
-        await waitForNewToolCommand(created.value.id, command, cwd, detail.signal);
+        await waitForToolRun(created.value.id, command, cwd, null, detail.signal);
       };
       // Serialize every tool request behind the last one. Each `dor`
       // invocation is its own socket connection, so two handlers otherwise
@@ -1991,6 +2038,16 @@ export function useDorControl({
         // A launch still on its way starts fresh already; only a running command restarts.
         const restart = booleanParam(params.restart) && surfaceRunsCommand(getTerminalPaneState(existingId), command, cwd);
         if (restart) {
+          // The directory a shell reports is its output's to claim, so the
+          // shell's own, where the host can read it, must agree first. The
+          // host compares canonical paths: the process directory is physical,
+          // and `cwd` may pass through a link.
+          const runsIn = await getPlatform().terminalContext?.({ op: 'runsIn', id: existingId, path: cwd })
+            .then((info) => info.runsIn, () => null);
+          if (runsIn === false) {
+            detail.respond({ ok: false, error: `surface '${existingId}' does not run in ${cwd}` });
+            return;
+          }
           const restarted = await restartSurfaceInPlace(existingId, command, cwd, detail.signal);
           if (!restarted.ok) {
             detail.respond({ ok: false, error: `surface '${existingId}' ${restarted.message}` });
@@ -2011,10 +2068,9 @@ export function useDorControl({
         return;
       }
       // ensure needs OSC 633 to track the command. cmd.exe provably has none,
-      // so when the configured shell is explicitly cmd, fail immediately without
-      // even spawning a split. Only short-circuit on an explicit shell — an
-      // unset shell classifies as 'cmd' on Windows but the sidecar may actually
-      // spawn PowerShell, so let those fall through to the generic OSC wait.
+      // so when the configured shell is cmd, fail immediately without even
+      // spawning a split. A default naming none is whatever the host's
+      // `ComSpec` names, which integration answers for below.
       const ensureShell = getDefaultShellOpts()?.shell;
       if (ensureShell && shellCommandKind(ensureShell, PLATFORM_STRING) === 'cmd') {
         detail.respond({ ok: false, error: missingIntegrationError(ensureShell) });
@@ -2024,12 +2080,11 @@ export function useDorControl({
       if (!resolved) return;
       const direction = autoDorDirection(resolved);
       const result = createSplitSurface({
-        command,
         direction,
         minimized: booleanParam(params.minimized),
         reference: resolved,
         cwd,
-        requireIntegration: true,
+        commanded: true,
         focusNeutral: !focus,
         visible: focus,
       });
@@ -2038,21 +2093,13 @@ export function useDorControl({
         return;
       }
       ensureLaunches.current.set(`${cwd}\0${command}`, result.value.id);
-      // A non-cmd shell can still lack integration (misconfigured, exotic):
-      // wait for the signal, and if it never arrives kill the throwaway split
-      // and fail. typeCommandWhenPromptReady drops the command then too.
-      const integrated = await waitForTerminalState(
-        result.value.id,
-        () => isPaneOscDriven(result.value.id),
-        INTEGRATION_DETECT_TIMEOUT_MS,
-        detail.signal,
-      );
-      if (detail.signal?.aborted || integrated !== 'ready') {
-        // The temporary pane is visible during integration detection; close
-        // it even when the client has gone away.
-        const reason = detail.signal?.aborted || integrated === 'aborted' ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
-        const refused = await closeSurface(result.value.id);
-        detail.respond({ ok: false, error: refused ? `${reason}; temporary surface kept open: ${refused}` : reason });
+      // Only a shell whose integration reports the command back makes it
+      // matchable and restartable: a launch prompt without it (cmd's) or none
+      // at all closes the throwaway split, even when the client has gone away.
+      if (!await launchAtPrompt(result.value.id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(result.value.id) })) {
+        const reason = detail.signal?.aborted ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
+        if (ensureLaunches.current.get(`${cwd}\0${command}`) === result.value.id) ensureLaunches.current.delete(`${cwd}\0${command}`);
+        detail.respond({ ok: false, error: await dropUnlaunched(result.value.id, reason) });
         return;
       }
       detail.respond({
@@ -2226,8 +2273,8 @@ export function useDorControl({
       return;
     }
 
-    // `dor iframe` and `dor webview`: one URL in a new browser pane, each
-    // refused before any pane opens where its renderer cannot show the page.
+    // `dor iframe` and `dor webview`: one URL in a browser pane, each refused
+    // before any pane opens where its renderer cannot show the page.
     if (detail.method === SURFACE_CONTROL_METHODS.iframe || detail.method === SURFACE_CONTROL_METHODS.webview) {
       const renderMode = detail.method === SURFACE_CONTROL_METHODS.iframe ? 'iframe' : 'webview';
       const raw = stringParam(params.url);
@@ -2254,32 +2301,17 @@ export function useDorControl({
         detail.respond({ ok: false, error: `${refusal} — open it with ${remedy} ${url}` });
         return;
       }
-      const target = resolvePlacement(resolveVisibleSurface);
-      if (!target.ok) {
-        detail.respond({ ok: false, error: target.message });
-        return;
-      }
-      const result = createContentSurface({
-        minimized: booleanParam(params.minimized),
-        params: { surfaceType: 'browser', renderMode, url },
-        reference: target.value,
+      const minimized = booleanParam(params.minimized);
+      const result = openBrowserPage({ surfaceType: 'browser', renderMode, url }, {
+        minimized,
+        focus: params.focus === undefined ? undefined : focus,
+        fresh: booleanParam(params.fresh),
+        place: () => resolvePlacement(resolveVisibleSurface),
         preserveSource: !!detail.auxParentId,
-        title: hostPathDisplay(url, true),
-        focusNeutral: !focus,
       });
-      if (!result.ok) {
-        detail.respond({ ok: false, error: result.message });
-        return;
-      }
-      detail.respond({
-        ok: true,
-        result: {
-          status: result.value.status,
-          surfaceId: result.value.id,
-          url,
-          minimized: booleanParam(params.minimized),
-        },
-      });
+      detail.respond(result.ok
+        ? { ok: true, result: { status: result.value.status, surfaceId: result.value.id, url, minimized: result.value.minimized } }
+        : { ok: false, error: result.message });
       return;
     }
 
@@ -2635,7 +2667,7 @@ export function useDorControl({
     }
 
     detail.respond({ ok: false, error: unsupportedControlMethodMessage(detail.method) });
-  }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
+  }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
 
-  return { findSurfaceByParams, handleDorControl };
+  return { findSurfaceByParams, openBrowserPage, handleDorControl };
 }

@@ -10,7 +10,8 @@
  */
 
 // The modules, not the themes barrel: the Pocket build imports this file for
-// its boot tag's default.
+// its boot tag's default. Being loaded by a Vite config, it and everything it
+// imports spell each relative import's extension (see `boot-paint-plugin.ts`).
 import { useEffect } from 'react';
 import {
   applyTheme,
@@ -18,11 +19,11 @@ import {
   restoreActiveTheme,
   setDefaultThemeId,
   subscribeToActiveTheme,
-} from '../../lib/themes/apply';
-import { setThemePaintProfile, type ThemePaintProfile } from '../../lib/themes/boot-paint';
-import { getBundledThemes } from '../../lib/themes/store';
-import type { DormouseTheme } from '../../lib/themes/types';
-import { useRestoredTheme } from '../../lib/themes/use-restored-theme';
+} from '../../lib/themes/apply.ts';
+import { setThemePaintProfile, type ThemePaintProfile } from '../../lib/themes/boot-paint.ts';
+import { getBundledThemes } from '../../lib/themes/store.ts';
+import type { DormouseTheme } from '../../lib/themes/types.ts';
+import { useRestoredTheme } from '../../lib/themes/use-restored-theme.ts';
 
 /** Same default theme the website playground restores, unless the user picked one. */
 export const POCKET_THEME_ID = 'vscode.theme-kimbie-dark.kimbie-dark';

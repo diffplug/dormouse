@@ -11,6 +11,16 @@
 # command-start and a string PROMPT_COMMAND for the prompt — no PS0 (4.4+), and an
 # array PROMPT_COMMAND (5.1+) is only read, never installed.
 
+# The host's nonce for this shell, which signs every boundary but `P`
+# (docs/specs/terminal-state.md -> "Shell-integration injection"). Held in a
+# shell variable, out of the environment every command inherits; anything but
+# the host's base64url is dropped, since it lands in PS1.
+case ${DORMOUSE_SHELL_NONCE-} in
+  ''|*[!A-Za-z0-9_-]*) __dormouse_633_sig= ;;
+  *) __dormouse_633_sig=";$DORMOUSE_SHELL_NONCE" ;;
+esac
+unset DORMOUSE_SHELL_NONCE
+
 # --- Replicate login-shell startup (we are spawned without --login) ----------
 if [ -r /etc/profile ]; then . /etc/profile; fi
 for __dormouse_profile in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
@@ -82,13 +92,14 @@ fi
 __dormouse_633_status() { return "$1"; }
 
 # The previous command's exit (D) if one ran, with $1 its status; the cwd (P);
-# and the prompt start (A).
+# and the prompt start (A). A Tool's run is over, so its key goes too.
 __dormouse_633_report() {
-  if [ -n "$__dormouse_633_ran" ]; then printf '\033]633;D;%s\007' "$1"; fi
+  unset DOR_TOOL_KEY
+  if [ -n "$__dormouse_633_ran" ]; then printf '\033]633;D;%s%s\007' "$1" "$__dormouse_633_sig"; fi
   __dormouse_633_ran=
   __dormouse_633_safe_cwd "$PWD"
   printf '\033]633;P;Cwd=%s\007' "$__dormouse_633_out"
-  printf '\033]633;A\007'
+  printf '\033]633;A%s\007' "$__dormouse_633_sig"
 }
 
 # precmd: runs via PROMPT_COMMAND just before each prompt. Reports, then runs the
@@ -143,8 +154,8 @@ __dormouse_633_start() {
   __dormouse_633_ran=1
   if [ $# -gt 0 ]; then __dormouse_633_out=$1; else __dormouse_633_command_line; fi
   __dormouse_633_escape "$__dormouse_633_out"
-  printf '\033]633;E;%s\007' "$__dormouse_633_out"
-  printf '\033]633;C\007'
+  printf '\033]633;E;%s%s\007' "$__dormouse_633_out" "$__dormouse_633_sig"
+  printf '\033]633;C%s\007' "$__dormouse_633_sig"
 }
 
 # preexec: the DEBUG trap fires before every command; emit E/C once per line.
@@ -154,6 +165,12 @@ __dormouse_633_preexec() {
   [ "$BASH_COMMAND" = "__dormouse_633_prompt" ] && return   # the PROMPT_COMMAND invocation itself
   [ -z "$__dormouse_633_armed" ] && return                 # inside PROMPT_COMMAND, or already fired this line
   [ -n "${COMP_LINE:-}" ] && return                        # tab-completion, not a submitted command
+  # Under `set -T` the trap also fires in a command substitution, such as one in
+  # PS0 (systemd's OSC context hook), whose output is not the terminal; a
+  # line's leading `( … )` fires only inside, at the terminal. It also fires
+  # in this script's own functions.
+  [ "${BASH_SUBSHELL:-0}" -gt 0 ] && [ ! -t 1 ] && return
+  case ${FUNCNAME[1]-} in __dormouse_633_*) return ;; esac
   # A `bind -x` key (fzf's Ctrl-R) runs with READLINE_LINE bound from bash 4.0;
   # staying armed reports the line it leaves instead. 3.2 binds nothing (see
   # docs/specs/terminal-state.rationale.md -> Shell-integration injection).
@@ -193,5 +210,6 @@ else
 fi
 # Prompt-end / input-start (B) at the tail of PS1, wrapped in \[ \] so bash counts
 # it as zero width. Best-effort: a prompt rebuilt every render loses B, but
-# A/C/D/E/P still come from the hooks.
-PS1="${PS1}\[\033]633;B\007\]"
+# A/C/D/E/P still come from the hooks. The signature stays a variable name,
+# expanded at each prompt (`promptvars`), so an exported PS1 carries no nonce.
+PS1="${PS1}\[\033]633;B\${__dormouse_633_sig}\007\]"

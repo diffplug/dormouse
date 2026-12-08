@@ -251,21 +251,76 @@ test('a multi-page browser asks the CLI for its selection only when a page opens
   expect(tabLists()).toBe(4);
 });
 
-test('GUI tab selection refreshes immediately even with a recent capture', async () => {
-  vi.spyOn(Date, 'now').mockReturnValue(10000);
-  const second = Object.assign(new EventEmitter(), page, { url: () => 'http://localhost/second' });
-  browser.contexts = () => [{ pages: () => [page, second] }];
-  const originalCli = mocks.cli.getMockImplementation()!;
-  let active = 0;
-  mocks.cli.mockImplementation(async (binary, args, options) => {
-    if (args.includes('tab-select')) active = Number(args.at(-1));
-    if (args.includes('tab-list')) return { ok: true, exitCode: 0, stdout: JSON.stringify({ result: `- ${active}: (current) Test` }), stderr: '' };
-    return originalCli(binary, args, options);
+describe('tabs', () => {
+  const pageAt = (url: string) => Object.assign(new EventEmitter(), page, { url: () => url });
+  /** The tab ids the viewer last heard, by URL. */
+  const tabIds = (viewer: Awaited<ReturnType<typeof viewSession>>) => {
+    const tabs = viewer.states.filter((state) => state.type === 'tabs').at(-1);
+    return Object.fromEntries(tabs?.type === 'tabs' ? tabs.tabs.map((tab) => [tab.url, tab.tabId]) : []);
+  };
+  const cliCalls = () => mocks.cli.mock.calls.map(([, args]) => args.slice(1));
+
+  test('names a tab by a key its page keeps for life, translated to the CLI\'s index when asked', async () => {
+    const [a, b, c] = ['http://localhost/a', 'http://localhost/b', 'http://localhost/c'].map(pageAt);
+    let pages = [a, b, c];
+    browser.contexts = () => [{ pages: () => pages }];
+    const viewer = await viewSession();
+    await vi.waitFor(() => expect(Object.keys(tabIds(viewer))).toHaveLength(3));
+    const ids = tabIds(viewer);
+    // An agent closes the first tab: the others move down an index, keeping their ids.
+    pages = [b, c];
+    await vi.waitFor(() => expect(tabIds(viewer)).toEqual({ 'http://localhost/b': ids['http://localhost/b'], 'http://localhost/c': ids['http://localhost/c'] }), { timeout: 3000 });
+    mocks.cli.mockClear();
+    expect((await pw({ op: 'tab', action: 'close', tabId: ids['http://localhost/c'] })).ok).toBe(true);
+    expect(cliCalls()).toContainEqual(['tab-close', '1']);
+    expect(await pw({ op: 'tab', action: 'select', tabId: ids['http://localhost/a'] })).toEqual({ ok: false, error: `tab ${ids['http://localhost/a']} is gone` });
+    viewer.socket.terminate();
   });
-  expect(await capture()).toBe(true);
-  expect((await pw({ op: 'tab', action: 'select', tabId: '1' })).ok).toBe(true);
-  expect(await capture()).toBe(true);
-  expect(attach).toHaveBeenLastCalledWith(second);
+
+  test('a pane\'s select shows its page at once, asking the CLI nothing more', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(10000);
+    const second = pageAt('http://localhost/second');
+    browser.contexts = () => [{ pages: () => [page, second] }];
+    const viewer = await viewSession();
+    await vi.waitFor(() => expect(Object.keys(tabIds(viewer))).toHaveLength(2));
+    mocks.cli.mockClear();
+    expect((await pw({ op: 'tab', action: 'select', tabId: tabIds(viewer)['http://localhost/second'] })).ok).toBe(true);
+    expect(await capture()).toBe(true);
+    expect(attach).toHaveBeenLastCalledWith(second);
+    expect(cliCalls()).toEqual([['tab-select', '1']]);
+    viewer.socket.terminate();
+  });
+
+  test.each([
+    [undefined, ['tab-new']],
+    ['https://example.com/', ['tab-new', 'https://example.com/']],
+  ])('a new tab (%s) opens through the CLI and is shown once its page arrives, asking the CLI nothing more', async (url, argv) => {
+    vi.spyOn(Date, 'now').mockReturnValue(10000);
+    const opened = pageAt(url ?? 'about:blank');
+    let pages = [page];
+    const context = Object.assign(new EventEmitter(), {
+      pages: () => pages,
+      waitForEvent: (event: string) => new Promise((resolve) => context.once(event, resolve)),
+    });
+    browser.contexts = () => [context];
+    expect(await capture()).toBe(true);
+    const originalCli = mocks.cli.getMockImplementation()!;
+    mocks.cli.mockImplementation(async (binary, args, options) => {
+      // The page reaches the host's connection after the CLI answers.
+      if (args.includes('tab-new')) {
+        setTimeout(() => {
+          pages = [page, opened];
+          context.emit('page', opened);
+        }, 60);
+      }
+      return originalCli(binary, args, options);
+    });
+    mocks.cli.mockClear();
+    expect((await pw({ op: 'tab', action: 'new', ...(url === undefined ? {} : { url }) })).ok).toBe(true);
+    expect(await capture()).toBe(true);
+    expect(attach).toHaveBeenLastCalledWith(opened);
+    expect(cliCalls()).toEqual([argv]);
+  });
 });
 
 test('a native reopen in headless mode clears headed shutdown ownership', async () => {
@@ -638,6 +693,20 @@ describe('a headed window', () => {
       await vi.waitFor(() => expect(viewer.states).toContainEqual(
         { type: 'status', connected: true, screencasting: false, viewportWidth: 1200, viewportHeight: 736, devicePixelRatio: 2 },
       ));
+    } finally {
+      viewer.socket.terminate();
+    }
+  });
+
+  test('shows as active the tab its window shows, which the CLI\'s selection does not follow', async () => {
+    const shown = (visibility: string) => async (fn: () => unknown) => (String(fn).includes('visibilityState') ? visibility : fn());
+    page.evaluate = shown('hidden');
+    pages = [page, Object.assign(new EventEmitter(), page, { url: () => 'http://localhost/second', evaluate: shown('visible') })];
+    const viewer = await viewWindow();
+    try {
+      await vi.waitFor(() => expect(viewer.states.filter((state) => state.type === 'tabs').at(-1)).toMatchObject({ tabs: [
+        { url: 'http://localhost/', active: false }, { url: 'http://localhost/second', active: true },
+      ] }));
     } finally {
       viewer.socket.terminate();
     }

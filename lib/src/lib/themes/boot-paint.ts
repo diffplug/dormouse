@@ -7,9 +7,9 @@
  * of the theme the reader still has picked, else the page's default, baked
  * into the tag at build.
  */
-import type { DormouseTheme } from './types';
-import { saveJson } from '../local-json-store';
-import { ACTIVE_THEME_KEY } from './store';
+import type { DormouseTheme } from './types.ts';
+import { saveJson } from '../local-json-store.ts';
+import { ACTIVE_THEME_KEY } from './store.ts';
 
 /** A theme as painted on `<body>`: its custom properties, and its kind, which
  *  picks the `vscode-light` / `vscode-dark` class and `color-scheme`. */

@@ -32,6 +32,10 @@ export function isNakedToolInvocation(rawCommandLine: string | null | undefined,
 export interface ToolTakeoverGate {
   /** The `dor` verb the request came from. */
   verb: 'tool' | 'open';
+  /** Whether a terminal link, a Tool's OSC 367 `open`, or a page's document
+   *  link asked for the open, rather than a `dor` typed in the caller: a
+   *  shell's reported line is output's to claim, so only these say who asked. */
+  linked: boolean;
   /** `--from`: an explicit placement, which take-over must not override. */
   explicitSurface: boolean;
   /** `--minimize`: a request for a background Surface, which the caller is not. */
@@ -46,9 +50,10 @@ export interface ToolTakeoverGate {
   visible: boolean;
   /** The caller's Surface kind; only a plain terminal may transform. */
   kind: SurfaceKind;
-  /** Whether the caller's shell reports OSC 633 — both the naked test and the
-   *  prompt-return handshake read integration-driven state. */
-  oscDriven: boolean;
+  /** Whether the host can see the caller's prompt (`hasLaunchPrompt`):
+   *  integration, or cmd's learned prompt. The naked test and the
+   *  prompt-return handshake both read it. */
+  launchable: boolean;
   /** The command line the caller's shell reports running, or null. */
   rawCommandLine: string | null;
   /** Whether the tool's resolved cwd is the caller pane's own directory: the
@@ -56,15 +61,6 @@ export interface ToolTakeoverGate {
   cwdMatches: boolean;
   /** An existing aux terminal belongs to the plain terminal. Preserve it. */
   auxPresent: boolean;
-}
-
-/**
- * Whether the caller's own shell is one the host may type into: an integrated
- * pane whose reported line is this invocation and nothing else. Take-over
- * cannot proceed without it.
- */
-function callerTypedTool(gate: ToolTakeoverGate): boolean {
-  return gate.oscDriven && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
 }
 
 /**
@@ -78,7 +74,9 @@ export function toolTakesOverCaller(gate: ToolTakeoverGate): boolean {
     && !gate.minimized
     && !gate.preview
     && callerStillPlaceable(gate)
-    && callerTypedTool(gate);
+    // The host types into the caller's shell: one whose prompt it can see,
+    // reporting this invocation and nothing else.
+    && !gate.linked && gate.launchable && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
 }
 
 /**

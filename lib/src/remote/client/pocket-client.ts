@@ -27,7 +27,6 @@ import {
   UNAUTHORIZED_ERROR,
   WS_ROUTES,
   WS_TOKEN_PARAM,
-  createNoiseInitiator,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
   fromBase64Url,
@@ -76,6 +75,7 @@ import {
   type SigninFinishResponse,
   type TerminalAttachResult,
 } from 'remote-lib-common';
+import { createClientHandshake } from './client-handshake';
 import {
   PasskeyAlreadyRegisteredError,
   isPasskeyAlreadyRegistered,
@@ -401,6 +401,10 @@ export const PRESENCE_CHALLENGE_MISMATCH_MESSAGE =
 export const BURROW_UNAVAILABLE_MESSAGE =
   'The computer did not answer. Check that it is awake and connected, then try again.';
 
+/** A connection answer that did not authenticate under this phone's pairing secret. */
+export const BURROW_FORGOT_PHONE_MESSAGE =
+  'The computer did not recognize this phone. It may have forgotten it: scan a new code from the computer to pair again.';
+
 /**
  * How long an account request may go unanswered before it fails. Pocket holds
  * every control while one is out, so a request that stalls rather than fails
@@ -425,7 +429,12 @@ export type PairingResult =
 
 /** Where a connection attempt ended, as the UI reports it. */
 export type ConnectResult =
-  | { readonly ok: true; readonly burrowLabel: string }
+  | {
+      readonly ok: true;
+      readonly burrowLabel: string;
+      /** The session runs Noise IK: the record holds no pairing secret. */
+      readonly classical: boolean;
+    }
   | { readonly ok: false; readonly message: string; readonly pairingRequired: boolean };
 
 export class PocketClient {
@@ -920,11 +929,14 @@ export class PocketClient {
     const deadline = this.#now() + DEFAULT_PAIRING_TTL_MS;
     const { burrowId, inviteId } = invitation;
     const route = { kind: 'pairing', id: inviteId, burrowId } as const;
+    // The code alone names the suite, since its `v` is bound in the prologue
+    // and only the Burrow that minted a `v` 1 code can complete this pairing.
     const clientStatic = await this.#knownBurrows.generateKey(burrowId);
-    const handshake = await createNoiseInitiator({
+    const handshake = await createClientHandshake({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair: clientStatic,
       remoteStaticPublicKey: invitation.ephPub,
+      linkVersion: invitation.version,
     });
     const message1 = await handshake.writeMessage();
     let session: NoiseTransportSession;
@@ -988,6 +1000,14 @@ export class PocketClient {
       // Terminal, and the old record is untouched — see BurrowIdentityMismatchError.
       throw new BurrowIdentityMismatchError();
     }
+    const publicKeyRaw = toBase64Url(clientStatic.publicKey);
+    // Kept as its two subkeys, never itself; a Burrow that predates it sends
+    // none, and that record connects over IK until the sunset. Before the
+    // tombstone, so a failed import leaves the old record's id unqueued.
+    const pairingKeys =
+      outcome.pairingSecret === undefined
+        ? undefined
+        : await this.#knownBurrows.importPairingKeys(burrowId, publicKeyRaw, outcome.pairingSecret);
     // A re-pair mints a fresh delivery id, so the one this record is about to
     // forget has to be queued before the write that forgets it.
     if (
@@ -1003,7 +1023,7 @@ export class PocketClient {
       burrowStaticPublicKey: outcome.burrowStaticPublicKey,
       clientStaticKeyPair: {
         privateKey: clientStatic.privateKey as CryptoKey,
-        publicKeyRaw: toBase64Url(clientStatic.publicKey),
+        publicKeyRaw,
       },
       passkeyCredentialId: outcome.passkeyCredentialId,
       passkeyPublicKeyHash: outcome.passkeyPublicKeyHash,
@@ -1012,6 +1032,7 @@ export class PocketClient {
         deliveryId: outcome.deliveryId,
         approvedAt: this.#now(),
       },
+      ...(pairingKeys ? { pairingKeys } : {}),
     };
     await this.#knownBurrows.put(record);
     return { ok: true, record };
@@ -1049,22 +1070,34 @@ export class PocketClient {
     const deadline = this.#now() + DEFAULT_CHALLENGE_TTL_MS;
     const connectionId = randomBase64Url(E2E_ID_BYTE_LENGTH);
     const route = { kind: 'connection', id: connectionId, burrowId } as const;
-    const handshake = await createNoiseInitiator({
+    const handshake = await createClientHandshake({
       prologue: e2eConnectionPrologue(burrowId, connectionId),
       staticKeyPair: {
         privateKey: record.clientStaticKeyPair.privateKey,
         publicKey: fromBase64Url(record.clientStaticKeyPair.publicKeyRaw),
       },
       remoteStaticPublicKey: fromBase64Url(record.burrowStaticPublicKey),
+      psk: record.pairingKeys?.handshake,
     });
+    let response: string;
+    try {
+      response = await this.#core.exchange(route, await handshake.writeMessage(), deadline);
+    } catch (err) {
+      return this.#connectionUnavailable(err);
+    }
     let session: NoiseTransportSession;
     let message2: Uint8Array;
     try {
-      const response = await this.#core.exchange(route, await handshake.writeMessage(), deadline);
       message2 = await handshake.readMessage(fromBase64Url(response));
       session = new NoiseTransportSession(handshake.session);
     } catch (err) {
-      return this.#connectionUnavailable(err);
+      // An answer that did not authenticate: under the pairing secret, what a
+      // Burrow that holds no record of this phone sends. A hint, never a state
+      // change, since anyone on the path could send one. Over IK a computer
+      // that forgot the phone answers in full, so there it means nothing more.
+      return record.pairingKeys === undefined
+        ? this.#connectionUnavailable(err)
+        : { ok: false, message: BURROW_FORGOT_PHONE_MESSAGE, pairingRequired: false };
     }
     // Message 2's payload is the Burrow's fresh single-use challenge and its
     // window offer; a proof binds the whole of it. A Burrow that predates
@@ -1107,7 +1140,8 @@ export class PocketClient {
     if (outcome.ok) {
       // After the outcome and never before: `establish` builds the direct
       // path, and a peer connection that existed ahead of authorization would
-      // be one an unauthorized party had steered.
+      // be one an unauthorized party had steered. Nothing awaits between the
+      // two, so no frame arrives before the session is there to take it.
       this.#core.establish(route, session);
       // **A direct-only session sends no protocol-v1 before the switch**: the
       // Burrow ends one whose application message crosses the relay, so the
@@ -1133,7 +1167,11 @@ export class PocketClient {
         if (this.#core.establishedRoute === route) this.#core.endSession(message, { notifyGone: false });
         return { ok: false, message, pairingRequired: false };
       }
-      return { ok: true, burrowLabel: outcome.burrowLabel };
+      return {
+        ok: true,
+        burrowLabel: outcome.burrowLabel,
+        classical: record.pairingKeys === undefined,
+      };
     }
     if (outcome.code === 'pairing-required') {
       // Best-effort: the outcome is authenticated and the row has to move to

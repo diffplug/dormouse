@@ -48,7 +48,7 @@ export function ShareUrlButton({ path, title }: ShareUrlButtonProps) {
       type="button"
       onClick={handleShare}
       aria-label={`Share ${title}`}
-      className="inline-flex items-center gap-1 align-[-0.2em] rounded text-[var(--color-text)]/90 transition duration-150 hover:scale-120 hover:text-[var(--color-text)]"
+      className="inline-flex items-center gap-1 align-[-0.2em] rounded text-[var(--color-text)]/90 transition-[scale,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-120 hover:text-[var(--color-text)] motion-reduce:hover:scale-100"
     >
       <ShareIcon size={22} weight="bold" />
       {copied && <span className="text-sm">copied!</span>}

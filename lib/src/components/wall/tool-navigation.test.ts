@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, trustedOpenStands } from './tool-navigation';
 import { directoryOf } from '../../lib/tool-open-requests';
 
-const location = (target: string, dehydrate?: string) => ({ target, cwd: '/repo', handler: 'builtin:file', scope: 'builtin' as const, ...(dehydrate ? { dehydrate } : {}) });
+const location = (target: string, state?: string) => ({ target, cwd: '/repo', handler: 'builtin:file', scope: 'builtin' as const, ...(state ? { state } : {}) });
 describe('Tool document history', () => {
-  it('keeps the payload of the entry left, traverses locally, and drops the forward branch on a new visit', () => {
-    const a = location('/repo/a.md', '{"v":1,"state":1}'), b = location('/repo/b.md'), c = location('/repo/c.png');
+  it('keeps the state of the entry left, traverses locally, and drops the forward branch on a new visit', () => {
+    const a = location('/repo/a.md', '1'), b = location('/repo/b.md'), c = location('/repo/c.png');
     const ab = commitToolHistory(null, a, b);
-    const back = commitToolHistory(ab, { ...b, dehydrate: '{"v":1,"state":2}' }, a, 0);
-    expect(back.entries[1].dehydrate).toBe('{"v":1,"state":2}');
+    const back = commitToolHistory(ab, { ...b, state: '2' }, a, 0);
+    expect(back.entries[1].state).toBe('2');
     const branch = commitToolHistory(back, a, c);
     expect(branch).toEqual({ entries: [a, c], index: 1 });
     expect(ab.entries[1]).toEqual(b);
@@ -42,5 +42,21 @@ describe('which document links wait for confirmation', () => {
     }
     expect(linkOpenNeedsConfirmation('builtin', 'code', '/x/page.html')).toBe(false);
     expect(linkOpenNeedsConfirmation('builtin', 'folder', '/x/site.html')).toBe(false);
+  });
+});
+
+describe('which trusted opens stand', () => {
+  it('only a file inside the folder the Tool shows, on either host platform', () => {
+    expect(trustedOpenStands('/repo/docs', '/repo/docs/page.html')).toBe(true);
+    expect(trustedOpenStands('/repo/docs/', '/repo/docs/sub/page.html')).toBe(true);
+    expect(trustedOpenStands('C:\\repo\\docs', 'C:\\repo\\docs\\page.html')).toBe(true);
+    // A sibling sharing the name's prefix, the folder itself, and anywhere else.
+    expect(trustedOpenStands('/repo/docs', '/repo/docs-other/page.html')).toBe(false);
+    expect(trustedOpenStands('/repo/docs', '/repo/docs')).toBe(false);
+    expect(trustedOpenStands('/repo/docs', '/elsewhere/page.html')).toBe(false);
+    // A Tool showing a file, or nothing, has no list to pick from; nor does a root.
+    expect(trustedOpenStands('/repo/a.md', '/elsewhere/page.html')).toBe(false);
+    expect(trustedOpenStands(undefined, '/repo/page.html')).toBe(false);
+    expect(trustedOpenStands('/', '/page.html')).toBe(false);
   });
 });

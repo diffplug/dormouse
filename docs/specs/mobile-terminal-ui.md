@@ -81,7 +81,7 @@ Source of truth: `MOBILE_GESTURE_OPTION_DIRECTIONS` in `lib/src/lib/mobile-gestu
 
 ## Type
 
-Type opens the composer at the top of the visible screen: a text field, then a Password checkbox, Cancel, and Send.
+Type opens the composer at the top of the visible screen.
 
 **Mobile never sends a soft keyboard's keystrokes as they are typed**; text reaches the terminal only by Send (rationale).
 
@@ -89,12 +89,13 @@ Type opens the composer at the top of the visible screen: a text field, then a P
 * **Send writes the text through the consumer's paste path, then Enter** (rationale).
 * **A password is masked and written as input, never through the paste path.**
 * Send and Cancel clear the Password checkbox. Send clears the text; any other close keeps it for the next Type, unless a password.
+* A physical keyboard's `Esc` cancels; `⌘↵` / `Ctrl+↵` sends.
 
 Source of truth: `MobileTerminalUi` and `Composer` in `lib/src/components/MobileTerminalUi.tsx`.
 
 ## Physical keyboard
 
-**While the composer is closed, no gesture confirmation is open, and the terminal is showing, a physical keyboard types straight into the terminal.** **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. A soft keyboard opens only for a focused field, so it never reaches this path. **Never take the page's keys or pastes while the composition is inert.**
+**While the composer is closed, no gesture confirmation is open, and the terminal is showing, a physical keyboard types straight into the terminal**, except the keys an open copy editor takes (`docs/specs/mouse-and-clipboard.md` → "4.3 Keys"). **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. **Never take the page's keys or pastes while the composition is inert.**
 
 Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/components/MobileTerminalUi.tsx`.
 
@@ -102,7 +103,8 @@ Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/com
 
 Tapping the Session title in the `MobileWall` header asks the consumer to show the Sessions screen over the whole composition; the terminal stays mounted beneath at its size. Choosing a row shows that Session. A consumer's `settings` (`MobileSettings`: theme, and font size over a sample) open from the screen's Settings button. **A consumer's `sessionsHeader` heads the screen, not the wall**: the wall keeps one header row, so what a connection is and how to leave it live here. **Must offer the Sessions screen with no Session too**, since no header is there to tap.
 
-* **The font size applies to every terminal in the page, live ones refit**, so a remote Session's PTY resizes with it; **must hand it back to the theme when the composition unmounts**.
+* A physical keyboard's `Esc` goes back a screen.
+* **The font size applies to every terminal in the page, live ones refit**, so a remote Session's PTY resizes with it; **must give it up when the composition unmounts** (`docs/specs/theme.md` → "Terminal font").
 * **Must save Settings choices only when the consumer persists them**; the one-time page does not (`docs/specs/one-time.md` -> "Phone page").
 
 Source of truth: `SessionsScreen` in `lib/src/components/MobileTerminalUi.tsx`; `MobileSettings` in `lib/src/components/MobileSettings.tsx`; `useMobileFontSize` in `lib/src/lib/mobile-font-size.ts`; `setTerminalFontSize` in `lib/src/lib/terminal-lifecycle.ts`.
@@ -116,7 +118,7 @@ A Session whose `kind` is `browser` shows a browser alone, and a `tool` shows it
 * **Must keep the header while a browser shows, and drop the bottom bar and the composer**: touches and keys are the browser's, so no gesture, touch mode, or physical key reaches the terminal (rationale).
 * **Must not mount a terminal for a `browser`.**
 * **Must offer a close in a `tool` or `browser` header, in either mode, through `onBrowserClose`**, even where the consumer hides the terminal's kill; what closing does is the consumer's.
-* **`MobileCloseDialog` asks what the desktop asks, in its words**, the confirmation's letter tapped rather than typed, away from the header's close so a double-tap cannot answer it.
+* **`MobileCloseDialog` asks what the desktop asks, in its words**, the confirmation's letter tapped or typed, away from the header's close so a double-tap cannot answer it. A tap outside cancels, except the second tap of the double-tap that asked; on Save changes?, `1` (focused) saves and `2` discards.
 * **The browser layer ends at the bottom safe area**, which a framed document cannot read for itself.
 * **A session that cannot carry a page says why, and how to get one**: the direct path's wait and a relayed session's note are `MobileBrowserPane`'s, the note naming a VPN on both devices and a reconnect, since a session tries the direct path once (`docs/specs/remote-api.md` -> "Frames").
 

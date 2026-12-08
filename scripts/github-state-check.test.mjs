@@ -46,7 +46,7 @@ const ADMIN = { actor_type: 'RepositoryRole', actor_id: 5, bypass_mode: 'exempt'
 const APP = { actor_type: 'Integration', actor_id: 5228264, bypass_mode: 'always' };
 
 function replay(mutate = () => {}, { local = false, now = NOW } = {}) {
-  const ctx = { responses: structuredClone(fixture.responses), embargo: fixture.embargoStatus, tendAllowed: ['ARGOS_TOKEN', 'CHROMATIC_PROJECT_TOKEN'] };
+  const ctx = { responses: structuredClone(fixture.responses), embargo: fixture.embargoStatus, tendAllowed: ['SELFIE_UPLOAD_TOKEN'] };
   mutate(ctx);
   const api = (path) => structuredClone(ctx.responses[path] ?? { status: 404, body: null });
   return run({ api, curl: () => ctx.embargo, now, local, tendAllowed: ctx.tendAllowed });
@@ -150,13 +150,13 @@ const violations = [
   ['`release-attest` gains a secret', (ctx) => { body(ctx, 'environments/release-attest/secrets').secrets.push({ name: 'SIGNING_KEY' }); }, '`release-attest` holds exactly'],
   ['a new repo-level secret', (ctx) => { body(ctx, 'actions/secrets').secrets.push({ name: 'NEW_TOKEN' }); }, 'repo-level secrets are'],
   ['a new repo-level secret outside `secrets.allowed`', (ctx) => { body(ctx, 'actions/secrets').secrets.push({ name: 'NEW_TOKEN' }); }, 'every repo-level secret is in `.config/tend.yaml`'],
-  ['`ARGOS_TOKEN` gone from repo level', (ctx) => { const s = body(ctx, 'actions/secrets'); s.secrets = s.secrets.filter((x) => x.name !== 'ARGOS_TOKEN'); }, 'repo-level secrets are'],
+  ['`SELFIE_UPLOAD_TOKEN` gone from repo level', (ctx) => { const s = body(ctx, 'actions/secrets'); s.secrets = s.secrets.filter((x) => x.name !== 'SELFIE_UPLOAD_TOKEN'); }, 'repo-level secrets are'],
   ['`ANTHROPIC_API_KEY` at repo level', (ctx) => { body(ctx, 'actions/secrets').secrets.push({ name: 'ANTHROPIC_API_KEY' }); }, '`ANTHROPIC_API_KEY` is absent at repo and org level'],
   ['`ANTHROPIC_API_KEY` at org level', (ctx) => { body(ctx, 'actions/organization-secrets').secrets.push({ name: 'ANTHROPIC_API_KEY' }); }, '`ANTHROPIC_API_KEY` is absent at repo and org level'],
   ['an org-level secret becomes visible', (ctx) => { body(ctx, 'actions/organization-secrets').secrets.push({ name: 'ORG_TOKEN' }); }, 'no org-level secret is visible'],
   ['a Hosted credential at repo level', (ctx) => { body(ctx, 'actions/secrets').secrets.push({ name: 'DATABASE_URL' }); }, 'no Hosted credential appears at repo or org scope'],
   ['a production credential in preview', (ctx) => { body(ctx, 'environments/hosted-preview/secrets').secrets.push({ name: 'DATABASE_URL' }); }, 'no production-only credential is in `hosted-preview`'],
-  ['a repo-level secret missing from `secrets.allowed`', (ctx) => { ctx.tendAllowed = ['ARGOS_TOKEN']; }, 'every repo-level secret is in `.config/tend.yaml`'],
+  ['a repo-level secret missing from `secrets.allowed`', (ctx) => { ctx.tendAllowed = []; }, 'every repo-level secret is in `.config/tend.yaml`'],
   ['workflow tokens default to write', (ctx) => { body(ctx, 'actions/permissions/workflow').default_workflow_permissions = 'write'; }, '`default_workflow_permissions` is `read`'],
   ['workflows may approve pull requests', (ctx) => { body(ctx, 'actions/permissions/workflow').can_approve_pull_request_reviews = true; }, '`can_approve_pull_request_reviews` is `false`'],
   ['`workflow-audit.yaml` disabled', (ctx) => { body(ctx, 'actions/workflows/workflow-audit.yaml').state = 'disabled_manually'; }, '`workflow-audit.yaml` exists and is enabled'],
@@ -219,11 +219,6 @@ test('the tagger App\'s permissions are read only where readable, and never fail
     assert.equal(result.warnings.length, 1);
     assert.match(result.text, /^- WARNING: `[^`]+:1` `[^`]+` — the Hosted tagger App's installation holds/m);
   }
-});
-
-test('`CHROMATIC_PROJECT_TOKEN` may be absent from repo level', () => {
-  const result = replay((ctx) => { const s = body(ctx, 'actions/secrets'); s.secrets = s.secrets.filter((x) => x.name !== 'CHROMATIC_PROJECT_TOKEN'); });
-  assert.equal(result.verdict, 'PASS', lines(result, 'FAIL').join('\n'));
 });
 
 test('an extra ruleset or drift from a Today: list is INFO, not a failure', () => {

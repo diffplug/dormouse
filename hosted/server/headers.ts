@@ -4,7 +4,7 @@ import {
   ONE_TIME_WS_ROUTES,
   isContentHashedName,
   HOSTED_FRAME_DOMAIN,
-  IFRAME_SANDBOX,
+  REMOTE_FRAME_SANDBOX,
   pocketContentSecurityPolicy,
 } from "remote-lib-common";
 
@@ -136,8 +136,9 @@ export function oneTimePagePolicy(appOrigin: string) {
     "base-uri 'none'",
     "frame-ancestors 'none'",
     "object-src 'none'",
-    // A frame's sandbox is at most this, and a link opened on a tap leaves it.
-    `sandbox ${IFRAME_SANDBOX} allow-popups-to-escape-sandbox`,
+    // A frame's sandbox is at most this. Popups are the page's own: a link its
+    // modal opens on a tap, which leaves the sandbox.
+    `sandbox ${REMOTE_FRAME_SANDBOX} allow-popups allow-popups-to-escape-sandbox`,
   ].join("; ");
 }
 

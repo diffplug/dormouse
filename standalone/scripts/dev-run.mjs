@@ -45,7 +45,7 @@ export async function startDevVite(define) {
       cors: false,
       allowedHosts: [],
       // Share Vite's listener, including when TAURI_DEV_HOST is inherited.
-      hmr: { host: 'localhost', port: 0, protocol: 'ws' },
+      ws: { host: 'localhost', port: 0, protocol: 'ws' },
     },
   });
   await vite.listen();

@@ -5,7 +5,7 @@
  * locked to the brand's black — a reader picks what they can read. The
  * homepage keeps its own palette.
  */
-import { loadJson, saveJson } from "../lib/local-json-store";
+import { loadJson, saveJson } from "../lib/local-json-store.ts";
 
 /**
  * The website's one pre-choice default, for the reference pages and every

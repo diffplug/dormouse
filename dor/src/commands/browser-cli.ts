@@ -6,6 +6,7 @@
  */
 import {
   BROWSER_PROVIDERS,
+  agentBrowserSpawnEnv,
   browserBinaryIsMissing,
   isDirectory,
   parseStreamPort,
@@ -28,7 +29,7 @@ import type {
   ParseResult,
 } from './types.js';
 import { BROWSER_UNBOUND_EXIT, callerWorkingDirectory, errorMessage, fail, requireControlClient, workspaceParam, workspaceRefParser } from './shared.js';
-import { inferredHttpUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
+import { inferredUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
 import { callerWslDistro, linuxPathText, windowsPathArgs, type PathArgs } from './wsl-paths.js';
 
 const KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
@@ -183,7 +184,7 @@ export async function resolveOpenTargetArgs(
     // A schemeless :port / host:port needs no host round trip. isSpecialOpenTarget
     // matched a non-surface target, so inference here always succeeds; leave argv
     // untouched rather than forward a non-URL if that ever changes.
-    const inferred = inferredHttpUrl(raw);
+    const inferred = inferredUrl(raw, false);
     if (inferred === null) return { ok: true, value: rest };
     url = inferred;
   }
@@ -520,8 +521,9 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
   // Windows, so an `agent-browser.cmd` sitting in a cloned repository would
   // win the race against the real install (docs/specs/dor-cli.md ->
   // "Spawning External Binaries"). `?? binary` is reached only by a stub.
+  const spawnEnv = d.provider === 'agent-browser' ? agentBrowserSpawnEnv(env) : undefined;
   const run = (argv: string[], envOverride?: Record<string, string>, stdin?: 'inherit') =>
-    exec(binaryPath ?? binary, argv, cwd, envOverride, stdin);
+    exec(binaryPath ?? binary, argv, cwd, envOverride ?? spawnEnv, stdin);
 
   const nativeLaunchOptions = d.provider === 'agent-browser' ? agentBrowserLaunchOptions(rest) : [];
   // agent-browser restates its launch options on every command and relaunches

@@ -101,6 +101,7 @@ function aclRecord(burrowId: string, client: string): BurrowAclRecord {
     passkeyPublicKeyHash: 'hash',
     clientStaticPublicKey: id32(`static-${client}`),
     deliveryId: id32(`delivery-${client}`),
+    pairingSecret: 'A'.repeat(43),
     approvedAt: 1,
     approvedBy: 'burrow-user',
     label: 'iPhone',

@@ -25,6 +25,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
 const nodePty = require('node-pty');
 const { create, detectAvailableShells, WSL_CLI_ENV } = require('./pty-core');
 
@@ -40,7 +41,7 @@ const WRITE_PROFILE = process.env.DORMOUSE_CONFORMANCE_WRITE_PROFILE === '1';
 // bundles the host modules: the owner's stream, the semantic events and
 // replies it collects, the reducer, and the command-line equality Tools use.
 const { createProcessedPtyStream, collectTerminalSemanticEvents, collectTerminalProtocolResponses,
-  createTerminalPaneState, reduceTerminalState, isReportedCommandLine } = (() => {
+  createTerminalPaneState, reduceTerminalState, isReportedCommandLine, keyedShell, toolLaunchLine } = (() => {
   const esbuild = require(require.resolve('esbuild', { paths: [path.join(__dirname, '..')] }));
   const { workspaceSourceAliases } = require('../../scripts/workspace-sources.mjs');
   const built = esbuild.buildSync({
@@ -50,6 +51,7 @@ const { createProcessedPtyStream, collectTerminalSemanticEvents, collectTerminal
         "export { collectTerminalSemanticEvents, collectTerminalProtocolResponses } from './terminal-protocol';",
         "export { createTerminalPaneState, reduceTerminalState } from './terminal-state';",
         "export { isReportedCommandLine } from './osc-sanitize';",
+        "export { keyedShell, toolLaunchLine } from './tool-launch-line';",
       ].join('\n'),
       resolveDir: path.join(__dirname, '../../lib/src/lib'),
       loader: 'ts',
@@ -229,6 +231,8 @@ const knownUnintegrated = (row) => knownFor(row, (entry) => entry.unintegrated)?
 const NODE = process.execPath;
 const ENV_DUMP = path.join(SCRATCH, 'env-dump.js');
 fs.writeFileSync(ENV_DUMP, "require('node:fs').writeFileSync(process.argv[2], JSON.stringify(process.env));\n");
+const FORGE = path.join(SCRATCH, 'forge.js');
+fs.writeFileSync(FORGE, "process.stdout.write('\\x1b]633;E;forged\\x07\\x1b]633;C\\x07\\x1b]633;D;0\\x07\\x1b]133;A\\x07\\x1b]133;C\\x07');\n");
 const CHILD = path.join(SCRATCH, 'child.js');
 fs.writeFileSync(CHILD, "console.log('CHILD=' + process.pid); setInterval(() => {}, 1 << 30);\n");
 
@@ -347,6 +351,8 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
   // while the line is still being edited.
   const cursor = { row: 1, col: 1, wrap: false };
   let trackedTo = 0;
+  // Issued per spawn, as both hosts do, to the shell and the owner's parse.
+  const shellNonce = randomBytes(24).toString('base64url');
   const mgr = create((event, data) => {
     if (event === 'data' && data.id === id) {
       chunkFrom = pane.raw.length;
@@ -367,6 +373,7 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
     notify();
   }, ptyModule);
   const stream = createProcessedPtyStream({
+    shellNonce,
     // The owner answers color queries from the theme.
     colorProvider: (target) => (target === 'background' ? '#000000' : '#ffffff'),
     localHost: os.hostname(),
@@ -468,13 +475,12 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
     pane.stuck = null;
     return pane.semantic.slice(mark);
   };
-  /** Run node on the env dump, answering the pane's environment. */
-  pane.env = async () => {
-    const out = path.join(SCRATCH, `${id.replace(/\W/g, '-')}-env.json`);
-    const line = nodeCommand(row, [ENV_DUMP, out]);
+  /** Type `line`, by default node on the env dump, answering the environment
+   *  it writes to `out`. */
+  pane.env = async (out = path.join(SCRATCH, `${id.replace(/\W/g, '-')}-env.json`), line = nodeCommand(row, [ENV_DUMP, out])) => {
     await pane.ready();
     pane.write(`${line}\r`);
-    return pane.waitFor(() => { try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; } }, 'env dump');
+    return pane.waitFor(() => { try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; } }, `env dump ${out}`);
   };
   pane.gracefulKill = (timeout) => {
     const started = Date.now();
@@ -483,9 +489,11 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
     return pane.waitFor(() => pane.acks.length > count, 'graceful stop acknowledgement', timeout + 5_000)
       .then(() => pane.acks.at(-1).at - started);
   };
-  pane.hasPty = () => mgr.hasPty(id);
+  pane.hasPty = () => mgr.shellOf(id) !== undefined;
+  pane.signed = () => stream.signedNonce === shellNonce;
+  pane.shellNonce = shellNonce;
 
-  const spawnOptions = { cwd, shell: located.path, args: located.args, cols: COLS, rows: ROWS };
+  const spawnOptions = { cwd, shell: located.path, args: located.args, cols: COLS, rows: ROWS, shellNonce };
   // HOME is where POSIX shells, fish and pwsh look for the user's files; Git
   // Bash reads it too. Windows PowerShell and WSL do not (see the profile case).
   spawnOptions.env = !WIN || row.msys ? { HOME: home, ...env } : env;
@@ -758,6 +766,30 @@ shellCase('prompt and command boundaries arrive in order', (row) => row.integrat
   }
 }, { reads: true });
 
+// ── 4b. The shell signs its boundaries ────────────────────────────────────
+// Dormouse's own scripts sign every boundary with the spawn's nonce, so one a
+// program prints moves nothing, and the nonce never reaches that program.
+// Dotfiles commonly export PS1, which then rides into every program's environment.
+const EXPORTED_PS1 = {
+  zsh: { '.zshrc': "export PS1='%# '\n" },
+  bash: { '.bash_profile': "export PS1='\\$ '\n" },
+  'git-bash': { '.bash_profile': "export PS1='\\$ '\n" },
+};
+
+shellCase('a program\'s printed boundaries move nothing', (row) => row.integrated && row.family !== 'fish', async (t, row, located) => {
+  const pane = openPane(t, row, located, { home: freshHome(row, EXPORTED_PS1[row.name]) });
+  // Each prompt is counted at its B, which strict parsing keeps only signed.
+  const events = await pane.run(nodeCommand(row, [FORGE]), 'forged boundaries');
+  assert.ok(pane.signed(), `${row.name}: the shell signed no boundary`);
+  const kinds = events.map((event) => event.type);
+  assert.equal(kinds.filter((kind) => kind === 'commandStart').length, 1, `${row.name}: ${kinds}`);
+  assert.ok(!events.some((event) => event.type === 'commandLine' && event.commandLine === 'forged'), `${row.name}: a printed command line was read`);
+  if (row.wsl) return;
+  const env = await pane.env();
+  const leaked = Object.keys(env).filter((key) => env[key].includes(pane.shellNonce));
+  assert.deepEqual(leaked, [], `${row.name}: the nonce reached a program`);
+}, { reads: true });
+
 // ── 5. A graceful stop ends the shell, and the child it runs ──────────────
 // The bound both hosts pass (GRACEFUL_KILL_MS in standalone/src/quit.ts and
 // window-close.ts; vscode-ext's gracefulKillLive default).
@@ -856,6 +888,77 @@ shellCase('the pane environment reaches the WSL distro', (row) => row.wsl, async
       .map(([key]) => `${key}=${env[key]}`);
     assert.deepEqual(wrong, [], `${row.name}: the distro lacks Dormouse's identity`);
   });
+});
+
+// ── 7. A Tool's keyed launch ──────────────────────────────────────────────
+// What the host types to run a Tool (`toolLaunchLine`): the key's statement in
+// the shell's own syntax, then the command as typed. The `dor` on the pane's
+// PATH here redeems one launch id, and refuses any other as `dor` does, on
+// stderr with status 0. cmd has no integration and is keyed all the same.
+const LAUNCH = '0123456789abcdef0123456789abcdef';
+const TOOL_KEY = 'Kx7_-Kx7_-Kx7_-Kx7_-Kx';
+fs.writeFileSync(path.join(CLI_BIN, 'dor'), `#!/bin/sh\n[ "$1" = __tool-key ] && [ "$2" = ${LAUNCH} ] && { echo ${TOOL_KEY}; exit 0; }\necho 'dor: unknown or spent Tool launch' >&2\n`, { mode: 0o755 });
+fs.writeFileSync(path.join(CLI_BIN, 'dor.cmd'), `@echo off\r\nif "%~1"=="__tool-key" if "%~2"=="${LAUNCH}" (\r\n  echo ${TOOL_KEY}\r\n  exit /b 0\r\n)\r\necho dor: unknown or spent Tool launch 1>&2\r\n`);
+/** A function `k` that dumps the environment to the file it is given. */
+const DUMP_FUNCTION = {
+  posix: (row) => `k() { ${nodeCommand(row, [ENV_DUMP])} "$@"; }`,
+  fish: (row) => `function k; ${nodeCommand(row, [ENV_DUMP])} $argv; end`,
+  pwsh: (row) => `function k { ${nodeCommand(row, [ENV_DUMP])} @args }`,
+};
+
+shellCase('a keyed launch runs its command as typed, under the key, and leaves it behind nowhere', (row) => !row.wsl && (row.integrated || row.family === 'cmd'), async (t, row, located) => {
+  if (row.integrated && located.unreported) return cannotRun(t, row, `${row.name} reports no boundaries: ${located.unreported}`);
+  const pane = openPane(t, row, located);
+  // The line the host would type here (`launchAtPrompt`).
+  const syntax = keyedShell(located.path);
+  let dumps = 0;
+  const keyed = async (launch) => {
+    const out = path.join(SCRATCH, `${row.name}-keyed-${++dumps}.json`);
+    // cmd's command holds a `)`, `&`, `%`, and quotes, and a variable it expands.
+    const command = row.family === 'cmd'
+      ? `echo [%OS%] (1) "a&b" 100% & ${nodeCommand(row, [ENV_DUMP, out])}`
+      : `k '${out}'`;
+    const line = toolLaunchLine(syntax, launch, command);
+    const env = await pane.env(out, line);
+    // An integrated shell reports the command as typed, without the key's statement.
+    if (row.integrated) await pane.waitFor(() => isReportedCommandLine(pane.state.lastCommand?.rawCommandLine, command), `${row.name}: ${command} reported`);
+    return env;
+  };
+  if (row.integrated) await pane.run(DUMP_FUNCTION[row.family](row));
+  assert.equal(envValue(await keyed(LAUNCH), 'DOR_TOOL_KEY'), TOOL_KEY, `${row.name}: the command ran without the run's key`);
+  if (row.family === 'cmd') await pane.waitFor(() => pane.text().includes('[Windows_NT] (1) "a&b" 100%'), 'the echoed line');
+  assert.ok(!envValue(await pane.env(), 'DOR_TOOL_KEY'), `${row.name}: the next command still held the key`);
+  assert.ok(!envValue(await keyed('f'.repeat(32)), 'DOR_TOOL_KEY'), `${row.name}: a spent launch ran with a key`);
+});
+
+// ── 8. dor.cmd under Ctrl+C ───────────────────────────────────────────────
+// The shipped batch launcher, on a CLI stub, from each Windows shell: a Ctrl+C
+// that stops the CLI gives the shell its prompt back, never cmd's "Terminate
+// batch job (Y/N)?", and the CLI's status reaches the shell, interactive cmd's
+// included.
+const DOR_CMD = path.join(__dirname, '..', '..', 'dor', 'bin', 'dor.cmd');
+const CLI_STUB = path.join(SCRATCH, 'cli-stub.cjs');
+fs.writeFileSync(CLI_STUB, "if (process.argv[2] === 'exit') process.exit(Number(process.argv[3]));\nconsole.log('DOR-' + 'HOLDING');\nsetInterval(() => {}, 1000);\n");
+
+shellCase('dor.cmd gives the shell its prompt back after a Ctrl+C, and its status', (row) => WIN && (row.family === 'pwsh' || row.family === 'cmd'), async (t, row, located) => {
+  const pane = openPane(t, row, located);
+  await pane.ready();
+  const pwsh = row.family === 'pwsh';
+  const literal = (value) => `'${value.replace(/'/g, "''")}'`;
+  const launch = (args) => (pwsh
+    ? `$env:DORMOUSE_NODE = ${literal(process.execPath)}; $env:DORMOUSE_CLI_JS = ${literal(CLI_STUB)}; & ${literal(DOR_CMD)} ${args}`
+    : `set "DORMOUSE_NODE=${process.execPath}" & set "DORMOUSE_CLI_JS=${CLI_STUB}" & "${DOR_CMD}" ${args}`);
+  // Each line prints what its own echo does not hold, so only output matches.
+  pane.write(`${launch('exit 5')}${pwsh ? '; "status=$LASTEXITCODE"' : ' & call echo status=%^ERRORLEVEL%'}\r`);
+  await pane.waitFor(() => pane.text().includes('status=5'), 'status from dor.cmd');
+  pane.write(`${launch('hold')}\r`);
+  await pane.waitFor(() => pane.text().includes('DOR-HOLDING'), 'output from the CLI stub');
+  const held = pane.text().length;
+  pane.write('\x03');
+  await pane.waitFor(() => row.prompt.test(pane.text().slice(held)), 'prompt after the Ctrl+C');
+  pane.write(`${pwsh ? '"AFTER" + "-STOP"' : 'echo AFTER-^STOP'}\r`);
+  await pane.waitFor(() => pane.text().includes('AFTER-STOP'), 'output from a command after the Ctrl+C');
+  assert.ok(!pane.text().includes('Terminate batch job'), `${row.name}: cmd asked to terminate the batch job`);
 });
 
 // ── Last: nothing left running ────────────────────────────────────────────

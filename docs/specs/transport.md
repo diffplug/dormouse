@@ -172,13 +172,14 @@ Source of truth: the message schema in `vscode-ext/src/message-types.ts` (`Webvi
 | Host → webview | `pty:data` | PTY output after state-driving supported OSCs are parsed/stripped; `OSC 8` and ImageAddon's inline-image `OSC 1337` forms are preserved for xterm.js, routed only to the owning router. |
 | Webview → host | `pty:ack` / `pty_ack` (standalone) | `{ id, chars }` ("Output flow control"). |
 | Host → webview | `terminal:semanticEvents` | Normalized CWD / prompt-command / title events the owner's parser derived, in stream order. |
-| Host → webview | `terminal:toolEvents` | Ordered Tool announcements, state, admitted `open` requests, and command-start resets (`docs/specs/dor-tool.md` → OSC 367). |
-| Webview → host | `pty:input` / `pty_write` | `launch`: a command line the host types to run; the owner arms its OSC 367 `open` latch before writing (`docs/specs/dor-tool.md` → OSC 367). |
+| Host → webview | `terminal:toolEvents` | Ordered keyed Tool announcements, state, `open` requests, and run starts (`docs/specs/dor-tool.md` → OSC 367). |
+| Webview → host | `tool:control` `{ op: 'launch', id }` | The owner mints a launch id for its PTY `id` (`docs/specs/dor-tool.md` → OSC 367). |
+| Host → webview | `pty:replay` | `toolReports`: a live PTY's last run's `serve` and `state` its owner kept (`docs/specs/dor-tool.md` → OSC 367). |
 | Host → webview | `terminal:clipboardOffer` | One decoded `OSC 52` write, offered to the copy editor (`docs/specs/mouse-and-clipboard.md` §4.6). |
 | Host → webview | `terminal:clientInput` | A remote Client wrote to this Session, which is no longer untouched (`docs/specs/layout.md` → "Kill confirmation"). |
 | Webview → host | `pty:spawn` | `options.alert`: a cold-restored pane's persisted alert state (`docs/specs/alert.md` → Public State). |
 | Webview → host | `dormouse:themeColors` (VS Code) / `pty_theme_colors` (standalone) | Resolved foreground / background / cursor, at `requestInit` and on every terminal-theme change. **A malformed push is dropped whole, never half-applied.** |
-| Host → webview | `pty:replay` | Buffered raw output; the webview's one-shot parse of it is the only re-parse there is. |
+| Host → webview | `pty:replay` | Buffered raw output; the webview's one-shot parse of it is the only re-parse there is. Its `shellNonce`: `docs/specs/terminal-state.md` -> "Signed boundaries". |
 
 **Each PTY owner runs one alert host** (`createAlertHost`) beside its parse, fed regardless of webview visibility and outliving every webview (rationale). **Each webview is a realm of it, ended when the webview re-initializes or goes away**; what an ended realm settles: `docs/specs/alert.md` → Await.
 

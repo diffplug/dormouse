@@ -18,7 +18,7 @@ export function isReapedToolPane(platform: PlatformAdapter, pane: PersistedPane)
 export function restoreReapedTool(pane: PersistedPane): void {
   createReapedTerminal(pane.id, { cwd: pane.cwd, title: pane.title, shell: getDefaultShellOpts()?.shell, untouched: pane.untouched });
   if (pane.alert) setTerminalActivity(pane.id, pane.alert);
-  markToolReaped(pane.id, { payload: null, cwd: pane.cwd, alert: pane.alert ?? null });
+  markToolReaped(pane.id, { state: null, alert: pane.alert ?? null });
 }
 
 export interface RestoredSession {
@@ -93,7 +93,7 @@ function restorePane(pane: PersistedPane, resumeCommand: string | null): void {
     // A tool command is durable, approved Session state and wins over the
     // host's unrelated single-use agent recovery channel.
     ...(pane.surfaceType === 'tool'
-      ? { command: pane.command ?? null, requireIntegration: true, resumeCommand: null }
+      ? { command: pane.command ?? null, resumeCommand: null }
       : { resumeCommand }),
   });
 }

@@ -17,7 +17,7 @@
       "homepage": "https://github.com/rust-random/getrandom",
       "declaredName": "getrandom",
       "versions": [
-        "0.4.3"
+        "0.4.4"
       ]
     },
     {
@@ -107,7 +107,7 @@
       "homepage": "https://github.com/serde-rs/json",
       "declaredName": "serde_json",
       "versions": [
-        "1.0.154"
+        "1.0.157"
       ]
     },
     {
@@ -641,7 +641,7 @@
       "author": "Sergio Benitez <sb@sergio.bz>, Alex Crichton <alex@alexcrichton.com>",
       "homepage": "https://github.com/SergioBenitez/cookie-rs",
       "versions": [
-        "0.18.1"
+        "0.18.3"
       ]
     },
     {
@@ -2413,7 +2413,7 @@
       "homepage": "https://github.com/r-efi/r-efi/wiki",
       "versions": [
         "5.3.0",
-        "6.0.0"
+        "7.2.0"
       ]
     },
     {

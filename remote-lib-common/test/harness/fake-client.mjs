@@ -29,12 +29,17 @@ import {
   SELFHOST_ACCOUNT_ID,
   WS_ROUTES,
   WS_TOKEN_PARAM,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   createNoiseInitiator,
+  pairingSubkeys,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
   fromBase64Url,
   isConnectionOutcomeV1,
   isPairingOutcomeV1,
+  linkAcceptsHybrid,
   pairingInvitationPrologue,
   samplePairingCode,
   toBase64Url,
@@ -77,6 +82,12 @@ export class FakeClient extends EventEmitter {
     this.pin = null;
     /** What a `KnownBurrowV1` keeps after a successful pairing. */
     this.knownBurrow = null;
+    /**
+     * The pairing secret's two subkeys, as Pocket keeps them, from a pairing
+     * whose outcome carried one; a connection runs the PSK suite exactly when
+     * they are here, and IK otherwise.
+     */
+    this.pairingKeys = null;
     /** The live ceremony, once {@link open} / {@link pair} / {@link connect} completes. */
     this.kind = null;
     this.id = null;
@@ -250,10 +261,12 @@ export class FakeClient extends EventEmitter {
 
   /** IK against the scanned invitation's one-use key; no ACL exists yet. */
   async openPairing(invitation, { staticKeyPair = this.staticKeyPair, timeout } = {}) {
+    const suite = linkAcceptsHybrid(invitation.version) ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
     const initiator = await createNoiseInitiator({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair,
       remoteStaticPublicKey: invitation.ephPub,
+      suite,
     });
     const message1 = await initiator.writeMessage();
     this.kind = 'pairing';
@@ -274,7 +287,7 @@ export class FakeClient extends EventEmitter {
     await initiator.readMessage(fromBase64Url(response.ct));
     this.noise = initiator.session;
     this.session = new NoiseTransportSession(initiator.session);
-    return { session: this.session, handshakeHash: toBase64Url(this.session.handshakeHash) };
+    return { session: this.session, handshakeHash: toBase64Url(this.session.handshakeHash), suite };
   }
 
   /**
@@ -296,7 +309,7 @@ export class FakeClient extends EventEmitter {
     /** How long to wait for each answer; a case about a *silent* relay lowers it. */
     timeout,
   }) {
-    const { session, handshakeHash } = await this.openPairing(invitation, {
+    const { session, handshakeHash, suite } = await this.openPairing(invitation, {
       staticKeyPair,
       timeout,
     });
@@ -317,6 +330,14 @@ export class FakeClient extends EventEmitter {
       // A changed static under an existing pin is a terminal security error on
       // the real Client; here it is simply the pin this Client now holds.
       this.pin = outcome.burrowStaticPublicKey;
+      this.pairingKeys =
+        outcome.pairingSecret === undefined
+          ? null
+          : await pairingSubkeys(
+              outcome.pairingSecret,
+              invitation.burrowId,
+              toBase64Url((staticKeyPair ?? this.staticKeyPair).publicKey),
+            );
       this.knownBurrow = {
         burrowId: invitation.burrowId,
         deliveryId: outcome.deliveryId,
@@ -325,7 +346,7 @@ export class FakeClient extends EventEmitter {
         passkeyPublicKeyHash: outcome.passkeyPublicKeyHash,
       };
     }
-    return { ok: outcome?.ok === true, outcome, code: displayed, ct: frame.ct, session };
+    return { ok: outcome?.ok === true, outcome, code: displayed, ct: frame.ct, session, suite };
   }
 
   // --- Connection -----------------------------------------------------------
@@ -340,10 +361,13 @@ export class FakeClient extends EventEmitter {
       typeof burrowStaticPublicKey === 'string'
         ? fromBase64Url(burrowStaticPublicKey)
         : burrowStaticPublicKey;
+    const suite = this.pairingKeys ? NOISE_IKHFS_PSK2_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
     const initiator = await createNoiseInitiator({
       prologue: e2eConnectionPrologue(this.burrowId, connectionId),
       staticKeyPair,
       remoteStaticPublicKey,
+      suite,
+      psk: this.pairingKeys?.handshake,
     });
     const message1 = await initiator.writeMessage();
     this.kind = 'connection';
@@ -370,6 +394,7 @@ export class FakeClient extends EventEmitter {
       burrowChallenge: toBase64Url(payload),
       offer: decodeConnectionMessage2(payload),
       handshakeHash: toBase64Url(this.session.handshakeHash),
+      suite,
     };
   }
 

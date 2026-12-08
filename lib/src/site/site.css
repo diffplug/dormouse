@@ -25,10 +25,15 @@
   --color-surface: oklch(18% 0.015 60);
   --color-text: #dedede;
   --color-caramel: #b47624;
-  /* The pre-launch strip atop SiteHeader: a caution yellow that reads the
-     same in every docs theme, so it is not derived from one. */
-  --color-prelaunch-bg: #f2c230;
-  --color-prelaunch-fg: #1a1400;
+  /* The app's ease-out (`--motion-ease-out` in ../wall.css) for every bare
+     `transition-*`. */
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Hover only where the primary pointer can hover precisely, so a tap never
+   leaves a hover style stuck. `group-hover:` follows. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) { &:hover { @slot; } }
 }
 
 /* The reference pages' accent, one definition for the four class strings in
@@ -133,7 +138,9 @@ body.docs-themed {
       )
       border-box;
   box-shadow: 0 16px 48px -20px color-mix(in srgb, var(--color-caramel) 60%, transparent);
-  /* Stepped: at about 5° a second, ten repaints a second look the same as sixty. */
+  /* Stepped: at about 5° a second, ten repaints a second look the same as sixty.
+     Each costs under 0.2 ms of paint (headless Chromium, 2026-12), too little
+     to trade for a composited rotating layer. */
   animation: founding-glint 70s steps(720) infinite;
 }
 
@@ -149,24 +156,55 @@ body.docs-themed {
   }
 }
 
-/* The founding buy button's two dormice, while the pointer stays on it: a hop
+/* The founding buy button's dormice, while it is hovered or focused: a hop
    and a sway, on `rotate` and `transform` so the peek's own `translate`
-   (Tailwind's) still lifts them into view. The plan cards apply it on hover,
-   and never for readers who ask for less motion. */
+   (Tailwind's) still lifts them into view. The plan cards keep it attached
+   and paused, running it only then, so a mouse sinks from its last pose
+   rather than snapping upright; never for readers who ask for less motion.
+   The sway and the hop sit in separate keyframe blocks: the build's
+   minifier (Lightning CSS 1.33) drops a `rotate` that shares a block with
+   a `transform`. */
 @keyframes dormouse-dance {
   0%,
   100% {
     rotate: -14deg;
-    transform: translateY(0);
-  }
-  25% {
-    transform: translateY(-3px);
   }
   50% {
     rotate: 14deg;
+  }
+  0%,
+  50%,
+  100% {
     transform: translateY(0);
   }
+  25%,
   75% {
     transform: translateY(-3px);
+  }
+}
+
+/* The founders-row opt-in's sparkles: a slow twinkle, still for readers who
+   ask for less motion. */
+@keyframes founding-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    scale: 1;
+    rotate: 0deg;
+  }
+  50% {
+    opacity: 0.55;
+    scale: 0.8;
+    rotate: 20deg;
+  }
+}
+
+.founding-twinkle {
+  animation: founding-twinkle 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .founding-twinkle {
+    animation: none;
   }
 }

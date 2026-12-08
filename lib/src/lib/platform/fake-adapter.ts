@@ -3,12 +3,14 @@ import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-co
 import type { OpenPort, PaneWebviewHost, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, MintedLaunch, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
 import { normalizeExternalUri } from '../external-links';
+import { cwdPathsEqual } from '../terminal-state';
 import { createOwnerPtyStream, type OwnerPtyStream } from '../../host/owner-pty';
+import { createToolMessageSplitter, type SplitPart } from '../tool-message-splitter';
 import { applyTerminalSemanticEvents } from '../terminal-state-store';
 import { themeColorProvider } from '../terminal-theme';
 import { applyLiveToolEvents } from '../tool-events';
@@ -50,7 +52,8 @@ export class FakePtyAdapter implements PlatformAdapter {
   private exitHandlers = new Set<(detail: { id: string; exitCode: number }) => void>();
   private resizeHandlers = new Set<(detail: FakePtyResizeDetail) => void>();
   private spawnHandlers = new Set<(detail: PtySpawnDetail) => void>();
-  private terminals = new Set<string>();
+  /** Each live PTY's shell, as spawned. */
+  private terminals = new Map<string, string | undefined>();
   /** The deterministic demo shell behind each aux terminal (docs/specs/terminal-context.md). */
   private auxTerminals = new Map<string, { cwd: string; busy: boolean }>();
   private processCwds = new Map<string, string>();
@@ -62,8 +65,9 @@ export class FakePtyAdapter implements PlatformAdapter {
   private defaultScenario: FakeScenario | null = null;
   private scenarioMap = new Map<string, FakeScenario>();
   private inputHandlers = new Map<string, (data: string) => void>();
-  /** Each PTY generation's parse site, the one every host's owner runs. */
-  private ownerStreams = new Map<string, OwnerPtyStream>();
+  /** Each PTY generation's parse site, the one every host's owner runs, with
+   *  the OSC 367 splitter a host's PTY manager runs ahead of it. */
+  private ownerStreams = new Map<string, OwnerPtyStream & { split(raw: string): SplitPart[] }>();
   private openPortsMap = new Map<string, OpenPort[]>();
   /**
    * The alerts' host role, in process: the renderer's verbs reach it through
@@ -197,7 +201,7 @@ export class FakePtyAdapter implements PlatformAdapter {
       this.auxTerminals.set(id, { cwd: options.cwd ?? '/home/demo/projects/dormouse', busy: false });
       this.alertManager.setAux(id, true);
     }
-    this.terminals.add(id);
+    this.terminals.set(id, options?.shell);
     this.ownerStreams.set(id, this.createOwnerStream(id));
     this.terminalSizes.set(id, {
       cols: options?.cols ?? DEFAULT_PTY_SIZE.cols,
@@ -223,6 +227,10 @@ export class FakePtyAdapter implements PlatformAdapter {
         if (!request.restore) this.auxTerminals.delete(request.id);
         this.alertManager.setAux(request.id, !!request.restore);
         return {};
+      case 'runsIn': {
+        const actual = await this.getCwd(request.id);
+        return { runsIn: actual === null ? null : cwdPathsEqual(actual, request.path) };
+      }
       case 'openDirectory':
         // Refused, so the context shows why its button did nothing.
         throw new Error('The playground has no file manager.');
@@ -272,7 +280,6 @@ export class FakePtyAdapter implements PlatformAdapter {
   writePty(id: string, data: string, options?: WritePtyOptions): void {
     this.alertManager.onWrite(id, options);
     if (!this.terminals.has(id)) return;
-    if (options?.launch) this.ownerStream(id).armLaunch(data);
     // Only echo if no scenario is actively playing
     if (this.activeTimers.has(id)) return;
     // Route to custom input handler if set
@@ -486,7 +493,16 @@ export class FakePtyAdapter implements PlatformAdapter {
     }
   }
 
-  private ownerStream(id: string): OwnerPtyStream {
+  async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {
+    return this.terminals.has(id) ? { launch: this.ownerStream(id).toolKeys.mint(command), shell: this.terminals.get(id) } : null;
+  }
+
+  /** `dor __tool-key` from Session `id`: the run's key, once. */
+  redeemToolLaunch(id: string, launch: string): string | null {
+    return this.ownerStreams.get(id)?.toolKeys.redeem(launch) ?? null;
+  }
+
+  private ownerStream(id: string) {
     let stream = this.ownerStreams.get(id);
     if (!stream) {
       stream = this.createOwnerStream(id);
@@ -495,8 +511,8 @@ export class FakePtyAdapter implements PlatformAdapter {
     return stream;
   }
 
-  private createOwnerStream(id: string): OwnerPtyStream {
-    return createOwnerPtyStream(id, {
+  private createOwnerStream(id: string) {
+    return Object.assign(createOwnerPtyStream(id, {
       alerts: this.alertManager,
       colorProvider: themeColorProvider,
       // The Tool and terminal-state stores are this renderer's own.
@@ -505,12 +521,15 @@ export class FakePtyAdapter implements PlatformAdapter {
       writeResponse: data => this.inputHandlers.get(id)?.(data),
       onClipboardOffer: text => offerProgramCopy(id, text),
       onChunk: chunk => this.ptyData.deliver({ id, ...chunk }),
-    });
+    }), { split: createToolMessageSplitter() });
   }
 
   private emitPtyData(id: string, data: string, options: { skipActivity?: boolean } = {}): void {
     const stream = this.ownerStream(id);
-    if (options.skipActivity) stream.writeChrome(data);
-    else stream.write(data);
+    for (const part of stream.split(data)) {
+      if (typeof part !== 'string') stream.toolKeys.message(part.tool);
+      else if (options.skipActivity) stream.writeChrome(part);
+      else stream.write(part);
+    }
   }
 }

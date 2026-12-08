@@ -4,9 +4,9 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 import { Wall } from '../components/Wall';
 import { SCENARIO_SHELL_PROMPT } from '../lib/platform';
 import { flattenScenario, SCENARIO_LS_OUTPUT } from './fake-scenarios';
-import { getTerminalInstance, type ActivityState } from '../lib/terminal-registry';
-import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../lib/iframe-policy';
+import { type ActivityState } from '../lib/terminal-registry';
 import { requireElement, settleTerminalContext, settleTerminals, waitForCondition } from './settle-terminals';
+import { getLeaderGesture } from '../lib/command-mode-gesture';
 
 const meta: Meta<typeof Wall> = {
   title: 'App/Wall',
@@ -44,8 +44,8 @@ async function expectCount(count: () => number, want: number, what: string) {
 }
 
 /**
- * Return to command mode with the leader chord — left Shift then right Shift
- * within 500ms (`lib/dual-tap.ts`).
+ * Return to command mode with the leader chord, whatever keys it is set to
+ * (`lib/dual-tap.ts`).
  *
  * Required between splits: a split is an intent to use the new terminal, so
  * `addSplitPanel` enters passthrough, and the wall ignores pane shortcuts there.
@@ -53,8 +53,9 @@ async function expectCount(count: () => number, want: number, what: string) {
  * the story quietly builds one pane fewer than it means to.
  */
 function enterCommandMode() {
-  for (const location of [1, 2]) {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location, bubbles: true }));
+  const { first, second } = getLeaderGesture();
+  for (const code of [first, second]) {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
   }
 }
 
@@ -304,22 +305,7 @@ export const ContiguousGroupDrop: Story = {
   },
 };
 
-/** The self-focusing fixture page under this server's other loopback name: a
- *  cross-site origin, as every Dormouse frame is to its webview. The server
- *  listens on one address family only, so ask which name reaches it. */
-async function crossOriginPageUrl(): Promise<string> {
-  const path = '/src/stories/fixtures/self-focusing-page.htm';
-  for (const host of ['127.0.0.1', '[::1]', 'localhost'].filter((name) => name !== location.hostname)) {
-    const url = `${location.protocol}//${host}:${location.port}${path}`;
-    try {
-      await fetch(url, { mode: 'no-cors', signal: AbortSignal.timeout(2000) });
-      return url;
-    } catch {
-      // Not listening under this name.
-    }
-  }
-  throw new Error(`no other loopback name reaches ${location.host}`);
-}
+const SELF_FOCUSING_PAGE = '/fixtures/self-focusing-page.htm';
 
 function terminalBesidePage(url: string) {
   return {
@@ -339,88 +325,8 @@ function terminalBesidePage(url: string) {
   };
 }
 
-/** The page's next steal as this window sees it (its `blur`), or 500 ms,
- *  whichever is first: a page that kept focus steals nothing more. The page
- *  steals every 200 ms, so the fallback only fires when it does keep focus. */
-function nextSteal(): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      window.removeEventListener('blur', done);
-      resolve();
-    };
-    const timer = setTimeout(done, 500);
-    window.addEventListener('blur', done);
-  });
-}
-
-/** What the framed page last reported: keys it received, times it took focus. */
-function listenToPage(frame: HTMLIFrameElement) {
-  const seen = { ready: false, keys: 0, focuses: 0 };
-  window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== frame.contentWindow || !event.data?.selfFocusingPage) return;
-    seen.ready = true;
-    seen.keys = event.data.keys;
-    seen.focuses = event.data.focuses;
-  });
-  return seen;
-}
-
-/**
- * A minimized browser pane whose page focuses itself every 200 ms gets none of
- * the keys typed into the terminal. Real input throughout: the click into the page opens WebKit's
- * cross-origin focus gate, and the keys are routed by the browser, not
- * dispatched. Outside the Vitest runner there is no real input, so the play
- * stops after rendering.
- */
+/** A terminal beside a framed page that focuses itself every 200 ms. */
 export const ParkedPageGetsNoKeys: Story = {
-  loaders: [async () => ({ pageUrl: await crossOriginPageUrl() })],
-  render: (args, { loaded }) => <Wall {...args} {...terminalBesidePage(loaded.pageUrl as string)} />,
+  render: (args) => <Wall {...args} {...terminalBesidePage(`${location.origin}${SELF_FOCUSING_PAGE}`)} />,
   parameters: { fakePty: { scenario: flattenScenario(SCENARIO_SHELL_PROMPT) } },
-  play: async () => {
-    await settleTerminals();
-    const browser = await import('vitest/browser').catch(() => null);
-    if (!browser) return;
-    const { userEvent } = browser;
-    const leaf = await requireElement<HTMLElement>('[data-lath-leaf="surface:2"]', 'page leaf');
-    const frame = await requireElement<HTMLIFrameElement>('[data-lath-leaf="surface:2"] iframe', 'page frame');
-    if (frame.getAttribute('sandbox') !== IFRAME_SANDBOX || frame.getAttribute('allow') !== IFRAME_ALLOW) {
-      throw new Error(`the page frame does not carry the product's sandbox and allow: ${frame.getAttribute('sandbox')} / ${frame.getAttribute('allow')}`);
-    }
-    const page = listenToPage(frame);
-    await waitForCondition(() => page.ready, { message: () => 'the framed page never reported' });
-
-    await userEvent.click(frame);
-    await userEvent.click(leaf.querySelector<HTMLElement>('[aria-label="Minimize"]')!);
-    await waitForCondition(() => leaf.hasAttribute('data-lath-parked'), { message: () => 'the page pane never parked' });
-    const terminal = await requireElement<HTMLElement>('[data-lath-leaf="surface:1"] .xterm-screen', 'terminal pane');
-    await userEvent.click(terminal);
-    const focusesBefore = page.focuses;
-    await waitForCondition(() => page.focuses > focusesBefore, { message: () => 'the parked page never took focus' });
-
-    // Each key goes in just after one of the page's steals, never inside the
-    // task the Wall waits before taking focus back: a key typed in that task
-    // reaches the page, and the timing of that race is the browser's. The key's
-    // RPC must also land before the next steal opens that task again, which the
-    // page's 200 ms interval leaves ample room for.
-    const typed = 'nothing-for-the-page';
-    const focusesAtTyping = page.focuses;
-    for (const char of typed) {
-      await nextSteal();
-      await wait(10);
-      await userEvent.keyboard(char);
-    }
-    const line = () => {
-      const buffer = getTerminalInstance('surface:1')?.buffer.active;
-      return buffer?.getLine(buffer.cursorY)?.translateToString(true) ?? '';
-    };
-    await waitForCondition(() => line().includes(typed), { message: () => `the terminal shows "${line()}"; the page received ${page.keys} keys` });
-    await wait(200);
-    if (page.keys !== 0) throw new Error(`the parked page received ${page.keys} of ${typed.length} keys`);
-    if (page.focuses <= focusesAtTyping) throw new Error('the parked page stopped taking focus while the keys were typed');
-    // The page keeps stealing focus during capture. Disabling cursor blink alone
-    // cannot freeze the resulting block/outline changes; keep both states solid.
-    getTerminalInstance('surface:1')!.options.cursorInactiveStyle = 'block';
-    await settleTerminals();
-  },
 };

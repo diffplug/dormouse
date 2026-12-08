@@ -92,6 +92,20 @@ Source of truth: `getTerminalTheme()` in `lib/src/lib/terminal-theme.ts`; `forma
 
 Source of truth: `useConptyDll` in `standalone/sidecar/pty-core.js`.
 
+
+## Terminal font
+
+A terminal's font resolves per field, first set wins; chrome keeps the host's font. No theme sets a font: the host's is VS Code's own, elsewhere a fixed default.
+
+| | Size | Family |
+|---|---|---|
+| 1 | the mobile composition's size (`docs/specs/mobile-terminal-ui.md` → "Sessions screen") | Settings → General |
+| 2 | Settings → General | the host's `--vscode-editor-font-family` |
+| 3 | the host's `--vscode-editor-font-size` | |
+
+**Choosing the host's own family or size stores none**, following the host. **A chosen family keeps the host's behind it as a fallback**, so a missing font still renders monospace. **The setting is app-wide**: every window shares its origin's `localStorage` and follows a change. **Every change, the host's own editor font included, reaches live terminals at once**; a mounted one refits, resizing its PTY.
+
+Source of truth: `resolveTerminalFont` in `lib/src/lib/terminal-lifecycle.ts`; `lib/src/lib/terminal-font-settings.ts`.
 ## Theme data
 
 Bundled and installed themes are `DormouseTheme` objects in `lib/src/lib/themes/`. A theme's `vars` map holds only consumed `--vscode-*` variables plus resolver dependencies, and **may omit any key VSCode itself would omit** — `completeThemeVars()` fills those from registry defaults and the inheritance rules above.
@@ -116,6 +130,7 @@ Source of truth: `DormouseTheme` in `lib/src/lib/themes/types.ts`; build importe
 - **The host's fallback theme is module state, not a prop.** `setDefaultThemeId()` holds it and `restoreActiveTheme()` takes no argument, so every path re-resolving the active theme gets the same answer (rationale).
 - **Every candidate previews in its own palette**, resolved through `resolveThemeVars` — the path `applyTheme` paints (rationale). Omissions resolve from the candidate's polarity, never the document's, and **previewing neither applies a theme nor writes storage**.
 - **Chrome outside the previews styles itself in `--color-*` utilities.** A host rendering library JSX scans `lib/src` and imports `theme-colors.css`, or none of those utilities reach it (rationale). Controls *inside* a preview take `themePreviewButton`, inheriting the candidate's `currentColor` (Concentric-Corners exception: entry corners against the swatch).
+- **Hosted takes a bundled theme a checkout link's `?theme=` names as its own pick**, off the address bar: its origin cannot read the website's storage.
 - **`onPick` reports the choice, not the change.** `restoreActiveTheme` persists the id it resolved, so `dormouse:active-theme` exists whether or not anyone chose, and `subscribeToActiveTheme` is silent on a re-pick. Only the picker reports explicit choices.
 
 Source of truth: `ThemePicker` in `lib/src/components/ThemePicker.tsx`; `setDefaultThemeId()` / `restoreActiveTheme()` / `resolveThemeVars` in `lib/src/lib/themes/apply.ts`; `useRestoredTheme()` in `lib/src/lib/themes/use-restored-theme.ts`; the colour import and `@source` in `website/src/index.css`.

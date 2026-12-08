@@ -44,8 +44,6 @@ export type AgentBrowserConnectionEvent =
    *  command completes, while Playwright polls. See docs/specs/dor-browser.md
    *  → "Viewer Socket". */
   | { type: 'url'; url: string }
-  /** A popped-out window's page, as its browser reports it. */
-  | { type: 'page'; url: string; title: string | null }
   /** Where the host's sync-to-pane stands for `engagement`. */
   | Extract<ViewerState, { type: 'sync' }>
   /** A frame to paint: provisional (CSS resolution) or crisp. */
@@ -305,9 +303,6 @@ export class AgentBrowserConnection {
     } else if (msg.type === 'url' && typeof msg.url === 'string') {
       this.debug('url', { url: msg.url });
       this.emit({ type: 'url', url: msg.url });
-    } else if (msg.type === 'page' && typeof msg.url === 'string') {
-      this.debug('page', { url: msg.url });
-      this.emit({ type: 'page', url: msg.url, title: typeof msg.title === 'string' ? msg.title : null });
     } else if (msg.type === 'sync' && (msg.state === 'applying' || msg.state === 'synced' || msg.state === 'off') && typeof msg.engagement === 'string') {
       this.debug('sync', { state: msg.state });
       this.emit({ type: 'sync', state: msg.state, engagement: msg.engagement });

@@ -5,6 +5,7 @@ import { digest } from "./token-digest";
 import {
   API_ROUTES,
   BODY_TOO_LARGE_ERROR,
+  CEREMONY_FIELD_LIMIT,
   DEFAULT_CHALLENGE_TTL_MS,
   DUPLICATE_CREDENTIAL_ERROR,
   E2E_ID_BYTE_LENGTH,
@@ -13,6 +14,7 @@ import {
   MALFORMED_BINDING_ERROR,
   MALFORMED_PASSKEY_QUERY_ERROR,
   MAX_PASSKEYS_PER_ACCOUNT,
+  MAX_PASSKEY_QUERY_IDS,
   MAX_PENDING_REAUTH_NONCES_PER_SESSION,
   MAX_PUSH_SEND_BODY_BYTES,
   MAX_REQUEST_BODY_BYTES,
@@ -34,10 +36,11 @@ import {
   isSignedEnrollDeviceCode,
   signEnrollDeviceCode,
   fromBase64Url,
+  isBoundedString,
   isPresenceBinding,
   isRelayBearer,
   normalizeOrigin,
-  passkeyQueryIds,
+  passkeyQuery,
   presenceChallenge,
   randomBase64Url,
   readJson,
@@ -172,6 +175,20 @@ const perAddress =
  * a Burrow, passkey, nonce or token is scoped to the caller's account.
  * Register before the `/api/*` tail.
  */
+/**
+ * The `{ credentialIds }` a desktop from v2.0.0 to v2.1.0 asks with, or `null`:
+ * Hosted serves it until the floor passes those releases (`docs/specs/hosted.md`
+ * -> "Desktop compatibility").
+ */
+function legacyPasskeyQueryIds(body: unknown): string[] | null {
+  const ids = (body as { credentialIds?: unknown } | null)?.credentialIds;
+  return Array.isArray(ids) &&
+    ids.length <= MAX_PASSKEY_QUERY_IDS &&
+    ids.every((id) => isBoundedString(id, CEREMONY_FIELD_LIMIT))
+    ? ids
+    : null;
+}
+
 export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
   // The unauthenticated routes that reach Postgres, ahead of the body limit
   // so an oversized request spends from the same budget.
@@ -450,19 +467,24 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
 
   // --- Which of the Burrow's passkeys went -------------------------------
 
-  // Of the ids the Burrow names, those its own account no longer holds: another
-  // account's passkey reads as removed, as an id that never existed does.
+  // Of the passkeys the Burrow names, those its own account no longer holds
+  // with that key: another account's passkey reads as removed, as an id that
+  // never existed does. A desktop that asks by id alone is answered by id alone.
   app.post(API_ROUTES.burrowPasskeysRemoved, requireBurrow, async (c) => {
     const { db, burrow } = c.var;
-    const asked = passkeyQueryIds(await readJson(c));
-    if (!asked) return c.json({ error: MALFORMED_PASSKEY_QUERY_ERROR }, 400);
-    const { rows } = await db.query<{ credentialId: string }>(
-      `SELECT "credentialId" FROM dormouse_relay_passkeys
+    const body = await readJson(c);
+    const asked = passkeyQuery(body);
+    const ids = asked?.map(({ credentialId }) => credentialId) ?? legacyPasskeyQueryIds(body);
+    if (!ids) return c.json({ error: MALFORMED_PASSKEY_QUERY_ERROR }, 400);
+    const { rows } = await db.query<{ credentialId: string; publicKey: string }>(
+      `SELECT "credentialId", "publicKey" FROM dormouse_relay_passkeys
       WHERE "userId" = $1 AND "credentialId" = ANY($2::text[])`,
-      [burrow.userId, asked],
+      [burrow.userId, ids],
     );
     const res: PasskeysRemovedResponse = {
-      removed: removedPasskeyIds(asked, rows.map((row) => row.credentialId)),
+      removed: asked
+        ? await removedPasskeyIds(asked, rows)
+        : [...new Set(ids)].filter((id) => !rows.some((row) => row.credentialId === id)),
     };
     return c.json(res);
   });

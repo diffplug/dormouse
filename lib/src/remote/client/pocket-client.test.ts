@@ -28,6 +28,8 @@ import {
   SETUP_TOKEN_INVALID_ERROR,
   WS_CLOSE_TRY_AGAIN_LATER,
   formatPairingInvitationUrl,
+  type BurrowAclRecord,
+  mintPairingSecret,
   fromBase64Url,
   generateNoiseKeyPair,
   hashPasskeyPublicKey,
@@ -46,6 +48,7 @@ import {
 
 import {
   CONNECTION_DENIAL_MESSAGES,
+  BURROW_FORGOT_PHONE_MESSAGE,
   BURROW_UNAVAILABLE_MESSAGE,
   DIRECT_ONLY_FAILED_MESSAGE,
   DIRECT_ONLY_UNSUPPORTED_MESSAGE,
@@ -426,6 +429,18 @@ describe('pairing, end to end', () => {
     expect([...first.pendingDeletions.records.values()].map((t) => t.deliveryId)).toContain(before);
   });
 
+  it('queues nothing when a re-pair cannot import its pairing keys', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    const before = harness.knownBurrows.records.get(harness.burrowId);
+    harness.knownBurrows.importPairingKeys = () => Promise.reject(new Error('DataError'));
+
+    await harness.pairAndApprove(await harness.mintInvitation()).catch(() => undefined);
+
+    expect(harness.knownBurrows.records.get(harness.burrowId)).toBe(before);
+    expect([...harness.pendingDeletions.records.values()]).toEqual([]);
+  });
+
   it('reports a Burrow that never answers as unavailable, not as a refusal', async () => {
     const clock = expiringClock();
     const harness = await makeE2eHarness({ now: clock.now });
@@ -449,7 +464,7 @@ describe('connecting, end to end', () => {
 
     const result = await harness.client.connect(harness.burrowId);
 
-    expect(result).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(result).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(harness.client.connectedBurrowId).toBe(harness.burrowId);
     // The same Noise session carries the terminal protocol.
     expect(await harness.client.hello()).toMatchObject({ protocolVersion: 1 });
@@ -483,19 +498,22 @@ describe('connecting, end to end', () => {
    * changing. The tombstone is written before the record forgets the delivery
    * id — that id is the only handle that can ever delete the Relay's row.
    */
+  /** An ACL that revoked every record: its phones complete the handshake and read the denial. */
+  const revokedAll = (records: readonly BurrowAclRecord[]) => records.map((record) => ({ ...record, revokedAt: 1 }));
+
   it('drops authorization on pairing-required, tombstoning the delivery id first', async () => {
     const paired = await makeE2eHarness();
     await paired.pairAndApprove(await paired.mintInvitation());
     const deliveryId = deliveryIdOf(paired.knownBurrows, paired.burrowId);
 
-    // The same Burrow identity, an ACL that has forgotten this Client.
+    // The same Burrow identity, an ACL that revoked this Client.
     const reset = await makeE2eHarness({
       burrowId: paired.burrowId,
       knownBurrows: paired.knownBurrows,
       pendingDeletions: paired.pendingDeletions,
       authenticator: paired.authenticator,
       noiseStatic: paired.noiseStatic,
-      loadAcl: () => [],
+      loadAcl: () => revokedAll(paired.savedAcl),
     });
 
     const result = await reset.client.connect(reset.burrowId);
@@ -534,7 +552,7 @@ describe('connecting, end to end', () => {
       pendingDeletions: paired.pendingDeletions,
       authenticator: paired.authenticator,
       noiseStatic: paired.noiseStatic,
-      loadAcl: () => [],
+      loadAcl: () => revokedAll(paired.savedAcl),
     });
     paired.pendingDeletions.put = () => Promise.reject(new Error('QuotaExceededError'));
 
@@ -563,7 +581,7 @@ describe('connecting, end to end', () => {
       pendingDeletions: paired.pendingDeletions,
       authenticator: paired.authenticator,
       noiseStatic: paired.noiseStatic,
-      loadAcl: () => [],
+      loadAcl: () => revokedAll(paired.savedAcl),
       pushDeleteFails: true,
     });
 
@@ -1298,7 +1316,7 @@ describe('the direct path, end to end', () => {
     );
     run.harness.relay.releaseToClient();
 
-    expect(await replacement).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await replacement).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(gone).not.toHaveBeenCalled();
     // And the replacement is a working session, not just a resolved promise.
     await run.cutover();
@@ -1403,7 +1421,7 @@ describe('a direct-only session, end to end', () => {
   it('answers ok only once the direct path carries the session, and protocol-v1 rides the channel', async () => {
     const { harness, network } = await directOnly();
     const outcome = await harness.client.connect(harness.burrowId);
-    expect(outcome).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(outcome).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(harness.client.transportPath).toBe('direct');
 
     expect(await harness.client.hello()).toMatchObject({ protocolVersion: 1 });
@@ -2298,6 +2316,7 @@ describe('the presence proof', () => {
         connectionId,
         clientStatic,
         burrowStaticPublicKey: noiseStatic.publicKey,
+        psk: record.pairingKeys!.handshake,
       });
     const other = { clientId: testRoutingId(), connectionId: testRoutingId() };
     const otherSession = await open(other.clientId, other.connectionId);
@@ -2354,7 +2373,7 @@ describe('the presence proof', () => {
 
     // An honest `begin` still connects, with the one prompt it needs.
     const honest = await behindRelay(harness, async (answer) => answer);
-    expect(await honest.client.connect(harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await honest.client.connect(harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(honest.prompts).toHaveLength(1);
   });
 
@@ -2462,7 +2481,7 @@ describe('the presence window, as Pocket rides it', () => {
     const run = await paired();
     const reauths = run.reauths();
 
-    expect(await run.harness.client.connect(run.harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await run.harness.client.connect(run.harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
 
     expect(run.prompts()).toBe(0);
     expect(run.reauths()).toBe(reauths);
@@ -2733,4 +2752,93 @@ describe('localStoragePocketStorage', () => {
 
 it('directs a missing passkey cache back through sign-in', () => {
   expect(PASSKEY_UNAVAILABLE_MESSAGE).toContain('Sign in again');
+});
+
+// --- The Noise suite ---------------------------------------------------------
+
+describe('the Noise suite, as Pocket chooses it', () => {
+  /** Every suite this Client's message 1s were sent in, oldest first, by their exact length. */
+  function sentSuites(harness: E2eHarness): string[] {
+    return harness
+      .clientSocket()
+      .frames('e2e')
+      .filter((frame) => frame.step === 'init')
+      .map((frame) => {
+        const length = fromBase64Url(frame.ct as string).length;
+        return length === 96 ? 'IK' : length === 1296 ? 'hybrid' : `${length} bytes`;
+      });
+  }
+
+  /** The record as a computer that predates the pairing secret left it: no subkeys. */
+  function forgetPairingKeys(harness: E2eHarness): void {
+    const { pairingKeys: _keys, ...seedless } = harness.knownBurrows.records.get(harness.burrowId)!;
+    harness.knownBurrows.records.set(harness.burrowId, seedless);
+  }
+
+  it('pairs from a v 2 code over the hybrid suite, keeps the secret as its subkeys, and connects under them with no notice', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    const record = harness.knownBurrows.records.get(harness.burrowId)!;
+    expect(record.pairingKeys?.handshake.extractable).toBe(false);
+    expect(record.pairingKeys?.push.extractable).toBe(false);
+    expect(await harness.knownBurrows.getSummary(harness.burrowId)).not.toHaveProperty('pairingKeys');
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
+    // The PSK suite's message 1 is the hybrid suite's length.
+    expect(sentSuites(harness)).toEqual(['hybrid', 'hybrid']);
+  });
+
+  it('never sends IK for a record holding the pairing secret', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    for (let i = 0; i < 2; i += 1) {
+      expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true });
+    }
+    expect(sentSuites(harness)).not.toContain('IK');
+  });
+
+  it('sends IK for a record without the secret, and an updated computer answers pairing-required', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    forgetPairingKeys(harness);
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: false, pairingRequired: true });
+    expect(sentSuites(harness)).toEqual(['hybrid', 'IK']);
+    expect(harness.knownBurrows.records.get(harness.burrowId)?.authorization.state).toBe('pairing-required');
+  });
+
+  it('tells a message 2 that did not authenticate from no answer, and changes nothing', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    const record = harness.knownBurrows.records.get(harness.burrowId)!;
+    // Another secret's subkeys: the computer's answer is under the one it holds.
+    const other = await harness.knownBurrows.importPairingKeys(
+      harness.burrowId,
+      record.clientStaticKeyPair.publicKeyRaw,
+      mintPairingSecret(),
+    );
+    const wrong = { ...record, pairingKeys: other };
+    harness.knownBurrows.records.set(harness.burrowId, wrong);
+    expect(await harness.client.connect(harness.burrowId)).toEqual({
+      ok: false,
+      message: BURROW_FORGOT_PHONE_MESSAGE,
+      pairingRequired: false,
+    });
+    expect(harness.knownBurrows.records.get(harness.burrowId)).toBe(wrong);
+  });
+
+  it('reads an IK message 2 that did not authenticate as unavailable, not as a forgotten phone', async () => {
+    // Over IK a computer that forgot the phone still answers in full, so
+    // re-pairing fixes nothing here.
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    forgetPairingKeys(harness);
+    const seedless = harness.knownBurrows.records.get(harness.burrowId)!;
+    harness.relay.tamperNextBurrowFrame();
+    expect(await harness.client.connect(harness.burrowId)).toEqual({
+      ok: false,
+      message: BURROW_UNAVAILABLE_MESSAGE,
+      pairingRequired: false,
+    });
+    expect(sentSuites(harness)).toEqual(['hybrid', 'IK']);
+    expect(harness.knownBurrows.records.get(harness.burrowId)).toBe(seedless);
+  });
 });

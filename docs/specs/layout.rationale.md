@@ -10,6 +10,10 @@ Tools remain named for what they are, without exposing a capability URL as an ad
 
 A serving preview's header changed size on every switch while its name was the dev-server chip (standalone, 2026-09-29): the chip names a pane only once the Window's port scan resolves the page's loopback port (600 ms of debounce, then a scan at idle), which landed after the switch's hold had ended, so the address widened to the whole `localhost:<port>/<path>` and shrank back. A name from params changes once, with the retarget, so nothing needs holding.
 
+## Header context menu
+
+The port and display targets once sat inline, fitted to the row's width, the rest behind a `+` key or a native dropdown, so the key for a target depended on the context's width and moved when a placement key resized it, and keys answered only after a keyboard opening (2026-12). One list at every width gives one sequence, `?` `i` and a number, from any opening; a native `<select>` shows no numbers, and WebKit does not open one from a key. Numbering by position keeps a target's number from shifting when an earlier one is unavailable.
+
 ## Pane header responsive sizing
 
 A viewport breakpoint says nothing about a narrow split inside a wide window: at a 1200px viewport every control stayed rendered in a 103px pane and overflowed into its neighbor (innerdogfood QC, 2026-09). Measuring the header and moving fixed controls together keeps long keys and renderer chips from pushing minimize/kill into a neighboring pane; quantizing the measurement to a tier keeps the header from re-rendering on every frame of a sash drag or tween.
@@ -20,7 +24,7 @@ The minimal boundary keeps the pane-action group and its 5-pixel right padding i
 
 The browser's 94-pixel boundary is the former 72 plus the zoom button and its gap, zoom having moved into the group. Its collapsed root is `gap-0.5 px-1`, already counted, so it needs no equivalent correction. A 102-pixel variant reserved an unsaved-change dot, which only a Tool reports; it went with the Tool's own header (2026-09-29).
 
-A serving Tool's boundaries follow the same rule over its elements (derived 2026-09-29): 13 pixels of padding, 12 for the dot where the tiny tier hides Kill (elsewhere the dot rides in Kill and the 12 go to the name), Display up to 36 (robot, 2-pixel gap, presentation glyph, then its gap), Terminal Context 26, Break 26 (added 2026-10-03), and the group's 74 with its gap. Display yields at 187, where those leave the name no width; Break, minimize, and kill at 151, 36 narrower. Full is the terminal's 293 plus Display, Terminal Context, and Break, 381. The tiny header needs 81 pixels, inside Lath's 100-pixel minimum leaf. Without a popover the Tool reaches everything it drops through zoom, as a terminal does.
+A serving Tool's boundaries follow the same rule over its elements (derived 2026-09-29): 13 pixels of padding, 12 for the dot where the tiny tier hides Kill (elsewhere the dot rides in Kill and the 12 go to the name), Display up to 36 (robot, 2-pixel gap, presentation glyph, then its gap), Terminal Context 26, and the group's 74 with its gap. Display yields at 161, where those leave the name no width; minimize and kill at 125, 36 narrower. Full is the terminal's 293 plus Display and Terminal Context, 355. The tiny header needs 81 pixels, inside Lath's 100-pixel minimum leaf. Without a popover the Tool reaches everything it drops through zoom, as a terminal does.
 
 ## Pane body
 
@@ -52,7 +56,9 @@ xterm.js paints only its own rendered surface, and integer row fitting leaves a 
 
 ## Mode switching
 
-**Why both gesture modifiers stay live everywhere.** Keyboards with no right Meta key are common on Windows and Linux laptops, so the Shift track is the only available gesture there. Keeping both live on every platform avoids a platform switch inside the detector and leaves macOS users a fallback when a hand is already on Shift.
+**Why a setting, and these defaults.** Until 2026-12 two gestures were live everywhere: Left then Right Cmd, and the same with Shift, the only one usable on Windows and Linux, whose keyboards often lack a right Meta key and where Windows takes the Windows key's taps for Start. Left-then-right Shift fired by accident in ordinary typing (a capital, a pause, a capital typed with the other hand), so the default off macOS became Alt, which is rarely tapped alone; the setting lets anyone keep Shift, or any other pair. A Mac's Option keys arrive in Windows over Microsoft Remote Desktop as left and right Alt (scan `0x38`, the right one extended), and Cmd as the Windows keys (measured 2026-12). Two different keys, because a held key repeats its press, which raw input on Windows does not mark.
+
+**Why AltGr's Control is skipped.** AltGr is a chord modifier, inert when tapped alone, so it serves as Right Alt on layouts that have it; `KeyboardEvent.code` names it `AltRight` on any layout. Windows sends a Left Control just before AltGr, which would otherwise cancel the gesture.
 
 ## Split cwd inheritance
 

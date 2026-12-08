@@ -8,7 +8,7 @@
  *
  * See docs/specs/website-docs.md -> Reference page chrome.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ListIcon, XIcon } from "@phosphor-icons/react";
 import SiteHeader from "./SiteHeader";
 // Imported statically, not lazily. The control renders twice — once in the
@@ -28,7 +28,7 @@ import {
 import { DOCS_HEADER_STYLE, DOCS_PAINT_PROFILE, useDocsThemedBody } from "dormouse-lib/site/docs-paint";
 import { ThemeBootScript } from "dormouse-lib/lib/themes/ThemeBootScript";
 import { DOCS_PAGES, docsRailPosition, type DocsPage, type TocEntry } from "../lib/docs-pages";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 function TocList({ entries, nested = false }: { entries: TocEntry[]; nested?: boolean }) {
   if (entries.length === 0) return null;
@@ -135,10 +135,14 @@ export default function DocsLayout({
   useDocsThemedBody();
 
   const [navOpen, setNavOpen] = useState(false);
+  const navToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!navOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setNavOpen(false);
+      if (event.key !== "Escape") return;
+      // Focus inside the drawer would drop to the page as it unmounts.
+      if (document.activeElement?.closest("#docs-nav-drawer")) navToggle.current?.focus();
+      setNavOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -152,7 +156,7 @@ export default function DocsLayout({
   return (
     <>
       <ThemeBootScript profile={DOCS_PAINT_PROFILE} />
-      <SiteHeader activePath={activePath} style={DOCS_HEADER_STYLE} prelaunch />
+      <SiteHeader activePath={activePath} style={DOCS_HEADER_STYLE} />
 
       <div className="min-h-screen bg-[var(--color-bg)] pt-16 pb-16 text-[var(--color-text)] md:pt-20">
         {/* Narrow screens get the rail on demand: the docs are a small part of
@@ -164,6 +168,7 @@ export default function DocsLayout({
         >
           <div className="flex items-center gap-2 pr-3 md:pr-5">
           <button
+            ref={navToggle}
             type="button"
             aria-expanded={navOpen}
             aria-controls="docs-nav-drawer"

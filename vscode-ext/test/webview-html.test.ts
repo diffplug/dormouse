@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { CSP_NONCE_PLACEHOLDER } from '../src/csp-nonce-placeholder';
+import { CSP_NONCE_PLACEHOLDER } from '../src/csp-nonce-placeholder.mts';
 import { getWebviewHtml } from '../src/webview-html';
 import { removeDir, tempStorageDir } from './helpers';
 

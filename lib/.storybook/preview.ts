@@ -2,7 +2,6 @@ import './snapshot-clock';
 import type { Preview } from '@storybook/react';
 import { useEffect, useLayoutEffect, StrictMode } from 'react';
 import { createElement } from 'react';
-import '../src/theme.css';
 import './preview.css';
 import { initPlatform, type FakeScenario } from '../src/lib/platform';
 import {
@@ -84,11 +83,9 @@ const FRAME_FALLBACK_MS = 100;
 // Initialize fake platform once at module scope
 const fakePlatform = initPlatform('fake');
 
-/** Defined only by `lib/vitest.argos.config.ts`; absent in the real Storybook. */
-declare const __ARGOS_SNAPSHOT__: true | undefined;
-
-/** An Argos visual-snapshot run, which must render deterministically. */
-const visualSnapshot = typeof __ARGOS_SNAPSHOT__ !== 'undefined';
+/** A Selfie render of the built Storybook, which sets `__SELFIE_RENDER__`
+ *  before any story code loads. It must render deterministically. */
+const visualSnapshot = (globalThis as { __SELFIE_RENDER__?: boolean }).__SELFIE_RENDER__ === true;
 
 // Pin animations at T=0 for deterministic snapshots.
 if (visualSnapshot) {
@@ -111,6 +108,7 @@ if (visualSnapshot) {
   // seconds after it appears, which a play function cannot outrun: whether it is
   // still on screen at capture time depends on how loaded the runner is.
   cfg.overlays.warningAutoDismissMs = 0;
+  cfg.overlays.tooltipDelayMs = 0;
   // One kill-confirm letter rather than a random one per prompt.
   cfg.killConfirm.char = 'q';
   // Zero every CSS transition. Unlike the keyframe animations above, each of
@@ -128,6 +126,9 @@ if (visualSnapshot) {
     // A spinner (the status slot's, the context's "opening…") is captured at
     // whatever angle the frame lands on; at rest it is upright.
     '.animate-spin { animation: none !important; }' +
+    // The founding plan's glint and sparkles loop forever; at rest the glint
+    // holds its starting angle and the sparkles are whole.
+    '.founding-glow, .founding-twinkle { animation: none !important; }' +
     // xterm's custom scrollbar auto-reveals after input, focus, or resize and
     // fades on a timer. Its visibility at capture time says nothing about the
     // story. Hide only its paint; retain the scrollable element and its layout.
@@ -239,9 +240,6 @@ function primeActivity(id: string, state: Partial<ActivityState>): void {
 const preview: Preview = {
   parameters: {
     layout: 'fullscreen',
-    // Argos otherwise shrinks the body to fit-content at 2x zoom, collapsing every
-    // fullscreen layout into a sliver; capture the page at the viewport width.
-    argos: { fitToContent: false },
   },
   globalTypes: {
     theme: {

@@ -63,44 +63,53 @@ function code(text: string): string {
   return fence + pad + exact + pad + fence;
 }
 
-function launchLines(launch: ToolLaunchFacts | undefined): string[] {
+/** One line of the prompt. A `detail` line hides with the modal's details; a line with a
+ *  `placeholder` ends in it while they are hidden, standing in for the detail lines it leads.
+ *  Copy always takes every line, and never a placeholder. */
+export interface ToolImprovePromptLine { text: string; detail?: true; placeholder?: string }
+
+const line = (text: string, placeholder?: string): ToolImprovePromptLine => ({ text, placeholder });
+const detail = (text: string): ToolImprovePromptLine => ({ text, detail: true });
+
+function launchLines(launch: ToolLaunchFacts | undefined): ToolImprovePromptLine[] {
   if (!launch) return [];
   const started = launch.argv ? `It was started as ${launch.argv.map(code).join(' ')}, one code span per argument.`
     : launch.command ? `It was started as ${code(launch.command)}.` : null;
-  return [...(started ? [started] : []), `It was started in ${code(launch.cwd)}.`];
+  return [...(started ? [detail(started)] : []), detail(`It was started in ${code(launch.cwd)}.`)];
 }
 
 /** Every prompt opens with it: the guide says how Dor Tools work, and how to see, drive, and reload this one. */
 const SKILL = 'Familiarize yourself with the Dor Tool protocol by running `dor skill tools` and reading the output.';
 
-function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): string[] {
-  const surface = approach === 'reproduce'
-    ? `It is running in Surface ${code(facts.surfaceId)}, where I hit the problem: read its terminal and look at its page, but do not restart, reload, or drive it.`
-    : `It is running in Surface ${code(facts.surfaceId)}: read its terminal and look at its page there to judge your work.`;
+function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): ToolImprovePromptLine[] {
+  // Reproducing, the steps name it instead.
+  const surface = approach === 'reproduce' ? []
+    : [line(`I am using this Tool right now in ${code(facts.surfaceId)}. Look at its terminal and browser in that surface to help me.`)];
   const launch = launchLines(facts.launch);
   switch (facts.kind) {
     case 'builtin': return [
-      `This is ${code(facts.name)}, a Dor Tool built into Dormouse, running in Surface ${code(facts.surfaceId)}.`,
+      // Reproducing, the steps name it instead.
+      detail(`This is ${code(facts.name)}, a Dor Tool built into Dormouse${approach === 'reproduce' ? '' : `, running in Surface ${code(facts.surfaceId)}`}.`),
       ...launch,
-      'It cannot be edited in place. The two ways to change it:',
-      '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.',
-      '- Or file an issue at https://github.com/diffplug/dormouse/issues.',
+      line('It cannot be edited in place. The two ways to change it:'),
+      line('- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.'),
+      line('- Or file an issue at https://github.com/diffplug/dormouse/issues.'),
     ];
     case 'anonymous': return [
-      'This is an anonymous Dor Tool running in Dormouse: no dormouse.yml declares it.',
+      detail('This is an anonymous Dor Tool running in Dormouse: no dormouse.yml declares it.'),
       ...launch,
-      surface,
-      ...(facts.launch?.argv ? [] : ['`dor list --json` shows its command.']),
-      'Declaring it in a dormouse.yml gives it a name and a home.',
+      ...surface,
+      ...(facts.launch?.argv ? [] : [line('`dor list --json` shows its command.')]),
+      line('Declaring it in a dormouse.yml gives it a name and a home.'),
     ];
     default: {
       const { name, origin } = facts;
       return [
-        `This is a Dor Tool running in Dormouse: ${code(name)}, a ${facts.kind} Tool.`,
-        ...(origin ? [`It is declared in ${code(origin.file)} → ${code(`tools.${origin.entry ?? name}`)}.`] : []),
-        ...(origin?.importedBy !== undefined ? [`It is imported as ${code(name)} by ${code(origin.importedBy)}.`] : []),
+        detail(`This is a Dor Tool running in Dormouse: ${code(name)}, a ${facts.kind} Tool.`),
+        ...(origin ? [detail(`It is declared in ${code(origin.file)} → ${code(`tools.${origin.entry ?? name}`)}.`)] : []),
+        ...(origin?.importedBy !== undefined ? [detail(`It is imported as ${code(name)} by ${code(origin.importedBy)}.`)] : []),
         ...launch,
-        surface,
+        ...surface,
       ];
     }
   }
@@ -122,20 +131,30 @@ function reproduceCommand(facts: ToolImproveFacts): string | null {
   return words ? words.map(quotePosixArg).join(' ') : null;
 }
 
-function reproduceLines(facts: ToolImproveFacts): string[] {
-  const keep = `leave the one in Surface ${code(facts.surfaceId)} as it is`;
+function reproduceLines(facts: ToolImproveFacts): ToolImprovePromptLine[] {
+  const running = `It is running in ${code(facts.surfaceId)}. Before changing anything,`;
   const command = reproduceCommand(facts);
-  if (!command) return [`Before changing anything, tell me how to reproduce my problem, and ${keep}: nothing records how it was started, so no command starts a second copy of it.`];
+  if (!command) return [line(`${running} tell me how to reproduce my problem, and leave that one as it is: nothing records how it was started, so no command starts a second copy of it.`)];
   const builtin = facts.kind === 'builtin';
   return [
-    `Before changing anything, reproduce my situation in a second copy of this Tool, and ${keep}:`,
-    `1. Start the copy with ${code(command)}, which prints its Surface id.${facts.kind === 'anonymous' ? '' : ' Keep `--fresh`: without it the command reveals the running one instead.'}`,
-    '2. Look at the copy\'s terminal and page, and confirm it shows the problem I describe below. If it does not, stop and tell me what you see.',
-    builtin ? '3. Then write the change as a user Tool of my own, and show me the fix by opening the same file in it. If the fix belongs in Dormouse instead, put these steps in the issue.'
-      : '3. Then change the Tool, restart or relaunch the copy as `dor skill tools` explains, and show me the fix in the copy.',
+    line(`${running} reproduce my situation in a second copy of this Tool, and leave that one as it is:`, '<full details to reproduce in a new surface>'),
+    detail(`1. Start the copy with ${code(command)}, which prints its Surface id.${facts.kind === 'anonymous' ? '' : ' Keep `--fresh`: without it the command reveals the running one instead.'}`),
+    detail('2. Look at the copy\'s terminal and page, and confirm it shows the problem I describe below. If it does not, stop and tell me what you see.'),
+    detail(builtin ? '3. Then write the change as a user Tool of my own, and show me the fix by opening the same file in it. If the fix belongs in Dormouse instead, put these steps in the issue.'
+      : '3. Then change the Tool, restart or relaunch the copy as `dor skill tools` explains, and show me the fix in the copy.'),
+  ];
+}
+
+export function toolImprovePromptLines(facts: ToolImproveFacts, approach: ToolImproveApproach = 'modify'): ToolImprovePromptLine[] {
+  const fact = factLines(facts, approach);
+  return [
+    line(SKILL, '<full details included here>'), line(''), ...fact,
+    // A facts paragraph of details alone hides whole, its blank line with it.
+    ...(approach === 'reproduce' ? [fact.every(({ detail }) => detail) ? detail('') : line(''), ...reproduceLines(facts)] : []),
+    line(''), line('What I want changed:'), line(''),
   ];
 }
 
 export function toolImprovePrompt(facts: ToolImproveFacts, approach: ToolImproveApproach = 'modify'): string {
-  return [SKILL, '', ...factLines(facts, approach), ...(approach === 'reproduce' ? ['', ...reproduceLines(facts)] : []), '', 'What I want changed:', ''].join('\n');
+  return toolImprovePromptLines(facts, approach).map(({ text }) => text).join('\n');
 }

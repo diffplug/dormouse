@@ -1,8 +1,8 @@
-import type { DormouseTheme } from './types';
-import { isRecord } from '../is-record';
-import { getStorage } from '../local-json-store';
+import type { DormouseTheme } from './types.ts';
+import { isRecord } from '../is-record.ts';
+import { getStorage } from '../local-json-store.ts';
 // JSON import types are inferred too narrowly — cast at the boundary.
-import _bundledThemes from './bundled.json';
+import _bundledThemes from './bundled.json' with { type: 'json' };
 const bundledThemes = _bundledThemes as unknown as DormouseTheme[];
 
 const INSTALLED_KEY = 'dormouse:installed-themes';

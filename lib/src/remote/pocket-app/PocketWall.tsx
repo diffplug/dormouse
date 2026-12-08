@@ -53,12 +53,14 @@ export interface PocketBrowsers {
   onReconnect: () => void;
 }
 
-export function PocketWall({ adapter, browsers, onError, persist = true, sessionsHeader }: {
+export function PocketWall({ adapter, browsers, onError, persist = true, sessionsHeader, initialView = 'terminal' }: {
   adapter: RemotePtyAdapter;
   browsers?: PocketBrowsers;
   onError?: (error: unknown) => void;
   /** What this connection is and how to leave it, which heads the Sessions screen. */
   sessionsHeader?: React.ReactNode;
+  /** The view the wall opens on: the Sessions screen when its header has something to say first. */
+  initialView?: MobileTerminalView;
   /**
    * Whether the theme and Settings choices are restored and saved. The one-time
    * page passes false: it keeps nothing, so the theme is Pocket's default.
@@ -72,7 +74,7 @@ export function PocketWall({ adapter, browsers, onError, persist = true, session
   const [entries, setEntries] = useState<DirectoryEntry[]>(() => adapter.getDirectoryEntries());
   const [activePaneId, setActivePaneId] = useState<string | null>(null);
   const [touchMode, setTouchMode] = useState<MobileTerminalTouchMode>('gestures');
-  const [view, setView] = useState<MobileTerminalView>('terminal');
+  const [view, setView] = useState<MobileTerminalView>(initialView);
   // A Tool opens on its browser, so what is kept is the ones switched away from it.
   const [terminalShown, setTerminalShown] = useState<ReadonlySet<string>>(() => new Set());
   // Picker order throughout — the list, the wall's swipe order, and the default

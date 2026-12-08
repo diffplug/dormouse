@@ -34,6 +34,16 @@ Native path payloads are not URLs: decoding `%20` or trimming edge spaces change
 
 **Why the emit-side filter is a security boundary and not tidiness.** A POSIX path component may hold any byte but `/` and NUL, and a command line anything at all, so an attacker who names a directory or a command controls bytes that can close the `633` sequence early. `OSC 9` is the most damaging thing to forge in the remainder the parser then trusts: an alert latches a ring, persists, is spoken aloud, and is pushed to the paired phone. The attack is invisible and durable — the injected bytes are consumed by the parser, so nothing appears on screen, and a poisoned directory re-fires for everyone who enters it, outliving the process that planted it.
 
+## Signed boundaries
+
+**Why strictness starts at the first signed boundary.** fish 4 emits its own `OSC 133`, and a shell the host injects nothing into (cmd, a nested shell, a WSL distro without bash) reports through no script of ours, so a parser strict from the first byte would leave them with no boundaries at all. Starting at the first boundary carrying this spawn's nonce costs only the output written before the shell's first prompt, which is the shell's own startup.
+
+**Why a replay is strict from its first byte.** The host's replay buffer is a bounded window of the newest output; once it has rolled past the shell's first signed prompt, a lazy parse of it would read every unsigned boundary up to the next signed one, which a program printing just before a webview reload chooses.
+
+**Why the directory stays unsigned.** `P ; Cwd=` runs to the end of the sequence so a Windows path's `;` and `\` survive verbatim, which leaves no field a signature could follow; and other programs report directories too (OSC 7 from ssh, OSC 9;9 from Windows Terminal setups). Rather than trust any of them, nothing that spawns a shell for a Tool or restarts a command takes its directory from a report: Tools use the host's launch directory, `dor ensure --restart` the process's own. A command typed into a live shell runs wherever that shell really is.
+
+**Why a nonce in the environment, held in a shell variable.** The shell must know it before its first prompt and nothing else may: the environment is the one channel that reaches all three scripts (and, through the WSL detector, bash in a distro), and each script moves it into a shell variable before sourcing a user file, so no command started from that shell inherits it. Decided 2026-12.
+
 ## OSC-driven events
 
 **What clearing on a prompt boundary buys.** Pending input no `commandStart` consumed is dropped instead of attaching to the next command, and a `user_input` run that never got an explicit finish returns the header to `<idle>` rather than a command that ended long ago.

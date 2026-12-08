@@ -27,7 +27,6 @@ import {
   WS_CLOSE_ONE_TIME_EXPIRED,
   WS_CLOSE_ONE_TIME_TAKEN,
   WS_CLOSE_ONE_TIME_UNAVAILABLE,
-  createNoiseInitiator,
   fromBase64Url,
   generateNoiseKeyPair,
   isOneTimeBurrowFrame,
@@ -47,6 +46,7 @@ import {
   type OneTimeRequestV1,
   type TerminalAttachResult,
 } from 'remote-lib-common';
+import { createClientHandshake } from './client-handshake';
 
 import { parseOneTimeFrame, RendezvousHold } from '../one-time-rendezvous';
 import { closeCode, realTimer, type RemoteTimer, type RemoteWebSocket } from '../ws';
@@ -297,10 +297,11 @@ export class OneTimeClient implements RemoteAdapterClient {
     // nothing a later visit could present, which is the whole of "one-time".
     const staticKeyPair = await this.#race(generateNoiseKeyPair());
     const handshake = await this.#race(
-      createNoiseInitiator({
+      createClientHandshake({
         prologue: oneTimeLinkPrologue(link),
         staticKeyPair,
         remoteStaticPublicKey: link.ephPub,
+        linkVersion: link.version,
       }),
     );
     const message1 = await this.#race(handshake.writeMessage());

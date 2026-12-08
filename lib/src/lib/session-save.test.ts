@@ -261,6 +261,15 @@ describe('saveSession', () => {
     });
   });
 
+  it('saves a Tool in the directory the host launched it in, never the one its process or output reports', async () => {
+    const platform = createPlatform(null);
+    platform.getCwds = vi.fn(async () => ({ 'pane-tool': '/probed' }));
+    await saveSession(platform, [{ id: 'pane-tool', title: 'viewer', surfaceType: 'tool', params: { surfaceType: 'tool', command: 'viewer', cwd: '/launch' } }]);
+    expect((vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession).panes[0].cwd).toBe('/launch');
+    // Nor is it probed for one.
+    expect(platform.getCwds).not.toHaveBeenCalledWith(expect.arrayContaining(['pane-tool']));
+  });
+
   // A restored title is a user title; the URL a Tool's browser layer showed
   // would pin it over the title its program announces when it runs again.
   it('persists only a user\'s rename of a Tool, pane or Door', async () => {

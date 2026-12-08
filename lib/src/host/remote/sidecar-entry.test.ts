@@ -25,8 +25,11 @@ import { REPORT } from '../../lib/alert-manager-test-utils';
 import { createAlertClient } from '../alert-client';
 import type { AlertStateDetail } from '../../lib/platform/types';
 import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/managed-voice-types';
-import { openSequence, serveSequence } from '@dor-tools/api/osc';
+import { openSequence, serveSequence, stateSequence } from '@dor-tools/api/osc';
 import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
+import { toolMessageBody as body } from '../../lib/tool-message-test-utils';
+import { toolLaunchLine } from '../../lib/tool-launch-line';
+import { isReportedCommandLine } from '../../lib/osc-sanitize';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.
 vi.mock('../relay-origin', async (importOriginal) => {
@@ -34,6 +37,7 @@ vi.mock('../relay-origin', async (importOriginal) => {
   return { ...actual, bakedRelay: () => ({ origin: actual.DEFAULT_RELAY_ORIGIN, mode: 'hosted' }) };
 });
 
+const NONCE = 'n0nce_of-twenty-two-chars';
 const HOLD: SurfaceHold = { holder: 'session-a', label: 'iPhone', lease: '1', serviceId: 'service-1' };
 
 let sent: Array<{ event: string; data: unknown }>;
@@ -99,7 +103,7 @@ beforeEach(() => {
       resize: (id, cols, rows, repaint) => void resized.push({
         id, cols, rows, ...(repaint === undefined ? {} : { repaint }),
       }),
-      hasPty: (id) => livePtys.has(id),
+      shellOf: (id) => (livePtys.has(id) ? '/bin/bash' : undefined),
     },
   });
 });
@@ -628,22 +632,35 @@ describe('the webview’s half of the parse', () => {
     expect(onExit).toHaveBeenCalledWith('pty-9', 3);
   });
 
-  it('forwards dirty state and command resets separately from serve metadata', () => {
-    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;state;{"v":1,"dirty":false}\x07' });
-    expect(emitted<{ events: unknown[] }>('terminal:toolEvents')[0]?.events).toEqual([
-      { kind: 'toolState', state: { dirty: true } },
-      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolState', state: { dirty: false } },
+  it('forwards each command start as a run start, in order with the run\'s keyed messages', () => {
+    const launch = bridge.mintToolLaunch('pty-1', 'tool')?.launch;
+    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;C\x07' });
+    const { result } = bridge.redeemToolLaunch('pty-1', { launch }) as { result: { key: string } };
+    bridge.onPtyEvent('tool', { id: 'pty-1', body: body(stateSequence({ dirty: true }, result.key)) });
+    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;C\x07' });
+    bridge.onPtyEvent('tool', { id: 'pty-1', body: body(stateSequence({ dirty: false }, result.key)) });
+    expect(emitted<{ events: unknown[] }>('terminal:toolEvents').map(({ events }) => events)).toEqual([
+      [{ kind: 'toolRunStart' }],
+      [{ kind: 'toolState', state: { dirty: true } }],
+      [{ kind: 'toolRunStart' }],
     ]);
   });
 
-  it('preserves command-start resets between forwarded Tool announcements', () => {
-    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;serve;{"port":6006}\x07\x1b]633;C\x07\x1b]367;serve;{"port":6007}\x07' });
-    expect(emitted<{ events: unknown[] }>('terminal:toolEvents')[0]?.events).toEqual([
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false, persist: null } },
-      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false, persist: null } },
-    ]);
+  it('reads a report naming the launch a window minted as its whole command, from that request alone', () => {
+    /** The command line the webview hears for one `OSC 633;E` report of `text`. */
+    const reported = (text: string) => {
+      sent.length = 0;
+      bridge.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;E;${text.replace(/[;\\]/g, (c) => `\\x${c.charCodeAt(0).toString(16)}`)}\x07` });
+      return emitted<{ events: { commandLine?: string }[] }>('terminal:semanticEvents')[0]?.events[0]?.commandLine;
+    };
+    // bash with history off reports the key's statement alone.
+    const { launch } = bridge.mintToolLaunch('pty-1', 'pnpm dev')!;
+    expect(reported(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"`)).toBe('pnpm dev');
+    // 2,049 characters, 2,042 escaped in a report: past the decoder's budget
+    // behind the key's statement.
+    const command = `view '${';'.repeat(2042)}'`;
+    const long = bridge.mintToolLaunch('pty-1', command)!.launch;
+    expect(isReportedCommandLine(reported(toolLaunchLine('posix', long, command)), command)).toBe(true);
   });
 
   it('still sends the chunk when the reply write throws', () => {
@@ -690,7 +707,7 @@ describe('the webview’s half of the parse', () => {
     // Half of an OSC the previous generation never finished must not be spliced
     // onto the new PTY's first bytes.
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]133;' });
-    bridge.onPtySpawn('pty-1');
+    bridge.onPtySpawn('pty-1', NONCE);
     // The stale `pending` would have swallowed this whole chunk instead.
     bridge.onPtyEvent('data', { id: 'pty-1', data: 'plain' });
 
@@ -703,11 +720,25 @@ describe('the webview’s half of the parse', () => {
     // one — so nothing else would ever tell this attachment its pane is gone.
     const attached = sink();
     bridge.provider.streamPty('pty-1', attached);
-    bridge.onPtySpawn('pty-1');
+    bridge.onPtySpawn('pty-1', NONCE);
 
     expect(attached.exits).toEqual([0]);
     bridge.onPtyEvent('data', { id: 'pty-1', data: 'new generation' });
     expect(attached.data).toEqual([]);
+  });
+
+  it('keeps a signed generation signed past its exit, for its replay and any post-exit flush', () => {
+    bridge.onPtySpawn('pty-1', NONCE);
+    bridge.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;A;${NONCE}\x07` });
+    bridge.onPtyEvent('exit', { id: 'pty-1', exitCode: 0 });
+
+    const replay: { id: string; data: string; shellNonce?: string } = { id: 'pty-1', data: '' };
+    bridge.onPtyEvent('replay', replay);
+    expect(replay.shellNonce).toBe(NONCE);
+
+    const before = emitted('terminal:semanticEvents').length;
+    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;E;forged\x07\x1b]133;C\x07' });
+    expect(emitted('terminal:semanticEvents')).toHaveLength(before);
   });
 
   it('starts a fresh parser after an exit', () => {
@@ -743,6 +774,8 @@ describe('the sidecar host', () => {
     .map((line) => line.data as AlertStateDetail);
   const command = (window: string | undefined, body: Record<string, unknown>) =>
     host.handleCommand('alert:command', window === undefined ? body : { ...body, window });
+  /** PTYs the manager no longer has. */
+  const gone = new Set<string>();
 
   beforeEach(() => {
     out = [];
@@ -765,12 +798,13 @@ describe('the sidecar host', () => {
         mark: record('mark'),
         pause: record('pause'),
         resume: record('resume'),
-        hasPty: () => true,
+        shellOf: (id) => (gone.has(id) ? undefined : '/bin/zsh'),
       },
     });
   });
 
   afterEach(() => {
+    gone.clear();
     host.dispose();
     vi.restoreAllMocks();
   });
@@ -782,9 +816,25 @@ describe('the sidecar host', () => {
       options: { cols: 80, alert: { status: 'ALERT_RINGING', todo: true, notification: REPORT } },
     });
     // The reminder, never the ring; and `pty-core` never sees the alert.
-    expect(calls).toEqual([{ op: 'spawn', args: ['pty-1', { cols: 80 }], state: { status: 'IDLE', todo: true } }]);
+    expect(calls).toEqual([{ op: 'spawn', args: ['pty-1', { cols: 80, shellNonce: expect.any(String) }], state: { status: 'IDLE', todo: true } }]);
     // The window learns it the way it learns every change.
     expect(states('pty-1').at(-1)).toMatchObject({ todo: true, notification: REPORT });
+  });
+
+  it('issues each spawn a fresh shell nonce of its own, never one the options name, and reads its boundaries signed', () => {
+    host.handleCommand('pty:spawn', { id: 'pty-1', options: { shellNonce: 'from_the-webview-options' } });
+    host.handleCommand('pty:spawn', { id: 'pty-2', options: {} });
+    const [one, two] = calls.map(({ args }) => (args[1] as { shellNonce: string }).shellNonce);
+    expect(one).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(two).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(two).not.toBe(one);
+    // The owner's parse reads the spawn's nonce, and a replay then carries it.
+    const replay: { id: string; data: string; shellNonce?: string } = { id: 'pty-1', data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay.shellNonce).toBeUndefined();
+    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;A;${one}\x07` });
+    host.onPtyEvent('replay', replay);
+    expect(replay.shellNonce).toBe(one);
   });
 
   it('parents a console window only from the host-stamped field, never the options', () => {
@@ -792,8 +842,8 @@ describe('the sidecar host', () => {
     host.handleCommand('pty:spawn', { id: 'pty-2', options: {}, parentWindow: '0102' });
     host.handleCommand('pty:parentWindow', { ids: ['pty-1', 7], parentWindow: '0304' });
     expect(calls.map(({ op, args }) => [op, ...args])).toEqual([
-      ['spawn', 'pty-1', { parentWindow: 'ff' }],
-      ['spawn', 'pty-2', {}],
+      ['spawn', 'pty-1', { parentWindow: 'ff', shellNonce: expect.any(String) }],
+      ['spawn', 'pty-2', { shellNonce: expect.any(String) }],
       ['setParentWindow', ['pty-2'], '0102'],
       ['setParentWindow', ['pty-1'], '0304'],
     ]);
@@ -816,34 +866,63 @@ describe('the sidecar host', () => {
     ]);
   });
 
-  it('forwards an OSC 367 open only from the run a launch write started', () => {
+  /** A launch typed into `id`, its run started, and its key redeemed by `dor __tool-key`. */
+  function liveKey(id: string): string {
+    const { launch } = host.mintToolLaunch(id, 'tool')!;
+    host.onPtyEvent('data', { id, data: '\x1b]633;C\x07' });
+    return (host.redeemToolLaunch(id, { launch }).result as { key: string }).key;
+  }
+
+  it('acts on an OSC 367 open only under its Session\'s live run key', () => {
     const opens = () => out.filter((line) => line.event === 'terminal:toolEvents')
       .flatMap((line) => (line.data as { events: { kind: string; open?: { path: string } }[] }).events)
       .flatMap((event) => event.kind === 'toolOpen' ? [event.open!.path] : []);
-    const open = (path: string) => openSequence({ path });
-    const start = '\x1b]633;E;view /a\x07\x1b]633;C\x07';
-    host.onPtyEvent('data', { id: 'pty-1', data: start });
-    host.onPtyEvent('data', { id: 'pty-1', data: open('/forged') });
-    // Typed by a user: never a launch.
-    host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', userInput: true });
-    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/typed')}` });
-    host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', launch: true });
-    expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r'] });
-    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/launched')}` });
-    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/after')}` });
-    expect(opens()).toEqual(['/launched']);
+    const open = (path: string, key: string) => ({ id: 'pty-1', body: body(openSequence({ path }, key)) });
+    // The launch is the Session's own: another Session cannot redeem it.
+    expect(host.redeemToolLaunch('pty-2', { launch: host.mintToolLaunch('pty-1', 'tool')?.launch })).toMatchObject({ ok: false });
+    const key = liveKey('pty-1');
+    host.onPtyEvent('tool', open('/forged', 'A'.repeat(22)));
+    host.onPtyEvent('tool', open('/keyed', key));
+    expect(opens()).toEqual(['/keyed']);
   });
 
-  it('retains a save offer only for the PTY generation that announced it', () => {
+  it('retains a save offer and reports only for the generation that took them, and hands its reports to a replay', () => {
     const id = 'pty-1';
-    const serve = serveSequence({ port: 8000, save: '/save' });
-    host.handleCommand('pty:input', { id, data: 'editor\r', launch: true });
-    host.onPtyEvent('data', { id, data: '\x1b]633;E;editor\x07\x1b]633;C\x07' + serve });
+    const key = liveKey(id);
+    host.onPtyEvent('tool', { id, body: body(serveSequence({ port: 8000, save: '/save' }, key)) });
+    host.onPtyEvent('tool', { id, body: body(stateSequence({ dirty: true }, key)) });
     expect(host.getSaveEndpoint(id)).toEqual({ port: 8000, path: '/save' });
+    const replay: { id: string; data: string; toolReports?: unknown } = { id, data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay.toolReports).toEqual([
+      { kind: 'toolAnnounce', announce: { port: 8000, save: '/save', name: null, key: null, dehydrate: false } },
+      { kind: 'toolState', state: { dirty: true } },
+    ]);
     host.handleCommand('pty:spawn', { id });
     expect(host.getSaveEndpoint(id)).toBeNull();
-    host.onPtyEvent('data', { id, data: serve });
-    expect(host.getSaveEndpoint(id)).toBeNull();
+    expect(host.redeemToolLaunch(id, { launch: 'x' })).toMatchObject({ ok: false });
+  });
+
+  it('forgets an exited run\'s reports', () => {
+    const id = 'pty-1';
+    host.onPtyEvent('tool', { id, body: body(serveSequence({ port: 8000 }, liveKey(id))) });
+    host.onPtyEvent('exit', { id, exitCode: 0 });
+    host.onPtyEvent('data', { id, data: 'late' });
+    const replay: { id: string; data: string; toolReports?: unknown } = { id, data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay.toolReports).toBeUndefined();
+  });
+
+  it('mints a launch only for a live PTY, and a late Tool message opens no stream', () => {
+    gone.add('pty-9');
+    expect(host.mintToolLaunch('pty-9', 'tool')).toBeNull();
+    host.onPtyEvent('tool', { id: 'pty-9', body: 'serve;{"v":1,"port":1};' + 'A'.repeat(22) });
+    // A stream opened by either would read the next generation's first replay.
+    const replay: { id: string; data: string; toolReports?: unknown } = { id: 'pty-9', data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay).toEqual({ id: 'pty-9', data: '' });
+    expect(host.getSaveEndpoint('pty-9')).toBeNull();
+    expect(out.filter((line) => line.event === 'terminal:toolEvents')).toEqual([]);
   });
 
   it('removes a killed Session\'s alert state', () => {
@@ -1088,7 +1167,7 @@ describe('the sidecar host', () => {
           mgr: {
             spawn: record('spawn'), setParentWindow: record('setParentWindow'), write: record('write'),
             resize: record('resize'), kill: record('kill'), list: record('list'), mark: record('mark'),
-            pause: record('pause'), resume: record('resume'), hasPty: () => true,
+            pause: record('pause'), resume: record('resume'), shellOf: () => '/bin/zsh',
           },
         });
       } finally {

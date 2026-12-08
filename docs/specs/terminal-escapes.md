@@ -11,7 +11,7 @@
 - **DCS** (`ESC P`, or the C1 `U+0090`) — device-control strings: SIXEL graphics input and the shape of Dormouse's `CSI > q` answer.
 - **APC** (`ESC _`, or the C1 `U+009F`) — application-program commands; Kitty graphics uses `APC G`.
 
-**The parser frames all five string controls — OSC, DCS, SOS, PM, APC — and models nothing outside OSC**, so DCS and APC are forwarded whole. **`BEL` terminates only OSC**; inside the others it is payload, never a bell (rationale). **CAN, SUB, or a bare `ESC` cancels any string control** — the cancelled sequence yields no semantic event, and a bare `ESC` is re-read as the start of the sequence it actually opens. **A forwarding parser must remember the kind it is resuming** (rationale). **A string control may split across PTY reads at any position** — introducer, terminator, and cancel alike.
+**The parser frames all five string controls — OSC, DCS, SOS, PM, APC — and models nothing outside OSC**, so DCS and APC are forwarded whole. **`BEL` terminates only OSC**; inside the others it is payload, never a bell (rationale). **CAN, SUB, a bare `ESC`, or any C1 control but ST cancels any string control**, as xterm.js reads it — the cancelled sequence yields no semantic event, and a bare `ESC` or C1 control is re-read as what it is: the sequence it opens, or a control the renderer executes. **A forwarding parser must remember the kind it is resuming** (rationale). **A string control may split across PTY reads at any position** — introducer, terminator, and cancel alike.
 
 **The parser and the text filter frame through one tokenizer.** Source of truth: `STRING_CONTROL_INTRODUCER` and `stringControlEndScan` in `lib/src/lib/terminal-controls.ts`; `lib/src/lib/terminal-controls.test.ts` pins the parser and the filter against each other.
 
@@ -50,11 +50,11 @@ Source of truth: `createOwnerPtyStream` in `lib/src/host/owner-pty.ts`; `oscDisp
 
 **Supported semantic sequences are consumed and never re-emitted** — empty or unparseable payloads, unrecognized `OSC 1337` subcommands, `OSC 50`, and `OSC 52` included. **`OSC 8` and the recognized ImageAddon `OSC 1337` forms are the exceptions**: they stay in `pty:data` so xterm.js owns hyperlink regions and inline graphics. Dormouse supplies only the hyperlink activation handler. Every other OSC family passes through unchanged, so xterm.js handles standard behavior Dormouse does not model.
 
-**`textData` is the same chunk with every string-control payload removed**, for consumers reading output as text; every other control is left for `stripTerminalControls`. Tool events are OSC 367 ([dor-tool.md](dor-tool.md#osc-367)). **Notification-derived state never travels as `pty:data`.**
+**`textData` is the same chunk with every string-control payload removed**, for consumers reading output as text; every other control is left for `stripTerminalControls`. OSC 367 never reaches a parse site: the owner takes it out first ([dor-tool.md](dor-tool.md#osc-367)). **Notification-derived state never travels as `pty:data`.**
 
 Which `visibleData` counts as output for the output tracker: [alert.md](alert.md#output-tracker).
 
-Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a one-shot parser over the buffered bytes** (`parseReplay` in `lib/src/lib/platform/replay-parse.ts`). **Historical replay must not re-fire** alerts, program status, protocol notifications, or query responses — it applies the semantic and Tool events and drops the rest (rationale). **Every parser in a realm holding the theme takes `themeColorProvider`**, one-shot replay parsers included: a *declined* query stays in `visibleData` for the receiving renderer to answer, and answering is the owner's alone (rationale).
+Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a one-shot parser over the buffered bytes** (`parseReplay` in `lib/src/lib/platform/replay-parse.ts`). **Historical replay must not re-fire** alerts, program status, protocol notifications, or query responses — it applies the semantic events and the Tool reports its owner sent beside it, and drops the rest (rationale). **Every parser in a realm holding the theme takes `themeColorProvider`**, one-shot replay parsers included: a *declined* query stays in `visibleData` for the receiving renderer to answer, and answering is the owner's alone (rationale).
 
 ## Supported OSCs
 
@@ -71,19 +71,19 @@ Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a
 | `OSC 9 ; 9 ; <cwd> ST` | CWD (Windows Terminal / ConEmu) | [terminal-state.md](terminal-state.md#supported-osc-inputs) |
 | `OSC 9 ; <n> [; ...] ST` | Any other ConEmu subcommand — sleep, tab title, GuiMacro, the `9;12` prompt mark, a bare `9;9`; consumed and ignored | [alert.md](alert.md#terminal-reports) |
 | `OSC 99 ; <metadata> ; <payload> ST` | kitty desktop notification. Dormouse also **answers** the `p=?` capability query with `OSC 99 ; [i=<id>:]p=? ; o=always:p=title,body ST`. | [alert.md](alert.md#terminal-reports) |
-| `OSC 133 ; A/B/C/D [...] ST` | Prompt/command boundaries, `C` optionally carrying the command line (`cmdline_url=` / `cmdline=`); command-exit alert input; others ignored | [terminal-state.md](terminal-state.md#supported-osc-inputs), [alert.md](alert.md#command-exit-track) |
-| `OSC 633 ; A/B/C/D ST` | VS Code prompt/command boundaries, which Dormouse's shell integration emits; command-exit alert input | [terminal-state.md](terminal-state.md#supported-osc-inputs) and [its injection](terminal-state.md#shell-integration-injection), [alert.md](alert.md#command-exit-track) |
+| `OSC 133 ; A/B/C/D [...] ST` | Prompt/command boundaries, `C` optionally carrying the command line (`cmdline_url=` / `cmdline=`); command-exit alert input; others ignored, and all once the shell signs ([terminal-state.md](terminal-state.md#signed-boundaries)) | [terminal-state.md](terminal-state.md#supported-osc-inputs), [alert.md](alert.md#command-exit-track) |
+| `OSC 633 ; A/B/C/D [; <nonce>] ST` | VS Code prompt/command boundaries, which Dormouse's shell integration emits signed ([terminal-state.md](terminal-state.md#signed-boundaries)); command-exit alert input | [terminal-state.md](terminal-state.md#supported-osc-inputs) and [its injection](terminal-state.md#shell-integration-injection), [alert.md](alert.md#command-exit-track) |
 | `OSC 633 ; E ; <commandline> [; <nonce>] ST` | VS Code command line | [terminal-state.md](terminal-state.md#supported-osc-inputs) |
 | `OSC 633 ; P ; Cwd=<cwd> ST` | CWD (VS Code); any other `633` ignored | [terminal-state.md](terminal-state.md#supported-osc-inputs) |
 | `OSC 777 ; notify ; <title> ; <body> ST` | rxvt/WezTerm notification; others ignored | [alert.md](alert.md#terminal-reports) |
 | `OSC 7501 ; <key>=<value>[:<key>=<value>...] ST` | Program status report (Program Status Protocol 0.4): sets one record, or with `state=clear` removes a record's subtree or every record; consumed whole, never a title candidate | [alert.md](alert.md#program-status) |
 | `OSC 7501 ; ? ST` | Program status probe; **answered** `OSC 7501 ; ? : states=idle,working,done,blocked,error : kinds=permission,question,auth ST` (written without the spaces) | [alert.md](alert.md#program-status) |
 | `OSC 7577 ; <key>=<value>[:<key>=<value>...] : mac=<hex> ST` | Program resume report (Program Resume Protocol rev 0.5): verified by the PTY's owning host against that generation's token, kept only when it names a registered agent invocation; consumed whole | [compatible-agents.md](../compatible-agents.md#program-resume-reports) |
-| `OSC 367 ; serve ; <json> ST` | Dor Tool announcement: selects a bound port and optional same-origin path and save path, plus a reserved name and runtime re-key | [dor-tool.md](dor-tool.md#osc-367) |
-| `OSC 367 ; state ; <json> ST` | Tool-reported unsaved state | [dor-tool.md](dor-tool.md#unsaved-changes) |
-| `OSC 367 ; open ; <json> ST` | A Tool run's request to open a local path as `dor open`, preview or not, or with a disposition and optional fragment as a document-link navigation; live output of the run the host launched only | [dor-tool.md](dor-tool.md#osc-367), [document navigation](dor-tool.md#document-navigation) |
-| `OSC 367 ; dehydrate ; <json> ST` | A stopping Tool's restore payload; live output only | [dor-tool.md](dor-tool.md#reaping) |
-| `OSC 367 ; <any other verb> ST` | Consumed and ignored | [dor-tool.md](dor-tool.md#osc-367) |
+| `OSC 367 ; serve ; <json> ; <key> ST` | Dor Tool announcement: selects a bound port and optional same-origin path and save path, plus a reserved name and runtime re-key | [dor-tool.md](dor-tool.md#osc-367) |
+| `OSC 367 ; state ; <json> ; <key> ST` | Tool-reported unsaved state | [dor-tool.md](dor-tool.md#unsaved-changes) |
+| `OSC 367 ; open ; <json> ; <key> ST` | A Tool run's request to open a local path where `place` says (the preview pane, the sending Tool's own pane in its stead, or another pane), `trusted` when the user picked it, with an optional fragment | [dor-tool.md](dor-tool.md#osc-367), [document navigation](dor-tool.md#document-navigation) |
+| `OSC 367 ; dehydrate ; <json> ; <key> ST` | A stopping Tool's restore payload | [dor-tool.md](dor-tool.md#reaping) |
+| `OSC 367 ; <anything else> ST` | Consumed and ignored, as is one without its run's live key | [dor-tool.md](dor-tool.md#osc-367) |
 | `OSC 1337 ; CurrentDir=<cwd> ST`/`RemoteHost=<host>` | CWD, host (iTerm2) | [terminal-state.md](terminal-state.md#supported-osc-inputs) |
 | `OSC 1337 ; File=...:<data> ST` / `MultipartFile=...` / `FilePart=...` / `FileEnd` | iTerm2 inline image protocol (IIP); passed through to ImageAddon. | [layout.md](layout.md#inline-graphics) |
 | `OSC 1337 ; ReportCellSize ST` | iTerm2 cell-size query; passed through and answered by the owner's ImageAddon. | [layout.md](layout.md#inline-graphics) |

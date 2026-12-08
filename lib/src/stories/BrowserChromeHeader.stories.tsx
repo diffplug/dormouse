@@ -19,6 +19,7 @@ import {
 } from '../components/wall/agent-browser-screen';
 import { hostPathDisplay, loopbackPort } from '../components/wall/browser-url';
 import { setDevServerResolution } from '../components/wall/agent-browser-ports';
+import { flashSurface } from '../components/wall/surface-flash';
 
 /**
  * Playground for the agent-browser surface's browser-chrome header
@@ -78,6 +79,9 @@ interface StoryArgs {
   preview: boolean;
   /** Whether the surface is the selected/active pane (header highlight). */
   selected: boolean;
+  /** Flash the header as `dor webview` does a pane it reused; each switch on
+   *  replays it. */
+  flash: boolean;
 }
 
 function BrowserChromeStory(args: StoryArgs) {
@@ -103,8 +107,10 @@ function BrowserChromeStory(args: StoryArgs) {
     key: args.paneKey || null,
   }), [args.url, args.htmlTitle, args.paneKey]);
 
-  // Register on mount; re-register when hostCapable flips (it's fixed at
-  // registration time). The update effects below keep the snapshots live.
+  // Register on mount; re-register when hostCapable flips or the renderer
+  // gains or loses tabs (both fixed at registration time). The update effects
+  // below keep the snapshots live.
+  const tabbed = args.renderMode !== 'iframe' && !args.tool;
   useEffect(() => {
     const registration = registerAgentBrowserScreen(surfaceId, {
       snapshot: screenSnapshot,
@@ -121,6 +127,12 @@ function BrowserChromeStory(args: StoryArgs) {
         forward: () => console.log('[story] forward'),
         reload: () => console.log('[story] reload'),
       },
+      ...(tabbed ? { tabs: {
+        snapshot: () => [],
+        open: () => console.log('[story] new tab'),
+        select: (tabId: string) => console.log('[story] select tab', tabId),
+        close: (tabId: string) => console.log('[story] close tab', tabId),
+      } } : {}),
       hostCapable: args.hostCapable,
     });
     registrationRef.current = registration;
@@ -128,9 +140,9 @@ function BrowserChromeStory(args: StoryArgs) {
       registration.dispose();
       registrationRef.current = null;
     };
-    // Re-register only when the surface id or host capability changes; the live
-    // snapshots are kept current by the two update effects below.
-  }, [surfaceId, args.hostCapable]);
+    // Re-register only when the surface id, host capability or tabs change; the
+    // live snapshots are kept current by the two update effects below.
+  }, [surfaceId, args.hostCapable, tabbed]);
 
   useEffect(() => {
     registrationRef.current?.update(screenSnapshot);
@@ -148,6 +160,10 @@ function BrowserChromeStory(args: StoryArgs) {
     const label = args.devServerLabel.trim();
     setDevServerResolution(port, label ? { paneId: 'term-dev', fallbackTitle: label } : null);
   }, [port, args.devServerLabel]);
+
+  useEffect(() => {
+    if (args.flash) flashSurface(surfaceId);
+  }, [surfaceId, args.flash]);
 
   const Header = args.tool ? ToolPaneHeader : SurfacePaneHeader;
   const toolParams = {
@@ -194,6 +210,7 @@ const meta: Meta<typeof BrowserChromeStory> = {
     hostCapable: { control: 'boolean' },
     width: { control: { type: 'range', min: 80, max: 900, step: 10 } },
     selected: { control: 'boolean' },
+    flash: { control: 'boolean', if: { arg: 'tool', truthy: false } },
     tool: { control: 'boolean' },
     toolTarget: { control: 'text', if: { arg: 'tool' } },
     dirty: { control: 'inline-radio', options: ['unknown', 'clean', 'dirty'], if: { arg: 'tool' } },
@@ -213,6 +230,7 @@ const meta: Meta<typeof BrowserChromeStory> = {
     dirty: 'unknown',
     preview: false,
     selected: true,
+    flash: false,
   },
 };
 
@@ -253,17 +271,21 @@ export const Narrow: Story = {
   args: { width: 340 },
 };
 
+/** A pane `dor webview` reused, on the inactive palette: its header flashes
+ *  twice, outside the page a pane webview paints over. */
+export const Reused: Story = { args: { flash: true, selected: false } };
+
 /** A serving Tool: Display, then Terminal Context, then its name — no
  *  navigation, dev-server chip, or address. */
 export const Tool: Story = { args: { tool: true } };
 
-/** Below 382px a Tool's splits go. */
+/** Below 356px a Tool's splits go. */
 export const NarrowTool: Story = { args: { tool: true, width: 240 } };
 
-/** Below 187px Display goes too; Terminal Context stays. */
-export const TinyTool: Story = { args: { tool: true, width: 170 } };
+/** Below 161px Display goes too; Terminal Context stays. */
+export const TinyTool: Story = { args: { tool: true, width: 150 } };
 
-/** Below 151px minimize/kill go; zoom and Terminal Context are the last
+/** Below 125px minimize/kill go; zoom and Terminal Context are the last
  *  controls the header keeps. */
 export const SmallestTool: Story = { args: { tool: true, width: 110 } };
 
@@ -271,7 +293,7 @@ export const DirtyTool: Story = { args: { tool: true, dirty: 'dirty' } };
 // Clean and unknown render the same chrome; the tri-state is pinned by tool-state.test.ts.
 export const CleanTool: Story = { args: { tool: true, dirty: 'clean' } };
 // Every boundary reserves the dot, so it moves no control.
-export const NarrowDirtyTool: Story = { args: { tool: true, dirty: 'dirty', width: 151 } };
+export const NarrowDirtyTool: Story = { args: { tool: true, dirty: 'dirty', width: 125 } };
 
 /** A serving Tool in the Workspace's preview slot, named after its file. */
 export const PreviewTool: Story = { args: { tool: true, preview: true, toolTarget: '/Users/me/project/README.md', renderMode: 'iframe' } };

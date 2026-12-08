@@ -1,3 +1,4 @@
+import { isBareModifierKey } from './chords';
 import type { WallKeyboardCtx } from './types';
 
 /**
@@ -14,8 +15,7 @@ export function acceptsKillChar(key: string, char: string): boolean {
 /** Modifiers and host chords never answer a typed-letter confirmation. Shift
  *  may produce an uppercase letter, which acceptsKillChar handles normally. */
 export function isKillAnswerKey(event: KeyboardEvent): boolean {
-  return !event.metaKey && !event.ctrlKey && !event.altKey
-    && !['Shift', 'Meta', 'Control', 'Alt'].includes(event.key);
+  return !event.metaKey && !event.ctrlKey && !event.altKey && !isBareModifierKey(event);
 }
 
 /**

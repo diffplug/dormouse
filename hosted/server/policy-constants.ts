@@ -33,7 +33,7 @@ export const ENROLLMENT_POLL_INTERVAL_S = 5;
 // `hosted/server/tests/policy.test.ts` pins this to. A new version is a new
 // acceptance row, never an edit of an old one. Moving it needs that version's
 // archive: `website/src/pages/policy-archive.test.tsx` says how.
-export const TERMS_VERSION = "2026-11-15";
+export const TERMS_VERSION = "2026-12-02";
 
 // Where a terms version's own text stays, unchanged, once published.
 export const termsArchiveUrl = (version: string) => `https://dormouse.sh/terms/${version}/`;
@@ -64,10 +64,18 @@ export type Plan = (typeof BILLING_PLANS)[number];
 export const REFUND_DAYS = 30;
 export const isPlan = (plan: unknown): plan is Plan => (BILLING_PLANS as readonly unknown[]).includes(plan);
 
-// A name the founders row shows: 1–64 code points, none a control, format, or
-// line or paragraph separator, without padding. The account page checks it
-// before sending; the founder route and dormouse_founders' CHECK refuse
-// anything else.
-const FOUNDER_NAME = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]{1,64}$/u;
-export const isFounderName = (name: unknown): name is string =>
-  typeof name === "string" && FOUNDER_NAME.test(name) && name === name.trim();
+// The initials the founders row shows, never a name: 1–3 code points, none a
+// control, format, or line or paragraph separator, without padding. The
+// account page checks them before sending; the founder route and
+// dormouse_founders' CHECKs refuse anything else.
+export const FOUNDER_INITIALS_MAX = 3;
+const FOUNDER_INITIALS = new RegExp(`^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]{1,${FOUNDER_INITIALS_MAX}}$`, "u");
+export const isFounderInitials = (initials: unknown): initials is string =>
+  typeof initials === "string" && FOUNDER_INITIALS.test(initials) && initials === initials.trim();
+
+/** Initials from a full name: the first letter of its first and last words, capitalized. */
+export function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/u).filter(Boolean);
+  const first = (word: string | undefined) => (word ? [...word][0]!.toUpperCase() : "");
+  return first(words[0]) + (words.length > 1 ? first(words[words.length - 1]) : "");
+}

@@ -3,7 +3,7 @@
 import type { Context, Hono } from "hono";
 import { queryDatabase } from "pgstencil/postgres";
 import { concatBytes } from "remote-lib-common";
-import { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } from "../../website/src/lib/hosted-cohorts";
+import { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } from "dormouse-lib/site/hosted-cohorts";
 import { foundingPurchases, openCohort, withBilling, type BillingSetup } from "./billing";
 import { subscribedSql } from "./entitlement";
 import { CHECKOUT_CLOSED } from "./policy-constants";
@@ -39,7 +39,7 @@ const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,\s*([A-Za-z0-9+/]+
  * `https:` URL on a provider's picture host; null for anything else, which
  * the row draws as an initial.
  */
-function avatarSource(image: string | null): string | null {
+export function avatarSource(image: string | null): string | null {
   if (!image) return null;
   if (image.startsWith("data:")) return DATA_IMAGE.test(image) ? image : null;
   let url: URL;
@@ -145,7 +145,8 @@ async function snapshot(host: CohortHost, setup: BillingSetup, origin: string, p
         // holds, so a refund or a lapse takes the founder out of the row.
         queryDatabase<{ name: string; image: string | null; token: string }>(
           host.databaseUrl,
-          `SELECT f.name, u.image, encode(sha256(convert_to(f."userId", 'UTF8')), 'hex') AS token
+          // A founder who chose initials has no picture here at all.
+          `SELECT f.name, CASE WHEN f."useInitials" THEN NULL ELSE u.image END AS image, encode(sha256(convert_to(f."userId", 'UTF8')), 'hex') AS token
           FROM dormouse_founders f JOIN "user" u ON u.id = f."userId"
           WHERE ${subscribedSql('f."userId"', "$1::text[]")}
           ORDER BY f."shownSince", f."userId" LIMIT $2`,

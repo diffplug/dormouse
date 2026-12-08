@@ -2,8 +2,8 @@
 // what a buyer is told at the purchase action, which the checkout page shows,
 // the consent records, and the purchase email repeats. No I/O: the account
 // page's bundle imports this as well as the account Worker.
-import { planInterval } from "../../website/src/lib/hosted-pricing";
-import { MODEL_FORM_INTRO, MODEL_WITHDRAWAL_FORM, WITHDRAWAL_RIGHT } from "../../website/src/lib/hosted-withdrawal";
+import { planInterval } from "dormouse-lib/site/hosted-pricing";
+import { MODEL_FORM_INTRO, MODEL_WITHDRAWAL_FORM, WITHDRAWAL_RIGHT } from "dormouse-lib/site/hosted-withdrawal";
 import { REFUND_DAYS, VOICE_DAILY_CAP, type Plan } from "./policy-constants";
 
 /** How long after which payments of `plan` the 30-day guarantee refunds it, as the pages say it. */
@@ -39,8 +39,7 @@ export const renewalAgreement = (plan: Plan, price: number) =>
 /**
  * The disclosure lines the checkout page states for `plan` at `price` under
  * terms version `version`, line by line, as its consent record keeps it. The
- * page's offer lines (the founding lock and seats left, the yearly saving,
- * the lapsed founder's list price) are not among them.
+ * plan card's lines and the lapsed founder's list price are not among them.
  */
 export const presentedLines = (plan: Plan, price: number, version: string) => [
   ...Object.values(disclosure(plan, price)),

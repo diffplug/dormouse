@@ -2,7 +2,7 @@
 // it, so `hosted/src/emails/BillingNotices.stories.tsx` can show what a customer gets.
 // Rules: docs/specs/hosted.md -> "Billing notices".
 import type { EmailMessage } from "pgstencil/email";
-import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing";
+import { PLAN_NAMES, planInterval } from "dormouse-lib/site/hosted-pricing";
 import {
   DIFFPLUG_POSTAL_ADDRESS,
   MODEL_FORM_INTRO,
@@ -10,7 +10,7 @@ import {
   SUPPORT_EMAIL,
   WITHDRAWAL_RIGHT,
   WITHDRAWAL_STATEMENT,
-} from "../../website/src/lib/hosted-withdrawal";
+} from "dormouse-lib/site/hosted-withdrawal";
 import type { PriceCatalog } from "./billing";
 import { disclosure, priceLine } from "./disclosure";
 import { aside, emailHtml, heading, paragraph, terms, title } from "./email-layout";
@@ -198,7 +198,8 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
       header: notice.kind === "purchase" ? "banner" : "wordmark",
       preheader: paragraphs[0] as string,
       content: [
-        title(headline),
+        // A renewal's date is the day to cancel before, and France's L215-1 wants that in a box.
+        title(headline, notice.kind === "renewal"),
         ...paragraphs.map((block) =>
           typeof block === "string" ? paragraph(block) : "heading" in block ? heading(block.heading) : terms(block),
         ),

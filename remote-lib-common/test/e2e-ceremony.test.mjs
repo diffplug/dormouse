@@ -46,6 +46,7 @@ import {
   samplePairingCode,
   toBase64Url,
   verifyPresenceProof,
+  NOISE_IK_PROTOCOL_NAME,
 } from '../dist/index.js';
 import { SimAuthenticator, randomRoutingId, randomSecret } from './harness/actors.mjs';
 
@@ -396,6 +397,8 @@ test('isPairingOutcomeV1 takes the success shape or one of six fixed denials', (
     deliveryId: digest('del'),
   };
   assert.equal(isPairingOutcomeV1(success), true);
+  // A Burrow that predates the pairing secret sends none.
+  assert.equal(isPairingOutcomeV1({ ...success, pairingSecret: 'A'.repeat(43) }), true);
   for (const code of [
     'user-denied',
     'confirmation-mismatch',
@@ -414,6 +417,8 @@ test('isPairingOutcomeV1 takes the success shape or one of six fixed denials', (
     ['a denial with no code', { ok: false }],
     ['a success missing the delivery id', { ...success, deliveryId: undefined }],
     ['a success with an over-long burrow label', { ...success, burrowLabel: 'a'.repeat(CEREMONY_FIELD_LIMIT + 1) }],
+    ['a pairing secret that is not 32 bytes', { ...success, pairingSecret: 'A'.repeat(42) }],
+    ['a pairing secret that is not a string', { ...success, pairingSecret: null }],
   ]) {
     assert.equal(isPairingOutcomeV1(value), false, why);
   }
@@ -628,7 +633,7 @@ async function established() {
     staticKeyPair: await generateNoiseKeyPair(),
     remoteStaticPublicKey: burrowStatic.publicKey,
   });
-  const responder = await createNoiseResponder({ prologue, staticKeyPair: burrowStatic });
+  const responder = await createNoiseResponder({ prologue, staticKeyPair: burrowStatic, suites: [NOISE_IK_PROTOCOL_NAME] });
   await responder.readMessage(await initiator.writeMessage());
   await initiator.readMessage(await responder.writeMessage());
   return new NoiseTransportSession(responder.session);

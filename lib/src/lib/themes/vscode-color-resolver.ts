@@ -5,10 +5,10 @@ import {
   registryDefaultValue,
   type NullFallbackRule,
   type VscodeThemeKind,
-} from './vscode-color-registry';
+} from './vscode-color-registry.ts';
 
-export type { VscodeThemeKind } from './vscode-color-registry';
-export { RESOLVABLE_VSCODE_VAR_NAMES } from './vscode-color-registry';
+export type { VscodeThemeKind } from './vscode-color-registry.ts';
+export { RESOLVABLE_VSCODE_VAR_NAMES } from './vscode-color-registry.ts';
 
 type StyleDeclaration = Pick<CSSStyleDeclaration, 'getPropertyValue' | 'setProperty' | 'removeProperty'>;
 

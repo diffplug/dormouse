@@ -19,6 +19,10 @@ const disposedBrowsers: string[] = [];
 vi.mock('./agent-browser-surface-controller', () => ({
   disposeAgentBrowserSurfaceController: (id: string) => void disposedBrowsers.push(id),
 }));
+const forgottenWebviews: string[] = [];
+vi.mock('./webview-tabs', () => ({
+  forgetWebviewTabs: (id: string) => void forgottenWebviews.push(id),
+}));
 
 const auxTerminals = new Map<string, { id: string; promoting?: boolean }>();
 const forgotten: string[] = [];
@@ -34,6 +38,7 @@ beforeEach(() => {
   released.length = 0;
   forgotten.length = 0;
   disposedBrowsers.length = 0;
+  forgottenWebviews.length = 0;
   auxTerminals.clear();
 });
 
@@ -93,6 +98,7 @@ describe('prepareWorkspaceTransfer', () => {
     // drag's last probe and the drop — so the Workspace is exactly as it was.
     expect(released).toEqual([]);
     expect(disposedBrowsers).toEqual([]);
+    expect(forgottenWebviews).toEqual([]);
 
     prepared.commit();
     expect(released).toEqual(['pane-a']);
@@ -108,6 +114,8 @@ describe('prepareWorkspaceTransfer', () => {
     // A browser's session lives in the host, where the target attaches to it:
     // only this Window's viewer is released, its session left running.
     expect(disposedBrowsers).toEqual(['pane-a', 'browser-b']);
+    // A pane webview's tabs are forgotten, every view left for the target to adopt.
+    expect(forgottenWebviews).toEqual(['pane-a', 'browser-b']);
   });
 });
 

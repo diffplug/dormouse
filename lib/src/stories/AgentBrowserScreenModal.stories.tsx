@@ -41,6 +41,8 @@ function useMockController(args: StoryArgs): ScreenController {
       snapshot: () => snapshot,
       subscribeChrome: () => () => {},
       chrome: () => CHROME,
+      tabs: null,
+      urlEditor: null,
       chromeActions: {
         navigate: (url) => console.log('[story] navigate', url),
         back: () => console.log('[story] back'),

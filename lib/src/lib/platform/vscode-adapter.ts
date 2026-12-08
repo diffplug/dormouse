@@ -6,7 +6,7 @@ import { applyLiveToolEvents } from '../tool-events';
 import { offerProgramCopy } from '../mouse-selection';
 import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-context-types';
 import type { IframeProxyResult, OpenPort, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult, WritePtyOptions } from './types';
-import { TOOL_SAVE_BRIDGE_TIMEOUT_MS, TOOL_SAVE_UNANSWERED } from './tool-types';
+import { launchOf, TOOL_SAVE_BRIDGE_TIMEOUT_MS, TOOL_SAVE_UNANSWERED, type MintedLaunch, type ToolLaunchRequest } from './tool-types';
 import { openPortRequestTimeoutMs, SURFACE_ID_RESERVE_TIMEOUT_MS, TERMINAL_CONTEXT_TIMEOUT_MS } from './types';
 import { createBurrowLinkClient } from '../../host/remote/link-client';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -143,7 +143,7 @@ export class VSCodeAdapter implements PlatformAdapter {
       } else if (msg.type === 'pty:replay') {
         // The replay report filter catches the reply a declined colour query
         // provokes — a backstop, not the contract.
-        const data = parseReplay(msg.id, msg.data);
+        const data = parseReplay(msg.id, msg.data, msg.shellNonce, msg.toolReports);
         for (const handler of this.replayHandlers) {
           handler({ id: msg.id, data });
         }
@@ -292,7 +292,7 @@ export class VSCodeAdapter implements PlatformAdapter {
   }
 
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.vscode.postMessage({ type: 'pty:input', id, data, userInput: options?.userInput, launch: options?.launch });
+    this.vscode.postMessage({ type: 'pty:input', id, data, userInput: options?.userInput });
   }
 
   sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
@@ -391,6 +391,11 @@ export class VSCodeAdapter implements PlatformAdapter {
       5000,
     );
     return result ?? { status: 'error', message: 'tool request timed out' };
+  }
+
+  async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {
+    const request = { op: 'launch', id, command } satisfies ToolLaunchRequest;
+    return launchOf(await this.requestResponse('tool:control', 'tool:result', { request }, (msg) => msg.result, 5000));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

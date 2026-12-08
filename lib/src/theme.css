@@ -32,11 +32,24 @@
   --text-sm: 0.75rem;           /*  12px */
   --text-sm--line-height: 1rem;
 
-  /* Animation */
-  --animate-alarm-pulse: alarm-pulse 650ms ease-in-out infinite;
+  /* Motion: wall.css's --motion-ease-out and --motion-fast as Tailwind's
+   * defaults, so a bare `transition-*` or `ease-out` takes them. Literals, not
+   * var(), so they need no body mirror; design.test.ts holds them to wall.css. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-spin: spin 750ms linear infinite;
+  --animate-alarm-pulse: alarm-pulse 650ms cubic-bezier(0.77, 0, 0.175, 1) infinite;
   /* Four cycles, so an unattended ring leaves no animation running. */
-  --animate-alarm-pulse-burst: alarm-pulse 650ms ease-in-out 4;
-  --animate-shake-x: shake-x 400ms ease-out;
+  --animate-alarm-pulse-burst: alarm-pulse 650ms cubic-bezier(0.77, 0, 0.175, 1) 4;
+  /* KILL_SHAKE_MS waits this out. */
+  --animate-shake-x: shake-x 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Hover only where the primary pointer can hover precisely, so a tap never
+ * leaves a hover style stuck. `group-hover:` and `peer-hover:` follow. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) { &:hover { @slot; } }
 }
 
 /* --- Body-level dynamic theme bindings ---

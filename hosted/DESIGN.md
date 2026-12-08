@@ -146,7 +146,7 @@ The reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` 
 
 - The docs theme as ground, picked in the shared theme control with the theme store off.
 - Ubuntu Sans Mono display over Ubuntu Sans body, Ubuntu Mono for code, all set at 400, bundled from `@fontsource`.
-- One 33rem column; the signed-in account adds the docs' left rail of its sections; hairline section rules; dashed checklist rows.
+- One 33rem column; the signed-in account adds the docs' left rail of its sections, and the plan cards take the Hosted page's width; hairline section rules; dashed checklist rows.
 - Outlined controls in the display face, 44px minimum, fields at 16px.
 - The computer id drawn as the app's door.
 
@@ -196,7 +196,7 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 
 ## Layout
 
-A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons stack full width with a 0.5rem gap, above a rule reading "or" and the email form. The signed-in account (`hosted/src/Account.tsx`) is one section at a time, named by the `/account` fragment (none is the overview): one nav of short section names is an underlined strip of tabs under the intro, and from `lg` an 11rem rail left of the 33rem column, as the docs pages' rail is. The heading is the section's full name, and the intro is the account's email with Sign out beside it. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px.
+A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons stack full width with a 0.5rem gap, above a rule reading "or" and the email form. The signed-in account (`hosted/src/Account.tsx`) is one section at a time, named by the `/account` fragment (none is the overview): one nav of short section names is an underlined strip of tabs under the intro, and from `lg` an 11rem rail left of the 33rem column, as the docs pages' rail is. The heading is the section's full name, and the intro is the account's email with Sign out beside it. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px. Checkout is the Hosted page continued: its heading, then the chosen plan card at the same size and height, with the sign-in or the purchase in the other two cards' place, or under the card, cut to its name and price, once stacked.
 
 The header passes `title="Hosted"` beside the wordmark, absolute dormouse.sh links, and `DOCS_HEADER_STYLE`. Playground and Download set `hideOnMobile`, so below `md` only Docs and GitHub remain, leaving room for "Hosted"; the nav steps its own type down at `sm` and 360px.
 
@@ -204,7 +204,7 @@ The footer wraps a muted tagline (pushed left) and three links over a hairline r
 
 ## Elevation & Depth
 
-The page is flat: grouping comes from rules, spacing, and faint foreground tints. Three shared devices carry depth: the fixed header's translucent ground with a 12px backdrop blur (`DOCS_HEADER_STYLE`), the theme control's floating panel shadow (`DocsThemeControl`), and the Turn off Natural Voice native dialog over a 70% black backdrop. Neutral buttons transition color on hover; nothing else moves.
+The page is flat: grouping comes from rules, spacing, and faint foreground tints. Three shared devices carry depth: the fixed header's translucent ground with a 12px backdrop blur (`DOCS_HEADER_STYLE`), the theme control's floating panel shadow (`DocsThemeControl`), and the confirm dialog (`ConfirmDialog`) over a 70% black backdrop. Buttons transition color on hover and sink slightly on press; nothing else moves.
 
 ## Shapes
 
@@ -223,7 +223,7 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 - **Computer id:** the id's first eight characters in the door, beside a muted enrollment date.
 - **Overview rows:** each section the account has, as a dashed row linking to it: muted name, its state in a line, an optional muted detail, and a caret that takes the accent on hover.
 - **Account details:** a definition list with muted display-face terms; the account id in `CODE_CLASS`.
-- **Dialog:** native modal at `max-w-lg` holding `PANEL_CLASS`, muted prose, actions end-aligned with the accent action right of Cancel.
+- **Dialog** (`ConfirmDialog`, for turning off Natural Voice, withdrawing, and closing the account): native modal at `max-w-lg` holding `PANEL_CLASS`, muted prose, actions end-aligned with the accent action right of the keep action. Focus opens on the default, so Enter takes it: the action for Natural Voice, keeping for the other two. Esc keeps.
 - **Confirm digits:** a two-character numeric field at 4ch and 72px in the confirm-digits role, sharing the field's edge and focus, above help text and the full-width Approve.
 - **Footer:** muted tagline and three 44px links (`MUTED_ACCENT_LINK_CLASS`), plus `DocsThemeControl` with `offerStore={false}`.
 
@@ -235,7 +235,7 @@ Every email Hosted sends sits in one MJML shell (`hosted/server/email-shell.mjml
 - **Header:** only an email that welcomes or thanks (sign-in, purchase) opens with the burrow picture; the rest open with the caramel `dormouse` wordmark in Ubuntu Sans Mono. The shell compiles once per header. The picture is `website/public/email/burrow.jpg`, 1120×560 for 2× at the 512px column, linking to dormouse.sh. With images blocked its alt text stands in as the caramel wordmark.
 - **Type:** Ubuntu Sans body at 16px, Ubuntu Sans Mono for the footer and the sign-in code (the confirm-digits role: 40px, 0.15em tracking). The faces load from `https://dormouse.sh/email/`, the one origin an email requests; clients that refuse fall back to system faces.
 - **Column:** one 560px column with 24px gutters; content blocks carry their spacing inline.
-- **Blocks** (`email-layout.ts`): a title repeating the subject in the display face at 24px, paragraphs with web addresses linked and underlined, muted asides (the postal address), terms as muted display-face labels over full-width values between hairline rules, display-face section headings, and bulleted lists.
+- **Blocks** (`email-layout.ts`): a title repeating the subject in the display face at 24px (a renewal notice's in a 2px box), paragraphs with web addresses linked and underlined, muted asides (the postal address), terms as muted display-face labels over full-width values between hairline rules, display-face section headings, and bulleted lists.
 
 ## Do's and Don'ts
 

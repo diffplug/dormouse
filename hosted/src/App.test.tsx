@@ -7,12 +7,12 @@ import { App } from "./App";
 import * as api from "./api";
 import { takeEnrollment, type Enrollment } from "./enrollment";
 import type { BillingSummary } from "../server/billing-summary";
-import type { CheckoutIntent } from "./billing";
+import { takeCheckout, type CheckoutIntent } from "./billing";
 import { presentedLines } from "../server/disclosure";
 import { CHECKOUT_CLOSED, ENROLLMENT_POLL_INTERVAL_S, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsArchiveUrl } from "../server/policy-constants";
 import { NOT_ENTITLED_ERROR } from "../../remote-lib-common/src/remote/wire.ts";
-import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "../../website/src/lib/hosted-withdrawal";
-import { FOUNDING_LADDER } from "../../website/src/lib/hosted-pricing";
+import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "dormouse-lib/site/hosted-withdrawal";
+import { FOUNDING_LADDER } from "dormouse-lib/site/hosted-pricing";
 
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),
@@ -110,6 +110,9 @@ async function signIn() {
 }
 async function tick(id: string) {
   await act(async () => container.querySelector<HTMLInputElement>(`#${id}`)!.click());
+}
+async function leave(id: string) {
+  await act(async () => container.querySelector<HTMLInputElement>(`#${id}`)!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
 }
 async function approve() {
   await input("confirm-digits", "47");
@@ -291,10 +294,11 @@ describe("Natural Voice confirmation", () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: true, on: true });
     history.replaceState(null, "", "/account#voice");
   });
-  it("cancels without changing the account", async () => {
+  it("opens on Turn off, and cancels without changing the account", async () => {
     await mount(null);
     await click("Turn off Natural Voice");
     expect(container.querySelector("dialog")!.open).toBe(true);
+    expect(document.activeElement).toBe(button("Turn off"));
     await click("Cancel");
     expect(container.querySelector("dialog")!.open).toBe(false);
     expect(api.turnOffHostedVoice).not.toHaveBeenCalled();
@@ -305,7 +309,8 @@ describe("Natural Voice confirmation", () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: true, on: false });
     await click("Turn off");
     expect(api.turnOffHostedVoice).toHaveBeenCalledOnce();
-    expect(container.querySelector("dialog")!.open).toBe(false);
+    // Turned off, its section shows no button that opens it.
+    expect(container.querySelector("dialog")).toBeNull();
     expect(container.querySelector("[role=status]")?.textContent).toBe("Natural Voice is off. Your computers use the system voice.");
     expect(container.textContent).toContain("To turn on Natural Voice");
   });
@@ -356,7 +361,7 @@ describe("an account with no plan", () => {
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
     await mount(ENROLLMENT);
     await act(async () => buyButton("Hosted monthly")!.click());
-    expect(container.querySelector('input[name="plan"]')).toBeNull();
+    expect(button("Continue to payment").disabled).toBe(true);
     expect(text()).toContain("subscribing again is at the list price");
   });
 
@@ -368,19 +373,25 @@ describe("an account with no plan", () => {
     expect(text()).toContain(`3 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
   });
 
+  it("offers founding at the live open cohort while billing is closed", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ cohort: 1, seatsLeft: 9 }));
+    await mount(ENROLLMENT);
+    expect(text()).toContain(`9 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
+  });
+
   it("buys a plan from its card, carrying the no-plan ref", async () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
     await mount(ENROLLMENT);
     await act(async () => buyButton("Hosted monthly")!.click());
-    // The card chose: checkout names that plan alone, with no others to pick.
-    expect(container.querySelector('input[name="plan"]')).toBeNull();
-    expect(text()).toContain("Hosted monthly$10/month");
+    // The card chose: it stays alone, beside the purchase.
+    expect(cards()).toEqual(["Hosted"]);
     await tick("agree-terms");
     await tick("agree-renewal");
     await click("Continue to payment");
     expect(api.startCheckout).toHaveBeenCalledWith("monthly", 10, "hosted-no-plan");
-    await click("Back to the plans");
+    await click("Change plan");
     expect(buyButton("Founding")).not.toBeNull();
   });
 
@@ -462,40 +473,62 @@ describe("approveEnrollment", () => {
 
 const NO_PLAN: BillingSummary = {
   plan: null, price: null, active: false, until: null, renews: false, entitled: false, suspended: false,
-  founding: { cohort: 0, seatsLeft: 42 }, foundingLapsed: false, founder: { offered: false, name: null }, consent: null, withdrawal: null, withdrawn: null,
+  founding: { cohort: 0, seatsLeft: 42 }, foundingLapsed: false, founder: { offered: false, name: null, picture: false, useInitials: false }, consent: null, withdrawal: null, withdrawn: null,
 };
 const FOUNDING: BillingSummary = {
   ...NO_PLAN, plan: "founding", price: 50, active: true, until: "2027-10-21T12:00:00Z", renews: true, entitled: true,
-  founder: { offered: true, name: null },
+  founder: { offered: true, name: null, picture: false, useInitials: false },
   consent: { termsVersion: TERMS_VERSION, consentedAt: "2026-10-21T12:00:00Z" },
 };
 const text = () => container.textContent!;
+const cards = () => [...container.querySelectorAll("h3")].map((el) => el.textContent);
 const buyButton = (plan: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Buy ${plan}"]`);
 
 describe("checkout", () => {
   const heading = () => container.querySelector("h1")?.textContent;
+  const step = () => container.querySelector("h2")?.textContent;
 
   it("asks a signed-out buyer to sign in and keeps the plan", async () => {
     history.replaceState(null, "", "/checkout");
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
     await mount(null, { checkout: { plan: "yearly", ref: "settings-voice" } });
-    expect(heading()).toBe("Sign in to subscribe");
+    expect(step()).toBe("Sign in to subscribe");
+    // The card the buyer clicked on the Hosted page, in its place from the start.
+    expect(cards()).toEqual(["Hosted"]);
+    expect(text()).toContain("$100/year");
     // A reload signed out still lands on checkout.
     expect(location.pathname).toBe("/checkout");
     expect(container.querySelector("#email")).not.toBeNull();
     await signIn();
     expect(location.pathname).toBe("/checkout");
-    expect(heading()).toBe("Subscribe to Dormouse Hosted");
-    expect(container.querySelector<HTMLInputElement>('input[value="yearly"]')!.checked).toBe(true);
+    expect(step()).toBe("Review and pay");
+    expect(cards()).toEqual(["Hosted"]);
+    expect(text()).toContain("renews automatically every year at $100");
+  });
+
+  it("shows the card while the account is still being read", async () => {
+    vi.mocked(api.getSession).mockReturnValue(new Promise(() => {}));
+    await mount(null, { checkout: { plan: "founding", ref: null } });
+    expect(text()).toContain("Checking your account…");
+    expect(cards()).toEqual(["Founding"]);
+  });
+
+  it("offers every plan on a link that named none, and keeps the one chosen through a sign-in", async () => {
+    history.replaceState(null, "", "/checkout");
+    const checkout = takeCheckout()!;
+    await mount(null, { checkout });
+    expect(cards()).toEqual(["Free", "Hosted", "Founding"]);
+    await act(async () => buyButton("Founding")!.click());
+    expect(cards()).toEqual(["Founding"]);
+    expect(step()).toBe("Sign in to subscribe");
+    history.replaceState(null, "", "/account");
+    expect(takeCheckout()).toEqual({ plan: "founding", ref: null });
   });
 
   it("starts only once both agreements are ticked, with the plan and the ref it arrived with", async () => {
     vi.mocked(api.getSession).mockResolvedValue(login());
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
-    await mount(null, { checkout: { plan: null, ref: "hosted-no-plan" } });
-    // Founding first while it is open.
-    expect(container.querySelector<HTMLInputElement>('input[value="founding"]')!.checked).toBe(true);
-    expect(text()).toContain("42 left at this price");
+    await mount(null, { checkout: { plan: "yearly", ref: "hosted-no-plan" } });
     const go = () => button("Continue to payment");
     expect(go().disabled).toBe(true);
     expect(container.querySelector("#agree-terms")!.closest("label")!.querySelector("a")!.href).toBe(termsArchiveUrl(TERMS_VERSION));
@@ -503,8 +536,8 @@ describe("checkout", () => {
     expect(go().disabled).toBe(true);
     await tick("agree-renewal");
     expect(go().disabled).toBe(false);
-    // Renewal was agreed at founding's price: another plan asks again.
-    await tick("monthly-plan");
+    // Renewal was agreed at the yearly price: the other period asks again.
+    await click("Monthly");
     expect(container.querySelector<HTMLInputElement>("#agree-renewal")!.checked).toBe(false);
     expect(text()).toContain("renews automatically every month at $10");
     expect(go().disabled).toBe(true);
@@ -538,8 +571,7 @@ describe("checkout", () => {
     vi.mocked(api.getSession).mockResolvedValue(login());
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
     await mount(null, { checkout: { plan: "founding", ref: null } });
-    expect(container.querySelector("#founding-plan")).toBeNull();
-    expect(container.querySelector<HTMLInputElement>("#yearly-plan")!.checked).toBe(true);
+    expect(cards()).toEqual(["Free", "Hosted"]);
     expect(text()).toContain("subscribing again is at the list price");
   });
 
@@ -637,22 +669,126 @@ describe("billing", () => {
     expect(api.confirmCheckout).toHaveBeenCalledTimes(1);
   });
 
-  it("offers a founder the row unticked, and saves the name they choose", async () => {
+  it("offers a founder with no picture the row unticked, saves the tick at once, and new initials when they leave the field", async () => {
     history.replaceState(null, "", "/billing");
     vi.mocked(api.getSession).mockResolvedValue(login());
     vi.mocked(api.getBilling).mockResolvedValue(FOUNDING);
-    vi.mocked(api.joinFounders).mockResolvedValue({ ...FOUNDING, founder: { offered: true, name: "Ada" } });
+    vi.mocked(api.joinFounders).mockImplementation(async (name, useInitials) => ({ ...FOUNDING, founder: { offered: true, name, picture: false, useInitials } }));
     await mount(null);
+    expect(text()).toContain("Show my initials in the founders row on the Hosted page");
     expect(container.querySelector<HTMLInputElement>("#founder-shown")!.checked).toBe(false);
-    expect(container.querySelector("#founder-name")).toBeNull();
+    expect(container.querySelector("#founder-initials")).toBeNull();
     await tick("founder-shown");
-    expect(container.querySelector<HTMLInputElement>("#founder-name")!.value).toBe("Member");
-    await input("founder-name", "  ");
-    expect(button("Save").disabled).toBe(true);
-    await input("founder-name", " Ada ");
-    await click("Save");
-    expect(api.joinFounders).toHaveBeenCalledWith("Ada");
-    expect(text()).toContain("You are in the founders row as Ada.");
+    expect(api.joinFounders).toHaveBeenCalledWith("M", false);
+    // No picture, so no choice of one.
+    expect(container.querySelector("#founder-use-initials")).toBeNull();
+    expect(container.querySelector<HTMLInputElement>("#founder-shown")!.checked).toBe(true);
+    expect(container.querySelector<HTMLInputElement>("#founder-initials")!.value).toBe("M");
+    // The field takes no more than 3 characters.
+    await input("founder-initials", "🐭 Lovelace");
+    expect(container.querySelector<HTMLInputElement>("#founder-initials")!.value).toBe("🐭 L");
+    await input("founder-initials", "  ");
+    await leave("founder-initials");
+    expect(api.joinFounders).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Use 1 to 3 characters.");
+    await input("founder-initials", " AL ");
+    await leave("founder-initials");
+    expect(api.joinFounders).toHaveBeenLastCalledWith("AL", false);
+    expect(text()).toContain("You are in the founders row as AL.");
+  });
+
+  it("shows a founder's picture, or their initials once they ask for them", async () => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    const pictured = { ...FOUNDING, founder: { ...FOUNDING.founder, picture: true } };
+    vi.mocked(api.getBilling).mockResolvedValue(pictured);
+    vi.mocked(api.joinFounders).mockImplementation(async (name, useInitials) => ({ ...pictured, founder: { ...pictured.founder, name, useInitials } }));
+    await mount(null);
+    expect(text()).toContain("Show my profile picture or initials in the founders row on the Hosted page");
+    await tick("founder-shown");
+    expect(api.joinFounders).toHaveBeenCalledWith("M", false);
+    expect(text()).toContain("You are in the founders row with your profile picture.");
+    expect(container.querySelector("#founder-initials")).toBeNull();
+    await tick("founder-use-initials");
+    expect(api.joinFounders).toHaveBeenLastCalledWith("M", true);
+    expect(container.querySelector<HTMLInputElement>("#founder-initials")!.value).toBe("M");
+    await input("founder-initials", "NT");
+    await leave("founder-initials");
+    expect(api.joinFounders).toHaveBeenLastCalledWith("NT", true);
+    expect(text()).toContain("You are in the founders row as NT.");
+    await tick("founder-use-initials");
+    expect(api.joinFounders).toHaveBeenLastCalledWith("NT", false);
+    expect(container.querySelector("#founder-initials")).toBeNull();
+  });
+
+  it.each([
+    [true, "with the profile picture from the account you signed in with"],
+    [false, "so the row shows your initials"],
+  ])("says what the row will draw, picture %s, and links the Hosted page", async (picture, copy) => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, founder: { ...FOUNDING.founder, picture, useInitials: false } });
+    await mount(null);
+    expect(text()).toContain(copy);
+    expect(container.querySelector<HTMLAnchorElement>('form[aria-label="Founders row"] a')!.href).toBe("https://dormouse.sh/hosted/");
+  });
+
+  it("keeps a click on a box's label right after editing the initials", async () => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, founder: { offered: true, name: "M", picture: false, useInitials: false } });
+    vi.mocked(api.leaveFounders).mockResolvedValue(undefined);
+    await mount(null);
+    const field = container.querySelector<HTMLInputElement>("#founder-initials")!;
+    field.focus();
+    await input("founder-initials", "AL");
+    // A label isn't focusable: unless its mousedown is cancelled, the field blurs with no relatedTarget.
+    const label = container.querySelector("#founder-shown")!.closest("label")!;
+    await act(async () => {
+      const kept = !label.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      if (!kept) field.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+      label.click();
+    });
+    expect(api.joinFounders).not.toHaveBeenCalled();
+    expect(api.leaveFounders).toHaveBeenCalled();
+  });
+
+  it("saves initials left through a box the founder then moves past", async () => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, founder: { offered: true, name: "M", picture: false, useInitials: false } });
+    vi.mocked(api.joinFounders).mockImplementation(async (name, useInitials) => ({ ...FOUNDING, founder: { offered: true, name, picture: false, useInitials } }));
+    await mount(null);
+    await input("founder-initials", "AL");
+    const box = container.querySelector<HTMLInputElement>("#founder-shown")!;
+    await act(async () => {
+      container.querySelector("#founder-initials")!.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: box }));
+    });
+    expect(api.joinFounders).not.toHaveBeenCalled();
+    await act(async () => box.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null })));
+    expect(api.joinFounders).toHaveBeenCalledWith("AL", false);
+  });
+
+  it("offers the name's initials, not the stored placeholder, to a picture founder who asks for initials", async () => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, founder: { offered: true, name: "?", picture: true, useInitials: false } });
+    vi.mocked(api.joinFounders).mockImplementation(async (name, useInitials) => ({ ...FOUNDING, founder: { offered: true, name, picture: true, useInitials } }));
+    await mount(null);
+    await tick("founder-use-initials");
+    expect(container.querySelector<HTMLInputElement>("#founder-initials")!.value).toBe("M");
+    expect(api.joinFounders).toHaveBeenCalledWith("M", true);
+  });
+
+  it("unticks again when joining fails", async () => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    vi.mocked(api.getBilling).mockResolvedValue(FOUNDING);
+    vi.mocked(api.joinFounders).mockRejectedValue(new Error("Only a founding subscription can join the founders row."));
+    await mount(null);
+    await tick("founder-shown");
+    expect(api.joinFounders).toHaveBeenCalledWith("M", false);
+    expect(container.querySelector<HTMLInputElement>("#founder-shown")!.checked).toBe(false);
   });
 });
 
@@ -672,7 +808,7 @@ describe("the plan section", () => {
     [false, "so Natural Voice and the Hosted Relay are paused"],
     [true, "Hosted stays included with this account (admin)"],
   ])("keeps Manage billing for a payment that failed, entitled %s", async (entitled, copy) => {
-    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, active: false, entitled, founder: { offered: false, name: null } });
+    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, active: false, entitled, founder: { offered: false, name: null, picture: false, useInitials: false } });
     await mount(null);
     expect(container.querySelector("h1")?.textContent).toBe("Plan");
     expect(text()).toContain(copy);
@@ -681,7 +817,7 @@ describe("the plan section", () => {
   });
 
   it("lets a lapsed founder leave the row", async () => {
-    vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founder: { offered: false, name: "Ada" } });
+    vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founder: { offered: false, name: "Ada", picture: false, useInitials: false } });
     vi.mocked(api.leaveFounders).mockResolvedValue(undefined);
     await mount(null);
     expect(container.querySelector('a[href="/checkout"]')).not.toBeNull();
@@ -707,7 +843,7 @@ describe("withdrawal and closure", () => {
     vi.mocked(api.getSession).mockResolvedValue(login());
   });
 
-  it("shows the contract and statement before confirming, and keeps the acknowledgement after", async () => {
+  it("shows the contract and statement in a dialog that opens on keeping the plan, and keeps the acknowledgement after", async () => {
     history.replaceState(null, "", "/billing");
     vi.mocked(api.getBilling).mockResolvedValue(WITHDRAWABLE);
     const withdrawn = {
@@ -717,12 +853,15 @@ describe("withdrawal and closure", () => {
     vi.mocked(api.withdraw).mockResolvedValue({ ...NO_PLAN, withdrawn });
     await mount(null);
     expect(text()).toContain("Model withdrawal form");
-    expect(text()).not.toContain(OFFER.subscription);
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.open).toBe(false);
     await click("Withdraw from contract");
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(button("Keep my plan"));
     expect(api.withdraw).not.toHaveBeenCalled();
-    for (const shown of [OFFER.subscription, OFFER.email, WITHDRAWAL_STATEMENT]) expect(text()).toContain(shown);
+    for (const shown of [OFFER.subscription, OFFER.email, WITHDRAWAL_STATEMENT]) expect(dialog.textContent).toContain(shown);
     await click("Keep my plan");
-    expect(text()).not.toContain(OFFER.subscription);
+    expect(dialog.open).toBe(false);
     await click("Withdraw from contract");
     await click("Confirm withdrawal");
     expect(api.withdraw).toHaveBeenCalledWith(OFFER.subscription);
@@ -763,7 +902,8 @@ describe("withdrawal and closure", () => {
     vi.mocked(api.closeAccount).mockResolvedValue(undefined);
     await mount(null);
     await click("Close account…");
-    expect(container.querySelector<HTMLDialogElement>("dialog[aria-labelledby=close-title]")!.open).toBe(true);
+    expect(container.querySelector("dialog")!.open).toBe(true);
+    expect(document.activeElement).toBe(button("Keep my account"));
     for (const said of ["Your Founding plan ends now instead of on", "closing refunds that payment in full", "Closing does not withdraw", "cancel renewal in Manage billing"])
       expect(text()).toContain(said);
     expect(api.closeAccount).not.toHaveBeenCalled();

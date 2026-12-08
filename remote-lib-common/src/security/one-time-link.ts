@@ -9,14 +9,14 @@
  */
 
 import { base64UrlLength, fromBase64Url, isExactBase64Url } from './bytes.js';
-import { isLinkScheme, parseLinkFragment, type LinkUrlShape } from './link-url.js';
+import { isLinkScheme, isLinkVersion, parseLinkFragment, type LinkUrlShape, type LinkVersion } from './link-url.js';
 import { NOISE_KEY_LENGTH } from './noise.js';
 import { e2eOneTimePrologue } from './noise-transport.js';
 import { MAX_PAIRING_ORIGIN_LENGTH } from './pairing-invitation.js';
 import { getWebCrypto, type WebCryptoLike } from './webcrypto.js';
 
-/** The E2E wire version the fragment leads with. Any other value is rejected, never negotiated. */
-export const ONE_TIME_LINK_VERSION = '1';
+/** The `v` this build's Burrow mints; a phone reads either of `LINK_VERSIONS`. */
+export const ONE_TIME_LINK_VERSION: LinkVersion = '2';
 
 /**
  * The path Hosted serves the phone page at, and the one path a link may carry.
@@ -103,6 +103,8 @@ const ONE_TIME_LINK_SHAPE: LinkUrlShape = {
 
 /** One link, as the Burrow holds it and the phone reads it back. */
 export interface OneTimeLink {
+  /** The fragment's `v`: whether this Burrow answers the hybrid suite. */
+  readonly version: LinkVersion;
   /** The rendezvous room, base64url of 16 bytes, minted by Hosted. */
   readonly roomId: string;
   /** Epoch **seconds**; the phone's fail-fast, and the Burrow's own attempt check. */
@@ -128,13 +130,13 @@ function formatExpiry(expirySeconds: number): string {
  *
  * One builder, so the phone and the Burrow cannot disagree about the transcript.
  */
-export function oneTimeLinkFields(link: Pick<OneTimeLink, 'expiry' | 'ephPubBase64Url'>): string[] {
-  return [ONE_TIME_LINK_VERSION, formatExpiry(link.expiry), link.ephPubBase64Url];
+export function oneTimeLinkFields(link: Pick<OneTimeLink, 'version' | 'expiry' | 'ephPubBase64Url'>): string[] {
+  return [link.version, formatExpiry(link.expiry), link.ephPubBase64Url];
 }
 
 /** The one-time prologue for one link: the `roomId` plus every field above. */
 export function oneTimeLinkPrologue(
-  link: Pick<OneTimeLink, 'roomId' | 'expiry' | 'ephPubBase64Url'>,
+  link: Pick<OneTimeLink, 'version' | 'roomId' | 'expiry' | 'ephPubBase64Url'>,
 ): Uint8Array {
   return e2eOneTimePrologue(link.roomId, oneTimeLinkFields(link));
 }
@@ -190,7 +192,7 @@ export async function parseOneTimeLinkUrl(
   const fields = fragment.split(FIELD_SEPARATOR);
   if (fields.length !== FRAGMENT_FIELD_COUNT) return null;
   const [version, roomId, expiryText, ephPubBase64Url] = fields as [string, string, string, string];
-  if (version !== ONE_TIME_LINK_VERSION) return null;
+  if (!isLinkVersion(version)) return null;
   if (!isExactBase64Url(roomId, ROOM_ID_LENGTH) || !isExactBase64Url(ephPubBase64Url, KEY_LENGTH)) return null;
   if (!EXPIRY_PATTERN.test(expiryText)) return null;
   const expiry = Number(expiryText);
@@ -210,5 +212,5 @@ export async function parseOneTimeLinkUrl(
   } catch {
     return null;
   }
-  return { roomId, expiry, ephPub, ephPubBase64Url };
+  return { version, roomId, expiry, ephPub, ephPubBase64Url };
 }

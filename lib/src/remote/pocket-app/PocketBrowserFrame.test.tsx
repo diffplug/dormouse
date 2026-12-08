@@ -98,7 +98,11 @@ describe('PocketBrowserFrame', () => {
     await join();
     const page = iframe('App')!;
     expect(page.src).toBe(`${ORIGIN}/app`);
-    expect(page.getAttribute('sandbox')).not.toContain('allow-top-navigation');
+    // Neither a navigation away nor a window past the link question: a new
+    // window reaches this window through the shim alone.
+    expect(page.getAttribute('sandbox')!.split(' ').sort()).toEqual([
+      'allow-downloads', 'allow-forms', 'allow-modals', 'allow-same-origin', 'allow-scripts',
+    ]);
     expect(container.textContent).toContain('Loading page');
     await act(async () => void page.dispatchEvent(new Event('load', { bubbles: true })));
     expect(container.textContent).not.toContain('Loading page');
