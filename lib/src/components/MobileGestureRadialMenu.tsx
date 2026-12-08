@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { clsx } from 'clsx';
 import { prefersReducedMotion } from '../lib/ui-geometry';
 import {
@@ -300,24 +300,9 @@ function circleTransform(
   return { scale: 1, opacity: 1, origin: phaseDisplayOrigin };
 }
 
-/** Each gesture mounts its own rose (the host keys it), so the entrance plays
- *  per press and a new press never inherits the last one's exit. */
+/** Each gesture mounts its own rose (the host keys it), so the spawn plays per
+ *  press and a new press never inherits the last one's exit. */
 export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackingState }) {
-  const roseRef = useRef<HTMLDivElement>(null);
-  const shown = state.phase !== 'idle';
-  // Enter as a transition from a start style resolved before the first paint,
-  // so a flick that changes everything mid-entrance retargets it instead of
-  // cutting it off. Not `@starting-style`: Pocket supports iOS 17, which gained
-  // it only in 17.5.
-  useLayoutEffect(() => {
-    const rose = roseRef.current;
-    if (!rose) return;
-    rose.style.opacity = '0';
-    rose.style.scale = '0.95';
-    void rose.offsetWidth;
-    rose.style.opacity = '';
-    rose.style.scale = '';
-  }, [shown]);
   if (state.phase === 'idle') return null;
 
   // Reduced motion: nothing scales, so a selection is a fade in place.
@@ -402,7 +387,11 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
             targetOpacity,
           )}
         >
-          <OptionChip label={option.label} active={active} />
+          {/* The spawn pops each label in on touch-down; it sits inside the
+              positioned box, whose transform it would otherwise replace. */}
+          <div className={clsx(state.phase === 'root' && 'mobile-gesture-chip-spawn')}>
+            <OptionChip label={option.label} active={active} />
+          </div>
         </div>
       );
     });
@@ -443,12 +432,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
   })();
 
   return (
-    <div
-      ref={roseRef}
-      aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 z-20 overflow-hidden transition-[opacity,scale] duration-150 ${ROSE_EASE} motion-reduce:transition-opacity`}
-      style={{ transformOrigin: `${state.displayOrigin.x}px ${state.displayOrigin.y}px` }}
-    >
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       <svg className="absolute inset-0 h-full w-full">
         {/* The guide runs in the offset copy, from the display origin to the
             translated touch point — never under the thumb. */}
@@ -464,7 +448,10 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           className={`transition-[stroke-opacity] duration-200 ${ROSE_EASE}`}
         />
         <g
-          className={clsx(ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
+          // The spawn grows the circle from nothing on touch-down; later phases tween.
+          className={state.phase === 'root'
+            ? 'mobile-gesture-circle-spawn'
+            : clsx(ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
           style={{
             transformBox: 'view-box',
             transformOrigin: `${circle.origin.x}px ${circle.origin.y}px`,

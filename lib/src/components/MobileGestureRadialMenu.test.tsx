@@ -51,10 +51,19 @@ function render(state: MobileGestureTrackingState): void {
 /** A label's anchor, which tracks the finger, and its eased offset from it. */
 function label(text: string): { anchor: string; eased: string } {
   const chip = [...container.querySelectorAll('div')].find((el) => el.textContent === text && el.children.length === 0)!;
-  return { anchor: chip.parentElement!.style.translate, eased: chip.parentElement!.style.transform };
+  const box = chip.closest<HTMLElement>('.absolute')!;
+  return { anchor: box.style.translate, eased: box.style.transform };
 }
 
 describe('MobileGestureRadialMenu', () => {
+  it('pops the circle and labels in on touch-down, and tweens them once a group opens', () => {
+    render(southeast(1));
+    expect(container.querySelector('.mobile-gesture-circle-spawn')).not.toBeNull();
+    expect(container.querySelector('.mobile-gesture-chip-spawn')).not.toBeNull();
+    render(southeast(1, RADIUS_SELECT + 1));
+    expect(container.querySelector('.mobile-gesture-circle-spawn, .mobile-gesture-chip-spawn')).toBeNull();
+  });
+
   it('moves the opened options with an overshooting drag 1:1, easing none of it', () => {
     render(southeast(RADIUS_SELECT + 1));
     const opened = label('Enter');
