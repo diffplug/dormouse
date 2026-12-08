@@ -881,10 +881,10 @@ export function MobileTerminalUi({
   }, [closeComposer, onPaste, sendInput]);
 
   // A physical keyboard types straight into the terminal while the composer is
-  // closed and Paste is not asking, once an open copy editor has
-  // taken the keys that are its own. No soft keyboard reaches
-  // here: one opens only for a focused field. Its Command+V and Ctrl+V come
-  // back from the page as a `paste` on the same targets.
+  // closed and Paste is not asking, once an open copy editor has taken the keys
+  // that are its own. No soft keyboard reaches here: one opens only for a
+  // focused field. Its Command+V and Ctrl+V come back from the page as a
+  // `paste` on the same targets.
   useEffect(() => {
     if (!terminalInteractive || composing || confirmingPaste || view !== 'terminal') return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
