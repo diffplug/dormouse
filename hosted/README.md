@@ -223,7 +223,7 @@ Configure the sender and enable each ready provider in `OAUTH_PROVIDERS` in `wra
 
 One Stripe account holds only Dormouse, because retries, customer emails, and the default portal are account-wide. Do this in its sandbox first, then live. Checked against a sandbox on 2026-11-03; the live account was configured as below on 2026-11-11.
 
-- **Product:** one, with a tax code. **Prices:** recurring, USD, `tax_behavior=exclusive`, whole dollars matching `website/src/lib/hosted-pricing.ts`: `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`, and `STRIPE_PRICES_FOUNDING`, comma-separated in `FOUNDING_LADDER` order.
+- **Product:** one, with a tax code. **Prices:** recurring, USD, `tax_behavior=exclusive`, whole dollars matching `lib/src/site/hosted-pricing.ts`: `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`, and `STRIPE_PRICES_FOUNDING`, comma-separated in `FOUNDING_LADDER` order.
 - **Stripe Tax:** head office, default tax code, and a registration everywhere the business must collect. It collects only where registered.
 - **Customer portal, the default configuration:** cancel at period end with no proration or reason, payment methods, invoice history, email and address; **plan switching off**, since a Price billing does not know fails that owner's webhooks and leaving founding loses the lock; return URL `https://hosted.dormouse.sh/billing`.
 - **Revenue recovery:** Settings → Billing → Subscriptions and emails → Manage failed payments → Card payments: **Smart Retries, up to 8 times within 2 months**; on the first failed renewal attempt, leave the subscription past due; if all retries fail, cancel it; if a dispute is opened, leave it past due. The window must stay at least 30 days, since a founder keeps the lock only while Stripe retries (`docs/specs/pricing.md`); 1 month is 28 days, too short. Set on 2026-11-10 in the main account's test mode and the sandbox, and on 2026-11-11 in live mode. Failed-payment emails on, since Hosted sends none, with a Stripe-hosted link.
@@ -267,7 +267,7 @@ A list price change for existing monthly or yearly subscribers is one row in `do
    ```
 
    From then on, both Prices grant the plan. While any active subscription is on `fromPriceId`, each run checks the row against Stripe and fails, sending no notice, until both Prices match their amounts and interval; the [billing alert](#billing-alert) says so. A row whose `fromPriceId` no active subscription holds, a mistyped one included, is never checked and does nothing, silently: check it against a subscriber's Price in Stripe before inserting.
-3. On `effectiveAt`, in one reviewed release, point `STRIPE_PRICE_MONTHLY` (or `STRIPE_PRICE_YEARLY`) at the new Price and change the published price in `website/src/lib/hosted-pricing.ts`, so new checkouts sell it. Keep the row afterwards: it is what still recognizes the old Price for anyone not yet moved.
+3. On `effectiveAt`, in one reviewed release, point `STRIPE_PRICE_MONTHLY` (or `STRIPE_PRICE_YEARLY`) at the new Price and change the published price in `lib/src/site/hosted-pricing.ts`, so new checkouts sell it. Keep the row afterwards: it is what still recognizes the old Price for anyone not yet moved.
 
 Never edit a row once its notices have gone out; schedule a further change as a new row from the new Price.
 

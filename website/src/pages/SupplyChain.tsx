@@ -18,7 +18,8 @@ import { securityColumnWeights } from "../components/security-columns";
 import security from "../data/docs.security.json";
 import { type MetaArgs } from "react-router";
 import { type TocEntry } from "../lib/docs-pages";
-import { siteMeta, sitePath } from "../lib/site-meta";
+import { siteMeta } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {

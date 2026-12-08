@@ -5,7 +5,7 @@ import { Miniflare, Response as WorkerResponse } from "miniflare";
 import { BillingError } from "@pgstencil/stripe";
 import { createTestContext } from "pgstencil/testing";
 import { queryDatabase } from "pgstencil/postgres";
-import { FOUNDING_COHORT_SIZE, FOUNDING_LADDER } from "../../../website/src/lib/hosted-pricing";
+import { FOUNDING_COHORT_SIZE, FOUNDING_LADDER } from "dormouse-lib/site/hosted-pricing";
 import { billingSetup, openCohort, resyncBilling, stripeHoldsPrice, withBilling } from "../billing";
 import type { Plan } from "../policy-constants";
 import { DEV_FOUNDING_PRICES, stripeDevBilling } from "../billing-dev";
