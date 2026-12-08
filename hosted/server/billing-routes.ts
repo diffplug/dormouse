@@ -17,7 +17,7 @@ import { CHECKOUT_CLOSED, PRICE_CHANGED, REFUND_DAYS, TERMS_VERSION, VOICE_DAILY
 import { sendNotices } from "./notices";
 import type { NoticeContext } from "./notice-message";
 import { recordWithdrawal, recordedWithdrawal, settleWithdrawal, withdrawalOffer, type Contact } from "./withdrawal";
-import { SUPPORT_EMAIL } from "../../website/src/lib/hosted-withdrawal";
+import { SUPPORT_EMAIL } from "dormouse-lib/site/hosted-withdrawal";
 import type { EmailSender } from "pgstencil";
 
 /** What one request's account deployment provides to the billing routes. */

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { DASHED_ROW_CLASS, LINK_CLASS, MUTED_TEXT_CLASS } from "dormouse-lib/site/docs-tokens";
 import { disclosure, renewalAgreement } from "../server/disclosure";
 import { TERMS_VERSION, termsArchiveUrl } from "../server/policy-constants";
-import type { Tier } from "../../website/src/lib/hosted-pricing.ts";
+import type { Tier } from "dormouse-lib/site/hosted-pricing";
 import { CHECK_CLASS, HELP_CLASS, PRIMARY_CLASS } from "./classes";
 import { WithdrawalRight } from "./Withdrawal";
 

@@ -8,7 +8,7 @@
  */
 import type { ReactNode } from "react";
 import { LINK_CLASS } from "dormouse-lib/site/docs-tokens";
-import { sitePath } from "./site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 export type Support = "yes" | "partial" | "no" | "unknown";
 

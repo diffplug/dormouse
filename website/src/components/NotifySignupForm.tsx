@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { FIELD_CLASS } from "dormouse-lib/site/docs-tokens";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import { SITE_LINK_CLASS } from "./site-tokens";
 
 const EMAIL_STORAGE_PREFIX = "dormouse:notify-email:";

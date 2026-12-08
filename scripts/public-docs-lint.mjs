@@ -65,6 +65,7 @@ const SPEC = 'docs/specs/website-docs.md';
 const REDIRECTS = 'website/public/_redirects';
 const ROOT_ROUTE = 'website/src/root.tsx';
 const SITE_META = 'website/src/lib/site-meta.ts';
+const SITE_PATHS = 'lib/src/site/site-paths.ts';
 const WEBSITE_SRC = 'website/src';
 
 /**
@@ -297,7 +298,7 @@ function checkRoutesToReferences() {
   // A link to the page itself, or to an anchor on it, with or without a query
   // (the Hosted page's `ref`, `lib/src/lib/hosted-links.ts`) — in either
   // spelling, because the host 308s the bare path to the trailing-slash one
-  // (`sitePath` in `website/src/lib/site-meta.ts`), so a document that writes
+  // (`sitePath` in `lib/src/site/site-paths.ts`), so a document that writes
   // the destination directly is as correct as one that writes the redirect.
   const satisfies = (href, path) =>
     [path, `${path}/`].some((form) => href === form || href.startsWith(`${form}#`) || href.startsWith(`${form}?`));
@@ -422,13 +423,13 @@ function checkPageHeadTags() {
 
 /** One origin, spelled the same in the build script and the browser bundle. */
 function checkSiteOrigin() {
-  const declared = /SITE_ORIGIN = "([^"]+)"/.exec(readRepoFile(SITE_META));
+  const declared = /SITE_ORIGIN = "([^"]+)"/.exec(readRepoFile(SITE_PATHS));
   if (!declared) {
-    fail(`${SITE_META}: no SITE_ORIGIN declaration found`);
+    fail(`${SITE_PATHS}: no SITE_ORIGIN declaration found`);
     return;
   }
   if (declared[1] !== SITE_ORIGIN) {
-    fail(`${SITE_META}: SITE_ORIGIN is ${declared[1]}, but the generator uses ${SITE_ORIGIN}`);
+    fail(`${SITE_PATHS}: SITE_ORIGIN is ${declared[1]}, but the generator uses ${SITE_ORIGIN}`);
   }
 }
 
@@ -480,7 +481,7 @@ function checkPricingRedirect() {
   }
   const [, to, status] = rule.trim().split(/\s+/);
   // The served form, so the reader pays one hop rather than two
-  // (`sitePath` in website/src/lib/site-meta.ts).
+  // (`sitePath` in lib/src/site/site-paths.ts).
   if (to !== `${HOSTED_PATH}/`) {
     fail(`${REDIRECTS}: ${PRICING_PATH} goes to ${to}, not ${HOSTED_PATH}/`);
   }
@@ -607,7 +608,7 @@ function checkNoDimmedDocsText() {
  * The host answers `/supply-chain` with a 308 to `/supply-chain/`, so a
  * hand-written bare path costs the reader a redirect on a full page load —
  * which is every in-site link here, since these are plain `<a href>` and not
- * React Router `<Link to>`. `sitePath` in `website/src/lib/site-meta.ts` owns
+ * React Router `<Link to>`. `sitePath` in `lib/src/site/site-paths.ts` owns
  * the rule; this stops the twenty-first href from quietly re-deriving it.
  *
  * Both spellings of a written href: the JSX attribute and the `href:` property
@@ -616,7 +617,7 @@ function checkNoDimmedDocsText() {
  */
 function checkInSiteHrefsAreServed() {
   const files = trackedFiles().filter(
-    (rel) => /^website\/src\/(pages|components)\/.*\.tsx$/.test(rel) && !rel.endsWith('.test.tsx'),
+    (rel) => /^(?:website\/src\/(pages|components)|lib\/src\/site)\/.*\.tsx$/.test(rel) && !rel.endsWith('.test.tsx'),
   );
   if (files.length === 0) {
     fail('checkInSiteHrefsAreServed matched no files — its path filter has rotted.');
@@ -627,7 +628,7 @@ function checkInSiteHrefsAreServed() {
       // `/` and an anchor on it are already the served form.
       if (href === '/' || href.startsWith('/#') || href === DOCS_ENTRYPOINT_PATH) continue;
       fail(`${rel}: hand-written in-site href "${href}" — wrap it in sitePath() `
-        + '(website/src/lib/site-meta.ts) so it points at the page rather than a redirect.');
+        + `(${SITE_PATHS}) so it points at the page rather than a redirect.`);
     }
   }
 }
