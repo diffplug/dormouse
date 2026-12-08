@@ -1998,6 +1998,8 @@ export function Wall({
       if (id) enterPassthrough(id);
     },
     enterCommandMode,
+    // Called after render, once the callback below is declared.
+    refocusPassthrough: () => refocusPassthroughTerminal(),
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
     enterNextMember: (kind) => {
       const next = nextOf(kind);

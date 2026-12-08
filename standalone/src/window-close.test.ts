@@ -28,6 +28,8 @@ vi.mock("dormouse-lib/components/wall/window-reopen", () => ({
 // The Workspaces the dialog names, which the quit-confirm store captures.
 vi.mock("dormouse-lib/lib/workspace-store", () => ({
   subscribeToWorkspaces: () => () => {},
+  // The chrome keyboard lease returns focus to the active Wall when released.
+  getActiveWorkspaceId: () => "workspace:1",
   getWorkspacesSnapshot: mocks.getWorkspacesSnapshot,
 }));
 // Closing a window throws away the download it is holding, so the close asks
