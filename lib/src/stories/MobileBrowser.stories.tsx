@@ -8,6 +8,7 @@ import { MobileTerminalUi, type MobileTerminalSessionItem, type MobileTerminalVi
 import { MobileWall, type MobileWallSession } from '../components/MobileWall';
 import type { FakeScenario } from '../lib/platform';
 import { flattenScenario } from './fake-scenarios';
+import { settleTerminals } from './settle-terminals';
 
 const TOOL = 'surface:1';
 const BROWSER = 'surface:2';
@@ -154,6 +155,7 @@ export const ToolTerminal: Story = {
     await expect(canvas.getByRole('region', { name: 'Touch mode' })).toBeVisible();
     await expect(canvas.getByLabelText('Terminal')).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => expect(canvasElement.querySelector('.xterm')).toBeVisible());
+    await settleTerminals();
   },
 };
 
@@ -178,6 +180,7 @@ export const PlainTerminal: Story = {
   args: { active: TERMINAL },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryByLabelText('Kill')).toBeNull();
+    await settleTerminals();
   },
 };
 

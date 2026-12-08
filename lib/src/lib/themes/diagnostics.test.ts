@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { applyTheme, setDefaultThemeId } from './apply';
 import { captureThemeDiagnostics } from './diagnostics';
 import type { DormouseTheme } from './types';
-import { installLocalStorageStub } from '../test-local-storage';
+import { installLocalStorageStub } from '../local-storage-test-utils';
 
 const SELECTION = '--vscode-list-activeSelectionBackground';
 

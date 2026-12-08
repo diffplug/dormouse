@@ -9,7 +9,7 @@ import {
   getBundledThemes,
   getInstalledThemes,
 } from './store';
-import { installLocalStorageStub } from '../test-local-storage';
+import { installLocalStorageStub } from '../local-storage-test-utils';
 import { restoreActiveTheme } from './apply';
 
 const INSTALLED_KEY = 'dormouse:installed-themes';
