@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { ToolEditorCloseModalHost } from './ToolEditorCloseModalHost';
-import { cancelEditorClose, confirmToolEditorsClose } from '../lib/tool-editor';
+import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, subscribeEditorClosePrompt } from '../lib/tool-editor';
 import { clearToolDirty, recordToolDirty } from '../lib/tool-dirty-store';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,4 +44,17 @@ it('starts a close a Tool raised on Cancel, and answers no number', () => ask(fa
   expect(primaries()).toEqual([]);
   await press('2');
   expect(document.getElementById('save-tool-title')).not.toBeNull();
+}));
+
+// A browser blurs a focused button when it turns disabled, as all three do
+// while saving; a failed save must hand the keyboard back.
+it('returns focus to Save after a failed save, so Enter retries', () => ask(true, async () => {
+  const blurWhileSaving = subscribeEditorClosePrompt(() => {
+    if (getEditorClosePrompt()?.saving) (document.activeElement as HTMLElement | null)?.blur();
+  });
+  try {
+    await press('1');
+  } finally { blurWhileSaving(); }
+  expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  expect(document.activeElement?.textContent).toBe('[1] Save');
 }));
