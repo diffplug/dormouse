@@ -54,7 +54,9 @@ export function RemotePairingModal({
   onApprove: (code: string) => void;
   onDeny: () => void;
 }) {
-  const denyButtonRef = useRef<HTMLButtonElement>(null);
+  // Focus starts in the code field: the digits typed there are the whole
+  // answer, and Enter on Cancel would deny a request the user came to approve.
+  const codeInputRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState('');
   const complete = code.length === PAIRING_CODE_LENGTH;
   const copy = COPY[kind];
@@ -64,7 +66,7 @@ export function RemotePairingModal({
       titleId="remote-pairing-title"
       padding="spacious"
       align="start"
-      initialFocusRef={denyButtonRef}
+      initialFocusRef={codeInputRef}
       onEscape={onDeny}
     >
       <h2 id="remote-pairing-title" className="mb-1 text-base font-bold text-foreground">
@@ -86,6 +88,7 @@ export function RemotePairingModal({
       <label className="mb-4 flex items-center gap-3 text-sm text-muted">
         <span>Code from the phone</span>
         <input
+          ref={codeInputRef}
           type="text"
           inputMode="numeric"
           autoComplete="off"
@@ -108,7 +111,6 @@ export function RemotePairingModal({
 
       <div className="flex justify-end gap-2">
         <button
-          ref={denyButtonRef}
           type="button"
           onClick={onDeny}
           className={modalActionButton({ tone: 'secondary' })}
