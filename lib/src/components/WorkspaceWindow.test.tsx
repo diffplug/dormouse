@@ -1278,7 +1278,8 @@ describe('a sidebar beside the main Workspace', () => {
         const style = real(element, pseudo);
         if (element !== content()) return style;
         const raw = content().style.getPropertyValue('--sidebar-drag-px') || content().style.getPropertyValue('--sidebar-px');
-        const columns = `${Math.min(Math.max(200, parseFloat(raw)), 600) - PANE_GUTTER_PX}px 600px`;
+        const collapsed = content().style.gridTemplateColumns.startsWith('0px');
+        const columns = collapsed ? '0px 1200px' : `${Math.min(Math.max(200, parseFloat(raw)), 600) - PANE_GUTTER_PX}px 600px`;
         return new Proxy(style, { get: (target, key) => (key === 'gridTemplateColumns' ? columns : Reflect.get(target, key)) });
       });
     }
@@ -1339,6 +1340,36 @@ describe('a sidebar beside the main Workspace', () => {
       expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
       await pointer('pointerup', 300);
       expect(getWorkspacesSnapshot().sidebar?.width).toBeUndefined();
+    });
+
+    it.each([
+      ['collapses', () => workspaceStore.setSidebarCollapsed(true), `grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`],
+      ['is unpinned', () => workspaceStore.unpinSidebar(), ''],
+      // A replaced store pins another Workspace, at the width it stored.
+      ['is replaced', () => workspaceStore.setWorkspaces({ ...workspaceStore.getWorkspacesSnapshot(), sidebar: { id: 'workspace:2', collapsed: false, width: 300 } }), `grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`],
+    ])('ends a drag uncommitted when the sidebar %s under it', async (_, change, transition) => {
+      await pinned();
+      await act(async () => { workspaceStore.setSidebarWidth(300); });
+      const shielded = () => document.documentElement.hasAttribute('data-frame-shield');
+      const resize = resizeContexts.get('surface:a')!;
+      const woken = vi.fn();
+      const unsubscribe = resize.subscribe(woken);
+      await pointer('pointerdown', 400, divider()!);
+      await pointer('pointermove', 460);
+      await act(async () => { change(); });
+      await flush();
+      expect(shielded()).toBe(false);
+      expect(sidebarResizing()).toBe(false);
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalled();
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      expect(content().style.transition).toBe(transition);
+      // The pointer no longer drives anything, and its release stores nothing.
+      await pointer('pointermove', 520);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      await pointer('pointerup', 520);
+      expect(getWorkspacesSnapshot().sidebar?.width ?? 300).toBe(300);
+      unsubscribe();
     });
 
     it('ignores a secondary-button press', async () => {

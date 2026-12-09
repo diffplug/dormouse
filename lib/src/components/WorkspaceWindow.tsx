@@ -171,7 +171,7 @@ export function WorkspaceWindow({
             </WorkspaceMotion>
           );
         })}
-        {sidebar && !sidebar.collapsed && <SidebarDivider />}
+        {sidebar && !sidebar.collapsed && <SidebarDivider key={sidebar.id} />}
       </div>
       <PendingKillOverlay />
     </RingHandoffContext.Provider>

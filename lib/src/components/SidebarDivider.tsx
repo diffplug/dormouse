@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { PANE_GUTTER_PX, SASH_HIT_PX } from './design';
 import { shieldFrames } from '../lib/frame-shield';
@@ -41,9 +41,15 @@ export function setSidebarResizing(next: boolean, deadlineMs?: number): void {
  * same hit target over the gutter and cursor, Escape or a real blur reverting,
  * iframes shielded. The width follows the pointer through a CSS variable on
  * the grid, so neither the Window nor the strip renders per frame, and lands
- * in the store once, at release, as the width CSS showed.
+ * in the store once, at release, as the width CSS showed. A drag lives no
+ * longer than its divider: whatever collapses, unpins, or replaces the
+ * sidebar under it unmounts the divider, which reverts the drag.
  */
 export function SidebarDivider() {
+  const cancelDrag = useRef<(() => void) | null>(null);
+  // A layout cleanup, which React runs before it restyles the grid in the
+  // same commit, so the Window's own transition is the one that stays.
+  useLayoutEffect(() => () => cancelDrag.current?.(), []);
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || resizing) return;
     const grid = e.currentTarget.parentElement!;
@@ -58,6 +64,7 @@ export function SidebarDivider() {
     setSidebarResizing(true);
     const onMove = (move: PointerEvent) => grid.style.setProperty(SIDEBAR_DRAG_VAR, `${start + move.clientX - startX}px`);
     const end = (commit: boolean) => {
+      cancelDrag.current = null;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
@@ -78,6 +85,7 @@ export function SidebarDivider() {
     window.addEventListener('pointercancel', onCancel);
     const unsubscribeCancel = subscribeDragCancel(onCancel);
     const releaseShield = shieldFrames();
+    cancelDrag.current = onCancel;
   };
   return (
     <div
