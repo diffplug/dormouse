@@ -309,7 +309,8 @@ export function Wall({
     for (const launch of contextPortLaunches.current.values()) launch.cancel();
     contextPortLaunches.current.clear();
   }, []);
-  // An opening owns its pending launches, including while its exit animates.
+  // An opening owns its pending launches, including while its exit animates;
+  // the Wall going inactive cancels them, since a launch ends by taking focus.
   useEffect(() => () => cancelContextPortLaunches(), [terminalContext, active, cancelContextPortLaunches]);
   // Remove a closing context once its exit has played. A reopen or replacement
   // changes the state object, so the cleanup cancels the stale removal; the
@@ -2075,7 +2076,8 @@ export function Wall({
   }, []);
 
   // Focus handoff on a switch. Deactivating blurs the selected pane; activating
-  // focuses it a frame later, since focus into a hidden subtree is a no-op.
+  // focuses it a frame later, once a Wall shown by the same switch is no longer
+  // inert, since focus into an inert subtree is a no-op.
   // Skipped on mount (`active` has not changed), so a bare Wall is untouched.
   const prevActiveRef = useRef(active);
   useEffect(() => {

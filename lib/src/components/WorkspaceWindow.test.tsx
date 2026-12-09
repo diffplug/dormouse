@@ -90,6 +90,14 @@ afterEach(() => {
 const flush = (): Promise<void> => harness.flush();
 const flushFrame = (): Promise<void> => harness.flushFrame();
 
+/** A window keydown, as the user types it, then a settle. */
+async function press(key: string): Promise<void> {
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await flush();
+}
+
 function walls(): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>('[data-workspace-wall]')];
 }
@@ -160,10 +168,6 @@ describe('WorkspaceWindow', () => {
     createWorkspace({ id: 'workspace:2', activate: false });
     createWorkspace({ id: 'workspace:3', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
-    const press = async (key: string) => {
-      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
-      await flush();
-    };
     const close = async () => {
       await press(killKey);
     };
@@ -576,7 +580,7 @@ describe('WorkspaceWindow', () => {
     const second = await act(async () => createWorkspace({ id: 'workspace:2' }).id);
     await flush();
 
-    expect(walls().map((wall) => wall.dataset.workspaceActive)).toEqual(['false', 'true']);
+    expect(walls().map((wall) => wall.dataset.workspaceShown)).toEqual(['false', 'true']);
     expect(getActiveWorkspaceId()).toBe(second);
     // A Workspace created later gets no boot record: Lath's fresh branch spawns
     // exactly one pane, and the boot Workspace is untouched.
@@ -899,12 +903,6 @@ describe('WorkspaceWindow', () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     await flush();
 
-    const press = async (key: string) => {
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-      });
-      await flush();
-    };
 
     // Stage the confirmation in ws-2 while it is the visible Workspace.
     await press('x');
@@ -925,12 +923,6 @@ describe('WorkspaceWindow', () => {
   it('binds the command-mode Workspace keys through the active Wall only', async () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     await render();
-    const press = async (key: string) => {
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-      });
-      await flush();
-    };
 
     // A bare `c` never creates a Workspace; that is the strip's `+`. It, like
     // every unbound key, raises the stray-key prompt that Escape takes down.
@@ -1075,18 +1067,12 @@ describe('a Wall shown but not active', () => {
   async function renderShown(active: boolean): Promise<string> {
     const id = getActiveWorkspaceId();
     await render(
-      <WorkspaceMotion id={id} shown active={active}>
+      <WorkspaceMotion id={id} shown>
         <Wall workspaceId={id} shown active={active} initialPaneIds={['surface:a']} dialogHost={<div data-testid="dialog-host" />} />
       </WorkspaceMotion>,
     );
     return id;
   }
-  const press = async (key: string) => {
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    });
-    await flush();
-  };
 
   it('takes pointer input', async () => {
     const id = await renderShown(false);
@@ -1117,7 +1103,7 @@ describe('a Wall shown but not active', () => {
 });
 
 describe('Surface moves between Workspaces', () => {
-  const request =(destination: { workspace: string } | { new: true }, focus = false) => ({ destination, focus, dangerouslyDestroyIframePageState: false });
+  const request = (destination: { workspace: string } | { new: true }, focus = false) => ({ destination, focus, dangerouslyDestroyIframePageState: false });
   async function twoWalls(sourcePanes = ['surface:a', 'surface:b']) {
     const source = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', name: 'new', activate: false });

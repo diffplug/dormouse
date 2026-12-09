@@ -111,7 +111,6 @@ export function WorkspaceWindow({
               key={workspaceId}
               id={workspaceId}
               shown={shown}
-              active={active}
             >
               <Wall
                 {...plan}
