@@ -439,16 +439,19 @@ export const modalActionButton = tv({
  *  and `[Esc]` last; a disabled one keeps its number. Only the button Enter
  *  presses, the one the dialog focuses, takes the primary tone, and its ring
  *  shows after that programmatic focus too. `keyClassName` sizes the key, to
- *  line up the labels of a stacked list. */
-export function ModalChoiceButton({ choiceKey, keyClassName, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
+ *  line up the labels of a stacked list. `keyboardOnly` draws the mobile
+ *  composition's: its key a `keyboardOnly` `Shortcut`, its ring on keyboard
+ *  focus only. */
+export function ModalChoiceButton({ choiceKey, keyClassName, keyboardOnly = false, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
   choiceKey?: string;
   keyClassName?: string;
+  keyboardOnly?: boolean;
   tone?: 'primary' | 'secondary';
 }) {
   return (
     <button type="button" data-modal-key={choiceKey?.length === 1 ? choiceKey : undefined}
-      className={modalActionButton({ tone, class: clsx('focus:outline focus:outline-1 focus:outline-focus-ring', className) })} {...props}>
-      {choiceKey && <><Shortcut onFill={tone === 'primary'} className={keyClassName}>{choiceKey}</Shortcut>{' '}</>}
+      className={modalActionButton({ tone, class: clsx(!keyboardOnly && 'focus:outline focus:outline-1 focus:outline-focus-ring', className) })} {...props}>
+      {choiceKey && <><Shortcut onFill={tone === 'primary'} keyboardOnly={keyboardOnly} className={keyClassName}>{choiceKey}</Shortcut>{!keyboardOnly && ' '}</>}
       {children}
     </button>
   );

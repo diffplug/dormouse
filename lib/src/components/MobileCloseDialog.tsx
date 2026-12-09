@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { isComposingKey } from '../lib/dom';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalFrame, Shortcut } from './design';
+import { MODAL_OVERLAY_INSET, ModalChoiceButton, ModalFrame } from './design';
 
 /** What a close is asking, in the desktop's words (`docs/specs/mobile-terminal-ui.md` -> "Browser"). */
 export type MobileCloseDialogState =
@@ -80,7 +80,7 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
             {state.char}
           </button>
           <div className="text-xs text-muted">Tap<span className="pointer-coarse:hidden"> or type</span> {state.char} to confirm</div>
-          <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10 w-full' })}><Shortcut keyboardOnly>Esc</Shortcut>Cancel</button>
+          <ModalChoiceButton ref={firstButton} choiceKey="Esc" keyboardOnly onClick={state.onCancel} className="min-h-10 w-full">Cancel</ModalChoiceButton>
         </div>
       );
     case 'unsaved':
@@ -90,9 +90,9 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
             {state.labels.map((label) => <li key={label}>{label}</li>)}
           </ul>
           <div className="mt-3 grid gap-2">
-            <button ref={firstButton} type="button" onClick={state.onSave} className={modalActionButton({ tone: 'primary', class: 'min-h-10' })}><Shortcut keyboardOnly>1</Shortcut>Save</button>
-            <button type="button" onClick={state.onDiscard} className={modalActionButton({ class: 'min-h-10' })}><Shortcut keyboardOnly>2</Shortcut>Discard</button>
-            <button type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10' })}><Shortcut keyboardOnly>Esc</Shortcut>Cancel</button>
+            <ModalChoiceButton ref={firstButton} choiceKey="1" keyboardOnly tone="primary" onClick={state.onSave} className="min-h-10">Save</ModalChoiceButton>
+            <ModalChoiceButton choiceKey="2" keyboardOnly onClick={state.onDiscard} className="min-h-10">Discard</ModalChoiceButton>
+            <ModalChoiceButton choiceKey="Esc" keyboardOnly onClick={state.onCancel} className="min-h-10">Cancel</ModalChoiceButton>
           </div>
         </>
       );
@@ -100,7 +100,7 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
       return (
         <>
           <p className="mt-2 break-words text-xs text-muted">{state.message}</p>
-          <button ref={firstButton} type="button" onClick={state.onDismiss} className={modalActionButton({ class: 'mt-3 min-h-10 w-full' })}><Shortcut keyboardOnly>Esc</Shortcut>OK</button>
+          <ModalChoiceButton ref={firstButton} choiceKey="Esc" keyboardOnly onClick={state.onDismiss} className="mt-3 min-h-10 w-full">OK</ModalChoiceButton>
         </>
       );
   }
