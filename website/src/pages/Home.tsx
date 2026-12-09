@@ -6,7 +6,6 @@ import {
   DotsThreeOutlineIcon,
   LinuxLogoIcon,
   ScalesIcon,
-  SparkleIcon,
   StorefrontIcon,
   TerminalIcon,
   WindowsLogoIcon,
@@ -325,7 +324,7 @@ const FOLLOW_BUTTON_SOLID =
 /**
  * The card that closes "Get Dormouse": where to follow the project. It wears
  * the Hosted page's founding card (`founding-glow` in lib/src/site/site.css,
- * the sparkle, the one filled button the dormice dance for), so it reads as
+ * the one filled button the dormice dance for), so it reads as
  * an action and not as a footnote.
  */
 function FollowCard() {
@@ -334,10 +333,7 @@ function FollowCard() {
       className={`mt-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8 ${CARD_BASE_CLASS} founding-glow`}
       style={FOLLOW_CARD_ACCENT}
     >
-      <h3 className="flex items-center gap-2 font-display text-2xl leading-none text-[var(--color-text)]">
-        Follow along
-        <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" />
-      </h3>
+      <h3 className="font-display text-2xl leading-none text-[var(--color-text)]">Follow along</h3>
       <div className="grid gap-3 sm:grid-cols-2 lg:w-[36rem] lg:shrink-0">
         <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
           <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>Protips on X @dormouse_sh</Peek>
