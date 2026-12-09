@@ -56,20 +56,14 @@ describe("Home follow links", () => {
     expect(link?.textContent).toBe("@dormouse_sh on X");
   });
 
-  it("asks for the follow once a standalone download starts", async () => {
+  it("closes Get Dormouse with a follow card, before any download", async () => {
     const page = await mount();
-    const download = page.querySelector<HTMLElement>("#download")!;
-    expect(download.querySelector(`a[href="${X_URL}"]`)).toBeNull();
-
-    const mac = [...download.querySelectorAll("a")].find((a) => /macos|darwin/i.test(a.href))!;
-    // jsdom follows no link; cancelling keeps it from logging the navigation.
-    mac.addEventListener("click", (event) => event.preventDefault());
-    await act(async () => {
-      mac.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    });
-
-    expect(download.textContent).toContain("Download started!");
-    expect(download.textContent).toContain("Follow @dormouse_sh on X for release notes.");
-    expect(download.querySelector(`a[href="${X_URL}"]`)).not.toBeNull();
+    const card = page.querySelector<HTMLElement>("#download .founding-glow")!;
+    expect(card.querySelector("h3")?.textContent).toBe("Follow along");
+    const link = card.querySelector<HTMLAnchorElement>("a")!;
+    expect(link.getAttribute("href")).toBe(X_URL);
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener");
+    expect(link.textContent).toBe("Follow @dormouse_sh on X");
   });
 });

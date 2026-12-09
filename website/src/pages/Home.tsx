@@ -6,6 +6,7 @@ import {
   DotsThreeOutlineIcon,
   LinuxLogoIcon,
   ScalesIcon,
+  SparkleIcon,
   StorefrontIcon,
   TerminalIcon,
   WindowsLogoIcon,
@@ -25,6 +26,8 @@ import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/Pocke
 import { DorToolDemo } from "../components/dor-tool-demo/DorToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
 import { sitePath } from "dormouse-lib/site/site-paths";
+import { CARD_BASE_CLASS, siteButton } from "dormouse-lib/site/docs-tokens";
+import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
 
 /** Multiplier on scroll required to drive the hero animation.
@@ -297,6 +300,45 @@ function DownloadButton({
         <span className="min-w-0 truncate">{children}</span>
       </span>
     </a>
+  );
+}
+
+/**
+ * The button tokens `siteButton` reads, pinned to the download section's
+ * accent. `body` carries the picked terminal theme's `--vscode-*` for the live
+ * demos, so left alone `--docs-accent` would follow that theme's link colour
+ * on a page whose own colours a reader cannot retheme.
+ */
+const FOLLOW_CARD_ACCENT = {
+  "--docs-accent": "var(--download-accent)",
+  "--docs-button-text": "var(--download-accent)",
+} as CSSProperties;
+
+/**
+ * The card that closes "Get Dormouse": where releases are announced. It wears
+ * the Hosted page's founding card (`founding-glow` in lib/src/site/site.css,
+ * the sparkle, the one filled button the dormice dance for), so it reads as
+ * an action and not as a footnote.
+ */
+function FollowCard() {
+  return (
+    <div
+      className={`mt-10 flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between sm:gap-8 ${CARD_BASE_CLASS} founding-glow`}
+      style={FOLLOW_CARD_ACCENT}
+    >
+      <div>
+        <h3 className="flex items-center gap-2 font-display text-2xl leading-none text-[var(--color-text)]">
+          Follow along
+          <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" />
+        </h3>
+        <p className="mt-3 text-lg leading-snug opacity-70">
+          Release notes and new Tools are posted to @dormouse_sh as they ship.
+        </p>
+      </div>
+      <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} sm:w-72 sm:shrink-0`}>
+        <Peek peek="dance" button={siteButton({ tone: "primary" })}>Follow @dormouse_sh on X</Peek>
+      </a>
+    </div>
   );
 }
 
@@ -1071,13 +1113,11 @@ export default function Home() {
                       </li>
                     ))}
                   </ol>
-                  <p className="mt-4 border-t border-[var(--color-text)]/10 pt-3 text-lg opacity-70">
-                    Follow <a href={DORMOUSE_X_URL} className={SITE_LINK_CLASS}>@dormouse_sh on X</a> for release notes.
-                  </p>
                 </div>
               )}
             </div>
           </div>
+          <FollowCard />
         </section>
 
         <footer className="border-t border-[var(--color-text)]/20 py-10">
