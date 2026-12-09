@@ -9,9 +9,7 @@ import type { WorkspaceSidebar } from '../lib/workspace-store';
  * edge from the grid as drawn: the column's width keeps one source. Main's box
  * starts a gutter inside the sidebar's (`WorkspaceWindow`), so the sidebar's
  * box ends where main's panes begin.
- *
- * The same edge breaks the host's join band (`TabWallJoin`) across the gutter
- * between the columns, so each column reads as seated against its own tab.
+ * The same edge breaks the host's join band (`TabWallJoin`) across the gutter.
  *
  * Writes styles, never React state: a resize re-lays out the bar without
  * rendering the strip.
@@ -29,9 +27,12 @@ export function useMainColumnAlignment(slotRef: RefObject<HTMLElement | null>, s
     const align = () => {
       // The computed width, not the box: the Wall's presentation transforms.
       const edge = grid.getBoundingClientRect().left + parseFloat(getComputedStyle(wall).width);
-      slot.style.minWidth = `${Math.max(0, edge - slot.getBoundingClientRect().left)}px`;
+      const slotLeft = slot.getBoundingClientRect().left;
+      const bandLeft = band?.getBoundingClientRect().left ?? 0;
+      // Every read before either write, so neither forces a second layout.
+      slot.style.minWidth = `${Math.max(0, edge - slotLeft)}px`;
       if (!band) return;
-      const end = edge - band.getBoundingClientRect().left;
+      const end = edge - bandLeft;
       const start = end - PANE_GUTTER_PX;
       band.style.maskImage = `linear-gradient(to right, #000 ${start}px, transparent ${start}px, transparent ${end}px, #000 ${end}px)`;
     };

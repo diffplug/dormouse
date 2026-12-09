@@ -57,21 +57,13 @@ export function WorkspaceTabMenu({
           run: () => onMoveToNewWindow(id),
         }]
       : []),
-    // The sidebar never closes, so its last row is its tab's toggle.
-    isSidebar
-      ? {
-          key: 'collapse',
-          label: sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar',
-          separatorBefore: true,
-          run: () => { setSidebarCollapsed(!sidebar.collapsed); },
-        }
-      : {
-          key: 'close',
-          label: 'Close',
-          separatorBefore: true,
-          disabledReason: workspaceCloseRefusal(id) ?? undefined,
-          run: () => requestWorkspaceClose(id),
-        },
+    {
+      separatorBefore: true,
+      // The sidebar never closes, so its last row is its tab's toggle.
+      ...(isSidebar
+        ? { key: 'collapse', label: sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar', run: () => { setSidebarCollapsed(!sidebar.collapsed); } }
+        : { key: 'close', label: 'Close', disabledReason: workspaceCloseRefusal(id) ?? undefined, run: () => requestWorkspaceClose(id) }),
+    },
   ];
 
   return (

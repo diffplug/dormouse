@@ -1922,13 +1922,13 @@ export function Wall({
    *  tab is no member, so the search starts from the top. */
   const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
+  const foreignDropRef = useRef<DragController | null>(null);
   // The methods close over current state, so they are rebuilt each render and
   // assigned INTO one stable object: the registry holds that object, so a
   // re-render never replaces a registered entry.
   // Capture before a synchronous commit. Rollback restores the complete Wall,
   // including a Door's held rect, without killing Sessions.
   // It runs only before `finishSurfaceMove`, so no refill has mounted a shell.
-  const foreignDropRef = useRef<DragController['hoverForeign'] | null>(null);
   const captureMoveRollback = () => {
     const snapshot = lath.store.getSnapshot();
     const savedDoors = doorsRef.current;
@@ -2000,7 +2000,7 @@ export function Wall({
       publishMembership();
       return rollback;
     },
-    previewSurfaceDrop: (point) => foreignDropRef.current?.(point) ?? null,
+    previewSurfaceDrop: (point) => foreignDropRef.current?.hoverForeign(point) ?? null,
     finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
       // The sidebar is never discarded: it refills as a kill of its last pane does.

@@ -56,6 +56,11 @@ function preview(id: string, wall: WallHandle | null, x: number, y: number): Dro
   const refused = surfaceMoveRefusal(wallHandleOwning(id), { workspace: wall.workspaceId });
   return wall.previewSurfaceDrop(refused ? null : { x, y });
 }
+/** The strip target under the point, else the other shown Wall. */
+function at(id: string, x: number, y: number): { target: HTMLElement | null; wall: WallHandle | null } {
+  const target = targetAt(x, y);
+  return { target, wall: target ? null : wallAt(wallHandleOwning(id), x, y) };
+}
 function end(): void {
   highlight(null);
   previewing?.previewSurfaceDrop(null);
@@ -63,16 +68,15 @@ function end(): void {
 }
 export const surfaceWorkspaceDrag: SurfaceWorkspaceDrag = {
   hover(id, x, y) {
-    const target = targetAt(x, y);
+    const { target, wall } = at(id, x, y);
     highlight(target && eligible(id, target) ? target : null);
-    const wall = target ? null : wallAt(wallHandleOwning(id), x, y);
     preview(id, wall, x, y);
     // Strip gaps, disabled targets, and another Wall's misses consume the drop too.
     return target !== null || wall !== null;
   },
   drop(id, x, y) {
-    const target = targetAt(x, y);
-    const wall = target ? null : wallAt(wallHandleOwning(id), x, y);
+    const { target, wall } = at(id, x, y);
+    // Read again here: the release's `end()` has already cleared the preview.
     const placement = preview(id, wall, x, y);
     end();
     if (wall) {

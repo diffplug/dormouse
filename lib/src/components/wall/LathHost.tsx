@@ -317,8 +317,8 @@ export function LathHost({
    *  release over no candidate — the Wall leaves the Door where it is. */
   onExternalDrop?: (target: DropTarget | null) => void;
   workspaceDrag?: SurfaceWorkspaceDrag;
-  /** Filled with this Wall's `hoverForeign`, for a drag from another Wall. */
-  foreignDropRef?: MutableRefObject<DragController['hoverForeign'] | null>;
+  /** Filled with the drag controller, for a drag from another Wall (`hoverForeign`). */
+  foreignDropRef?: MutableRefObject<DragController | null>;
   componentsOverride?: LathComponentsOverride;
 }) {
   const { mounted: terminalContext, mode: contextMode, focusRequest } = useContext(TerminalContextContext);
@@ -436,7 +436,7 @@ export function LathHost({
   useEffect(() => () => dragController.dispose(), [dragController]);
   useLayoutEffect(() => {
     if (!foreignDropRef) return;
-    foreignDropRef.current = dragController.hoverForeign;
+    foreignDropRef.current = dragController;
     return () => { foreignDropRef.current = null; };
   }, [foreignDropRef, dragController]);
 
