@@ -917,8 +917,8 @@ export default function Home() {
           <VsCodeDemoWindow tab="video" panel="agent" readme playable aspect={0.66} className="mt-8" />
         </section>
         {/* Section 2: image left, text right */}
-        <section id="notify" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,390px)_1fr] gap-8 md:gap-12 items-start`}>
-          <PocketDemoPhone className="order-2 md:order-1 mx-auto" />
+        <section id="notify" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,292px)_1fr] gap-8 md:gap-12 items-start`}>
+          <PocketDemoPhone size={0.75} className="order-2 md:order-1 mx-auto" />
           {/* One column: the heading, the phone, then the text. */}
           <div className="contents md:block md:order-2">
             <h2 className="order-1 font-display text-xl text-[var(--color-text)] md:mb-6">
