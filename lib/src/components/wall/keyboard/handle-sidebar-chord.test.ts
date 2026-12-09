@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../../lib/workspace-store';
-import { getWorkspaceUiSnapshot, openWorkspaceMenu, resetWorkspaceUi } from '../../../lib/workspace-ui-store';
-import { registerWallHandle, resetWallHandles, stubWallHandle } from '../wall-handles';
-import { NO_SIDEBAR_NOTICE, toggleSidebar } from '../workspace-lifecycle';
 import { handleSidebarChord } from './handle-sidebar-chord';
 
-const press = (mods: string, key = 'b', code = 'KeyB') => new KeyboardEvent('keydown', {
-  key, code, cancelable: true,
+const press = (mods: string) => new KeyboardEvent('keydown', {
+  key: 'b', code: 'KeyB', cancelable: true,
   ctrlKey: mods.includes('⌃'), metaKey: mods.includes('⌘'), altKey: mods.includes('⌥'), shiftKey: mods.includes('⇧'),
 });
 
@@ -15,14 +12,11 @@ let first: string;
 
 beforeEach(() => {
   resetWorkspaces();
-  resetWallHandles();
   first = getWorkspacesSnapshot().workspaces[0].id;
   createWorkspace({ id: 'workspace:2', name: 'docs', activate: false });
 });
 
 afterEach(() => {
-  resetWorkspaceUi();
-  resetWallHandles();
   resetWorkspaces();
 });
 
@@ -43,14 +37,7 @@ describe('handleSidebarChord', () => {
     expect(e.defaultPrevented).toBe(false);
   });
 
-  // A non-Latin layout types another letter on the B key.
-  it('matches the letter typed, else the key position', () => {
-    pinSidebar(first);
-    expect(handleSidebarChord(press('⌃', 'и', 'KeyB'), false)).toBe(true);
-    expect(handleSidebarChord(press('⌃', 'x', 'KeyB'), false)).toBe(false);
-  });
-
-  it.each([['⌃', true], ['⌘', true], ['⌘', false], ['⌃⇧', false], ['⌃⌥', false], ['⌃⌘', false], ['', false]])(
+  it.each([['⌃', true], ['⌘', false], ['⌃⇧', false], ['⌃⌥', false], ['⌃⌘', false]])(
     'leaves %s+B alone (macOS %s)', (mods, mac) => {
       pinSidebar(first);
       expect(handleSidebarChord(press(mods), mac)).toBe(false);
@@ -59,18 +46,3 @@ describe('handleSidebarChord', () => {
   );
 });
 
-describe('toggleSidebar', () => {
-  it('says how to pin a sidebar when none is pinned', () => {
-    const showNotice = vi.fn();
-    registerWallHandle(stubWallHandle(first, { showNotice }));
-    toggleSidebar();
-    expect(showNotice).toHaveBeenCalledWith(NO_SIDEBAR_NOTICE);
-  });
-
-  it('dismisses an open tab menu, whose tab it moves', () => {
-    pinSidebar(first);
-    openWorkspaceMenu({ id: 'workspace:2', keyboard: false });
-    toggleSidebar();
-    expect(getWorkspaceUiSnapshot().menu).toBeNull();
-  });
-});

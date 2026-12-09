@@ -4706,10 +4706,8 @@ const QUIT_MENU_ITEM_ID: &str = "dormouse-quit";
 const REOPEN_MENU_ITEM_ID: &str = "dormouse-reopen-closed";
 
 /// The View menu's Toggle Sidebar item (docs/specs/layout.md → Sidebar).
-/// macOS only: the page leaves `⌘B` uncancelled, so the item fires in
-/// passthrough as Reopen Closed's does. Windows and Linux claim `Ctrl+B` in
-/// the page (`handleSidebarChord`), and only while a sidebar is pinned, which
-/// an accelerator could not do.
+/// macOS only: the page leaves `⌘B` uncancelled, so it fires in passthrough
+/// as Reopen Closed does.
 const TOGGLE_SIDEBAR_MENU_ITEM_ID: &str = "dormouse-toggle-sidebar";
 
 /// A second launch's hand-off: bring the running app forward instead.
@@ -4842,17 +4840,18 @@ pub fn run() {
             Menu::with_items(handle, &refs)
         })
         .on_menu_event(|app, event| {
-            if event.id() == QUIT_MENU_ITEM_ID {
-                request_quit(app, QuitIntent::default());
-            } else if event.id() == REOPEN_MENU_ITEM_ID {
-                // The focused window reopens: its own stack, or a closed window.
-                if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
-                    let _ = app.emit_to(label.as_str(), "dormouse://reopen-closed", ());
+            // The focused window acts; Reopen takes its own stack, or a closed window.
+            let name = match event.id().as_ref() {
+                QUIT_MENU_ITEM_ID => {
+                    request_quit(app, QuitIntent::default());
+                    return;
                 }
-            } else if event.id() == TOGGLE_SIDEBAR_MENU_ITEM_ID {
-                if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
-                    let _ = app.emit_to(label.as_str(), "dormouse://toggle-sidebar", ());
-                }
+                REOPEN_MENU_ITEM_ID => "dormouse://reopen-closed",
+                TOGGLE_SIDEBAR_MENU_ITEM_ID => "dormouse://toggle-sidebar",
+                _ => return,
+            };
+            if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
+                let _ = app.emit_to(label.as_str(), name, ());
             }
         })
         // A page that starts loading is not the one that armed: its successor

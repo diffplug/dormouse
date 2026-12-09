@@ -21,6 +21,7 @@ import { resetWindowSessionAggregator, setWorkspaceTransferPending } from '../li
 import {
   getWorkspaceUiSnapshot,
   dismissWorkspaceUi,
+  openWorkspaceMenu,
   resetWorkspaceUi,
   requestConfirmation,
   setWorkspaceMoveError,
@@ -1295,6 +1296,16 @@ describe('the sidebar tab', () => {
     expect(sidebar()).toEqual({ id: 'workspace:2', collapsed: false });
     expect(getActiveWorkspaceId()).toBe('workspace:2');
     expect(glyph('workspace:2')).toBe(drawn('fill'));
+  });
+
+  // The menu holds the anchor it opened at, which collapsing moves.
+  it('closes an open tab menu when the sidebar collapses or expands', async () => {
+    await pinned();
+    for (const collapsed of [true, false]) {
+      await act(async () => { openWorkspaceMenu({ id: 'workspace:3', keyboard: false }); });
+      await act(async () => { setSidebarCollapsed(collapsed); });
+      expect(getWorkspaceUiSnapshot().menu).toBeNull();
+    }
   });
 
   it('a click on its body expands it, takes the keyboard, and only then renames', async () => {

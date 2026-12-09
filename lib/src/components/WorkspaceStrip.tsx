@@ -29,6 +29,7 @@ import { getWorkspaceSurfacesSnapshot, subscribeToWorkspaceSurfaces } from '../l
 import { computeWorkspaceUnion, type NextMemberKind, type WorkspaceUnion } from '../lib/workspace-union';
 import { spotlightTodo } from '../lib/todo-spotlight';
 import {
+  closeWorkspaceMenu,
   getWorkspaceUiSnapshot,
   settleConfirmation,
   setWorkspaceMoveError,
@@ -124,6 +125,9 @@ export function WorkspaceStrip({
 
   // Before the reveal and the tween: both measure where the main tabs begin.
   useMainColumnAlignment(sidebarSlotRef, sidebar);
+  // A tab menu holds the anchor it opened at, so the tabs moving under it close it.
+  const expanded = sidebar !== null && !sidebar.collapsed;
+  useLayoutEffect(() => closeWorkspaceMenu, [expanded]);
   // Activation changes the close button and therefore the intrinsic tab width.
   // Reveal it after layout, including activation through a shortcut or create.
   useLayoutEffect(() => {

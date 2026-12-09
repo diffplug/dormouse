@@ -45,7 +45,7 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 | `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
 | `Enter` (`+`) | New Workspace | Creates and focuses its terminal in passthrough after mount. |
 | `?` (Workspace tab) | Tab menu | Opens the highlighted tab's menu (`docs/specs/layout.md` → Workspace tabs). |
-| `⌘B` (macOS) / `Ctrl+B` (others), both modes | Toggle sidebar | `Ctrl+B` only while a sidebar is pinned ([layout.md](layout.md#sidebar)). |
+| `⌘B` (macOS) / `Ctrl+B` (others), both modes | Toggle sidebar | The pinned sidebar ([layout.md](layout.md#sidebar)). |
 
 ## Navigation (command mode)
 
