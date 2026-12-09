@@ -167,6 +167,83 @@ describe('instrumentHtml', () => {
     expect(posted).toContainEqual({ __dormouse: 'leader' });
   });
 
+  describe('the sidebar chord', () => {
+    const press = (mods: string, init: { key?: string; code?: string; repeat?: boolean } = {}) => ({
+      key: 'b', code: 'KeyB', repeat: false, ...init,
+      metaKey: mods.includes('⌘'), ctrlKey: mods.includes('⌃'), altKey: mods.includes('⌥'), shiftKey: mods.includes('⇧'),
+      cancelled: false, stopped: false,
+      preventDefault() { this.cancelled = true; },
+      stopImmediatePropagation() { this.stopped = true; },
+    });
+    const setup = () => {
+      const delivered: unknown[] = [];
+      const frame = shimFrame(APP, (data) => delivered.push(data));
+      const chord = (modifier: unknown, origin = APP, source: unknown = frame.parent) =>
+        frame.emit('message', { source, origin, data: { __dormouse: 'sidebar-chord', modifier } });
+      const key = (event: ReturnType<typeof press>) => { frame.emit('keydown', event); return event; };
+      const toggles = () => delivered.filter((d) => (d as { __dormouse: string }).__dormouse === 'sidebar-toggle').length;
+      return { delivered, chord, key, toggles };
+    };
+
+    it('takes the claimed chord from the page, posting once per press', () => {
+      const { delivered, chord, key, toggles } = setup();
+      expect(delivered).toContainEqual({ __dormouse: 'sidebar-chord-request' });
+      chord('meta');
+      const down = key(press('⌘'));
+      expect(down).toMatchObject({ cancelled: true, stopped: true });
+      expect(key(press('⌘', { repeat: true }))).toMatchObject({ cancelled: true, stopped: true });
+      expect(toggles()).toBe(1);
+      // A non-Latin layout's B, by its position.
+      key(press('⌘', { key: 'и', code: 'KeyB' }));
+      expect(toggles()).toBe(2);
+      chord('ctrl');
+      key(press('⌃'));
+      expect(toggles()).toBe(3);
+    });
+
+    it('leaves the chord to the page until claimed, once released, and for any other chord', () => {
+      const { chord, key, toggles } = setup();
+      expect(key(press('⌘'))).toMatchObject({ cancelled: false, stopped: false });
+      chord('meta');
+      for (const mods of ['⌃', '⌘⌃', '⌘⇧', '⌘⌥', '']) expect(key(press(mods))).toMatchObject({ cancelled: false, stopped: false });
+      expect(key(press('⌘', { key: 'n', code: 'KeyB' }))).toMatchObject({ cancelled: false });
+      chord(null);
+      expect(key(press('⌘'))).toMatchObject({ cancelled: false, stopped: false });
+      expect(toggles()).toBe(0);
+    });
+
+    it('takes the chord only from its parent, at the app origin or its own, as a known modifier', () => {
+      const { chord, key, toggles } = setup();
+      chord('meta', 'https://elsewhere.test');
+      key(press('⌘'));
+      chord('meta', APP, {});
+      key(press('⌘'));
+      chord('alt');
+      key(press('⌘')); key(press('⌃')); key(press('⌥'));
+      expect(toggles()).toBe(0);
+      chord('meta', PROXY);
+      key(press('⌘'));
+      expect(toggles()).toBe(1);
+    });
+
+    it('passes the chord down to its same-origin child frames, answers their requests, and relays their presses', () => {
+      const delivered: unknown[] = [];
+      const outer = shimFrame(APP, (data) => delivered.push(data));
+      const posts: Array<{ data: unknown; target: string }> = [];
+      const child = { parent: outer.window, postMessage(data: unknown, target: string) { posts.push({ data, target }); } };
+      outer.frames.push(child);
+      outer.emit('message', { source: outer.parent, origin: APP, data: { __dormouse: 'sidebar-chord', modifier: 'ctrl' } });
+      expect(posts).toEqual([{ data: { __dormouse: 'sidebar-chord', modifier: 'ctrl' }, target: PROXY }]);
+      outer.emit('message', { origin: PROXY, source: child, data: { __dormouse: 'sidebar-chord-request' } });
+      // A same-origin window that is not its child, such as the page's own.
+      outer.emit('message', { origin: PROXY, source: { parent: {}, postMessage: child.postMessage }, data: { __dormouse: 'sidebar-chord-request' } });
+      expect(posts).toHaveLength(2);
+      delivered.length = 0;
+      outer.emit('message', { origin: PROXY, data: { __dormouse: 'sidebar-toggle', secret: 'x' } });
+      expect(delivered).toEqual([{ __dormouse: 'sidebar-toggle' }]);
+    });
+  });
+
   it('intercepts new-tab attempts (target=_blank / window.open) as open-window', () => {
     expect(IFRAME_SHIM).toContain("'open-window'");
     // window.open is overridden so popups become a new pane rather than vanishing.

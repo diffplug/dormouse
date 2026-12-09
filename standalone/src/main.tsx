@@ -7,6 +7,7 @@ import { restoreWindowOrFresh } from "./window-restore";
 import { isMainWindow, listenToWindow, resolveWindowLabel } from "./window-label";
 import { reopenClosed } from "dormouse-lib/components/wall/reopen";
 import { toggleSidebar } from "dormouse-lib/components/wall/workspace-lifecycle";
+import { declareSidebarMenuChord } from "dormouse-lib/components/wall/keyboard/handle-sidebar-chord";
 import { setWindowLabel } from "dormouse-lib/lib/workspace-store";
 import { seedShellStore } from "dormouse-lib/lib/shell-store";
 import { restoreActiveTheme, setThemePaintProfile } from "dormouse-lib/lib/themes";
@@ -139,6 +140,7 @@ async function bootstrap() {
     void listenToWindow("dormouse://reopen-closed", () => { void reopenClosed({ gesture: true }); });
     // The macOS View menu's Toggle Sidebar (docs/specs/layout.md → Sidebar).
     void listenToWindow("dormouse://toggle-sidebar", toggleSidebar);
+    declareSidebarMenuChord();
     // A quit or a close with ≥1 running command opens <WorkspaceTeardownModalHost>.
     setQuitConfirmGate(openQuitConfirm);
   }

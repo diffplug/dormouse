@@ -24,6 +24,7 @@ import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 import { connectIframeLeaderGesture } from '../../lib/iframe-leader-gesture';
+import { connectIframeSidebarChord, toggleSidebarFromFrame } from './keyboard/handle-sidebar-chord';
 import { withToolEditorConsent } from '../../lib/tool-editor';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, offeredRenderModes, surfaceProvider } from './browser-automation';
 import { preferredBrowserProvider } from './BrowserProviderSwitch';
@@ -328,7 +329,12 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   }, [isTool, resolution]);
   useEffect(() => {
     if (resolution.kind !== 'proxied' || !iframeRef.current) return;
-    return connectIframeLeaderGesture(iframeRef.current, resolution.origin);
+    const stopGesture = connectIframeLeaderGesture(iframeRef.current, resolution.origin);
+    const stopChord = connectIframeSidebarChord(iframeRef.current, resolution.origin);
+    return () => {
+      stopGesture();
+      stopChord();
+    };
   }, [resolution]);
   useEffect(() => {
     if (!sourceUrl) {
@@ -460,12 +466,13 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   }, [proxyOrigin]);
 
   // A focused cross-origin frame owns the keyboard and the mouse, so the Wall
-  // sees neither its clicks nor its dual-tap chord, and on WebKit the iframe
-  // element's own `focus` event doesn't fire for a click either. The shim posts
-  // `pointerdown` and `leader` out instead. The page shares the shim's origin and
-  // can post either with no gesture, so each counts only from this frame while it
-  // holds focus: the shim takes focus before it posts a press, and focus reaches
-  // this document first. A frame without focus moves no selection, mode, or focus.
+  // sees neither its clicks nor its chords, and on WebKit the iframe element's
+  // own `focus` event doesn't fire for a click either. The shim posts
+  // `pointerdown`, `leader`, and `sidebar-toggle` out instead. The page shares
+  // the shim's origin and can post any of them with no gesture, so each counts
+  // only from this frame while it holds focus: the shim takes focus before it
+  // posts a press, and focus reaches this document first. A frame without focus
+  // moves no selection, mode, Workspace, or focus.
   useEffect(() => {
     if (!proxyOrigin) return;
     const fromFocusedFrame = (e: MessageEvent) => {
@@ -475,9 +482,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== proxyOrigin) return;
       const data = e.data as { __dormouse?: unknown; url?: unknown; loaded?: unknown; nav?: unknown; from?: unknown } | null;
-      if (data?.__dormouse === 'pointerdown' || data?.__dormouse === 'leader') {
+      if (data?.__dormouse === 'pointerdown' || data?.__dormouse === 'leader' || data?.__dormouse === 'sidebar-toggle') {
         if (!fromFocusedFrame(e)) return;
         if (data.__dormouse === 'leader') actions.onFrameLeader();
+        else if (data.__dormouse === 'sidebar-toggle') toggleSidebarFromFrame();
         else actions.onClickPanel(id);
         return;
       }

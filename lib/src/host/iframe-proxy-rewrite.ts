@@ -9,6 +9,7 @@
  */
 
 import { MODIFIER_CODES, dualTap, newDualTapState, normalizeLeaderGesture } from '../lib/dual-tap';
+import { isSidebarChord } from '../lib/sidebar-chord';
 import { bareAddress, ipv4Value, ipv4sCarriedByIPv6, ipv6Bytes, isLoopbackHostname } from 'dor-lib-common/ip-literal';
 
 // Hop-by-hop headers (RFC 7230 §6.1). Never forwarded downstream.
@@ -107,17 +108,23 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
 // user-supplied, so it is not an eval vector. Injected inline into served HTML;
 // this is why the default drops upstream CSP whole rather than per-directive (an
 // inline script needs `script-src` gone as much as the frame needs
-// `frame-ancestors` gone). It posts six message kinds to the Wall and nothing
-// else (every other keystroke flows to the tool). A nested document relays the
-// three pane-level kinds through its same-origin proxy parents until the outer
-// document reaches the app; its document-level location stays inside the outer
-// frame:
+// `frame-ancestors` gone). It posts eight message kinds to the Wall and nothing
+// else (every keystroke but the sidebar chord flows to the page). A nested
+// document relays the four pane-level kinds through its same-origin proxy
+// parents until the outer document reaches the app; its document-level location
+// stays inside the outer frame:
 //   - `leader`: the app's command-mode gesture, detected by the Wall's own
 //     `dualTap` embedded as source, so the global chord keeps working with the
 //     frame focused. No key completes it until the gesture arrives.
 //   - `leader-gesture-request`: the document wants that gesture. The app
 //     answers the outer document, and each document answers its own
 //     same-origin child frames, and passes a new gesture down to them.
+//   - `sidebar-toggle`: the sidebar chord the app last sent in `sidebar-chord`
+//     (`modifier` `meta` or `ctrl`, or null for none) was pressed. The shim
+//     cancels the chord before the page sees it, and on macOS before the menu
+//     does too, and posts once per press. With none sent the chord is the page's.
+//   - `sidebar-chord-request`: the document wants that chord, asked and
+//     answered as `leader-gesture-request` is.
 //   - `pointerdown`: a click landed in the frame. A cross-origin click reaches
 //     only the frame, so the Wall can't see it; this lets it select the pane /
 //     enter passthrough. The app hears it only from a frame holding focus, since
@@ -174,25 +181,35 @@ export function iframeShim(embedderOrigin: string): string {
   });
   post('theme-request');
   // Only the app, or the same-origin parent relaying it, sets the gesture,
-  // which normalizeLeaderGesture (bound by position) validates and copies.
-  var CODES=${JSON.stringify(MODIFIER_CODES)},normalize=${normalizeLeaderGesture},G=null;
+  // which normalizeLeaderGesture (bound by position) validates and copies, and
+  // the sidebar chord C.
+  var CODES=${JSON.stringify(MODIFIER_CODES)},normalize=${normalizeLeaderGesture},G=null,C=null;
   function sendGesture(w){try{w.postMessage({__dormouse:'leader-gesture',gesture:G},location.origin);}catch(e){}}
+  function sendChord(w){try{w.postMessage({__dormouse:'sidebar-chord',modifier:C},location.origin);}catch(e){}}
   addEventListener('message',function(e){
-    var d=e.data,t=d&&d.__dormouse;
-    if(t==='leader-gesture'&&e.source===P&&(e.origin===TARGET||e.origin===location.origin)){
+    var d=e.data,t=d&&d.__dormouse,i;
+    var fromParent=e.source===P&&(e.origin===TARGET||e.origin===location.origin);
+    var fromChild=e.origin===location.origin&&e.source&&e.source.parent===window;
+    if(t==='leader-gesture'&&fromParent){
       var g=normalize(d.gesture,CODES);
       if(!g)return;
       G=g;
-      for(var i=0;i<frames.length;i++)sendGesture(frames[i]);
-    }else if(t==='leader-gesture-request'&&G&&e.origin===location.origin&&e.source&&e.source.parent===window){
+      for(i=0;i<frames.length;i++)sendGesture(frames[i]);
+    }else if(t==='leader-gesture-request'&&G&&fromChild){
       sendGesture(e.source);
+    }else if(t==='sidebar-chord'&&fromParent){
+      C=d.modifier==='meta'||d.modifier==='ctrl'?d.modifier:null;
+      for(i=0;i<frames.length;i++)sendChord(frames[i]);
+    }else if(t==='sidebar-chord-request'&&fromChild){
+      sendChord(e.source);
     }
   });
   post('leader-gesture-request');
+  post('sidebar-chord-request');
   addEventListener('message',function(e){
     if(e.origin!==location.origin)return;
     var d=e.data,t=d&&d.__dormouse;
-    if(t==='leader'||t==='pointerdown')post(t);
+    if(t==='leader'||t==='pointerdown'||t==='sidebar-toggle')post(t);
     else if(t==='open-window'&&typeof d.url==='string')post(t,{url:d.url});
   },true);
   function postLocation(nav){post('location',{url:String(location.href),nav:nav});}
@@ -214,8 +231,13 @@ export function iframeShim(embedderOrigin: string): string {
     return null;
   }
   // Bound by position: a minifier may rename the function itself.
-  var dualTap=${dualTap},taps=(${newDualTapState})();
-  addEventListener('keydown',function(e){if(G&&dualTap(G,taps,e))post('leader');},true);
+  var dualTap=${dualTap},taps=(${newDualTapState})(),isChord=${isSidebarChord};
+  addEventListener('keydown',function(e){
+    if(G&&dualTap(G,taps,e))post('leader');
+    // Capture on the window, ahead of the page's own handlers; a repeat is
+    // swallowed but toggles nothing.
+    if(C&&isChord(e,C)){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)post('sidebar-toggle');}
+  },true);
   addEventListener('pointerdown',function(){if(!document.hasFocus())window.focus();post('pointerdown');},true);
   addEventListener('click',function(e){
     var a=anchorHref(e);
