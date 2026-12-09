@@ -176,6 +176,23 @@ export function mountWallHarness(): WallHarness {
     value: vi.fn(() => null),
   });
 
+  // A frame the Wall queued (enterPassthrough's deferred focus) must not land
+  // in the next test: its closure outlives the unmount and still calls the
+  // Window-global focus handle for its Surface id, which the next test's
+  // reset id pool hands to a new Surface. `dispose` cancels what is left.
+  const realFrame = globalThis.requestAnimationFrame;
+  const cancelRealFrame = globalThis.cancelAnimationFrame;
+  const queued = new Set<number>();
+  const trackedFrame = (callback: FrameRequestCallback): number => {
+    const handle = realFrame((time) => {
+      queued.delete(handle);
+      callback(time);
+    });
+    queued.add(handle);
+    return handle;
+  };
+  globalThis.requestAnimationFrame = trackedFrame;
+
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -187,6 +204,9 @@ export function mountWallHarness(): WallHarness {
     dispose: () => {
       act(() => root.unmount());
       container.remove();
+      for (const handle of queued) cancelRealFrame(handle);
+      queued.clear();
+      if (globalThis.requestAnimationFrame === trackedFrame) globalThis.requestAnimationFrame = realFrame;
     },
   };
 }
