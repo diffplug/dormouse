@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorkspace, installWorkspaceIdPool, resetWorkspaceIdPool, resetWorkspaces, getWorkspacesSnapshot, setWorkspacePinned } from '../../lib/workspace-store';
+import { createWorkspace, installWorkspaceIdPool, resetWorkspaceIdPool, resetWorkspaces, getWorkspacesSnapshot } from '../../lib/workspace-store';
 import type { PersistedSession, PersistedWindow } from '../../lib/session-types';
 import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
 import { windowNeedsCloseConfirmation, windowReopenSnapshot, withFreshWindowIds } from './window-reopen';
@@ -108,14 +108,6 @@ describe('closing one window of several', () => {
     expect(snapshot.activeWorkspaceId).toBe('ws-2');
     expect(snapshot.workspaces[1].session.panes[0]).toMatchObject({ id: 'pane-ws-2', cwd: '/repo', title: 'shell', untouched: true });
   });
-
-  it('keeps a pin, which a reopened window restores', () => {
-    twoWorkspaces(null);
-    setWorkspacePinned('ws-2', true);
-    const snapshot = windowReopenSnapshot()!;
-    expect(snapshot.workspaces.map(workspace => workspace.pinned)).toEqual([undefined, true]);
-    expect(snapshot.workspaces[0]).not.toHaveProperty('pinned');
-  });
 });
 
 describe('reopening a closed window', () => {
@@ -130,7 +122,6 @@ describe('reopening a closed window', () => {
       id: `workspace:${w + 2}`,
       name: `W${w}`,
       nameIsAuto: false,
-      ...(w === 0 ? { pinned: true } : {}),
       session: {
         version: 4,
         panes: Array.from({ length: panes }, (_, p) => ({ id: `surface:${w * panes + p + 1}`, cwd: null, title: '', untouched: true })),
@@ -140,7 +131,7 @@ describe('reopening a closed window', () => {
     reopened: true,
   });
 
-  it('gives every Workspace and Surface a fresh number, more than the pools hold, keeping the active one and pins', async () => {
+  it('gives every Workspace and Surface a fresh number, more than the pools hold, keeping the active one', async () => {
     await installSurfaceIdPool(counting('surface', 1000), 0);
     await installWorkspaceIdPool(counting('workspace', 50));
     const saved = closed(6, 12);
@@ -149,7 +140,6 @@ describe('reopening a closed window', () => {
     const workspaceIds = fresh.workspaces.map(workspace => workspace.id);
     expect(workspaceIds.every(id => /^workspace:\d+$/.test(id) && !saved.workspaces.some(old => old.id === id))).toBe(true);
     expect(fresh.activeWorkspaceId).toBe(workspaceIds[5]);
-    expect(fresh.workspaces.map(workspace => workspace.pinned)).toEqual([true, undefined, undefined, undefined, undefined, undefined]);
     const surfaces = fresh.workspaces.flatMap(workspace => workspace.session.panes.map(pane => pane.id));
     expect(surfaces).toHaveLength(72);
     expect(new Set(surfaces).size).toBe(72);

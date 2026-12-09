@@ -14,13 +14,13 @@ function tweenItems(strip: HTMLElement): [string, HTMLElement][] {
     .map((element) => [element.dataset.workspaceTab ?? '+', element]);
 }
 
-/** Whether two states draw the same strip: the same tabs in the same groups and
- *  order, with the same names and the same one active (its `×`). */
+/** Whether two states draw the same strip: the same tabs in the same order,
+ *  with the same names and the same one active (its `×`). */
 function sameStrip(a: WorkspacesState, b: WorkspacesState): boolean {
   return a.activeId === b.activeId && (a.workspaces === b.workspaces || (a.workspaces.length === b.workspaces.length
     && a.workspaces.every((workspace, index) => {
       const other = b.workspaces[index];
-      return workspace.id === other.id && !!workspace.pinned === !!other.pinned && workspace.name === other.name;
+      return workspace.id === other.id && workspace.name === other.name;
     })));
 }
 
@@ -89,10 +89,9 @@ function createStripTween(strip: () => HTMLElement | null) {
 
 /**
  * Tweens the strip's tabs and `+` into their new places and widths rather than
- * snapping: a drag's live reorder, Pin right / Unpin, a move, a create or close,
- * activation (the `×` moving), a name change, and the rename editor opening,
- * closing, and following its text. Keyed by Workspace id, not element, so a tab
- * that pinning remounts into the other group still slides from where it was.
+ * snapping: a drag's live reorder, a move, a create or close, activation (the
+ * `×` moving), a name change, and the rename editor opening, closing, and
+ * following its text.
  *
  * Widths tween as layout, so the tabs after a growing one are pushed along with
  * it; a reorder's jump in position is a transform on top. A TODO pill coming or
