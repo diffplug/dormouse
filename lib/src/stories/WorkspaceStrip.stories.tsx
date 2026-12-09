@@ -281,16 +281,17 @@ export const SidebarCollapsed: Story = {
   play: () => requireElement('[data-workspace-tab-sidebar="collapsed"]', 'collapsed sidebar tab').then(() => {}),
 };
 
-/** The sidebar's own menu: Unpin sidebar, with Move to new window and Close kept
- *  in place, disabled until it is unpinned. */
+/** The sidebar's own menu: Unpin sidebar, Move to new window kept in place,
+ *  disabled until it is unpinned, and Collapse sidebar where others show Close. */
 export const SidebarTabMenu: Story = {
   args: { tearsOut: true },
   parameters: { primedWorkspaces: pinnedFirst(['Notes', 'Workspace 1', 'Deploys'], false) },
   play: async () => {
     const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(0)}"]`, 'sidebar tab');
     tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
-    const close = await requireElement<HTMLElement>('[data-workspace-menu-item="close"]', 'close row');
-    await expect(close.getAttribute('aria-disabled')).toBe('true');
+    const moveRow = await requireElement<HTMLElement>('[data-workspace-menu-item="new-window"]', 'move to new window row');
+    await expect(moveRow.getAttribute('aria-disabled')).toBe('true');
+    await requireElement('[data-workspace-menu-item="collapse"]', 'collapse row');
   },
 };
 

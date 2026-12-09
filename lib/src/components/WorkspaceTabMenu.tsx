@@ -1,9 +1,9 @@
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { workspaceTabElement } from './workspace-tab-elements';
-import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
+import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebar, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
-import { isSidebarWorkspace, type WorkspaceMeta } from '../lib/workspace-store';
+import { getWorkspacesSnapshot, type WorkspaceMeta } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
@@ -32,7 +32,8 @@ export function WorkspaceTabMenu({
   onlyWorkspace: boolean;
 }) {
   const { id } = workspace;
-  const isSidebar = isSidebarWorkspace(id);
+  const sidebar = getWorkspacesSnapshot().sidebar;
+  const isSidebar = sidebar?.id === id;
   const items: RowMenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },
     {
@@ -57,11 +58,11 @@ export function WorkspaceTabMenu({
         }]
       : []),
     {
-      key: 'close',
-      label: 'Close',
       separatorBefore: true,
-      disabledReason: workspaceCloseRefusal(id) ?? undefined,
-      run: () => requestWorkspaceClose(id),
+      // The sidebar never closes, so its last row is its tab's toggle.
+      ...(isSidebar
+        ? { key: 'collapse', label: sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar', run: toggleSidebar }
+        : { key: 'close', label: 'Close', disabledReason: workspaceCloseRefusal(id) ?? undefined, run: () => requestWorkspaceClose(id) }),
     },
   ];
 

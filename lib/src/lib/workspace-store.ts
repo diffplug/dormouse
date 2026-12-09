@@ -210,12 +210,6 @@ export function setActiveWorkspace(id: WorkspaceId): void {
   emit({ ...state, activeId: id, mainId: id });
 }
 
-/** Activate the nth Workspace in strip order (0-based); out of range does nothing. */
-export function activateWorkspaceAt(index: number): void {
-  const target = state.workspaces[index];
-  if (target) setActiveWorkspace(target.id);
-}
-
 /** Add a Workspace at the end of the list, just left of `+`. */
 export function createWorkspace(opts?: { id?: WorkspaceId; name?: string; nameIsAuto?: boolean; activate?: boolean; alertDelivery?: AlertDeliveryOverrides }): WorkspaceMeta {
   if (opts?.id !== undefined && state.workspaces.some((workspace) => workspace.id === opts.id)) {

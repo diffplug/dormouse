@@ -109,6 +109,7 @@ import { usePreviewSlotPin } from './wall/preview-slot';
 import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './wall/browser-url';
 import { WorkspaceSelectionOverlay } from './wall/WorkspaceSelectionOverlay';
 import { surfaceWorkspaceDrag } from './wall/surface-workspace-drag';
+import type { DragController } from './wall/lath-drag-controller';
 import { LathHost } from './wall/LathHost';
 import {
   type LathWallEngine,
@@ -254,6 +255,7 @@ export function Wall({
   onEvent,
   baseboardNotice,
   baseboardControls = true,
+  baseboardHint = true,
   dialogHost,
   enableBurrow = false,
   workspaceId,
@@ -266,6 +268,9 @@ export function Wall({
   /** Whether the Baseboard carries the window-level controls beside its Doors;
    *  a sidebar's shows Doors only. */
   baseboardControls?: boolean;
+  /** Whether the Baseboard may show the command-mode hint: in a Window, only
+   *  the leftmost shown Wall's does. */
+  baseboardHint?: boolean;
   /**
    * Host-provided modal host(s) (e.g. the standalone teardown dialog), mounted
    * beside the built-in modal hosts inside the Wall's `DialogKeyboardContext`
@@ -1917,6 +1922,7 @@ export function Wall({
    *  tab is no member, so the search starts from the top. */
   const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
+  const foreignDropRef = useRef<DragController | null>(null);
   // The methods close over current state, so they are rebuilt each render and
   // assigned INTO one stable object: the registry holds that object, so a
   // re-render never replaces a registered entry.
@@ -1981,17 +1987,20 @@ export function Wall({
         },
       };
     },
-    adoptSurfaceMove: (id, meta) => {
+    adoptSurfaceMove: (id, meta, placement) => {
       if (ownsSurface(id) || closingWorkspaceRef.current) throw new Error('The destination cannot accept this Surface');
       const rollback = captureMoveRollback();
       movingSurfaceRef.current = true;
       const ref = livePaneId();
-      if (!lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
+      // A drop's placement may have gone stale while the move awaited.
+      if (!(placement && lath.store.insertLeaf(id, meta, placement).ok)
+        && !lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
       // A Wall created for the move skips the seed that selects its first pane.
       if (selectedIdRef.current === null) selectPane(id);
       publishMembership();
       return rollback;
     },
+    previewSurfaceDrop: (point) => foreignDropRef.current?.hoverForeign(point) ?? null,
     finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
       // The sidebar is never discarded: it refills as a kill of its last pane does.
@@ -2714,6 +2723,7 @@ export function Wall({
                   externalDrag={doorDrag ? { id: doorDrag.item.id, startX: doorDrag.startX, startY: doorDrag.startY } : null}
                   onExternalDrop={onExternalDrop}
                   workspaceDrag={workspaceId !== undefined ? surfaceWorkspaceDrag : undefined}
+                  foreignDropRef={foreignDropRef}
                 />
                 <WorkspaceSelectionOverlay lathStore={lath.store} subscribeLathFrames={lath.subscribeFrames} selectedId={terminalContext?.id ?? selectedId} selectedType={terminalContext ? 'pane' : selectedType} mode={mode} active={active} contextPanel={lath.contextPanel} />
               </div>
@@ -2725,6 +2735,7 @@ export function Wall({
               onReattach={reattachFromDoor}
               notice={baseboardNotice}
               controls={baseboardControls}
+              hint={baseboardHint}
               onDoorDragStart={onDoorDragStart}
             />
 

@@ -14,7 +14,6 @@ import {
   resumeAutoWorkspaceName,
   setAutoWorkspaceName,
   setWorkspaces,
-  activateWorkspaceAt,
   subscribeToWorkspaces,
   resolveWorkspaceRef,
   getMainWorkspaceId,
@@ -371,11 +370,6 @@ describe('the sidebar', () => {
     expect(view()).toEqual({ activeId: 'ws-2', mainId: 'ws-1', sidebar: { id: 'ws-2', collapsed: false } });
     setActiveWorkspace('ws-3');
     expect(view()).toEqual({ activeId: 'ws-3', mainId: 'ws-3', sidebar: { id: 'ws-2', collapsed: false } });
-    // The digit keys count the sidebar as `1`.
-    activateWorkspaceAt(0);
-    expect(view()).toMatchObject({ activeId: 'ws-2', mainId: 'ws-3' });
-    activateWorkspaceAt(1);
-    expect(view()).toMatchObject({ activeId: 'ws-1', mainId: 'ws-1' });
   });
 
   it('collapsing hands the keyboard to the main Workspace, and expanding takes it back', () => {

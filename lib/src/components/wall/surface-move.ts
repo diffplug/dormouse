@@ -6,6 +6,7 @@ import { cancelPendingConfirmation, dismissWorkspaceUi, requestConfirmation, set
 import type { WorkspaceId } from '../../lib/session-types';
 import { getPlatformOrNull } from '../../lib/platform/current';
 import type { SurfaceArrival } from '../../lib/platform/types';
+import type { DropTarget } from '../../lib/lath/ops';
 import { randomKillChar } from '../KillConfirm';
 import { messageOf } from '../../lib/errors';
 import { forgetWorkspaceBootPlan, setWorkspaceBootPlan } from './workspace-boot-plans';
@@ -60,7 +61,7 @@ function discardWorkspace(id: WorkspaceId): void {
  * after the last await, departure, adoption and both records' publication run
  * in one synchronous step, reversible until both Walls finish. `hop`: the leg into the
  * background Workspace a Window transfer carries, which the only Surface may take and nothing follows. */
-export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 'surface' | 'workspace'>, gui = false, hop = false): Promise<MoveSurfaceResponse | null> {
+export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 'surface' | 'workspace'> & { placement?: DropTarget }, gui = false, hop = false): Promise<MoveSurfaceResponse | null> {
   // A move still awaiting its consent is answered no and released here.
   const isCurrent = cancelPendingConfirmation();
   if (moving) throw new Error('Another Surface move is in progress');
@@ -140,7 +141,7 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
     flushSync(() => {
       undoDeparture = prepared.depart();
       try {
-        undoAdoption = receiver.adoptSurfaceMove(id, prepared.meta);
+        undoAdoption = receiver.adoptSurfaceMove(id, prepared.meta, request.placement);
       } catch (error) { undoDeparture(); undoDeparture = undefined; throw error; }
       receiver.finishSurfaceMove();
       source.finishSurfaceMove();
@@ -182,10 +183,11 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
   }
 }
 
-/** Gesture errors use the Window's existing move refusal presentation. */
-export function requestSurfaceMove(id: string, destination: MoveSurfaceRequest['destination']): void {
+/** Gesture errors use the Window's existing move refusal presentation.
+ *  `placement`: where a drop on the destination's Wall put it. */
+export function requestSurfaceMove(id: string, destination: MoveSurfaceRequest['destination'], placement?: DropTarget): void {
   const source = wallHandleOwning(id);
-  void moveSurface(id, { destination, focus: true, dangerouslyDestroyIframePageState: false }, true).catch(error => {
+  void moveSurface(id, { destination, focus: true, dangerouslyDestroyIframePageState: false, placement }, true).catch(error => {
     if (source) setWorkspaceMoveError({ id: source.workspaceId, reason: messageOf(error) });
   });
 }

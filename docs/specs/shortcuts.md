@@ -39,7 +39,7 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 
 | Key | Action | Description |
 |-----|--------|-------------|
-| `1`–`9` | Select by position | The nth Workspace in strip order; out of range is a consumed no-op. |
+| `1`–`9` | Select by position | Activate the nth Workspace in strip order with its tab selected; out of range is a consumed no-op. |
 | `,` | Rename selected item | Edit the highlighted Workspace tab, without activating it. |
 | `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation. |
 | `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
