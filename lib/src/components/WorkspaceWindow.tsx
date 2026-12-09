@@ -13,6 +13,7 @@ import { RingHandoffContext } from './wall/wall-context';
 import type { RingFrame } from '../lib/rect-tween';
 import { PendingKillOverlay } from './PendingKillOverlay';
 import { getHeldWorkspaces, subscribeToHeldWorkspaces } from './wall/workspace-lifecycle';
+import { PANE_GUTTER_PX } from './design';
 
 /** The sidebar column's width: a fixed default, never more than half the
  *  content area (`docs/specs/layout.md` → "Sidebar"). */
@@ -101,7 +102,11 @@ export function WorkspaceWindow({
     // One grid cell holds every Wall but the sidebar, so each keeps the same box
     // whether or not it is the visible one; the sidebar's column keeps its width
     // while collapsed, the main column then spanning both, so expanding it
-    // resizes no terminal of its own. The strip anchors its close confirmation
+    // resizes no terminal of its own. Beside it, main's box starts one pane
+    // gutter inside the sidebar's, the two Walls' side paddings sharing that
+    // track, so the columns' panes sit one gutter apart as a split's do; the
+    // ring that inflates into it is drawn outside both (`RingHandoffContext`).
+    // The strip anchors its close confirmation
     // here, not on its tab: ModalOverlay centers in its target's box without
     // clamping to the viewport, so a tab-anchored dialog was clipped at the top
     // of the window.
@@ -109,7 +114,7 @@ export function WorkspaceWindow({
       <div
         data-workspace-content
         className="grid min-h-0 flex-1 grid-rows-1 overflow-hidden bg-app-bg"
-        style={{ gridTemplateColumns: sidebar ? `${SIDEBAR_WIDTH} minmax(0, 1fr)` : 'minmax(0, 1fr)' }}
+        style={{ gridTemplateColumns: sidebar ? `calc(${SIDEBAR_WIDTH} - ${PANE_GUTTER_PX}px) ${PANE_GUTTER_PX}px minmax(0, 1fr)` : 'minmax(0, 1fr)' }}
       >
         {mounted.map((workspaceId) => {
           const active = workspaceId === activeId;
@@ -121,7 +126,7 @@ export function WorkspaceWindow({
               key={workspaceId}
               id={workspaceId}
               shown={shown}
-              column={isSidebar || !sidebar ? '1' : sidebar.collapsed ? '1 / -1' : '2'}
+              column={!sidebar ? '1' : isSidebar ? '1 / 3' : sidebar.collapsed ? '1 / -1' : '2 / -1'}
               onPress={shown && !active ? () => setActiveWorkspace(workspaceId) : undefined}
             >
               <Wall

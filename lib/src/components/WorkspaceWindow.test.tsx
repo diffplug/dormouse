@@ -1172,6 +1172,8 @@ describe('a sidebar beside the main Workspace', () => {
   const content = () => container.querySelector<HTMLElement>('[data-workspace-content]')!;
   const column = (id: string) => wallFor(id).style.gridColumn;
   const shown = () => walls().filter(wall => wall.dataset.workspaceShown === 'true').map(wall => wall.dataset.workspaceWall);
+  // The sidebar's width less a pane gutter, the gutter the two Walls share, then main.
+  const sidebarTracks = new RegExp(`^calc\\(-7px \\+ ${SIDEBAR_WIDTH.replace(/[()]/g, '\\$&')}\\) 7px minmax`);
 
   /** Three Workspaces, the first in the main area, and their Walls mounted. */
   async function three(): Promise<[string, string, string]> {
@@ -1196,22 +1198,24 @@ describe('a sidebar beside the main Workspace', () => {
     await act(async () => { workspaceStore.pinSidebar(third); });
     await flush();
     unchanged();
-    expect(content().style.gridTemplateColumns.startsWith(`${SIDEBAR_WIDTH} `)).toBe(true);
-    expect([column(third), column(first), column(second)]).toEqual(['1', '2', '2']);
+    expect(content().style.gridTemplateColumns).toMatch(sidebarTracks);
+    // Main's box starts one pane gutter inside the sidebar's, so their panes
+    // sit a split's gutter apart.
+    expect([column(third), column(first), column(second)]).toEqual(['1 / 3', '2 / -1', '2 / -1']);
     expect(shown().sort()).toEqual([first, third].sort());
 
     await act(async () => { workspaceStore.setSidebarCollapsed(true); });
     await flush();
     unchanged();
     // Collapsed, it keeps its column's width while the main area spans both.
-    expect(content().style.gridTemplateColumns.startsWith(`${SIDEBAR_WIDTH} `)).toBe(true);
-    expect([column(third), column(first), column(second)]).toEqual(['1', '1 / -1', '1 / -1']);
+    expect(content().style.gridTemplateColumns).toMatch(sidebarTracks);
+    expect([column(third), column(first), column(second)]).toEqual(['1 / 3', '1 / -1', '1 / -1']);
     expect(shown()).toEqual([first]);
 
     await act(async () => { workspaceStore.setSidebarCollapsed(false); });
     await flush();
     unchanged();
-    expect([column(third), column(first)]).toEqual(['1', '2']);
+    expect([column(third), column(first)]).toEqual(['1 / 3', '2 / -1']);
 
     await act(async () => { workspaceStore.unpinSidebar(); });
     await flush();

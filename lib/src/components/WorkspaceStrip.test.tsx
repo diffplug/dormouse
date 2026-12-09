@@ -1449,11 +1449,11 @@ describe('the sidebar tab', () => {
       grid = null;
     });
 
-    it('starts the main tabs at the main column\'s edge plus the pane gutter', async () => {
+    it('starts the main tabs where the sidebar\'s box ends, over main\'s first pane', async () => {
       windowGrid(360);
       await pinned();
-      // The column's edge plus the 7px pane gutter, from where the slot begins.
-      expect(slot().style.minWidth).toBe(`${360 + 7 - SLOT_LEFT}px`);
+      // Main's panes begin where the sidebar's box ends, from where the slot begins.
+      expect(slot().style.minWidth).toBe(`${360 - SLOT_LEFT}px`);
       expect(slot().contains(tabFor('workspace:2'))).toBe(true);
     });
 
@@ -1463,10 +1463,10 @@ describe('the sidebar tab', () => {
       await pinned();
       wall.style.width = '300px';
       act(() => resize(300));
-      expect(slot().style.minWidth).toBe(`${300 + 7 - SLOT_LEFT}px`);
+      expect(slot().style.minWidth).toBe(`${300 - SLOT_LEFT}px`);
       wall.style.width = '320px';
       act(() => { window.dispatchEvent(new Event('resize')); });
-      expect(slot().style.minWidth).toBe(`${320 + 7 - SLOT_LEFT}px`);
+      expect(slot().style.minWidth).toBe(`${320 - SLOT_LEFT}px`);
     });
 
     it('lets the main tabs follow the sidebar tab while it is collapsed, and realigns on expand', async () => {
@@ -1475,7 +1475,7 @@ describe('the sidebar tab', () => {
       await act(async () => { setSidebarCollapsed(true); });
       expect(slot().style.minWidth).toBe('');
       await act(async () => { setSidebarCollapsed(false); });
-      expect(slot().style.minWidth).toBe(`${360 + 7 - SLOT_LEFT}px`);
+      expect(slot().style.minWidth).toBe(`${360 - SLOT_LEFT}px`);
     });
 
     it('only floors the slot, so a sidebar tab wider than its column pushes the main tabs after it', async () => {
