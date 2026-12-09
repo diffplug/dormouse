@@ -139,6 +139,7 @@ import {
   DoorElementsContext,
   ModeContext,
   WorkspaceActiveContext,
+  WorkspaceShownContext,
   WorkspaceIdContext,
   PaneElementsContext,
   PaneWriteContext,
@@ -255,6 +256,7 @@ export function Wall({
   dialogHost,
   enableBurrow = false,
   workspaceId,
+  shown = true,
   active = true,
 }: WallBootProps & {
   initialMode?: WallMode;
@@ -278,9 +280,14 @@ export function Wall({
    */
   workspaceId?: WorkspaceId;
   /**
-   * Whether this Wall's Workspace is the visible one. An inactive Wall stays
-   * mounted and live but dispatches no window input and renders no modal host
+   * Whether this Wall's Workspace is on screen. A hidden Wall stays mounted and
+   * live, but its terminals detach and its Surfaces count as unseen
    * (docs/specs/layout.md → "Workspaces").
+   */
+  shown?: boolean;
+  /**
+   * Whether this Wall holds the keyboard. An inactive Wall dispatches no window
+   * input and renders no modal host (docs/specs/layout.md → "Workspaces").
    */
   active?: boolean;
 } = {}) {
@@ -302,7 +309,8 @@ export function Wall({
     for (const launch of contextPortLaunches.current.values()) launch.cancel();
     contextPortLaunches.current.clear();
   }, []);
-  // An opening owns its pending launches, including while its exit animates.
+  // An opening owns its pending launches, including while its exit animates;
+  // the Wall going inactive cancels them, since a launch ends by taking focus.
   useEffect(() => () => cancelContextPortLaunches(), [terminalContext, active, cancelContextPortLaunches]);
   // Remove a closing context once its exit has played. A reopen or replacement
   // changes the state object, so the cleanup cancels the stale removal; the
@@ -630,15 +638,22 @@ export function Wall({
 
   /** Why the aux terminal's running work (or a failed inspection) blocks closing its
    *  source, or null when the source may close
-   *  (docs/specs/terminal-context.md → Promotion and source closure). */
-  const auxRefusal = useCallback(async (id: string): Promise<string | null> => {
+   *  (docs/specs/terminal-context.md → Promotion and source closure). A command's
+   *  refusal names the aux terminal, which `dor read` and `dor kill` reach. */
+  const auxRefusal = useCallback(async (id: string, command = false): Promise<string | null> => {
     let aux = getAux(id);
     while (aux) {
       let warning: string | null = null;
       try {
-        if (await auxHasWork(aux)) warning = 'The aux terminal has running work. Stop it there, then close this terminal again.';
+        if (await auxHasWork(aux)) {
+          warning = command
+            ? `surface '${id}' has an aux terminal '${aux.id}' with running work; read it with \`dor read ${aux.id}\`, stop it with \`dor kill ${aux.id}\`, then kill this Surface again`
+            : 'The aux terminal has running work. Stop it there, then close this terminal again.';
+        }
       } catch (error) {
-        warning = `Could not inspect aux terminal processes: ${messageOf(error)}`;
+        warning = command
+          ? `Could not inspect aux terminal '${aux.id}' processes: ${messageOf(error)}`
+          : `Could not inspect aux terminal processes: ${messageOf(error)}`;
       }
       // A reset or promotion can finish while host inspection is pending; the
       // replacement is inspected in turn.
@@ -754,7 +769,7 @@ export function Wall({
    * (`docs/specs/terminal-context.md` → "Promotion and source closure"), then a
    * dirty Tool's consent (`docs/specs/dor-tool.md` → Closing unsaved Tools): a
    * gesture passes `ask`, a Workspace close the ids it already asked about, and
-   * a command is refused.
+   * a command is refused. Only a gesture reveals an aux terminal refusal.
    */
   const closeSurface = useCallback(async (
     id: string,
@@ -767,8 +782,11 @@ export function Wall({
     if (pendingSurfaceCloses.current.has(id)) return 'This terminal is already closing';
     pendingSurfaceCloses.current.add(id);
     try {
-      const refused = await auxRefusal(id);
-      if (refused) { revealRefusal(id, refused); return refused; }
+      // Only a gesture reveals the refusal; a command's caller is answered, and the
+      // user's focus stays where it was.
+      const gesture = editors === 'ask';
+      const refused = await auxRefusal(id, !gesture);
+      if (refused) { if (gesture) revealRefusal(id, refused); return refused; }
       if (isToolDirty(id, lath.getMeta(id)?.params)
         && !(editors === 'ask' ? await confirmToolEditorsClose([id], true) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
       const transferring = transferRefusal(id);
@@ -1014,7 +1032,7 @@ export function Wall({
 
   // The terminal Session this Wall points its realm at (`docs/specs/alert.md` ->
   // Engagement): an open terminal context's source, else the passthrough pane —
-  // never a command-mode selection, a Door, a browser Surface, or a hidden Wall.
+  // never a command-mode selection, a Door, a browser Surface, or an inactive Wall.
   const focusCandidate = contextSourceId ?? passthroughPaneId;
   useEngagementFocus(
     active && focusCandidate !== null && surfaceHasTerminal(focusCandidate)
@@ -1667,7 +1685,7 @@ export function Wall({
   useEffect(() => {
     const handler = (e: Event) => {
       // Host New Terminal (and shell replacement) targets the Workspace the user
-      // is looking at, not every mounted one.
+      // is in, not every mounted one.
       if (!activeRef.current || transferRefusal(selectedIdRef.current ?? undefined)) return;
       const detail = ((e as CustomEvent<ShellSpawnRequest>).detail ?? {}) as ShellSpawnRequest;
       const newId = mintSurfaceId();
@@ -1730,7 +1748,7 @@ export function Wall({
   const toolsPaused = useCallback(() => closingWorkspaceRef.current || isWorkspaceTransferPending(effectiveWorkspaceId), [effectiveWorkspaceId]);
   useToolServing({ lath, doorsRef, paused: toolsPaused });
   useToolRunEnd({ lath, doorsRef, paused: toolsPaused });
-  useToolReaper({ lath, doors, doorsRef, active, paused: toolsPaused });
+  useToolReaper({ lath, doors, doorsRef, shown, paused: toolsPaused });
 
   const previewSlot = usePreviewSlotPin(lath);
   const { findSurfaceByParams, openBrowserPage, handleDorControl } = useDorControl({
@@ -1763,7 +1781,8 @@ export function Wall({
     let pending = initialPending;
     if (choice === 'decline') {
       // Closing writes no denial and does not revoke an already saved grant.
-      await closeSurface(id);
+      // A click is a gesture: an aux terminal refusal is revealed.
+      await closeSurface(id, 'ask');
       return;
     }
     if (toolApprovalsInFlightRef.current.has(id)) return;
@@ -1820,7 +1839,7 @@ export function Wall({
         const match = !pending.fresh && key ? findSurfaceByParams(candidate => matchesToolKey(candidate, resolved.scope, key)) : null;
         if (match) {
           // An aux terminal's refusal retains the pending pane and never restarts the match.
-          if (await closeSurface(id)) return;
+          if (await closeSurface(id, 'ask')) return;
           if (toolsPaused()
             || !lath.getMeta(match.id) || lath.isDying(match.id) || isClosingSurface(match.id)) return;
           const state = getTerminalPaneState(match.id);
@@ -1968,9 +1987,9 @@ export function Wall({
       publishMembership();
       return rollback;
     },
-    finishSurfaceMove: (options) => {
+    finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
-      if (memberSurfaceIds().length || options?.keepEmpty) refillEmptyTree();
+      if (memberSurfaceIds().length) refillEmptyTree();
     },
     focusSurface: (id, acknowledge) => {
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
@@ -1998,6 +2017,8 @@ export function Wall({
       if (id) enterPassthrough(id);
     },
     enterCommandMode,
+    // Called after render, once the callback below is declared.
+    refocusPassthrough: () => refocusPassthroughTerminal(),
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
     enterNextMember: (kind) => {
       const next = nextOf(kind);
@@ -2055,7 +2076,8 @@ export function Wall({
   }, []);
 
   // Focus handoff on a switch. Deactivating blurs the selected pane; activating
-  // focuses it a frame later, since focus into a hidden subtree is a no-op.
+  // focuses it a frame later, once a Wall shown by the same switch is no longer
+  // inert, since focus into an inert subtree is a no-op.
   // Skipped on mount (`active` has not changed), so a bare Wall is untouched.
   const prevActiveRef = useRef(active);
   useEffect(() => {
@@ -2121,7 +2143,7 @@ export function Wall({
   }, [contextSourceId, refocusPassthroughTerminal]);
 
   // A page in a parked leaf or a hidden Workspace can still focus itself and take
-  // every key; the visible Wall takes the keyboard back while either exists, with
+  // every key; the active Wall takes the keyboard back while either exists, with
   // no frame's wait, during which typed keys would reach `<body>` and be lost.
   const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
   const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
@@ -2656,6 +2678,7 @@ export function Wall({
 
   return (
     <WorkspaceIdContext.Provider value={effectiveWorkspaceId}>
+    <WorkspaceShownContext.Provider value={shown}>
     <WorkspaceActiveContext.Provider value={active}>
     <ModeContext.Provider value={mode}>
       <SelectedIdContext.Provider value={selectedId}>
@@ -2699,13 +2722,14 @@ export function Wall({
 
             {/* Kill confirmation overlay — centered over the pane being killed.
                 Gated on `active` with the modal hosts below: its Escape trap is
-                a window listener, and a hidden Wall consumes no window input
+                a window listener, and an inactive Wall consumes no window input
                 (docs/specs/layout.md → "Workspaces"). The staged confirmation
                 is React state, so a switch away and back shows it again. */}
             {active && confirmKill && (
               <KillConfirmOverlay
                 confirmKill={confirmKill}
                 paneElements={paneElements}
+                onConfirm={() => acceptKill()}
                 onCancel={() => rejectKill()}
               />
             )}
@@ -2736,7 +2760,7 @@ export function Wall({
               version={paneElementsVersion}
             />
 
-            {/* Modal hosts belong to the visible Workspace only — each is a
+            {/* Modal hosts belong to the active Wall only — each is a
                 window-level dialog, and each needs THIS Wall's
                 `DialogKeyboardContext` to suppress command-mode dispatch, so
                 they are gated rather than hoisted. Their state lives in stores,
@@ -2771,6 +2795,7 @@ export function Wall({
       </SelectedIdContext.Provider>
     </ModeContext.Provider>
     </WorkspaceActiveContext.Provider>
+    </WorkspaceShownContext.Provider>
     </WorkspaceIdContext.Provider>
   );
 }

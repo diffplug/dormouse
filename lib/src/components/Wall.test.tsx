@@ -18,6 +18,7 @@ import { sessionForKey } from 'dor-lib-common/browser-providers';
 import { _resetRunHoldsForTesting, holdForHostInterrupt, releaseRunHold } from '../lib/tool-run-hold';
 import { Wall } from './Wall';
 import * as auxTerminals from '../lib/aux-terminal';
+import * as pendingKills from '../lib/pending-kills';
 import { answerClientClose } from '../remote/burrow/client-close';
 import * as browserSurface from './wall/browser-surface';
 import * as lathWallEngine from './wall/lath-wall-engine';
@@ -803,14 +804,13 @@ describe('Wall on the Lath engine', () => {
     vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(true);
     const promote = vi.spyOn(auxTerminals, 'beginPromotion');
     const reset = vi.spyOn(auxTerminals, 'resetAux').mockResolvedValue();
-    const respond = vi.fn();
-    getWallHandle(DEFAULT_WORKSPACE_ID)!.handleDorControl({ requestId: 'kill', method: SURFACE_CONTROL_METHODS.kill,
-      params: { surface: 'surface:a', confirmation: { mode: 'dangerously' } }, respond });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
     await flush();
     await flushFrame();
-    expect(respond).toHaveBeenCalledWith({ ok: false, error: expect.any(String) });
     expect(document.querySelector('[data-terminal-context]')?.getAttribute('data-context-mode')).toBe('aux');
-    // Whatever holds focus, the user was typing elsewhere: no letter or digit acts on the context.
+    // Whatever holds focus, no letter or digit typed next acts on the context.
     for (const key of 'ls -lo pnpm test:e2e echo') {
       await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
     }
@@ -5233,6 +5233,28 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('kills from a click on the Kill prompt\'s letter', async () => {
+    const untouched = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    const pinned = cfg.killConfirm.char;
+    cfg.killConfirm.char = 'q';
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+      await flush();
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(confirmKillOverlay()).not.toBeNull();
+      await act(async () => { document.body.querySelector<HTMLButtonElement>('button[aria-label="Confirm with q"]')!.click(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+      expect(confirmKillOverlay()).toBeNull();
+      expect(container.querySelector('[data-lath-leaf="surface:a"]')).toBeNull();
+      expect(container.querySelector('[data-lath-leaf="surface:b"]')).not.toBeNull();
+    } finally {
+      cfg.killConfirm.char = pinned;
+      untouched.mockRestore();
+    }
+  });
+
   it('cancels a Kill prompt when a Door click enters another Surface', async () => {
     const untouched = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
     try {
@@ -5297,6 +5319,52 @@ describe('Wall on the Lath engine', () => {
       expect(context.dataset.contextMode).toBe('aux');
       expect(context.textContent).toContain('The aux terminal has running work');
     } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses a `dor kill` blocked by aux terminal work without revealing it, and reaches the aux terminal by its id', async () => {
+    const cleanup = untouchedShellWithAux({ untouched: false, auxBusy: true, aux: { parentId: 'surface:a' } });
+    vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(true);
+    vi.spyOn(auxTerminals, 'auxParentOf').mockImplementation(id => id === 'surface:aux-a' ? 'surface:a' : undefined);
+    const killAux = vi.spyOn(auxTerminals, 'killAux').mockImplementation(() => {});
+    const control = async (method: string, params: Record<string, unknown>) => {
+      let answer: { ok: boolean; error?: string; result?: unknown } | undefined;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: { method, params, respond: (r: typeof answer) => { answer = r; } } }));
+      });
+      await flush();
+      return answer!;
+    };
+    const typing = document.createElement('input');
+    document.body.appendChild(typing);
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+      await flush();
+      typing.focus();
+      const refused = await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:a', confirmation: { mode: 'dangerously' } });
+      expect(refused.ok).toBe(false);
+      expect(refused.error).toContain('dor kill surface:aux-a');
+      expect(container.querySelector('[data-terminal-context]')).toBeNull();
+      expect(document.activeElement).toBe(typing);
+      expect(container.querySelector('[data-lath-leaf="surface:a"]')).not.toBeNull();
+
+      const pending = vi.spyOn(pendingKills, 'isPendingKillSession').mockImplementation(id => id === 'surface:aux-a');
+      for (const method of [SURFACE_CONTROL_METHODS.read, SURFACE_CONTROL_METHODS.kill]) {
+        expect(await control(method, { surface: 'surface:aux-a', confirmation: { mode: 'dangerously' } }))
+          .toEqual({ ok: false, error: "surface 'surface:aux-a' is a pending kill" });
+      }
+      pending.mockRestore();
+      expect(killAux).not.toHaveBeenCalled();
+
+      const read = await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a' });
+      expect(read).toMatchObject({ ok: true, result: { surfaceId: 'surface:aux-a' } });
+      const killed = await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:aux-a', confirmation: { mode: 'dangerously' } });
+      expect(killed).toMatchObject({ ok: true, result: { status: 'killed', surfaceId: 'surface:aux-a' } });
+      expect(killAux).toHaveBeenCalledExactlyOnceWith('surface:aux-a');
+      expect(container.querySelector('[data-lath-leaf="surface:a"]')).not.toBeNull();
+    } finally {
+      typing.remove();
       cleanup();
     }
   });

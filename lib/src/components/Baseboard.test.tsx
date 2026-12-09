@@ -14,7 +14,7 @@ vi.mock('../lib/platform', () => ({
 
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { Baseboard } from './Baseboard';
-import { installLocalStorageStub } from '../lib/test-local-storage';
+import { installLocalStorageStub } from '../lib/local-storage-test-utils';
 import { applyAlertSettingsFromHost, DEFAULT_ALERT_SETTINGS, getAlertSettings } from '../lib/alert-settings';
 import { createDialogKeyboardCoordinator, DialogKeyboardContext, SelectedIdContext, WorkspaceActiveContext, WorkspaceIdContext } from './wall/wall-context';
 import { createWorkspace, getWorkspace, resetWorkspaces } from '../lib/workspace-store';

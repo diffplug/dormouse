@@ -4,6 +4,20 @@ import type { TerminalProtocolEvent } from './terminal-protocol';
 import type { ToolEvent } from './tool-events';
 import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
 
+/** The launch a replay's launch line may name, and the bare command it
+ *  reads as: the PTY owner's, so a renderer re-parsing the raw scrollback
+ *  reads that line as the owner did. */
+export interface ToolLaunchCommand {
+  launch: string;
+  command: string;
+}
+
+/** `event`, a launch line naming `launch` read as its command; any other
+ *  event as it is. */
+export function readToolLaunchLine(event: TerminalProtocolEvent, launch: ToolLaunchCommand | null | undefined): TerminalProtocolEvent {
+  return event.kind === 'toolLaunchLine' && launch?.launch === event.launch ? { ...event, event: event.read(launch.command) } : event;
+}
+
 /** A minted launch: its one-time id and its run's key. */
 interface Launch {
   id: string;
@@ -50,6 +64,12 @@ export class ToolRunKeys {
     return Object.values(this.#reports);
   }
 
+  /** The pending or live launch's id and command, for a replay: the id is
+   *  no secret, being on the typed line, and only the key redeems. */
+  launchCommand(): ToolLaunchCommand | undefined {
+    return this.#launch ? { launch: this.#launch.id, command: this.#launch.command } : undefined;
+  }
+
   /** A launch id for the Tool run the host is about to type to run
    *  `command`, spending any earlier one and retiring the live key, which cmd
    *  has no boundary to retire: 128 bits, hex, so no shell reads it as an
@@ -78,9 +98,7 @@ export class ToolRunKeys {
   fold(events: readonly TerminalProtocolEvent[]): TerminalProtocolEvent[] {
     return events.map((event) => {
       const launch = this.#launch;
-      if (event.kind === 'toolLaunchLine') {
-        return launch?.id === event.launch ? { ...event, event: event.read(launch.command) } : event;
-      }
+      if (event.kind === 'toolLaunchLine') return readToolLaunchLine(event, launch && { launch: launch.id, command: launch.command });
       if (event.kind !== 'semantic') return event;
       const type = event.event.type;
       if (type === 'commandStart') {

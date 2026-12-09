@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ThemePicker } from './ThemePicker';
-import { installLocalStorageStub } from '../lib/test-local-storage';
+import { installLocalStorageStub } from '../lib/local-storage-test-utils';
 import { setNativeFieldValue } from '../lib/dom';
 import { ensureDialogModal, ensureResizeObserver } from './wall/wall-test-utils';
 

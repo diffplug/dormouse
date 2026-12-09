@@ -10,6 +10,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Release 
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-08
+
+### Added
+
+- **Browser tabs** — agent-browser, Playwright, and webview panes share one tab strip, with ⌘T, ⌘W, ⌘1–9, ⌃Tab, and ⌘⇧T to reopen a closed tab ([#2074](https://github.com/diffplug/dormouse/pull/2074)).
+- **A number for every choice** — dialogs, menus, and the context views list their choices with numbers: a number acts at once, Enter takes option 1, Esc cancels ([#2085](https://github.com/diffplug/dormouse/pull/2085), [#2086](https://github.com/diffplug/dormouse/pull/2086), [#2087](https://github.com/diffplug/dormouse/pull/2087), [#2091](https://github.com/diffplug/dormouse/pull/2091)).
+- **Terminal font and size** — choose them under Settings → General ([#2034](https://github.com/diffplug/dormouse/pull/2034)).
+- **Post-quantum remote control** — pairing uses a hybrid X25519 + ML-KEM-768 handshake, and a paired phone's connections and pushes also need a secret minted at pairing ([#2029](https://github.com/diffplug/dormouse/pull/2029), [#2049](https://github.com/diffplug/dormouse/pull/2049)).
+- 🖥️ **One webview pane per Workspace** — `dor webview`, terminal links, and new tabs reuse it, and a bare host such as `example.com` opens over https; `--fresh` opens another pane ([#2077](https://github.com/diffplug/dormouse/pull/2077)).
+
+### Changed
+
+- Smoother motion across panes, Workspace switches, overlays, and tooltips ([#2082](https://github.com/diffplug/dormouse/pull/2082), [#2084](https://github.com/diffplug/dormouse/pull/2084), [#2089](https://github.com/diffplug/dormouse/pull/2089)).
+- A browser pane's Display menu shows every renderer, grouped by whether agents can read the page ([#2161](https://github.com/diffplug/dormouse/pull/2161)).
+
+### Fixed
+
+- Revoking a phone or removing a passkey now always cuts that phone off ([#2024](https://github.com/diffplug/dormouse/pull/2024)).
+- Shell integration loads under PowerShell's Restricted execution policy and in WSL fish without bash ([#2120](https://github.com/diffplug/dormouse/pull/2120), [#2143](https://github.com/diffplug/dormouse/pull/2143)).
+- A browser pane hidden for an hour keeps its browser ([#2017](https://github.com/diffplug/dormouse/pull/2017)).
+- Security hardening: program output can no longer fake Dormouse's command boundaries, stricter checks on `..` link targets and lookalike link labels, and dependency security updates ([#2028](https://github.com/diffplug/dormouse/pull/2028), [#2025](https://github.com/diffplug/dormouse/pull/2025), [#2038](https://github.com/diffplug/dormouse/pull/2038)).
+
 ## [2.1.0] - 2026-12-02
 
 ### Added

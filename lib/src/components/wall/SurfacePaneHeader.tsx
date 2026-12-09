@@ -20,7 +20,7 @@ import {
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
 } from './agent-browser-screen';
-import { consumeTabChord } from './browser-tabs';
+import { consumeTabChord, NAV_CHORD_HINTS, runTabCommand, tabChordsApply } from './browser-tabs';
 import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
@@ -28,17 +28,17 @@ import type { PaneProps } from './pane-props';
 import { browserSurfaceUrl, loopbackPort, pathDisplay } from './browser-url';
 import { AnchoredWarning } from './AnchoredWarning';
 import { useSurfaceFlash } from './surface-flash';
-import { triggerDevServerRescan, useDevServerMatch } from './agent-browser-ports';
+import { useDevServerMatch } from './agent-browser-ports';
 import { usePaneHeaderPress } from './pane-header-press';
 import {
-  ModeContext,
-  SelectedIdContext,
   TerminalContextContext,
   WallActionsContext,
-  WindowFocusedContext,
+  useActiveHeader,
   ZoomedIdContext,
   useDialogKeyboardOwner,
 } from './wall-context';
+
+const NAV_BUTTONS = [['back', 'Back', ArrowLeftIcon], ['forward', 'Forward', ArrowRightIcon], ['reload', 'Reload', ArrowClockwiseIcon]] as const;
 
 /** What the browser chrome shows inline at a header width (`docs/specs/layout.md`
  *  → "Pane header responsive sizing"). Below `minimal` the chrome moves into the
@@ -54,13 +54,10 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   const visible = useSurfaceVisibility(parked);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  const mode = useContext(ModeContext);
-  const selectedId = useContext(SelectedIdContext);
-  const windowFocused = useContext(WindowFocusedContext);
   const zoomed = useContext(ZoomedIdContext) === id;
   const actions = useContext(WallActionsContext);
   const context = useContext(TerminalContextContext);
-  const isActiveHeader = mode === 'passthrough' && selectedId === id && windowFocused;
+  const isActiveHeader = useActiveHeader(id);
   const { flash, end: endFlash } = useSurfaceFlash(id);
 
   // Presence of a screen controller for this pane is exactly what marks it a
@@ -170,24 +167,14 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 enabled (no canGoBack/Forward in the stream). Collapse before the
                 URL but after the splits. */}
             {placement !== 'minimal' && <div className="flex shrink-0 items-center gap-0.5">
-              <HeaderActionButton
+              {NAV_BUTTONS.map(([command, label, Icon]) => <HeaderActionButton
+                key={command}
                 className={chromeButton()}
-                onClick={(e) => { e.stopPropagation(); screen.chromeActions.back(); }}
-                ariaLabel="Back"
-                tooltip="Back"
-              ><ArrowLeftIcon size={14} /></HeaderActionButton>
-              <HeaderActionButton
-                className={chromeButton()}
-                onClick={(e) => { e.stopPropagation(); screen.chromeActions.forward(); }}
-                ariaLabel="Forward"
-                tooltip="Forward"
-              ><ArrowRightIcon size={14} /></HeaderActionButton>
-              <HeaderActionButton
-                className={chromeButton()}
-                onClick={(e) => { e.stopPropagation(); screen.chromeActions.reload(); triggerDevServerRescan(); }}
-                ariaLabel="Reload"
-                tooltip="Reload"
-              ><ArrowClockwiseIcon size={14} /></HeaderActionButton>
+                onClick={(e) => { e.stopPropagation(); runTabCommand(id, command); }}
+                ariaLabel={label}
+                // Its chord where one runs it: not in an iframe, which keeps its keys.
+                tooltip={tabChordsApply(id) ? `${label} ${NAV_CHORD_HINTS[command]}` : label}
+              ><Icon size={14} /></HeaderActionButton>)}
             </div>}
 
             {/* --key indicator for non-default keys only — the key name inline,

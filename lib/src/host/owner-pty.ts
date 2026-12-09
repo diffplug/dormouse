@@ -14,6 +14,7 @@ import {
 import type { TerminalSemanticEvent } from '../lib/terminal-state';
 import type { ToolEvent } from '../lib/tool-events';
 import { ToolRunKeys } from '../lib/tool-run-keys';
+import type { ReplayExtras } from '../lib/platform/replay-parse';
 import { outputPaints } from '../lib/terminal-controls';
 import { stripPassiveMouseReportsFromInput } from '../lib/terminal-report-filter';
 
@@ -102,12 +103,18 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
 }
 
 /** What a host's `pty:replay` of a Session adds: its shell's nonce once that
- *  has signed, else the one its exited generation signed with, and its live
- *  Tool run's `serve` and `state`. An exited PTY's reports go with its stream. */
-export function replayExtras(live: OwnerPtyStream | undefined, exitedNonce?: string): { shellNonce?: string; toolReports?: ToolEvent[] } {
+ *  has signed, else the one its exited generation signed with, its live
+ *  Tool run's `serve` and `state`, and the launch its launch line names. An
+ *  exited PTY's reports and launch go with its stream. */
+export function replayExtras(live: OwnerPtyStream | undefined, exitedNonce?: string): ReplayExtras {
   const shellNonce = live?.signedNonce ?? exitedNonce;
   const toolReports = live?.toolKeys.reports() ?? [];
-  return { ...(shellNonce ? { shellNonce } : {}), ...(toolReports.length > 0 ? { toolReports } : {}) };
+  const toolLaunch = live?.toolKeys.launchCommand();
+  return {
+    ...(shellNonce ? { shellNonce } : {}),
+    ...(toolReports.length > 0 ? { toolReports } : {}),
+    ...(toolLaunch ? { toolLaunch } : {}),
+  };
 }
 
 /** A host's answer to `dor __tool-key` from the Session whose owner stream is

@@ -21,16 +21,14 @@ export interface StripDragHost {
   order(): WorkspaceId[];
   /** The tab element for a Workspace, or null when it is not rendered. */
   tabElement(id: WorkspaceId): HTMLElement | null;
-  /** The strip's tab areas — the scrolling tabs, the pinned group — for
-   *  deciding the pointer has left it. The empty space between them is not the
-   *  strip. */
-  stripRects(): DOMRect[];
+  /** The strip's own box, for deciding the pointer has left it. */
+  stripRect(): DOMRect | null;
   /** Commit a reorder (the store's `moveWorkspace`). */
   move(id: WorkspaceId, toIndex: number): void;
   /** Which Workspace is being dragged, for the dimmed tab. Null ends the drag. */
   setDragging(id: WorkspaceId | null): void;
-  /** The pointer left the window's strip entirely, dragging `id`. */
-  onDragOutsideWindow?(point: StripDragPoint, id: WorkspaceId): void;
+  /** The pointer left the window's strip entirely. */
+  onDragOutsideWindow?(point: StripDragPoint): void;
   /** …and came back over it. The live reorder takes the gesture back, so a drop
    *  caret the host lit in another window is stale from here. */
   onDragBackInsideStrip?(): void;
@@ -128,7 +126,7 @@ export function createWorkspaceStripDrag(host: StripDragHost): WorkspaceStripDra
     const inside = insideStrip(event);
     if (inside === false) {
       outsideStrip = true;
-      host.onDragOutsideWindow?.({ clientX: event.clientX, clientY: event.clientY }, dragId);
+      host.onDragOutsideWindow?.({ clientX: event.clientX, clientY: event.clientY });
     } else if (inside === true && outsideStrip) {
       outsideStrip = false;
       host.onDragBackInsideStrip?.();
@@ -150,13 +148,13 @@ export function createWorkspaceStripDrag(host: StripDragHost): WorkspaceStripDra
     }
   }
 
-  /** Whether the pointer is over one of the strip's tab areas. Null when there
-   *  is no box to compare against, which is neither in nor out. */
+  /** Whether the pointer is over the strip. Null when there is no strip box
+   *  to compare against, which is neither in nor out. */
   function insideStrip(event: PointerEvent): boolean | null {
-    const areas = host.stripRects();
-    if (areas.length === 0) return null;
-    return areas.some((area) => event.clientX >= area.left && event.clientX <= area.right
-      && event.clientY >= area.top && event.clientY <= area.bottom);
+    const area = host.stripRect();
+    if (!area) return null;
+    return event.clientX >= area.left && event.clientX <= area.right
+      && event.clientY >= area.top && event.clientY <= area.bottom;
   }
 
   function onPointerUp(event: PointerEvent): void {

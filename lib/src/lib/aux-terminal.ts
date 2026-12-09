@@ -97,6 +97,21 @@ export function disposeAux(parentId: string): void {
   disposeSession(aux.id);
 }
 
+/** The parent of the unpromoted aux terminal Session `id`, while that Session is
+ *  still the one its parent shows: a detached (pending-kill) one is not. */
+export function auxParentOf(id: string): string | undefined {
+  const parentId = registry.get(id)?.aux?.parentId;
+  return parentId && auxTerminals.get(parentId)?.id === id ? parentId : undefined;
+}
+
+/** End the aux terminal Session `id` by its handle, as `dor kill` does. */
+export function killAux(id: string): void {
+  const parentId = auxParentOf(id);
+  if (!parentId) throw new Error(`surface '${id}' is not an aux terminal`);
+  requireAuxMutable(parentId);
+  disposeAux(parentId);
+}
+
 /**
  * Take the parent's aux terminal off it without ending its Session — a Reset made a
  * pending kill (`docs/specs/reopen.md`). The caller owns the returned aux terminal:

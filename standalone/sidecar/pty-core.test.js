@@ -1547,11 +1547,10 @@ test('resolveSpawnConfig injects WSL bash integration via a sh -c detector', () 
   const detector =
     'u=$(whoami 2>/dev/null); '
     + 'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7); '
-    + 'if command -v bash >/dev/null 2>&1; then '
     + 'case "$login" in *zsh) exec "$login" -l;; '
-    + "*fish) exec \"$login\" -l --init-command 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';; "
-    + "*) exec bash --init-file "
-    + "'/mnt/c/Program Files/Dormouse/shell-integration/bash/shellIntegration.bash' -i;; esac; fi; "
+    + "*fish) exec \"$login\" -l --init-command 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';; esac; "
+    + 'if command -v bash >/dev/null 2>&1; then exec bash --init-file '
+    + "'/mnt/c/Program Files/Dormouse/shell-integration/bash/shellIntegration.bash' -i; fi; "
     + 'exec "${login:-/bin/sh}" -l';
   assert.deepEqual(config.shellArgs, ['-d', 'Ubuntu', '-e', 'sh', '-c', detector]);
 });
@@ -1577,7 +1576,7 @@ test('resolveSpawnConfig quotes an apostrophe in the integration path for PowerS
 
   const detector = apostropheWslDetector();
   assert.ok(detector.includes(
-    "exec bash --init-file '/mnt/c/Users/O'\\''Brien/AppData/Local/Dormouse Terminal/shell-integration/bash/shellIntegration.bash' -i;;",
+    "exec bash --init-file '/mnt/c/Users/O'\\''Brien/AppData/Local/Dormouse Terminal/shell-integration/bash/shellIntegration.bash' -i;",
   ), detector);
 });
 
@@ -1609,6 +1608,39 @@ test('the WSL detector with an apostrophe in its path is still one sh program', 
 }, () => {
   const parsed = spawnSync(SH, ['-n', '-c', apostropheWslDetector()], { encoding: 'utf8' });
   assert.equal(parsed.status, 0, parsed.stderr);
+});
+
+// A distro without bash (Alpine) still recognises a fish or zsh login shell,
+// so fish keeps the handler that unsets a Tool's key.
+test('the WSL detector gives a fish login shell its key handler when the distro has no bash', {
+  skip: SH === 'sh' && process.platform !== 'win32' ? false : 'needs a POSIX sh',
+}, () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'wsl-nobash-'));
+  const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  try {
+    stub('whoami', 'echo tester');
+    stub('grep', `echo "tester:x:1000:1000::/home/tester:${bin}/fish"`);
+    stub('cut', 'IFS= read -r line; echo "${line##*:}"');
+    stub('fish', `printf '%s\\n' "$0" "$@"`);
+    const detector = resolveSpawnConfig(
+      { shell: 'C:\\Windows\\System32\\wsl.exe', args: ['-d', 'Alpine'] },
+      {
+        platform: 'win32',
+        env: { USERPROFILE: 'C:\\Users\\tester', DORMOUSE_SHELL_INTEGRATION_DIR: 'C:\\Dormouse\\shell-integration' },
+        osModule: { homedir: () => 'C:\\Users\\tester', tmpdir: () => 'C:\\Temp' },
+        fsModule: integrationFsModule,
+      },
+    ).shellArgs.at(-1);
+    // PATH holds only the stubs, so `command -v bash` finds nothing.
+    const run = spawnSync('/bin/sh', ['-c', detector], { encoding: 'utf8', env: { PATH: bin } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.stdout.trim().split('\n'), [`${bin}/fish`, '-l', '--init-command',
+      'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end']);
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 test('resolveSpawnConfig starts a WSL shell in its Linux directory, which Windows cannot resolve', () => {
@@ -2985,22 +3017,36 @@ test('PTY owner streams only the current generation and stops the one a spawn di
 });
 
 // A failed spawn over a live generation (cmd's replacement in place, its
-// configured shell gone) leaves the live one speaking for the id.
-test('a spawn that fails over a live generation reports no exit, which one with none still does', () => {
+// configured shell gone) stops that generation: every layer above already
+// retired it, so it must not run on unread. Its own exit ends the Session.
+test('a spawn that fails over a live generation stops it, and its own exit reports', () => {
   const sent = [];
   let fails = false;
+  const generations = [];
   const mgr = create((type, msg) => sent.push([type, msg]), {
     spawn() {
       if (fails) throw new Error('spawn ENOENT');
-      return { pid: 1, onData() {}, onExit() {}, resize() {}, write() {}, kill() {} };
+      const generation = { onExit: null, kills: [] };
+      generations.push(generation);
+      return {
+        pid: generations.length,
+        onData() {},
+        onExit(handler) { generation.onExit = handler; },
+        resize() {},
+        write() {},
+        kill(signal) { generation.kills.push(signal); },
+      };
     },
   }, { platform: 'darwin' });
   mgr.spawn('pane-1');
   fails = true;
   mgr.spawn('pane-1');
   mgr.spawn('pane-2');
+  assert.deepEqual(generations[0].kills, [undefined]);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => msg.id), ['pane-2']);
-  assert.notEqual(mgr.shellOf('pane-1'), undefined);
+  generations[0].onExit({ exitCode: 0, signal: 1 });
+  assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => [msg.id, msg.signal]), [['pane-2', undefined], ['pane-1', 1]]);
   mgr.killAll();
 });
 
@@ -3117,7 +3163,7 @@ test('resolveSpawnConfig carries the shell nonce through the WSL detector to bas
     },
   );
   const detector = config.shellArgs.at(-1);
-  assert.match(detector, /\*\) export DORMOUSE_SHELL_NONCE=n0nce_of-twenty-two-chars; exec bash --init-file /);
+  assert.match(detector, /then export DORMOUSE_SHELL_NONCE=n0nce_of-twenty-two-chars; exec bash --init-file /);
   assert.equal(config.env.DORMOUSE_SHELL_NONCE, undefined);
 });
 

@@ -208,7 +208,10 @@ enum ChordKey {
     BracketRight,
     PageUp,
     PageDown,
+    ArrowLeft,
+    ArrowRight,
     F4,
+    F5,
     Other,
 }
 
@@ -223,13 +226,21 @@ struct Held {
 
 /// `tabChord` in lib/src/components/wall/browser-tabs.ts, which this must
 /// match: the `TabCommand` (lib/src/lib/platform/types.ts) Chrome binds to the
-/// chord on this platform, or none. macOS takes ⌘ (and ⌃Tab), Windows Ctrl;
-/// ⌘⇧T is Reopen's menu item.
+/// chord on this platform, or none. macOS takes ⌘ (and ⌃Tab), Windows Ctrl,
+/// Alt+←/→, and F5; ⌘⇧T is Reopen's menu item.
 #[cfg(any(target_os = "macos", windows))]
 fn tab_chord(key: ChordKey, held: Held, mac: bool) -> Option<serde_json::Value> {
     use serde_json::json;
+    let bare = !held.ctrl && !held.meta && !held.shift;
     if held.alt {
-        return None;
+        return match key {
+            ChordKey::ArrowLeft if !mac && bare => Some(json!("back")),
+            ChordKey::ArrowRight if !mac && bare => Some(json!("forward")),
+            _ => None,
+        };
+    }
+    if !mac && bare && key == ChordKey::F5 {
+        return Some(json!("reload"));
     }
     if held.ctrl && !held.meta && key == ChordKey::Tab {
         return Some(json!(if held.shift { "prev" } else { "next" }));
@@ -238,17 +249,14 @@ fn tab_chord(key: ChordKey, held: Held, mac: bool) -> Option<serde_json::Value> 
     if !primary {
         return None;
     }
-    if held.shift {
-        return match key {
-            ChordKey::BracketRight if mac => Some(json!("next")),
-            ChordKey::BracketLeft if mac => Some(json!("prev")),
-            _ => None,
-        };
-    }
     match key {
+        ChordKey::BracketLeft if mac => Some(json!(if held.shift { "prev" } else { "back" })),
+        ChordKey::BracketRight if mac => Some(json!(if held.shift { "next" } else { "forward" })),
+        _ if held.shift => None,
         ChordKey::Digit(9) => Some(json!("last")),
         ChordKey::Digit(n) => Some(json!(n)),
         ChordKey::Letter('t') => Some(json!("open")),
+        ChordKey::Letter('r') => Some(json!("reload")),
         ChordKey::Letter('w') => Some(json!("close")),
         ChordKey::F4 if !mac => Some(json!("close")),
         ChordKey::PageDown if !mac => Some(json!("next")),
@@ -294,6 +302,7 @@ fn mac_chord_key(key_code: u16, typed: &str) -> ChordKey {
         // A non-Latin layout's letter, by position.
         17 => ChordKey::Letter('t'),
         13 => ChordKey::Letter('w'),
+        15 => ChordKey::Letter('r'),
         _ => ChordKey::Other,
     }
 }
@@ -311,7 +320,10 @@ fn windows_chord_key(virtual_key: u32) -> ChordKey {
         0x09 => ChordKey::Tab,
         0x21 => ChordKey::PageUp,
         0x22 => ChordKey::PageDown,
+        0x25 => ChordKey::ArrowLeft,
+        0x27 => ChordKey::ArrowRight,
         0x73 => ChordKey::F4,
+        0x74 => ChordKey::F5,
         _ => ChordKey::Other,
     }
 }
@@ -394,7 +406,10 @@ mod tests {
                     "BracketRight" => ChordKey::BracketRight,
                     "PageUp" => ChordKey::PageUp,
                     "PageDown" => ChordKey::PageDown,
+                    "ArrowLeft" => ChordKey::ArrowLeft,
+                    "ArrowRight" => ChordKey::ArrowRight,
                     "F4" => ChordKey::F4,
+                    "F5" => ChordKey::F5,
                     _ => ChordKey::Other,
                 },
             };
@@ -412,6 +427,7 @@ mod tests {
         assert_eq!(mac_chord_key(17, "y"), Letter('y'));
         // Russian ЙЦУКЕН: Е is on the T key.
         assert_eq!(mac_chord_key(17, "е"), Letter('t'));
+        assert_eq!(mac_chord_key(15, "к"), Letter('r'));
         // AZERTY's 1 key types &.
         assert_eq!(mac_chord_key(18, "&"), Digit(1));
         assert_eq!(mac_chord_key(25, "9"), Digit(9));
@@ -434,6 +450,9 @@ mod tests {
         assert_eq!(windows_chord_key(0x21), PageUp);
         assert_eq!(windows_chord_key(0x22), PageDown);
         assert_eq!(windows_chord_key(0x73), F4);
+        assert_eq!(windows_chord_key(0x74), F5);
+        assert_eq!(windows_chord_key(0x25), ArrowLeft);
+        assert_eq!(windows_chord_key(0x27), ArrowRight);
     }
 
     #[test]

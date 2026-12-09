@@ -35,7 +35,6 @@ interface ShellCwdCase {
   id: string;
   label: string;
   state: TerminalPaneState;
-  fallbackTitle?: string;
   note?: string;
 }
 
@@ -126,10 +125,10 @@ function ShellCwdMatrix({ cases }: { cases: ShellCwdCase[] }) {
               </div>
               <DerivedBadge state={item.state} header={header} />
               <div style={{ width: HEADER_WIDTH }}>
-                <HeaderPreview id={item.id} title={item.fallbackTitle ?? UNNAMED_PANEL_TITLE} />
+                <HeaderPreview id={item.id} title={UNNAMED_PANEL_TITLE} />
               </div>
               <div style={{ width: DOOR_WIDTH }}>
-                <BaseboardPreview id={item.id} title={item.fallbackTitle ?? UNNAMED_PANEL_TITLE} />
+                <BaseboardPreview id={item.id} title={UNNAMED_PANEL_TITLE} />
               </div>
             </section>
           );

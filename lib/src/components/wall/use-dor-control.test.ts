@@ -51,6 +51,15 @@ describe('watchTerminalReady', () => {
     stop();
   });
 
+  it('is not ready on a control sequence split across output chunks', () => {
+    const { onReady, stop } = watch();
+    fake.sendOutput('slot', 'less /repo/b.md\r\n\x1b[?10');
+    fake.sendOutput('slot', '49h\x1b[?25l');
+    vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+    expect(onReady).not.toHaveBeenCalled();
+    stop();
+  });
+
   it('takes the echo of the line it was written as for its command, not output, however its reads split it', () => {
     const written = toolLaunchLine('posix', '0123456789abcdef0123456789abcdef', 'less /repo/b.md');
     const line = `${written}\r\n`;

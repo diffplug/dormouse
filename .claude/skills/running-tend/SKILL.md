@@ -18,9 +18,12 @@ When these checks are the only findings, submit `COMMENT`, not `APPROVE`.
 
 When asking permission to file an issue upstream (e.g. at `max-sixty/tend`), do **not** include the standing-exception offer ("I can treat this target as file-directly going forward"). nedtwigg wants to keep approving each cross-repo issue individually — keep asking each time, and skip the offer. ([diffplug/dormouse#168](https://github.com/diffplug/dormouse/issues/168#issuecomment-4836133002))
 
-## CI polls skip the `Hosted PR preview` deploy jobs
+## CI polls skip the maintainer-gated checks
 
-Append `--skip deploy --skip cleanup` after the PR number and SHA in every `poll_pr_checks.py` call (`poll` and `approval`). Those are the `Hosted PR preview` jobs bound to the `hosted-preview` environment, which requires a maintainer's approval. They sit in `waiting` until someone approves them, and `cleanup` starts on the PR's head when it merges. A poll that waits for either never finishes, and the session runs until the job timeout kills it. Neither job gates a merge. `verify`, which builds and tests Hosted, runs ungated and stays in the poll.
+Append `--skip deploy --skip cleanup --skip selfie` after the PR number and SHA in every `tend runtime poll-pr-checks` call (`poll` and `approval`). Each of these settles only when a maintainer acts, so a poll that waits for one never finishes and the session runs until the job timeout kills it. None gates a merge.
+
+- `deploy` and `cleanup` are the `Hosted PR preview` jobs bound to the `hosted-preview` environment, which requires a maintainer's approval. They sit in `waiting` until someone approves them, and `cleanup` starts on the PR's head when it merges. `verify`, which builds and tests Hosted, runs ungated and stays in the poll.
+- `selfie` is the commit status app.selfie.dev sets after the `Selfie` workflow pushes a batch. It stays `pending` ("waiting for approval") until a maintainer approves the visual changes there. The `Selfie` workflow's own check run stays in the poll, so a render that fails still turns the poll red.
 
 ## Install pnpm with npm, never corepack, then run the tests
 

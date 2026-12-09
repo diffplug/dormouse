@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { AppBar } from '../../../standalone/src/AppBar';
 import { WorkspaceWindow } from '../components/WorkspaceWindow';
+import { terminalHeaderTier } from '../components/wall/TerminalPaneHeader';
 import { flattenScenario, SCENARIO_LS_OUTPUT } from './fake-scenarios';
 import { requireElement, settleTerminals, waitForCondition } from './settle-terminals';
 
@@ -14,7 +15,9 @@ const WORKSPACES = [
  *  `parameters.primedWorkspaces`, written before first render. */
 function WorkspaceWindowStory() {
   return (
-    <div className="flex h-[520px] flex-col">
+    // The title bar's hidden Close tooltip can extend past the window edge.
+    // Keep it from widening Selfie's full-page capture beyond the viewport.
+    <div className="flex h-[520px] flex-col overflow-x-clip">
       <AppBar />
       <WorkspaceWindow initialPaneIds={['surface:1']} />
     </div>
@@ -46,13 +49,22 @@ export const TwoWorkspaces: Story = {
       'second workspace tab',
     );
     second.click();
-    await waitForCondition(
-      () => document.querySelector(`[data-workspace-wall="${WORKSPACES[1].id}"]`)
-        ?.getAttribute('data-workspace-active') === 'true',
-    );
-    await settleTerminals();
+    await settlePaneHeader(WORKSPACES[1].id);
   },
 };
+
+/** Waits for the shown Workspace's pane header to reach the tier its final
+ *  width selects. The terminal can finish painting before the header observes
+ *  its width, so `settleTerminals` alone can snapshot a narrow-tier header. */
+async function settlePaneHeader(workspaceId: string) {
+  const shownHeader = `[data-workspace-wall="${workspaceId}"][data-workspace-shown="true"] [data-pane-header-for]`;
+  const header = await requireElement(shownHeader, 'shown pane header');
+  await settleTerminals();
+  // Split is the last control to appear as the pane grows.
+  if (terminalHeaderTier(header.getBoundingClientRect().width) === 'full') {
+    await requireElement(`${shownHeader} button[aria-label="Split left/right"]`, 'wide pane split button');
+  }
+}
 
 async function selectWorkspaceChrome(next: number) {
   await settleTerminals();
@@ -71,6 +83,7 @@ async function selectWorkspaceChrome(next: number) {
     const to = target.getBoundingClientRect();
     return Math.abs(from.left - to.left) < 0.1 && Math.abs(from.width - to.width) < 0.1;
   });
+  await settlePaneHeader(WORKSPACES[0].id);
 }
 
 export const WorkspaceSelected: Story = { play: () => selectWorkspaceChrome(1) };

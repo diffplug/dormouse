@@ -2,6 +2,7 @@ import { collectTerminalSemanticEvents, TerminalProtocolParser } from '../termin
 import { applyTerminalSemanticEvents } from '../terminal-state-store';
 import { themeColorProvider } from '../terminal-theme';
 import { forgetToolReports, recordToolEvents, type ToolEvent } from '../tool-events';
+import { readToolLaunchLine, type ToolLaunchCommand } from '../tool-run-keys';
 import type { PlatformAdapter } from './types';
 
 /** How long a replay collection waits for the host's name before parsing
@@ -34,6 +35,14 @@ export function learnReplayLocalHost(
   return Promise.race([answer, deadline]).finally(() => clearTimeout(timer));
 }
 
+/** What a `pty:replay` carries beside its bytes, from its PTY's owner
+ *  (`replayExtras` in `lib/src/host/owner-pty.ts`). */
+export interface ReplayExtras {
+  shellNonce?: string;
+  toolReports?: ToolEvent[];
+  toolLaunch?: ToolLaunchCommand;
+}
+
 /**
  * One `pty:replay`, parsed where it lands. Replay arrives as raw buffered
  * output, the one stream its host does not parse for the renderer, so a
@@ -46,12 +55,15 @@ export function learnReplayLocalHost(
  * takes the theme, because a *declined* colour query is not consumed and would
  * reach xterm.js instead, and answering is the owner's alone. `shellNonce`
  * comes with a replay whose shell had signed its boundaries, so the replay is
- * read signed throughout, its window's head included.
+ * read signed throughout, its window's head included. `toolLaunch` is the
+ * launch the owner holds, so a launch line naming it reads as its command, as
+ * the owner read it live.
  */
-export function parseReplay(id: string, data: string, shellNonce?: string, toolReports: readonly ToolEvent[] = []): string {
+export function parseReplay(id: string, data: string, { shellNonce, toolReports = [], toolLaunch }: ReplayExtras = {}): string {
   const parsed = new TerminalProtocolParser(themeColorProvider, localHost, shellNonce, true).process(data);
   forgetToolReports(id);
   recordToolEvents(id, toolReports);
-  applyTerminalSemanticEvents(id, collectTerminalSemanticEvents(parsed.events));
+  const events = parsed.events.map((event) => readToolLaunchLine(event, toolLaunch));
+  applyTerminalSemanticEvents(id, collectTerminalSemanticEvents(events));
   return parsed.visibleData;
 }

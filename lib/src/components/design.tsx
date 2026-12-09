@@ -4,6 +4,7 @@ import { XIcon } from '@phosphor-icons/react';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
+import { EscapeLayers, escapeTopLayer, type EscapeLayer } from './escape-layers';
 import { holdKeyPress, stepFocus } from './focus-step';
 import { isComposingKey, isEditableTarget } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
@@ -171,17 +172,19 @@ export const FOCUS_MOTION_MS = MOTION_MS.fast;
 // stays under reduced motion while the ring snaps.
 export const HEADER_PALETTE_TRANSITION_CLASS = 'transition-colors';
 
-/** A Pane header's root: the drag handle in the header palette. The
- *  active/inactive swap crossfades in step with the focus ring's travel;
- *  children inherit via `text-inherit`. */
+/** The header palette, active or inactive, crossfading in step with the focus
+ *  ring's travel: a Pane header's, and what wears it beside one (a Workspace
+ *  tab, a browser's selected tab). */
+export const HEADER_PALETTE = {
+  active: `bg-header-active-bg text-header-active-fg ${HEADER_PALETTE_TRANSITION_CLASS}`,
+  inactive: `bg-header-inactive-bg text-header-inactive-fg ${HEADER_PALETTE_TRANSITION_CLASS}`,
+} as const;
+
+/** A Pane header's root: the drag handle in the `HEADER_PALETTE`; children
+ *  inherit via `text-inherit`. */
 export const paneHeader = tv({
-  base: `flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 ${TERMINAL_TOP_RADIUS_CLASS} pl-2 pr-[5px] text-sm leading-tight font-mono select-none active:cursor-grabbing ${HEADER_PALETTE_TRANSITION_CLASS}`,
-  variants: {
-    state: {
-      active: 'bg-header-active-bg text-header-active-fg',
-      inactive: 'bg-header-inactive-bg text-header-inactive-fg',
-    },
-  },
+  base: `flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 ${TERMINAL_TOP_RADIUS_CLASS} pl-2 pr-[5px] text-sm leading-tight font-mono select-none active:cursor-grabbing`,
+  variants: { state: HEADER_PALETTE },
 });
 
 // Letter-spacing for the small semibold TODO pill — wider tracking keeps the
@@ -264,7 +267,7 @@ export const popupButton = tv({
   defaultVariants: { flashed: false },
 });
 
-/** One row of a popup menu inside a `PopupButtonRow` (the shell picker, the
+/** One row of a popup menu inside a `PopupButtonRow` (`MenuPicker`, the
  *  Workspace tab menu). Any focus takes the hover wash: only the menu focuses a
  *  row, and a mouse-opened menu must still show where Enter lands. A disabled
  *  row stays focusable and reads as unavailable. */
@@ -786,7 +789,10 @@ export function ModalFrame({
   const ownSurfaceRef = useRef<HTMLDivElement>(null);
   const surfaceRef = callerSurfaceRef ?? ownSurfaceRef;
   const startedOnBackdrop = useRef(false);
-  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, layer, disabled: useContext(ModalContainerContext) !== null });
+  // An open menu or inline confirm inside, which Escape closes before the dialog.
+  const [escapeLayers] = useState<EscapeLayer[]>([]);
+  const escape = useCallback(() => escapeTopLayer(escapeLayers) || onEscape?.(), [escapeLayers, onEscape]);
+  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape: onEscape && escape, layer, disabled: useContext(ModalContainerContext) !== null });
 
   return (
     <ModalOverlay
@@ -816,7 +822,7 @@ export function ModalFrame({
         className={className}
         {...props}
       >
-        {children}
+        <EscapeLayers value={escapeLayers}>{children}</EscapeLayers>
       </ModalSurface>
     </ModalOverlay>
   );
@@ -1008,8 +1014,6 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
         return;
       }
 
-      if (event.key !== 'Tab') return;
-
       event.preventDefault();
       stepFocus(
         // Mounted but hidden controls and negative tab indices are not Tab stops.
@@ -1094,10 +1098,11 @@ export function Shortcut({
   return <span className={clsx(onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]</span>;
 }
 
-/** Render a string with any `[...]` segments replaced by <Shortcut>. */
+/** Render a string with any `[...]` segments replaced by <Shortcut>; a
+ *  segment may end in `]`, as `[⌘]]` does. */
 export function renderShortcuts(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
-  const regex = /\[([^\]]+)\]/g;
+  const regex = /\[([^\]]+\]?)\]/g;
   let lastIndex = 0;
   let idx = 0;
   let match: RegExpExecArray | null;

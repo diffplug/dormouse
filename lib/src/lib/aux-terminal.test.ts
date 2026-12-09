@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { markSessionTouched, registry, pendingShellOpts, type TerminalEntry } from './terminal-store';
 import { installSurfaceIdPool, resetSurfaceIdPool } from './surface-ids';
 import { applyTerminalSemanticEvents, countRunningSessions, getTerminalPaneState, resetTerminalPaneState, removeTerminalPaneState } from './terminal-state-store';
-import { beginPromotion, cancelPromotion, closeAuxParent, detachAux, disposeAux, resetAux, finishPromotion, getAux, auxHasWork, openAux, reattachAux, restoreAux, setAuxVisible, subscribeAuxTerminals } from './aux-terminal';
+import { auxParentOf, killAux, beginPromotion, cancelPromotion, closeAuxParent, detachAux, disposeAux, resetAux, finishPromotion, getAux, auxHasWork, openAux, reattachAux, restoreAux, setAuxVisible, subscribeAuxTerminals } from './aux-terminal';
 
 const host = vi.hoisted(() => ({ writePty: vi.fn(), terminalContext: vi.fn(), getCwd: vi.fn() }));
 vi.mock('./platform', () => ({ getPlatform: () => host }));
@@ -63,6 +63,21 @@ describe('aux terminal lifecycle', () => {
       resetSurfaceIdPool();
       error.mockRestore();
     }
+  });
+
+  it('kills only the aux terminal its parent shows, by its id', async () => {
+    const old = await openAux('parent');
+    expect(auxParentOf(old.id)).toBe('parent');
+    detachAux('parent');
+    // A detached (pending-kill) aux terminal is no longer reachable by its id.
+    expect(auxParentOf(old.id)).toBeUndefined();
+    expect(() => killAux(old.id)).toThrow('is not an aux terminal');
+    expect(registry.has(old.id)).toBe(true);
+    const fresh = await openAux('parent');
+    killAux(fresh.id);
+    expect(getAux('parent')).toBeUndefined();
+    expect(registry.has(fresh.id)).toBe(false);
+    expect(registry.has('parent')).toBe(true);
   });
 
   it('detaches an aux terminal with its Session alive and puts it back in place of its replacement', async () => {

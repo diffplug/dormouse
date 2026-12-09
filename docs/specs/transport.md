@@ -173,8 +173,8 @@ Source of truth: the message schema in `vscode-ext/src/message-types.ts` (`Webvi
 | Webview → host | `pty:ack` / `pty_ack` (standalone) | `{ id, chars }` ("Output flow control"). |
 | Host → webview | `terminal:semanticEvents` | Normalized CWD / prompt-command / title events the owner's parser derived, in stream order. |
 | Host → webview | `terminal:toolEvents` | Ordered keyed Tool announcements, state, `open` requests, and run starts (`docs/specs/dor-tool.md` → OSC 367). |
-| Webview → host | `tool:control` `{ op: 'launch', id }` | The owner mints a launch id for its PTY `id` (`docs/specs/dor-tool.md` → OSC 367). |
-| Host → webview | `pty:replay` | `toolReports`: a live PTY's last run's `serve` and `state` its owner kept (`docs/specs/dor-tool.md` → OSC 367). |
+| Webview → host | `tool:control` (`ToolLaunchRequest`) | The owner mints a launch id for its PTY `id`, answering with the shell it started (`docs/specs/dor-tool.md` → OSC 367). |
+| Host → webview | `pty:replay` | `toolReports`: a live PTY's last run's `serve` and `state` its owner kept; `toolLaunch`: the launch id and command its owner holds (`docs/specs/dor-tool.md` → OSC 367). |
 | Host → webview | `terminal:clipboardOffer` | One decoded `OSC 52` write, offered to the copy editor (`docs/specs/mouse-and-clipboard.md` §4.6). |
 | Host → webview | `terminal:clientInput` | A remote Client wrote to this Session, which is no longer untouched (`docs/specs/layout.md` → "Kill confirmation"). |
 | Webview → host | `pty:spawn` | `options.alert`: a cold-restored pane's persisted alert state (`docs/specs/alert.md` → Public State). |
@@ -230,7 +230,7 @@ Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone);
 
 - **A Workspace with neither a published nor a boot-seeded session is dropped rather than written empty**, so a mid-boot snapshot cannot blank a restored Workspace.
 - **A Workspace's save compares against its own previous record** — seeded from disk until its Wall publishes — never the Window's active one, or a dead PTY's retained cwd and alert would come from the wrong Workspace.
-- **Reordering, renaming, pinning, or switching the active Workspace writes too.** **Always write `nameIsAuto`**.
+- **Reordering, renaming, or switching the active Workspace writes too.** **Always write `nameIsAuto`**.
 - **Must publish both Workspace records with a Surface move's ownership change, behind one Window write** (`pagehide` included), never overwritten by a save collected before or during the change, and retaining a departed Session's previous cwd/alert in the destination.
 - **VS Code does not use the collector** — each webview persists one bare `PersistedSession`, its single Workspace, through its own per-surface state API (`docs/specs/vscode.md`).
 
@@ -283,7 +283,7 @@ Standalone's per-window record: `docs/specs/standalone.md` -> "Persistence". "Re
 
 - **A position in a pane's output is a received count, not a buffer length.** The bounded buffer evicts from the front, so its length goes flat while output keeps flowing (rationale). Anything marking a point in the stream, or watching a pane for growth, reads the monotonic received count and slices since it, clamped to what the buffer still holds.
 - **Never report the exit of a PTY replaced under its id**; `pty-core` still reports a killed one.
-- **A spawn that fails still reports an exit.** `pty-core.spawn` answers a node-pty failure with `error` *and* `exit`; `error` reaches no webview (rationale).
+- **A spawn that fails still reports an exit.** `pty-core.spawn` answers a node-pty failure with `error` *and* `exit`; `error` reaches no webview (rationale). Over a live generation the exit is that generation's own: the failed spawn stops it, since the webview and host have already retired it.
 - **Teardown acks are correlated by request id, never by message type alone.** For `interrupt` and the graceful kill the pty-host echoes `requestId` on `interruptDone` / `gracefulKillDone` and the caller compares it — a timed-out call's ack still arrives afterwards (rationale).
 - **An omitted interrupt target list is not an empty one.** `pty-core.interrupt(ids)` broadcasts to every live PTY only when `ids` is *omitted*; an empty array is a no-op (rationale).
 - **Replay filtering does not re-fire alerts**, program status, or protocol notifications (`docs/specs/terminal-escapes.md` → "`pty:data` strip semantics").

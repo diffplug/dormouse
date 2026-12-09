@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', (id: number) => callbacks.delete(id));
   cfg.layout.animate = true;
   wall = document.createElement('div');
-  wall.dataset.workspaceActive = 'true';
+  wall.dataset.workspaceShown = 'true';
   wall.getBoundingClientRect = () => ({ left: 0, top: 40, width: 1000, height: 600 }) as DOMRect;
   tab = document.createElement('div');
   tab.dataset.workspaceTab = 'ws-a';
@@ -176,7 +176,7 @@ describe('workspace motion', () => {
       motion.fade();
       frame(100);
     }
-    wall.dataset.workspaceActive = 'false';
+    wall.dataset.workspaceShown = 'false';
     await motion.collapse();
     visibility.mockClear();
     restoreWorkspaceMotion('ws-a');
@@ -186,7 +186,7 @@ describe('workspace motion', () => {
     expect(callbacks.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
 
-    wall.dataset.workspaceActive = 'true';
+    wall.dataset.workspaceShown = 'true';
     motion.expand();
     expect(wall.style.opacity).toBe('0');
     expect(wall.style.transform).toBe('scale(0.9)');

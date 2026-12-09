@@ -15,7 +15,6 @@ import {
   SETTINGS_SECTION,
   UNDER_SWITCH_INDENT,
 } from './design';
-import { EscapeLayers, escapeTopLayer } from './escape-layers';
 import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
 import { TerminalFontSettings } from './TerminalFontSettings';
@@ -215,8 +214,6 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
   const [above, setAbove] = useState(false);
   const [below, setBelow] = useState(false);
   const [query, setQuery] = useState('');
-  // An open menu or inline confirm, which Escape closes before the dialog.
-  const [escapeLayers] = useState<(() => void)[]>([]);
 
   // VS Code owns the theme and has its own picker, so Dormouse offers none
   // there. Every other burrow sets its theme here rather than in burrow chrome.
@@ -346,7 +343,6 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
   }, [visibleTopicIds, scrollToTopic]);
 
   return (
-    <EscapeLayers value={escapeLayers}>
     <ModalFrame
       titleId={TITLE_ID}
       layer="app"
@@ -357,7 +353,7 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
       initialFocusRef={searchRef}
       surfaceRef={surfaceRef}
       onOutsideClick={onClose}
-      onEscape={() => escapeTopLayer(escapeLayers) || onClose()}
+      onEscape={onClose}
     >
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
         <h2 id={TITLE_ID} className="shrink-0 text-sm font-semibold text-foreground">
@@ -374,8 +370,7 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
             onChange={(event) => {
               setQuery(event.target.value);
               setHoveredTopic(null);
-              settling.current = null;
-              chosen.current = null;
+              takeOverScroll();
               scrollToTopic(null);
             }}
             className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none"
@@ -517,7 +512,6 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
         </div>
       </div>
     </ModalFrame>
-    </EscapeLayers>
   );
 }
 

@@ -4,6 +4,7 @@ import type { TerminalContextRequest, TerminalContextInfo } from '../../lib/src/
 import type { TerminalSemanticEvent } from '../../lib/src/lib/terminal-state';
 import type { TerminalColors } from '../../lib/src/lib/terminal-protocol';
 import type { ToolEvent } from '../../lib/src/lib/tool-events';
+import type { ReplayExtras } from '../../lib/src/lib/platform/replay-parse';
 import type { AlertCommand, AlertEvents } from '../../lib/src/host/alert-protocol';
 import type { DorControlCancelPayload, DorControlRequestPayload, DorControlResponsePayload } from '../../dor/src/protocol';
 import type { IframeProxyResult, OpenPort, PtyInfo, SpawnPtyOptions, ToolControlResult, ToolHostRequest, ToolSaveResult } from '../../lib/src/lib/platform/types';
@@ -75,7 +76,7 @@ export type ExtensionMessage =
   /** A remote Client wrote to this Session; the webview holds its `untouched` flag. */
   | { type: 'terminal:clientInput'; id: string }
   | { type: 'pty:list'; ptys: PtyInfo[] }
-  | { type: 'pty:replay'; id: string; data: string; shellNonce?: string; toolReports?: ToolEvent[] }
+  | ({ type: 'pty:replay'; id: string; data: string } & ReplayExtras)
   | { type: 'pty:cwds'; cwds: Record<string, string | null>; requestId?: string }
   | { type: 'pty:openPortsMany'; ports: Record<string, OpenPort[]>; requestId?: string }
   | { type: 'surface:reservedIds'; ids: string[]; requestId: string }

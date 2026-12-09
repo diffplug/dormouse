@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installLocalStorageStub } from './test-local-storage';
+import { installLocalStorageStub } from './local-storage-test-utils';
 import { getDefaultShellOpts } from './shell-defaults';
 import {
   clearPersistedShellSelection,

@@ -18,6 +18,9 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
+          # The merge commit's first parent: spec-lint holds only the specs a
+          # PR changes to their word budgets exactly.
+          fetch-depth: 2
 
       # No setup-node here, unlike every other job: the self-host installer
       # step below runs its own `pnpm install`, which provisions pnpm's pinned

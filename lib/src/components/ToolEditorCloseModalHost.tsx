@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { ModalChoiceButton, ModalFrame } from './design';
 import { useDialogKeyboardOwner } from './wall/wall-context';
 import { decideEditorClose, getEditorClosePrompt, subscribeEditorClosePrompt } from '../lib/tool-editor';
@@ -8,8 +8,17 @@ export function ToolEditorCloseModalHost() {
   const save = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   useDialogKeyboardOwner(pending !== null);
+  const initial = pending?.userGesture ? save : cancel;
+  const saving = pending?.saving === true;
+  // Saving disables every choice, which drops focus to the page; when a save
+  // fails the choices return, and so must the keyboard.
+  const wasSaving = useRef(false);
+  useEffect(() => {
+    if (wasSaving.current && !saving) initial.current?.focus();
+    wasSaving.current = saving;
+  }, [saving, initial]);
   if (!pending) return null;
-  return <ModalFrame titleId="save-tool-title" layer="critical" initialFocusRef={pending.userGesture ? save : cancel}
+  return <ModalFrame titleId="save-tool-title" layer="critical" initialFocusRef={initial}
     onEscape={() => { void decideEditorClose('cancel'); }} padding="spacious">
     <h2 id="save-tool-title" className="text-sm font-semibold">Save changes?</h2>
     <ul className="my-3 max-w-lg break-words text-sm">

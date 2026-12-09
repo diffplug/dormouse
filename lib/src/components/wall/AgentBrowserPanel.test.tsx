@@ -17,7 +17,7 @@ import {
   HIDDEN_PARK_DELAY_MS,
 } from './agent-browser-surface-controller';
 import type { RenderMode } from './agent-browser-screen';
-import { ModeContext, PaneWriteContext, SelectedIdContext, WallActionsContext, WorkspaceActiveContext, ZoomedIdContext, type PaneWriteActions } from './wall-context';
+import { ModeContext, PaneWriteContext, SelectedIdContext, WallActionsContext, WorkspaceActiveContext, WorkspaceShownContext, ZoomedIdContext, type PaneWriteActions } from './wall-context';
 import { setHostShown } from '../../lib/host-shown';
 import { installBrowserHost, stubWallActions as stubActions } from './wall-test-utils';
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
@@ -674,14 +674,14 @@ describe('AgentBrowserPanel visibility parking', () => {
   ): Promise<{
     setVisible: (visible: boolean) => void;
     setParked: (parked: boolean) => void;
-    setWorkspaceActive: (active: boolean) => void;
+    setWorkspaceShown: (shown: boolean) => void;
     setZoomed: (zoomedId: string | null) => void;
   }> {
     setDocumentHidden(false); // mount on-screen
-    const render = (parked: boolean, workspaceActive = true, zoomedId: string | null = null) => {
+    const render = (parked: boolean, workspaceShown = true, zoomedId: string | null = null) => {
       root.render(
         <StrictMode>
-          <WorkspaceActiveContext.Provider value={workspaceActive}>
+          <WorkspaceShownContext.Provider value={workspaceShown}>
             <ZoomedIdContext.Provider value={zoomedId}>
               <PaneWriteContext.Provider value={paneWriteFor(() => {})}>
                 <WallActionsContext.Provider value={stubActions()}>
@@ -689,7 +689,7 @@ describe('AgentBrowserPanel visibility parking', () => {
                 </WallActionsContext.Provider>
               </PaneWriteContext.Provider>
             </ZoomedIdContext.Provider>
-          </WorkspaceActiveContext.Provider>
+          </WorkspaceShownContext.Provider>
         </StrictMode>,
       );
     };
@@ -701,7 +701,7 @@ describe('AgentBrowserPanel visibility parking', () => {
         document.dispatchEvent(new Event('visibilitychange'));
       },
       setParked: (parked) => { render(parked); },
-      setWorkspaceActive: (active) => { render(false, active); },
+      setWorkspaceShown: (shown) => { render(false, shown); },
     };
   }
 
@@ -756,7 +756,7 @@ describe('AgentBrowserPanel visibility parking', () => {
   });
 
   it('idles a screencast whose Workspace is hidden, and resumes it on return', async () => {
-    const { setWorkspaceActive } = await renderVisibilityPanel({
+    const { setWorkspaceShown } = await renderVisibilityPanel({
       surfaceType: 'browser', session: 'browser-session', stream: 4321,
     });
 
@@ -765,12 +765,12 @@ describe('AgentBrowserPanel visibility parking', () => {
     const before = streamSockets(4321).length;
 
     // The Wall stays mounted and live; only its visibility changed.
-    await act(async () => { setWorkspaceActive(false); });
+    await act(async () => { setWorkspaceShown(false); });
     await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_PARK_DELAY_MS + 50); });
     expect(socket?.readyState).toBe(3);
     expect(streamSockets(4321).length).toBe(before);
 
-    await act(async () => { setWorkspaceActive(true); });
+    await act(async () => { setWorkspaceShown(true); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(streamSockets(4321).length).toBeGreaterThan(before);
     expect(liveStreamSocket(4321)?.readyState).toBe(1);
@@ -1372,6 +1372,55 @@ describe('AgentBrowserPanel tabs', () => {
       container.querySelector('[data-tab-strip]')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     });
     expect(tabRequests(host)).toEqual([]);
+    await act(async () => {
+      chipFor('t2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    });
+    const duplicate = document.querySelector<HTMLElement>('[data-tab-menu-item="duplicate"]')!;
+    expect(duplicate.getAttribute('aria-description')).toBe('A Tool\'s page opens no new tab');
+    await act(async () => duplicate.click());
+    expect(tabRequests(host)).toEqual([]);
+  });
+
+  describe('menu', () => {
+    const choose = async (tabId: string, item: string) => {
+      await act(async () => {
+        chipFor(tabId).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+      });
+      await act(async () => document.querySelector<HTMLElement>(`[data-tab-menu-item="${item}"]`)!.click());
+    };
+    const driven = (host: ReturnType<typeof installBrowserHost>) => host.browser.mock.calls
+      .map(([request]) => request.op === 'tab' ? `${request.action} ${request.action === 'new' ? request.url : request.tabId}` : request.op === 'history' ? request.dir : null)
+      .filter(Boolean);
+
+    it('reloads a background tab by selecting it first, as neither CLI reloads another, and the active one in place', async () => {
+      const host = await renderWithTabs();
+      await choose('t2', 'reload');
+      expect(driven(host)).toEqual(['select t2', 'reload']);
+      // A key typed in the menu is the menu's, never the page's.
+      await act(async () => {
+        chipFor('t2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+      });
+      await act(async () => {
+        document.querySelector('[data-tab-menu-item="reload"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', code: 'KeyX', bubbles: true }));
+      });
+      expect(sentKeys()).toEqual([]);
+      await act(async () => document.querySelector<HTMLElement>('[data-tab-menu-item="reload"]')!.click());
+      expect(driven(host)).toEqual(['select t2', 'reload', 'reload']);
+    });
+
+    it('reloads nothing when the host refuses the select', async () => {
+      const host = await renderWithTabs(TWO_TABS, { answers: { tab: () => ({ ok: false, error: 'tab is gone' }) } });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await choose('t2', 'reload');
+      expect(driven(host)).toEqual(['select t2']);
+    });
+
+    it('duplicates a tab as a new tab at its URL, and closes the others right to left', async () => {
+      const host = await renderWithTabs([...TWO_TABS, { tabId: 't3', title: 'Docs', url: 'https://dormouse.sh/docs', active: false }]);
+      await choose('t2', 'duplicate');
+      await choose('t2', 'close-others');
+      expect(driven(host)).toEqual(['new https://github.com/diffplug/dormouse', 'close t3', 'close t1']);
+    });
   });
 });
 

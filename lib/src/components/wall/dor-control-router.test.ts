@@ -135,6 +135,22 @@ describe('dor control routing', () => {
     } finally { registry.delete('surface:9'); }
   });
 
+  it("routes `dor read` and `dor kill` of an aux terminal's id to its source's Wall, and refuses it elsewhere", () => {
+    handleFor(getWorkspacesSnapshot().workspaces[0].id, ['caller']);
+    const owner = handleFor(createWorkspace({ id: 'workspace:aux-owner', activate: false }).id, ['parent']);
+    registry.set('surface:9', { aux: { parentId: 'parent' } } as TerminalEntry);
+    try {
+      for (const method of ['surface.read', 'surface.kill']) {
+        expect(resolveDorControlRoute(request({ method, surfaceId: 'caller', params: { surface: 'surface:9' } } as Partial<DorControlRequest>)))
+          .toEqual({ kind: 'handle', handle: owner });
+      }
+      for (const [method, params] of [['surface.send', { surface: 'surface:9' }], ['surface.split', { from: 'surface:9' }]] as const) {
+        expect(resolveDorControlRoute(request({ method, surfaceId: 'caller', params } as Partial<DorControlRequest>)))
+          .toEqual({ kind: 'error', message: expect.stringContaining('not public Surface targets') });
+      }
+    } finally { registry.delete('surface:9'); }
+  });
+
   it('refuses a request a pending aux terminal makes, though it names its open parent', () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     handleFor(first, ['pane-a']);

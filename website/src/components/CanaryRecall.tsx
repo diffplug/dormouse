@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from "react";
+import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { CARD_CLASS, CARD_MUTED_TEXT_CLASS, LINK_CLASS, MUTED_TEXT_CLASS } from "dormouse-lib/site/docs-tokens";
 
 /** `website/src/data/canary-recall.json`, as website/scripts/generate-canary-recall.js writes it. */
@@ -255,6 +255,8 @@ function RecallLegend() {
 /**
  * Percent caught per UTC week, 0–100% up the y axis, oldest to newest left to
  * right. The pointer's x alone picks a week, whose counts show in one popup.
+ * Focused, the plot shows the latest week with a point, ←/→ step between
+ * such weeks, and blur or Esc hides the popup.
  */
 function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
   const n = weeks.length;
@@ -270,6 +272,20 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
     const box = event.currentTarget.getBoundingClientRect();
     if (box.width <= 0) return;
     setHovered(Math.min(n - 1, Math.max(0, Math.floor(((event.clientX - box.left) / box.width) * n))));
+  };
+  // The weeks a key can land on: those with a point, so the popup has something to show.
+  const pointed = weeks.flatMap((week, i) => (weekLabel(week) !== null ? [i] : []));
+  const step = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      setHovered(null);
+      return;
+    }
+    const delta = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if (delta === 0 || pointed.length === 0) return;
+    event.preventDefault();
+    const at = shown === null ? -1 : pointed.indexOf(shown);
+    const next = at === -1 ? pointed.length - 1 : Math.min(pointed.length - 1, Math.max(0, at + delta));
+    setHovered(pointed[next]);
   };
   return (
     <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">
@@ -310,20 +326,18 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
           )}
         </svg>
         {/* The second-opinion audit's points; the week's own point below describes both. */}
-        {weeks.flatMap((week, i) =>
-          week.codex
-            ? [
-                <svg
-                  key={`codex-${week.start}`}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 overflow-visible"
-                  style={{ left: `${x(i)}%`, top: `${100 - week.codex.percent}%` }}
-                  viewBox="0 0 10 10"
-                >
-                  <SeriesMarker series="codex" cx={5} cy={5} r={5} />
-                </svg>,
-              ]
-            : [],
+        {weeks.map((week, i) =>
+          week.codex ? (
+            <svg
+              key={`codex-${week.start}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 overflow-visible"
+              style={{ left: `${x(i)}%`, top: `${100 - week.codex.percent}%` }}
+              viewBox="0 0 10 10"
+            >
+              <SeriesMarker series="codex" cx={5} cy={5} r={5} />
+            </svg>
+          ) : null,
         )}
         <ol aria-label="Percent caught per week, oldest first" className="pointer-events-none absolute inset-0">
           {weeks.map((week, i) => {
@@ -376,12 +390,20 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
             </div>
           </>
         ) : null}
-        {/* The whole plot answers the pointer, by x alone. A touch keeps its week until the next one. */}
+        {/*
+          The whole plot answers the pointer, by x alone. A touch keeps its week until the next one or until focus leaves the plot.
+          Focusable for a sighted keyboard user; a screen reader reads the weeks from the list above.
+        */}
         <div
-          aria-hidden="true"
-          className="absolute inset-0"
-          onPointerMove={(event) => pick(event)}
-          onPointerDown={(event) => pick(event)}
+          tabIndex={0}
+          role="group"
+          aria-label="Weekly counts: left and right arrow keys move between weeks"
+          className="absolute inset-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--docs-accent)]"
+          onFocus={() => setHovered((week) => week ?? (pointed.length > 0 ? pointed[pointed.length - 1] : null))}
+          onBlur={() => setHovered(null)}
+          onKeyDown={step}
+          onPointerMove={pick}
+          onPointerDown={pick}
           onPointerLeave={(event) => {
             if (event.pointerType === "mouse") setHovered(null);
           }}
@@ -430,7 +452,7 @@ export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnaps
       <p className={`mt-2 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
         A canary seeds known vulnerabilities into a throwaway copy of the repository and counts
         how many the audit reports. Summed over the canary runs of the {windowDays} days before{" "}
-        {asOf}.{any ? " Each point is one week, Monday to Sunday UTC; point at a week for its counts." : ""}
+        {asOf}.{any ? " Each point is one week, Monday to Sunday UTC; point at a week, or focus the graph and press ← or →, for its counts." : ""}
         {secondOpinion
           ? ` The second-opinion audit also runs Codex on some canaries' seeds; its line covers only those runs${either ? ", and a week's counts add the seeds either audit caught" : ""}.`
           : ""}

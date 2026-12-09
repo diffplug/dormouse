@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { installLocalStorageStub } from '../lib/test-local-storage';
+import { installLocalStorageStub } from '../lib/local-storage-test-utils';
 import { CommandModeGestureSettings } from './CommandModeGestureSettings';
 import { stubResizeObserver } from './wall/wall-test-utils';
 import { _resetCommandModeGestureForTesting, getCommandModeGestureSetting, getLeaderGesture } from '../lib/command-mode-gesture';

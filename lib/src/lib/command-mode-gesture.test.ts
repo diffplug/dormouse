@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { installLocalStorageStub } from './test-local-storage';
+import { installLocalStorageStub } from './local-storage-test-utils';
 import {
   _resetCommandModeGestureForTesting,
   defaultLeaderGesture,

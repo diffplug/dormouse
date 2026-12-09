@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
 import { DOOR_SHAPE_CLASS } from "dormouse-lib/components/design";
 import {
@@ -17,7 +17,7 @@ import { providerNames, type Computer, type Provider, type Session } from "./api
 import { RECENT_LOGIN_WINDOW } from "../server/policy-constants";
 import { BUTTON_CLASS, HEADING_CLASS, HELP_CLASS, LABEL_TEXT_CLASS, TEXT_BUTTON_CLASS } from "./classes";
 import { CloseAccount } from "./Closure";
-import { ConfirmDialog } from "./ConfirmDialog";
+import { ConfirmDialog, focusIfDropped } from "./ConfirmDialog";
 import type { HostedPageProps } from "./HostedPage";
 import { PlanSection, planLabel, planStatus } from "./Plan";
 import { ProviderIcon } from "./ProviderIcon";
@@ -112,6 +112,15 @@ export function Account({
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
+
+  // Turning Natural Voice off removes its opener, and can hide its section.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const voiceOn = !!hostedVoice?.on;
+  const voiceWasOn = useRef(voiceOn);
+  useEffect(() => {
+    if (voiceWasOn.current && !voiceOn) focusIfDropped(heading.current);
+    voiceWasOn.current = voiceOn;
+  }, [voiceOn]);
 
   // A lapsed account still sees, and may turn off, a Natural Voice left on.
   const voiceShown = !!hostedVoice && (hostedVoice.entitled || hostedVoice.on);
@@ -339,7 +348,9 @@ export function Account({
   return (
     <div className="grid gap-x-12 lg:grid-cols-[11rem_minmax(0,33rem)]">
       <div className="min-w-0 lg:col-start-2">
-        <h1 className={`mb-3 text-balance leading-tight ${PAGE_TITLE_CLASS}`}>{TITLES[section]}</h1>
+        <h1 ref={heading} tabIndex={-1} className={`mb-3 text-balance leading-tight outline-none ${PAGE_TITLE_CLASS}`}>
+          {TITLES[section]}
+        </h1>
         <div className={`mb-8 flex flex-wrap items-center gap-x-3 ${PAGE_INTRO_CLASS}`}>
           <span className="min-w-0 [overflow-wrap:anywhere]">{signedInAs}</span>
           <span aria-hidden="true" className="opacity-40">·</span>

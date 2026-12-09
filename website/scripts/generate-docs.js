@@ -1118,7 +1118,7 @@ async function buildCli(skill) {
   // Every id addressable on /dor, from all of its sources: the intro
   // sections, the root section, the Commands heading, the command sections,
   // and any heading inside a lifted intro block. Nothing else may collide with
-  // a command anchor that SKILL_REFERENCES links into.
+  // a command anchor that linkSkillHeadings links into.
   const anchors = [
     ...intro.map((s) => s.id),
     ...intro.flatMap((s) => headingsOf(s.blocks).map((h) => h.id)),
@@ -1210,8 +1210,8 @@ function linkSkillHeadings(skill, cli) {
   }
 
   for (const heading of headings) {
-    // A heading may name a command more than one way ("`dor agent-browser` /
-    // `dor agent-browser`"). It is labelled by the spelling it leads with and
+    // A heading may name a command more than one way ("`dor <alias>` /
+    // `dor <command>`"). It is labelled by the spelling it leads with and
     // linked to the first that has a section.
     const named = headingCodeTokens(heading)
       .map((token) => /^dor (\S+)$/.exec(token)?.[1])

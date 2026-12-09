@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { useState } from 'react';
 import { KillConfirmModal, type KillExit } from '../components/KillConfirm';
 
-function KillModal({ char = 'G', onCancel, exit }: { char?: string; onCancel?: () => void; exit?: KillExit }) {
+function KillModal({ char = 'G', onConfirm = () => {}, onCancel, exit }: { char?: string; onConfirm?: () => void; onCancel?: () => void; exit?: KillExit }) {
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   return (
     <div ref={setFrameEl} className="relative bg-app-bg" style={{ width: 600, height: 400 }}>
@@ -11,7 +11,7 @@ function KillModal({ char = 'G', onCancel, exit }: { char?: string; onCancel?: (
         <div>user@dormouse:~$ npm run build</div>
         <div className="text-muted">Building project...</div>
       </div>
-      <KillConfirmModal char={char} onCancel={onCancel} exit={exit} targetElement={frameEl} />
+      <KillConfirmModal char={char} onConfirm={onConfirm} onCancel={onCancel} exit={exit} targetElement={frameEl} />
     </div>
   );
 }

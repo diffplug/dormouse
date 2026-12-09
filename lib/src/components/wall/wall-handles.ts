@@ -28,8 +28,8 @@ export interface WallHandle {
   /** Place a moved Surface here. Returns a complete Wall rollback. */
   adoptSurfaceMove(id: string, meta: LeafMeta): () => void;
   /** End a Surface move on this Wall. An emptied tree refills when Doors
-   *  remain, or when `keepEmpty` says the Workspace stays (a pinned source). */
-  finishSurfaceMove(options?: { keepEmpty?: boolean }): void;
+   *  remain. */
+  finishSurfaceMove(): void;
   focusSurface(id: string, acknowledge: boolean): void;
   /** A brief notice on pane `id`, else the pane the user is on: the Window's
    *  answer to a verb with nothing to act on, or one it refused. */
@@ -66,6 +66,9 @@ export interface WallHandle {
   /** Leave command selection on chrome and focus a live pane. */
   enterSelectedPane(): void;
   enterCommandMode(): void;
+  /** A frame later, give the selected terminal DOM focus back if the Wall is
+   *  in passthrough and nothing else has taken it from `<body>`. */
+  refocusPassthrough(): void;
   selectWorkspaceTab(): void;
   /** Enter the next member of `kind` (`NextMemberKind`) after the current
    *  selection as a click on it would — passthrough on a pane, a Door
@@ -157,6 +160,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     dirtyToolIds: () => [],
     enterSelectedPane: () => {},
     enterCommandMode: () => {},
+    refocusPassthrough: () => {},
     selectWorkspaceTab: () => {},
     enterNextMember: () => null,
     peekNextMember: () => null,

@@ -1,4 +1,4 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
@@ -15,7 +15,7 @@ import type { RenderMode } from './agent-browser-screen';
 import { usePhoneUrls } from './push-to-phone';
 import type { PhoneUrl } from '../../host/remote/service-protocol';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
-import { WindowFocusedContext, WorkspaceActiveContext, type ContextMode } from './wall-context';
+import { WindowFocusedContext, WorkspaceActiveContext, WorkspaceShownContext, type ContextMode } from './wall-context';
 import { markKeyConsumed } from './use-wall-keyboard';
 import { motionIsInstant } from '../../lib/ui-geometry';
 import { oppositeEdge } from '../../lib/lath/model';
@@ -105,7 +105,7 @@ export interface TerminalContextViewProps {
 }
 
 /** A context action's box, shared with the rows' off-screen measurements and the dialogs' choices. */
-export const ACTION_BOX_CLASS = 'inline-flex h-6 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-1.5';
+const ACTION_BOX_CLASS = 'inline-flex h-6 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-1.5';
 
 /** `shortcut`: the key that activates it while the context's keys are live (`context-keys.tsx`),
  *  labeled after its face unless `keyInLabel`, where a `Mnemonic` in `children` names it. */
@@ -300,8 +300,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const showing = current && parseRenderMode(current).provider;
   const first = showing && providers.includes(showing) ? showing : preferredBrowserProvider(providers);
-  const phone = usePhoneUrls(url);
-  const [choosing, setChoosing] = useState(false);
+  const phone = usePhoneUrls(onPush ? url : null);
   const [pending, setPending] = useState(false);
   const launch = async (action: () => Promise<boolean>) => {
     setPending(true);
@@ -318,10 +317,10 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   const text = current ? 'switch…' : 'open in…';
   return <>
     {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
-    <ContextAction label={current ? 'Switch where this page shows' : 'Open in…'} busy={pending} shortcut={CONTEXT_KEYS.openIn} keyInLabel onClick={() => setChoosing(true)}>
+    <ContextChoices label={current ? 'Switch where this page shows' : 'Open in…'} heading={current ? undefined : `Open ${url.replace(/^https?:\/\//, '').replace(/\/$/, '')} in`}
+      busy={pending} shortcut={CONTEXT_KEYS.openIn} keyInLabel choices={choices}>
       <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={CONTEXT_KEYS.openIn} /></ActionFace>
-    </ContextAction>
-    {choosing && <ContextChoices label={current ? 'Switch where this page shows' : `Open ${url.replace(/^https?:\/\//, '').replace(/\/$/, '')} in`} choices={choices} onClose={() => setChoosing(false)} />}
+    </ContextChoices>
   </>;
 }
 
@@ -461,8 +460,8 @@ const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} justify-star
  *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses on its release (`holdKeyPress`);
  *  a last `[Esc]` row names the way out (`escape`). It holds every unmodified key: Tab and the arrows
  *  move, Escape closes. */
-function ContextDialog({ label, onClose, className, choices = [], escape = 'back', children }: {
-  label: string; onClose(): void; className: string; choices?: readonly ContextChoice[]; escape?: string; children?: ReactNode;
+function ContextDialog({ label, onClose, className, choices, escape = 'back', children }: {
+  label: string; onClose(): void; className: string; choices: readonly ContextChoice[]; escape?: string; children?: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const workspaceActive = useContext(WorkspaceActiveContext);
@@ -517,14 +516,21 @@ function ContextDialog({ label, onClose, className, choices = [], escape = 'back
 /** Where a context's lists show: over its whole content, whichever control opened them. */
 const ContextDialogHost = createContext<HTMLElement | null>(null);
 
-/** `choices` in a dialog over the context, which a choice or Escape closes; outside a context, in place. */
-export function ContextChoices({ label, choices, onClose }: { label: string; choices: readonly ContextChoice[]; onClose(): void }) {
+/** An action that lists `choices` in a dialog over the context, titled `heading` (default `label`),
+ *  which a choice or Escape closes; outside a context, in place. */
+export function ContextChoices({ choices, heading, ...action }: Omit<ComponentProps<typeof ContextAction>, 'onClick'> & { choices: readonly ContextChoice[]; heading?: string }) {
   const host = useContext(ContextDialogHost);
-  const dialog = <ContextDialog label={label} onClose={onClose} className="flex flex-col p-1"
-    choices={choices.map(choice => ({ ...choice, onChoose: () => { onClose(); choice.onChoose(); } }))}>
-    <div className="shrink-0 truncate px-1.5 pb-1 pt-0.5 font-semibold">{label}</div>
+  const [choosing, setChoosing] = useState(false);
+  const close = () => setChoosing(false);
+  const title = heading ?? action.label;
+  const dialog = choosing && <ContextDialog label={title} onClose={close} className="flex flex-col p-1"
+    choices={choices.map(choice => ({ ...choice, onChoose: () => { close(); choice.onChoose(); } }))}>
+    <div className="shrink-0 truncate px-1.5 pb-1 pt-0.5 font-semibold">{title}</div>
   </ContextDialog>;
-  return host ? createPortal(dialog, host) : dialog;
+  return <>
+    <ContextAction {...action} onClick={() => setChoosing(true)} />
+    {dialog && (host ? createPortal(dialog, host) : dialog)}
+  </>;
 }
 
 /** What a context's content draws with. */
@@ -551,9 +557,9 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
   ownsKeys?(target: HTMLElement): boolean;
   children(api: ContextShellApi): ReactNode;
 }) {
-  // A hidden Workspace keeps its context open, drawing nothing and answering no key.
+  // A hidden Workspace keeps its context open, drawing nothing; an inactive one answers no key.
   const workspaceActive = useContext(WorkspaceActiveContext);
-  useOccludePaneWebviews(workspaceActive);
+  useOccludePaneWebviews(useContext(WorkspaceShownContext));
   const motionClass = motionIsInstant() ? '' : closing ? 'terminal-context-exit' : 'terminal-context-enter';
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -628,7 +634,6 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
 export function TerminalContextView(p: TerminalContextViewProps) {
   const [resetting, setResetting] = useState(p.initialReset ?? false);
   const [port, setPort] = useState<number | null>(null);
-  const [choosingPort, setChoosingPort] = useState(false);
   const [busy, setBusy] = useState(false);
   const { error, attempt } = useContextAttempt();
   const entries = p.scan.status === 'loaded' ? p.scan.entries : [];
@@ -650,7 +655,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       const showAux = holdingFocus(() => p.onModeChange('aux', true));
       const showProperties = holdingFocus(() => p.onModeChange('properties'));
       // Shared by both modes' headers; the action leaves with the mark.
-      const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(() => p.onKeepPreview?.())}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
+      const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(p.onKeepPreview)}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
       return <>
       {properties ? <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={propertiesStyle}>
         <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onCopyId={() => attempt(p.onCopyId)}
@@ -672,8 +677,8 @@ export function TerminalContextView(p: TerminalContextViewProps) {
               {PORT_ICON}
               {p.scan.status === 'scanning' ? <span className="truncate text-muted">Scanning ports…</span> : p.scan.status === 'failed' ? <span className="truncate text-error">Port scan failed · Reopen to try again</span> : !selected ? <span className="truncate text-muted">No listening ports</span> : <>
                 <span className="min-w-0 truncate" title={portText(selected)}>{/* A narrow row keeps the port, never ellipsized down to a letter. */}<span className={WIDE_HINT_CLASS}>{selected.host}</span>:{selected.port}<span className={`text-muted ${WIDE_HINT_CLASS}`}> {selected.processName}</span></span>
-                {entries.length > 1 && <ContextAction label="Choose a port" shortcut={CONTEXT_KEYS.port} keyInLabel onClick={() => setChoosingPort(true)}><Mnemonic text={`${entries.length} ports`} k={CONTEXT_KEYS.port} /></ContextAction>}
-                {choosingPort && <ContextChoices label="Choose a port" choices={entries.map(entry => ({ text: portText(entry), current: entry === selected, onChoose: () => setPort(entry.port) }))} onClose={() => setChoosingPort(false)} />}
+                {entries.length > 1 && <ContextChoices label="Choose a port" shortcut={CONTEXT_KEYS.port} keyInLabel
+                  choices={entries.map(entry => ({ text: portText(entry), current: entry === selected, onChoose: () => setPort(entry.port) }))}><Mnemonic text={`${entries.length} ports`} k={CONTEXT_KEYS.port} /></ContextChoices>}
                 <span className="ml-1 h-3 shrink-0 border-l border-border" />
                 <PortLaunchActions url={selected.url} offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))}
                   onPush={url => attempt(async () => { await pushUrlToPhone(url); close(); })} />

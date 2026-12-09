@@ -8,6 +8,9 @@ export interface ClipboardFailure {
   report: string;
   /** Failures this page has seen, this one included. */
   count: number;
+  /** The page is not a secure context (served over plain http://), where
+   *  browsers withhold the Clipboard API: a known cause, with nothing to report. */
+  insecure: boolean;
 }
 
 /** The trusted input events that can grant, or follow from, a clipboard
@@ -78,7 +81,7 @@ const listeners = new Set<() => void>();
 
 export function reportClipboardFailure(attempt: ClipboardAttempt): void {
   count += 1;
-  failure = { report: attempt.lines.join('\n'), count };
+  failure = { report: attempt.lines.join('\n'), count, insecure: typeof window !== 'undefined' && window.isSecureContext === false };
   console.warn('[clipboard] copy failed\n' + failure.report);
   for (const listener of listeners) listener();
 }

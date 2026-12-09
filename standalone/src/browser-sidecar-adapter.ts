@@ -49,7 +49,7 @@ import { coalesceCwds } from "dormouse-lib/lib/platform/coalesce-cwds";
 import { nativeClipboardWriter } from "./native-clipboard";
 import type { ToolEvent } from "dormouse-lib/lib/tool-events";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
-import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
+import { parseReplay, type ReplayExtras } from "dormouse-lib/lib/platform/replay-parse";
 import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
 import type { TerminalSemanticEvent } from "dormouse-lib/lib/terminal-state";
 import { applyLiveTerminalSemanticEvents } from "dormouse-lib/lib/terminal-state-store";
@@ -368,8 +368,9 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     } else if (event === "pty:marked") {
       for (const handler of this.markedHandlers) handler(data as PtyMarkedDetail);
     } else if (event === "pty:replay") {
-      const { id, data: text, requestId, shellNonce, toolReports } = data as PtyReplayDetail & { shellNonce?: string; toolReports?: ToolEvent[] };
-      const visibleData = parseReplay(id, text, shellNonce, toolReports);
+      const replay = data as PtyReplayDetail & ReplayExtras;
+      const { id, data: text, requestId } = replay;
+      const visibleData = parseReplay(id, text, replay);
       for (const handler of this.replayHandlers) handler({ id, data: visibleData, requestId });
     } else if (event === BURROW_RESULT_EVENT) {
       this.burrowClient.onResult(data as BurrowResult);

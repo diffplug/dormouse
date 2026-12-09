@@ -21,7 +21,7 @@ import type {
 } from 'dor/commands/types';
 import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
 import { MAX_AWAIT_TIMEOUT_MS } from '../../lib/alert-manager';
-import { pendingSurfaceRefusal } from '../../lib/pending-kills';
+import { isPendingKillSession, pendingSurfaceRefusal } from '../../lib/pending-kills';
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
 import { readToolLaunch, toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
 import { buildShellCommandForKind, buildWindowsPortableCommand, hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
@@ -40,12 +40,12 @@ import {
   waitForTerminalState,
   type WaitOutcome,
 } from '../../lib/terminal-registry';
-import { stripTerminalControls } from '../../lib/terminal-controls';
+import { stripTerminalControls, UNFINISHED_ESCAPE_TAIL } from '../../lib/terminal-controls';
 import { squeezed } from '../../lib/tool-launch-line';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
-import { getAux } from '../../lib/aux-terminal';
+import { auxParentOf, getAux, killAux } from '../../lib/aux-terminal';
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { stringParam } from './dor-control-shared';
 import { getAgentBrowserSurfaceController, handOverBrowserStream } from './agent-browser-surface-controller';
@@ -400,9 +400,14 @@ export function watchTerminalReady(
   /** What of the echo is still to come, until something other than it is read. */
   let echo: string | null = squeezed(line);
   let quiet: ReturnType<typeof setTimeout> | undefined;
+  // A CSI or ESC sequence cut at one read's end, held so its tail in the next
+  // read is not taken for visible text.
+  let held = '';
   const onData = (detail: PtyDataDetail) => {
     if (detail.id !== id) return;
-    const text = squeezed(stripTerminalControls(detail.textData ?? detail.data));
+    const input = held + (detail.textData ?? detail.data);
+    held = UNFINISHED_ESCAPE_TAIL.exec(input)?.[0] ?? '';
+    const text = squeezed(stripTerminalControls(input.slice(0, input.length - held.length)));
     if (!text) return;
     echo = echo?.startsWith(text) ? echo.slice(text.length) : null;
     clearTimeout(quiet);
@@ -2146,8 +2151,27 @@ export function useDorControl({
       return;
     }
 
+    // `dor read` and `dor kill` take an unpromoted aux terminal by its id
+    // (`docs/specs/dor-cli.md` → "Aux callers and targets"); it is never listed.
+    // Undefined: not an aux terminal target. Null: refused, and answered.
+    const auxTarget = (): string | null | undefined => {
+      const target = typeof params.surface === 'string' ? parseSurfaceTarget(params.surface) : null;
+      if (target?.kind !== 'id' || !registry.get(target.id)?.aux) return undefined;
+      // A pending kill's aux terminal is a pending Session (`docs/specs/reopen.md`).
+      if (isPendingKillSession(target.id)) {
+        detail.respond({ ok: false, error: `surface '${target.id}' is a pending kill` });
+        return null;
+      }
+      const parentId = auxParentOf(target.id);
+      if (parentId && lath.getMeta(parentId) !== undefined) return target.id;
+      detail.respond({ ok: false, error: `aux terminal '${target.id}' is not shown by a Surface in workspace '${answeringWorkspaceId}'` });
+      return null;
+    };
+
     if (detail.method === SURFACE_CONTROL_METHODS.read) {
-      const target = requireTerminalSurface(params.surface, detail);
+      const auxId = auxTarget();
+      if (auxId === null) return;
+      const target = auxId ? { id: auxId } : requireTerminalSurface(params.surface, detail);
       if (!target) return;
       const lines = numberParam(params.lines);
       const scrollback = booleanParam(params.scrollback);
@@ -2242,6 +2266,17 @@ export function useDorControl({
       const confirmation = killConfirmationParam(params.confirmation);
       if (!confirmation) {
         detail.respond({ ok: false, error: 'invalid kill confirmation' });
+        return;
+      }
+      const auxId = auxTarget();
+      if (auxId === null) return;
+      if (auxId) {
+        if (confirmation.mode === 'if-read' && !readSurfaceText(auxId, undefined, false).includes(confirmation.text)) {
+          detail.respond({ ok: false, error: `surface '${auxId}' read text did not contain confirmation text` });
+          return;
+        }
+        try { killAux(auxId); } catch (error) { detail.respond({ ok: false, error: messageOf(error) }); return; }
+        detail.respond({ ok: true, result: { status: 'killed', surfaceId: auxId } });
         return;
       }
       const target = requireListedSurface(params.surface, detail);

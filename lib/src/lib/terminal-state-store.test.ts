@@ -98,6 +98,18 @@ describe('terminal semantic state store command input fallback', () => {
     }
   });
 
+  it('learns a cmd prompt that Windows OpenSSH prefixes with user@host', () => {
+    registry.set('pane', { shellKind: 'cmd' } as TerminalEntry);
+    try {
+      recordTerminalOutput('pane', 'Microsoft Windows\r\n\r\nme@devbox C:\\Users\\me>');
+      expect([hasLaunchPrompt('pane'), getTerminalPaneState('pane').cwd?.path]).toEqual([true, 'C:\\Users\\me']);
+      recordTerminalUserInput('pane', '\r', lineReader('me@devbox C:\\Users\\me>view a.md'));
+      expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('view a.md');
+    } finally {
+      registry.delete('pane');
+    }
+  });
+
   it('retires the keystroke fallback once the shell emits real OSC command boundaries', () => {
     // Shell integration draws its first prompt before any command is typed.
     applyTerminalSemanticEvents('pane', [{ type: 'promptStart' }]);
@@ -585,9 +597,9 @@ describe('a replay of a shell that signed its boundaries', () => {
   it('reads only the signed ones, from the start of its window', () => {
     // The window's head can be cut off, so the shell's first signed boundary
     // may be gone: an unsigned run before any signed one counts for nothing.
-    parseReplay('signed', '\x1b]633;E;pnpm dev\x07\x1b]633;C\x07', 'n0nce_of-twenty-two-chars');
+    parseReplay('signed', '\x1b]633;E;pnpm dev\x07\x1b]633;C\x07', { shellNonce: 'n0nce_of-twenty-two-chars' });
     expect(getTerminalPaneState('signed').currentCommand).toBeNull();
-    parseReplay('signed', '\x1b]633;E;pnpm dev;n0nce_of-twenty-two-chars\x07\x1b]633;C;n0nce_of-twenty-two-chars\x07', 'n0nce_of-twenty-two-chars');
+    parseReplay('signed', '\x1b]633;E;pnpm dev;n0nce_of-twenty-two-chars\x07\x1b]633;C;n0nce_of-twenty-two-chars\x07', { shellNonce: 'n0nce_of-twenty-two-chars' });
     expect(getTerminalPaneState('signed').currentCommand?.rawCommandLine).toBe('pnpm dev');
   });
 });
