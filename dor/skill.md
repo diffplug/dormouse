@@ -1,6 +1,6 @@
 # Driving Dormouse with `dor`
 
-You are running inside Dormouse, a multitasking terminal. Every terminal it launches has the `dor` CLI on `PATH`. `dor` lets you create, inspect, type into, and kill other terminal panes, and open browser panes — so instead of backgrounding a process inside your own shell (where its output is invisible and it dies with you), you run it in its own **surface** that the user can see and that outlives your session.
+You are running inside Dormouse, a multitasking terminal. Every terminal it launches has the `dor` CLI on `PATH`. `dor` lets you create, inspect, type into, arrange, and kill other terminal panes, and open browser panes — so instead of backgrounding a process inside your own shell (where its output is invisible and it dies with you), you run it in its own **surface** that the user can see and that outlives your session.
 
 ## Two hard rules
 
@@ -13,7 +13,7 @@ The rest of this guide is how to do everything well.
 
 ## Start here
 
-Run `dor list` before creating or driving surfaces, and check that its `(you)` row is your own terminal. It shows what is already running, marks the user's focus `*`, and proves the control connection works — a successful `dor skill` only prints bundled text. An aux terminal has no public row or `(you)` marker; this is expected. Otherwise, if the listing fails or has no `(you)` row, see "When `dor` cannot connect" at the end.
+Run `dor list` before creating or driving surfaces, and check that its `(you)` row is your own terminal. It shows what is already running and how the panes are laid out, marks the user's focus `*`, and proves the control connection works — a successful `dor skill` only prints bundled text. An aux terminal has no public row or `(you)` marker; this is expected. Otherwise, if the listing fails or has no `(you)` row, see "When `dor` cannot connect" at the end.
 
 Then run `dor tool --list` to see the Tools this project and the user declare (see Dor Tools below).
 
@@ -24,6 +24,7 @@ Then pick the command for the job:
 | Run a dev server, watcher, or anything long-running | Its Tool (`dor tool <name>`) if one is declared, else `dor ensure -- <command>` |
 | Run a command in a new visible pane (tests, a sub-agent) | `dor split -- <command>` |
 | Type into, read, wait on, or kill a terminal | `dor send`, `dor read`, `dor await`, `dor kill` |
+| Place, resize, minimize, restore, or zoom panes | `dor arrange`, `dor set` (see Arranging the Workspace) |
 | Open, read, and drive a web page | `dor agent-browser open <url>` |
 | Drive a browser in a project that uses Playwright | `dor playwright open <url>` |
 | Show the user a local file (HTML, image, text, media) or folder | `dor open <path>` |
@@ -69,6 +70,8 @@ dor list --ports                           # add each terminal's listening ports
 
 Each row shows the surface's kind (`terminal`, `browser`, or `tool`), its `render_mode`, and its cwd or URL. `--command` matches the exact command the shell reports it is running (`npm run dev` ≠ `npm run dev --host`). `--cwd` resolves relative to your `PWD`. `--port`/`--ports` run an opt-in port scan, and `--port` only ever matches the terminal that owns the socket, never a browser showing that URL. Trailing tags mark `[ringing]`, `[todo]`, and `[awaited]` terminals, and a terminal's program status: `[working]` (or `[working 75%]`) while it reports work, shows a progress bar, or is a known coding agent painting output, `[blocked: permission]` (or `question`, `auth`, or a bare `[blocked]`) while it waits on an answer, `[done]`, and `[error]`. `--json` carries the same as each row's `program`.
 
+The first line is the Workspace's layout, and each paned row carries its size: `paned 118x52` is a terminal's columns and rows, `paned 640x480px` another pane's body in CSS pixels. Both are the sizes the layout settles at, not a reading taken mid-animation. Arranging the Workspace, below, reads and writes that line.
+
 ### `dor ensure` — make sure a command is running
 
 ```sh
@@ -89,7 +92,7 @@ dor split --minimize -- ./watch.sh
 dor split                      # blank terminal, focus stays with you
 ```
 
-Direction flags `--left|--right|--up|--down` (default `--auto`). `--from <id>` picks which surface to split from; the new terminal starts in your current directory. An initial command goes after `--`.
+Direction flags `--left|--right|--up|--down` (default `--auto`). `--from <id>` picks which surface to split from; the new terminal starts in your current directory. An initial command goes after `--`. When you are about to place more than one pane, create each with `--minimize` and place them all with one `dor arrange` instead.
 
 ### `dor send` — type into a terminal
 
@@ -161,6 +164,7 @@ dor agent-browser --key server open http://localhost:3000
 dor agent-browser snapshot                           # further args are agent-browser's own
 dor agent-browser click @e3
 dor agent-browser --surface surface:4 click @e3      # drive the browser an id names
+dor agent-browser --key docs --minimize open :3000   # load it out of sight; place it with dor arrange
 ```
 
 ### `dor playwright` — Playwright pane
@@ -214,6 +218,63 @@ A Tool is a command a project or the user declares in `dormouse.yml`, run in one
 - **`dor tool -- <command>`** makes any command a Tool, serving the one port it opens, but with no key: every call creates another surface. For a process you will rerun, use `dor ensure` and a browser instead.
 - **`dor open <path>`** shows the user one local file (HTML, text, images, media) or folder in a new pane, or in the Tool the user's `dormouse.yml` `open` rules pick; a folder opens as a browsable list of names whose files the user can preview. It takes a path, never a URL. Opening the same path again reveals its viewer; `--fresh` opens another. `--preview` instead shows it in the Workspace's one reusable preview pane, replacing the last preview, without taking focus.
 
+## Arranging the Workspace
+
+The user watches the Workspace, not your transcript, so its layout is part of your work. Keep on screen what they need now, and nothing else:
+
+- **Show what matters now.** Give the room to what the user asked for: the page under test, the failing output.
+- **Minimize what runs unwatched.** A dev server or a watcher keeps running as a Door on the Baseboard, one click from view.
+- **Kill what is finished.** A one-off command whose output you have read, a browser whose check is done.
+- **Touch only what you created.** Never kill, minimize, or reorder a pane the user or another agent made unless the user asks: keep it with `rest`, or name it where it already is.
+- **Keep your own terminal readable.** The user answers you there.
+
+**Read the layout from `dor list`.** Its first line is one expression:
+
+```
+layout  surface:1 40% | (surface:3 60% / surface:4 40%) 60%
+* surface:1  terminal  -                         paned 94x52      /Users/me/site          claude  (you)
+  surface:3  browser   agent-browser-screencast  paned 846x380px  http://localhost:5173/  Vite App
+  surface:4  terminal  -                         paned 141x20     /Users/me/site          pnpm test
+  surface:5  terminal  -                         minimized        /Users/me/site          pnpm dev
+```
+
+`a | b` is side by side, left to right; `a / b` is stacked, top to bottom; a percentage is that operand's share. Here your terminal is the left 40%, and on the right the browser sits above the tests. Minimized surfaces are not in the layout.
+
+**Write it back with `dor arrange`.** It takes the same expression, quoted, and makes the whole change in one step:
+
+```sh
+dor arrange 'surface:1 40% | (surface:3 / surface:4)'    # exactly this
+dor arrange 'rest | surface:5'                           # everything as it is, plus surface:5 on the right half
+dor arrange 'rest 70% / surface:5 30%'                   # ... or as a strip along the bottom
+dor arrange 'surface:1 40% | surface:5' --minimize-others   # just these two; every other pane minimized
+```
+
+- Every paned surface must be placed: name it, include `rest` (every pane you did not name, kept as arranged now, as one block), or pass `--minimize-others`. An arrange built from a stale listing fails instead of dropping a pane.
+- `--minimize-others` minimizes every pane the expression does not name, whoever made it, and is refused together with `rest`. When panes you did not create are on screen, copy the `layout` line, keep each of them named where it is, and leave out only your own pane that is going away. To take one pane of yours off screen and change nothing else, `dor set <it> --view minimized` is enough.
+- Naming a minimized surface restores it into that place. Operands without a percentage share what is left equally; percentages on every operand must add up to 100.
+- Focus stays where it is, and the surface the user is focused on is never minimized: name it, or use `rest`.
+- To swap two panes, reorder them; to resize, change the percentages; to replace one, put the new handle where the old one was.
+
+**`dor set` changes one surface without restating the layout:**
+
+```sh
+dor set surface:5 --view minimized            # to a Door; refused for the focused surface
+dor set surface:5 --view paned                # back where it was
+dor set surface:5 --view zoomed --focus       # fill the Workspace; zoom takes focus
+dor set surface:5 --title "api logs"          # rename a terminal or Tool
+```
+
+**Change the layout once, not three times.** Each pane you create, move, or kill re-flows everything, and the user watches every step. Build the new arrangement out of sight and show it in one move:
+
+1. Create each new surface with `--minimize` (`split`, `ensure`, `tool`, `open`, `iframe`, `webview`, `agent-browser`, `playwright`). It starts as a Door and the layout does not move.
+2. Get it ready while it is hidden: wait for the server's port, load the page and check it. A minimized browser loads and is driven like any other.
+3. Run one `dor arrange` that places everything. To take your old panes off screen in the same move, name every pane that stays, the user's included, and pass `--minimize-others`.
+4. Kill what is finished. It is a Door by now, so nothing moves.
+
+**Keep one shape.** Start from the expression `dor list` printed and change as little of it as the job needs: a new page takes the old page's place, a second terminal goes under the first. Panes that stay where they were are panes the user does not have to find again.
+
+**Check the sizes you made.** Most command-line tools wrap below 80 columns. If the listing shows a terminal narrower than that, minimize something instead of squeezing everything.
+
 ## Workspaces
 
 ```sh
@@ -229,13 +290,26 @@ A Window holds several Workspaces, each with its own surfaces. You almost never 
 
 ## Recipes
 
-**Run a dev server and show it to the user.** `ensure` answers before the server listens, so repeat `dor list --ports` until its handle shows a port, then open a browser against the handle; Dormouse finds the port:
+**Run a dev server and show it to the user.** `ensure` answers before the server listens, so repeat `dor list --ports` until its handle shows a port. Open the browser minimized against that handle (Dormouse finds the port), then show it in one move:
 
 ```sh
-$ dor ensure -- npm run dev
+$ dor ensure --minimize -- npm run dev
 created surface:3  [unconfirmed]  "npm run dev"
 $ dor list --ports                          # until surface:3 shows a port
-$ dor agent-browser open surface:3
+$ dor agent-browser --minimize open surface:3
+$ dor list --kind browser                   # the browser's id: surface:4
+$ dor arrange 'rest 40% | surface:4'        # the page on the right; the server stays minimized
+```
+
+**Replace what is showing.** Load the new thing hidden, give it the old one's place, then clean up:
+
+```sh
+$ dor list
+layout  surface:1 40% | surface:4 60%
+$ dor agent-browser --key docs --minimize open https://example.com/docs
+$ dor list --kind browser                   # the new browser's id: surface:6
+$ dor arrange 'surface:1 40% | surface:6 60%' --minimize-others   # every pane but the old browser is named
+$ dor kill surface:4 --confirm-dangerously  # only if it is yours and finished
 ```
 
 **Launch and drive a sub-agent** (another CLI agent in a sibling pane):
@@ -288,6 +362,8 @@ dor kill surface:N --confirm-if-read "npm run dev"
 ## Rules and pitfalls
 
 - **Your commands leave the user's focus where it is.** Pass `--focus` only when the user asks to be taken to the result.
+- **Change the layout once.** Create with `--minimize`, get it ready, then one `dor arrange`; kill afterwards.
+- **Arrange only what you created.** Keep every other pane where it is: with `rest`, or named in place when you pass `--minimize-others`.
 - **Never pre-quote command tails.** Everything after `--` is forwarded as a raw argv array; Dormouse quotes it correctly for whatever shell the target surface runs (POSIX, cmd, PowerShell). Pass `-- npm test -- --watch`, not `-- "npm test -- --watch"`.
 - **Take ids from responses.** Capture the id that `split`/`ensure`/`tool`/`open` print rather than re-listing and guessing.
 - **`--command` is exact.** Match the command string you launched with, including its flags.
