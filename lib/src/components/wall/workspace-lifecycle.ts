@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { awaitWallHandle, mountingRefusal } from './dor-control-shared';
 import { getWallHandle } from './wall-handles';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
-import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
+import { cancelPendingConfirmation, closeWorkspaceMenu, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
 import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, setSidebarCollapsed, unpinSidebar } from '../../lib/workspace-store';
 import { addPendingKill } from '../../lib/pending-kills';
 import { getAux, auxHasWork } from '../../lib/aux-terminal';
@@ -113,8 +113,13 @@ export const NO_SIDEBAR_NOTICE = 'Pin a Workspace as the sidebar from its tab me
  *  toggle and the sidebar chord. With none pinned, says how to pin one. */
 export function toggleSidebar(): void {
   const { sidebar } = getWorkspacesSnapshot();
-  if (sidebar) setSidebarCollapsed(!sidebar.collapsed);
-  else getWallHandle(getActiveWorkspaceId())?.showNotice(NO_SIDEBAR_NOTICE);
+  if (!sidebar) {
+    getWallHandle(getActiveWorkspaceId())?.showNotice(NO_SIDEBAR_NOTICE);
+    return;
+  }
+  // The tabs move under an open tab menu, which a press on the toggle dismisses.
+  closeWorkspaceMenu();
+  setSidebarCollapsed(!sidebar.collapsed);
 }
 
 /** Why a Workspace's name cannot change now, or null: one in flight to

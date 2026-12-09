@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../../lib/workspace-store';
+import { getWorkspaceUiSnapshot, openWorkspaceMenu, resetWorkspaceUi } from '../../../lib/workspace-ui-store';
 import { registerWallHandle, resetWallHandles, stubWallHandle } from '../wall-handles';
 import { NO_SIDEBAR_NOTICE, toggleSidebar } from '../workspace-lifecycle';
 import { handleSidebarChord } from './handle-sidebar-chord';
@@ -20,6 +21,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWorkspaceUi();
   resetWallHandles();
   resetWorkspaces();
 });
@@ -63,5 +65,12 @@ describe('toggleSidebar', () => {
     registerWallHandle(stubWallHandle(first, { showNotice }));
     toggleSidebar();
     expect(showNotice).toHaveBeenCalledWith(NO_SIDEBAR_NOTICE);
+  });
+
+  it('dismisses an open tab menu, whose tab it moves', () => {
+    pinSidebar(first);
+    openWorkspaceMenu({ id: 'workspace:2', keyboard: false });
+    toggleSidebar();
+    expect(getWorkspaceUiSnapshot().menu).toBeNull();
   });
 });
