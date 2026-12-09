@@ -109,7 +109,7 @@ export const Nothing: Story = {
     await expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'false');
     await expect(canvas.queryByRole('switch', { name: /^Phones connect only/ })).toBeNull();
     await canvas.findByText(/Never checked on this computer\./);
-    await canvas.findByText(/^Connects to nothing on its own,/);
+    await canvas.findByText(/^Connects to nothing on its own/);
     await (await details(canvas)).findByText(/^Nothing\. Terminals, browser panes, and agents/);
   },
 };
@@ -265,7 +265,7 @@ export const LocalNetworksNoneAllowed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await canvas.findByText('No network is allowed, so no phone can connect.');
-    await canvas.findByText(/^Connects to nothing on its own,/);
+    await canvas.findByText(/^Connects to nothing on its own/);
   },
 };
 
@@ -282,7 +282,7 @@ export const Anywhere: Story = {
     await canvas.findByText('Your phone, on any network');
     await canvas.findByText(/Your phone can be on any network\./);
     await canvas.findByText('Allowed networks');
-    await canvas.findByText(/^Iframe panes preview pages on these networks\./);
+    await canvas.findByText(/^let iframe panes preview their pages\./);
     await expect(canvas.queryByText('No network is allowed, so no phone can connect.')).toBeNull();
   },
 };
@@ -295,7 +295,7 @@ export const NothingKeepsPaneNetwork: Story = {
   parameters: { primedBurrow: hosted({ ...nothingPolicy(), allowed: TAILSCALE.prefixes }) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/^Connects to nothing on its own,/);
+    await canvas.findByText(/^Connects to nothing on its own/);
     await expect(canvas.queryByText('Allowed networks')).toBeNull();
     await userEvent.click(toggle(canvas, NETWORKING));
     await waitFor(() =>
@@ -349,9 +349,9 @@ export const SwitchingLevels: Story = {
     await canvas.findByText('Your phone, on an allowed network');
     await userEvent.click(toggle(canvas, RESTRICT));
     await canvas.findByText(CLOUDFLARE_STUN_HOST);
-    await canvas.findByText(/^Iframe panes preview pages on these networks\./);
+    await canvas.findByText(/^let iframe panes preview their pages\./);
     await userEvent.click(toggle(canvas, NETWORKING));
-    await canvas.findByText(/^Connects to nothing on its own,/);
+    await canvas.findByText(/^Connects to nothing on its own/);
     await waitFor(() => expect(canvas.queryByText('Allowed networks')).toBeNull());
     await canvas.findByText('Turn on networking above to connect a phone.');
   },

@@ -279,10 +279,10 @@ export function NetworkSettings() {
       <SwitchRow label={NETWORKING_LABEL} on={on} onChange={(next) => void save(setNetworking(next, lastOnLevel))} />
       <div className={UNDER_SWITCH_INDENT}>
         {error ? <div className={ERROR}>{error}</div> : null}
-        <ConnectionSummary rows={rows} />
+        <ConnectionSummary rows={rows} on={on} />
       </div>
       {on && network.levels.includes('local') ? (
-        <section className={SETTINGS_SECTION}>
+        <div className="mt-3">
           <SwitchRow
             label={RESTRICT_LABEL}
             on={holdsToAllowedNetworks(policy.level)}
@@ -290,10 +290,10 @@ export function NetworkSettings() {
           />
           <div className={`${UNDER_SWITCH_INDENT} ${HINT}`}>
             {holdsToAllowedNetworks(policy.level)
-              ? 'Directly, never through Cloudflare or a relay.'
-              : 'From any network: directly when they can, found through Cloudflare, otherwise relayed through Hosted.'}
+              ? 'Directly, with both ends on an allowed network.'
+              : 'From any network, relayed through Hosted when needed.'}
           </div>
-        </section>
+        </div>
       ) : null}
       {on ? <AllowedNetworks network={network} /> : null}
     </div>
@@ -304,12 +304,12 @@ export function NetworkSettings() {
  * Where the level sends things, at a glance: each destination by name, and
  * Details for when and what, so the allowed networks stay beside the level.
  */
-function ConnectionSummary({ rows }: { rows: ConnectionRow[] }) {
+function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean }) {
   const [open, setOpen] = useState(false);
   const details = useRef<HTMLButtonElement>(null);
   return (
     <div className="mt-2 text-sm leading-relaxed text-muted">
-      {rows.length === 0 ? 'Connects to nothing on its own, so phones can’t reach this computer.' : (
+      {rows.length === 0 ? `Connects to nothing on its own${on ? '' : ', so phones can’t reach this computer'}.` : (
         <>
           Connects to{' '}
           {rows.map((row, position) => (
@@ -411,12 +411,13 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
   const phones = holdsToAllowedNetworks(network.policy.level);
 
   return (
-    <section className={SETTINGS_SECTION} aria-labelledby="network-allowed-label">
-      <div id="network-allowed-label" className={LABEL}>Allowed networks</div>
+    // Nested under the switches above, one block under the Network heading.
+    <section className={`${UNDER_SWITCH_INDENT} mt-3`} aria-labelledby="network-allowed-label">
       <div className={HINT}>
+        <span id="network-allowed-label" className={LABEL}>Allowed networks</span>
         {phones
-          ? 'A phone connects only when both ends of its connection are on one of these, and iframe panes preview pages on them.'
-          : 'Iframe panes preview pages on these networks.'}{' '}
+          ? ' also let iframe panes preview their pages.'
+          : ' let iframe panes preview their pages.'}{' '}
         {ALLOWED_NETWORK_REACH}
       </div>
       {phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
@@ -524,9 +525,9 @@ function NetworkRow({ control, name, prefixes }: { control: ReactNode; name: str
   return (
     <div className="flex items-start gap-3">
       {control}
-      <div className="min-w-0 pt-0.5 text-sm">
-        <div className="text-foreground">{name}</div>
-        <div className="break-all text-muted">{prefixes.join('  ')}</div>
+      <div className="flex min-w-0 flex-wrap gap-x-3 pt-0.5 text-sm">
+        <span className="text-foreground">{name}</span>
+        <span className="break-all text-muted">{prefixes.join('  ')}</span>
       </div>
     </div>
   );

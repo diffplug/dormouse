@@ -1011,7 +1011,7 @@ describe('external origins', () => {
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.textContent).toContain('Page on another device');
     expect(container.textContent).toContain(TAILNET_PAGE);
-    expect(container.textContent).toContain('Pages on a network you allow can reach services on this computer');
+    expect(container.textContent).toContain('Pages on an allowed network can reach this computer’s services');
     expect(createProxy).toHaveBeenLastCalledWith(`${TAILNET_PAGE}/guide`, expect.any(String));
 
     await act(async () => { button(`Allow Tailscale (${TAILNET})`)!.click(); });

@@ -24,6 +24,7 @@ import {
   type PrimedBurrow,
 } from '../host/remote/test-burrow-link';
 import {
+  ALLOWED_NETWORK_REACH,
   MAX_ALLOWED_NETWORKS,
   networkPolicyResult,
   nothingPolicy,
@@ -376,7 +377,7 @@ describe('Settings → Network', () => {
     await render();
     expect(isOn(NETWORKING)).toBe(true);
     expect(isOn(RESTRICT)).toBe(false);
-    expect(text()).toContain('From any network: directly when they can, found through Cloudflare, otherwise relayed through Hosted.');
+    expect(text()).toContain('From any network, relayed through Hosted when needed.');
 
     await act(async () => root.unmount());
     root = createRoot(container);
@@ -395,15 +396,15 @@ describe('Settings → Network', () => {
     await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
     expect(text()).toContain('Allowed networks');
-    expect(text()).toContain('Iframe panes preview pages on these networks.');
-    expect(text()).toContain('Pages on a network you allow can reach services on this computer');
+    expect(text()).toContain('Allowed networks let iframe panes preview their pages.');
+    expect(text()).toContain(ALLOWED_NETWORK_REACH);
     expect(isOn('Allow Tailscale utun4')).toBe(true);
     expect(text()).not.toContain('No network is allowed');
 
     await act(async () => toggle(RESTRICT)!.click());
     await act(async () => {});
-    expect(text()).toContain('A phone connects only when both ends');
-    expect(text()).toContain('Directly, never through Cloudflare or a relay.');
+    expect(text()).toContain('Directly, with both ends on an allowed network.');
+    expect(text()).toContain('Allowed networks also let iframe panes preview their pages.');
   });
 
   // An interface's name cannot tell a VPN from a LAN, so no switch turns on by itself.
