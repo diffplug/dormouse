@@ -406,6 +406,9 @@ jobs:
         # archive.ubuntu.com as fallback. --no-install-recommends trims the download.
         # The runner image's ubuntu.sources points at mirror+file:/etc/apt/apt-mirrors.txt,
         # which lists the hosts, so that file is the one the rotation has to rewrite.
+        # The host pattern takes digits and hyphens: some runners list a regional
+        # mirror such as us-west-2.ec2.archive.ubuntu.com, which a letters-only
+        # pattern left in place, so every attempt went back to it.
         #
         # 16 minutes, not 10: the budget has to outlast the schedule it wraps, or
         # Actions kills the step mid-attempt and the ::error:: below — the line
@@ -421,7 +424,7 @@ jobs:
           for i in 0 1 2; do
             host=${mirrors[$(( i % ${#mirrors[@]} ))]}
             for f in "${src_files[@]}"; do
-              [ -f "$f" ] && sudo sed -i -E "s|https?://[a-z.]*archive\.ubuntu\.com/ubuntu|http://$host/ubuntu|g" "$f"
+              [ -f "$f" ] && sudo sed -i -E "s|https?://[a-z0-9.-]*archive\.ubuntu\.com/ubuntu|http://$host/ubuntu|g" "$f"
             done
             echo "::group::apt attempt $((i + 1)) via $host"
             if sudo timeout 120 apt-get update -q && \
