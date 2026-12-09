@@ -26,7 +26,7 @@ USAGE
   dor playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]
   dor list [--workspace ref|--all] [--window ref] [--kind terminal|browser|tool] [--view paned|zoomed|minimized] [--command text] [--cwd path] [--port number] [--ports] [--json]
   dor list --workspaces [--window ref] [--json]
-  dor workspace new|rename|pin|unpin|close|switch|move [args...] [flags...]
+  dor workspace new|rename|close|switch|move [args...] [flags...]
   dor app restart [--json]
   dor --help
 
@@ -56,7 +56,7 @@ COMMANDS
   agent-browser  Drive a browser surface via your agent-browser install.
   playwright     Drive a browser surface via your playwright CLI install.
   list           List Dormouse Surfaces.
-  workspace      Create, rename, pin, close, switch, or move Workspaces.
+  workspace      Create, rename, close, switch, or move Workspaces.
   app            Restart Dormouse Standalone, resuming supported agent sessions.
 
 ```

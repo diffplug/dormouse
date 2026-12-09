@@ -10,7 +10,6 @@ import {
   getWorkspacesSnapshot,
   renameWorkspace,
   resetWorkspaces,
-  setWorkspacePinned,
 } from '../../lib/workspace-store';
 import { clearTerminalActivity, setTerminalActivity } from '../../lib/session-activity-store';
 import { createAlertEpisode } from '../../lib/alert-episode';
@@ -74,8 +73,8 @@ describe('workspace.list', () => {
     expect(answer(detail)).toEqual({
       windowRef: 'window:1',
       workspaces: [
-        { id: first, name: 'Workspace 1', auto: true, pinned: false, active: true, ringing: false, todo: false, count: 0 },
-        { id: 'workspace:2', name: 'build', auto: false, pinned: false, active: false, ringing: true, todo: true, count: 2 },
+        { id: first, name: 'Workspace 1', auto: true, active: true, ringing: false, todo: false, count: 0 },
+        { id: 'workspace:2', name: 'build', auto: false, active: false, ringing: true, todo: true, count: 2 },
       ],
     });
     expect(workspaceRows()).toHaveLength(2);
@@ -141,36 +140,11 @@ describe('workspace mutation verbs', () => {
     await handleWorkspaceControl(noName);
     expect(answer(noName)).toBe('name is required');
   });
-});
 
-describe('workspace.pin', () => {
-  it('pins right and unpins, idempotently, reporting the pin in the listing', async () => {
-    const first = getWorkspacesSnapshot().workspaces[0].id;
-    createWorkspace({ id: 'workspace:2', name: 'build', activate: false });
-
-    const pin = request('workspace.pin', { workspace: 'workspace:1', pinned: true });
-    await handleWorkspaceControl(pin);
-    expect(answer(pin)).toEqual({ status: 'pinned', workspaceId: first, name: 'Workspace 1' });
-    expect(getWorkspacesSnapshot().workspaces.map((ws) => ws.id)).toEqual(['workspace:2', first]);
-    expect(workspaceRows().map((row) => [row.id, row.pinned])).toEqual([['workspace:2', false], [first, true]]);
-
-    const again = request('workspace.pin', { workspace: 'workspace-name:build', pinned: true });
-    await handleWorkspaceControl(again);
-    expect(answer(again)).toMatchObject({ status: 'pinned', workspaceId: 'workspace:2' });
-    const unpin = request('workspace.pin', { workspace: 'workspace-name:build', pinned: false });
-    await handleWorkspaceControl(unpin);
-    expect(answer(unpin)).toMatchObject({ status: 'unpinned', workspaceId: 'workspace:2' });
-    expect(workspaceRows().map((row) => [row.id, row.pinned])).toEqual([['workspace:2', false], [first, true]]);
-  });
-
-  it('refuses a pin or a rename while the Workspace transfers, leaving both as they were', async () => {
+  it('refuses a rename while the Workspace transfers, leaving the name as it was', async () => {
     createWorkspace({ id: 'workspace:2', name: 'build', activate: false });
     setWorkspaceTransferPending('workspace:2', true);
     try {
-      const pin = request('workspace.pin', { workspace: 'workspace-name:build', pinned: true });
-      await handleWorkspaceControl(pin);
-      expect(answer(pin)).toBe("workspace 'workspace:2' was not pinned: Workspace is transferring");
-      expect(workspaceRows().find((row) => row.id === 'workspace:2')?.pinned).toBe(false);
       for (const params of [{ name: 'deploys' }, { auto: true }]) {
         const rename = request('workspace.rename', { workspace: 'workspace-name:build', ...params });
         await handleWorkspaceControl(rename);
@@ -180,15 +154,6 @@ describe('workspace.pin', () => {
     } finally {
       setWorkspaceTransferPending('workspace:2', false);
     }
-  });
-
-  it('requires a target and a boolean', async () => {
-    const missing = request('workspace.pin', { pinned: true });
-    await handleWorkspaceControl(missing);
-    expect(answer(missing)).toBe('workspace is required');
-    const noFlag = request('workspace.pin', { workspace: 'workspace:1' });
-    await handleWorkspaceControl(noFlag);
-    expect(answer(noFlag)).toBe('pinned is required');
   });
 });
 
@@ -211,16 +176,6 @@ describe('workspace.move', () => {
     const neither = request('workspace.move', { workspace: 'workspace:7' });
     await handleWorkspaceControl(neither);
     expect(answer(neither)).toMatch(/needs a window, an index, or both/);
-  });
-
-  it('clamps --index within the Workspace\'s own group', async () => {
-    const first = getWorkspacesSnapshot().workspaces[0].id;
-    createWorkspace({ id: 'workspace:7', name: 'build', activate: false });
-    createWorkspace({ id: 'workspace:8', name: 'notes', pinned: true, activate: false });
-    const move = request('workspace.move', { workspace: 'workspace:8', index: 0 });
-    await handleWorkspaceControl(move);
-    expect(answer(move)).toMatchObject({ status: 'moved' });
-    expect(getWorkspacesSnapshot().workspaces.map((ws) => ws.id)).toEqual([first, 'workspace:7', 'workspace:8']);
   });
 
   it('refuses cross-window moves of dirty Tools even with the iframe destruction flag', async () => {
@@ -342,22 +297,6 @@ describe('workspace.close', () => {
     expect(answer(forced)).toBe(
       "workspace 'workspace:2' was not closed: An aux terminal in this Workspace has running work. Stop it, then close the Workspace again.",
     );
-    expect(closeAll).not.toHaveBeenCalled();
-    expect(getWorkspacesSnapshot().workspaces).toHaveLength(2);
-  });
-
-  it('refuses a pinned Workspace even with force', async () => {
-    const second = createWorkspace({ id: 'workspace:2', name: 'build', activate: false }).id;
-    const closeAll = vi.fn(async () => null);
-    handleFor(getWorkspacesSnapshot().workspaces[0].id);
-    handleFor(second, { needsCloseConfirmation: () => true, closeAll });
-    setWorkspacePinned(second, true);
-
-    for (const force of [false, true]) {
-      const refused = request('workspace.close', { workspace: 'workspace-name:build', force });
-      await handleWorkspaceControl(refused);
-      expect(answer(refused)).toBe("workspace 'workspace:2' was not closed: workspace is pinned; unpin it to close");
-    }
     expect(closeAll).not.toHaveBeenCalled();
     expect(getWorkspacesSnapshot().workspaces).toHaveLength(2);
   });

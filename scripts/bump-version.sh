@@ -54,15 +54,12 @@ for f in "$TAURI_CONF" "$VSCODE_PKG" "$LIB_PKG"; do
   perl -i -pe 'if (!$done && s/"version":\s*"[^"]*"/"version": "'"$VERSION"'"/) { $done = 1 }' "$f"
 done
 
-# Sync Cargo.lock by running cargo. `cargo check` is idempotent and updates
-# the lockfile's dormouse entry to match the bumped Cargo.toml. Without this,
-# Cargo.lock keeps the old version and ships out of sync with the binary.
-# cargo runs build.rs, which fails unless the node it bundles
-# (DORMOUSE_NODE_BINARY, else `node` on PATH) matches the root package.json's
-# devEngines pin; by then the version files above are already edited, and
-# re-running under the pinned node finishes the bump.
-echo "Syncing Cargo.lock (cargo check)…"
-( cd standalone/src-tauri && cargo check --offline >/dev/null )
+# Sync Cargo.lock's dormouse entry to the bumped Cargo.toml, or it ships out
+# of sync with the binary. `cargo metadata` resolves and writes the lockfile
+# without compiling, so build.rs, which refuses any node but a self-contained
+# one at the devEngines pin, never runs.
+echo "Syncing Cargo.lock (cargo metadata)…"
+( cd standalone/src-tauri && cargo metadata --offline --format-version 1 >/dev/null )
 
 echo
 echo "Bumped to v$VERSION."

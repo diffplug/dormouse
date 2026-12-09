@@ -41,7 +41,7 @@ export interface WorkspaceTransferPayload {
 export interface ReleaseForTransferDeps {
   workspaceId: WorkspaceId;
   /** What the Workspace is called, carried as-is to the Window it lands in. */
-  naming: Pick<WorkspaceMeta, 'name' | 'nameIsAuto' | 'pinned'>;
+  naming: Pick<WorkspaceMeta, 'name' | 'nameIsAuto'>;
   /** The Workspace's record, built but not published. */
   serialize: (options?: SaveOptions) => Promise<PersistedSession>;
   /** Member Surfaces: visible panes ∪ Doors. */

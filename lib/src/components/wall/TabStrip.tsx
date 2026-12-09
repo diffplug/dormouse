@@ -36,7 +36,7 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
   const [drag] = useState(() => createWorkspaceStripDrag({
     order: () => tabsRef.current.map((tab) => tab.tabId),
     tabElement: (id) => stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${id}"]`) ?? null,
-    stripRects: () => [],
+    stripRect: () => null,
     move: (id, index) => tabsOf()?.move?.(id, index),
     setDragging,
   }));
