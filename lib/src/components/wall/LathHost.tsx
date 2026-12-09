@@ -23,7 +23,7 @@ import { layout, sashes } from '../../lib/lath/layout';
 import { LATH_LAYER_DYING, LATH_LAYER_ELEVATED, LATH_LAYER_TILED } from '../../lib/lath/animator';
 import { type DropTarget, resize } from '../../lib/lath/ops';
 import { useFocusRingColor } from '../../lib/themes/use-focus-ring-color';
-import { ELEVATED_PANE_SHADOW, PANE_HEADER_HEIGHT_PX } from '../design';
+import { ELEVATED_PANE_SHADOW, PANE_HEADER_HEIGHT_PX, SASH_HIT_PX } from '../design';
 import type { PaneProps } from './pane-props';
 import { type LeafMeta, LATH_LAYOUT_OPTS } from './lath-wall-store';
 import { nowMs, type LathWallEngine } from './lath-wall-engine';
@@ -43,9 +43,8 @@ import { AlertRingIndicator } from './AlertRingIndicator';
 import { TerminalContextOverlay } from './TerminalContextOverlay';
 import type { ContextSide } from './terminal-context-placement';
 import { LayoutFramesContext, TerminalContextContext, TerminalResizeContext } from './wall-context';
+import { sidebarResizing, subscribeSidebarSettled } from '../SidebarDivider';
 
-/** Widened pointer target over each (thin) sash band, in px. */
-const SASH_HIT = 8;
 /** Leaf stacking bands (mapped from the animator's discrete `Frame.layer`). Tiled
  *  survivors sit at 0; a dying leaf fades above them (and above the z-30 sashes);
  *  the zoomed leaf is highest. */
@@ -407,13 +406,15 @@ export function LathHost({
   const terminalFitListeners = useRef(new Set<() => void>());
   const terminalResize = useMemo(() => ({
     // Read painted settlement, not elapsed animation time: the final frame may
-    // still be waiting for rAF. Sash previews and dying panes must never resize PTYs.
-    canFit: (id: string) => framesSettledRef.current && !dragRef.current && !lath.isDying(id),
+    // still be waiting for rAF. Sash previews, the sidebar's moving edge, and
+    // dying panes must never resize PTYs.
+    canFit: (id: string) => framesSettledRef.current && !dragRef.current && !sidebarResizing() && !lath.isDying(id),
     subscribe: (listener: () => void) => {
       terminalFitListeners.current.add(listener);
       return () => { terminalFitListeners.current.delete(listener); };
     },
   }), [lath]);
+  useEffect(() => subscribeSidebarSettled(() => terminalFitListeners.current.forEach((listener) => listener())), []);
 
   // The single pane/Door drag controller, built once (window handlers stay stable for
   // the whole gesture; nothing re-subscribes on a Wall re-render).
@@ -765,17 +766,17 @@ export function LathHost({
         // the zoomed leaf at z 40, which hides them).
         const style: CSSProperties = vertical
           ? {
-              left: sash.rect.x - (SASH_HIT - sash.rect.width) / 2,
+              left: sash.rect.x - (SASH_HIT_PX - sash.rect.width) / 2,
               top: sash.rect.y,
-              width: SASH_HIT,
+              width: SASH_HIT_PX,
               height: sash.rect.height,
               cursor: 'col-resize',
             }
           : {
               left: sash.rect.x,
-              top: sash.rect.y - (SASH_HIT - sash.rect.height) / 2,
+              top: sash.rect.y - (SASH_HIT_PX - sash.rect.height) / 2,
               width: sash.rect.width,
-              height: SASH_HIT,
+              height: SASH_HIT_PX,
               cursor: 'row-resize',
             };
         return (

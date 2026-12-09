@@ -138,6 +138,10 @@ export const TAB_INACTIVE_FADE_STYLE = {
 // (`*-1.75` = 7px) — keep them in sync.
 export const PANE_GUTTER_PX = 7;
 
+/** A divider's pointer target, centred on its gutter: every split's sash and
+ *  the sidebar's. */
+export const SASH_HIT_PX = 8;
+
 /** Pointer travel before a press becomes a drag; below it the element's own
  *  click behavior (select / enter passthrough / rename / activate) is untouched.
  *  Shared by the pane/Door drag and the Workspace strip's reorder, so both feel

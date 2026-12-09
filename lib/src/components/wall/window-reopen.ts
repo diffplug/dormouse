@@ -63,7 +63,7 @@ export async function withFreshWindowIds(saved: PersistedWindow): Promise<Persis
   const mainId = saved.mainWorkspaceId && fresh.get(saved.mainWorkspaceId);
   return {
     version: PERSISTED_WINDOW_VERSION, workspaces, activeWorkspaceId: fresh.get(saved.activeWorkspaceId) ?? workspaces[0].id,
-    ...(saved.sidebar && sidebarId ? { sidebar: { id: sidebarId, collapsed: saved.sidebar.collapsed } } : {}),
+    ...(saved.sidebar && sidebarId ? { sidebar: { ...saved.sidebar, id: sidebarId } } : {}),
     ...(mainId ? { mainWorkspaceId: mainId } : {}),
   };
 }

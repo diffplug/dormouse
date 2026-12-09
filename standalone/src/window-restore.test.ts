@@ -184,7 +184,7 @@ describe("restoreWindowOrFresh", () => {
         { id: "ws-b", name: "B", nameIsAuto: false, session: sessionOver("b1") },
       ],
       activeWorkspaceId: "ws-s",
-      sidebar: { id: "ws-s", collapsed: false },
+      sidebar: { id: "ws-s", collapsed: false, width: 420 },
       mainWorkspaceId: "ws-b",
     };
     const { platform } = fakePlatform(["s1", "a1", "b1"].map((id) => ({ id, alive: true })), saved);
@@ -192,7 +192,7 @@ describe("restoreWindowOrFresh", () => {
     await restoreWindowOrFresh(platform);
 
     expect(getWorkspacesSnapshot()).toMatchObject({
-      activeId: "ws-s", mainId: "ws-b", sidebar: { id: "ws-s", collapsed: false },
+      activeId: "ws-s", mainId: "ws-b", sidebar: { id: "ws-s", collapsed: false, width: 420 },
     });
   });
 

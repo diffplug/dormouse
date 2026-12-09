@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorkspace, installWorkspaceIdPool, pinSidebar, resetWorkspaceIdPool, resetWorkspaces, getWorkspacesSnapshot } from '../../lib/workspace-store';
+import { createWorkspace, installWorkspaceIdPool, pinSidebar, setSidebarWidth, resetWorkspaceIdPool, resetWorkspaces, getWorkspacesSnapshot } from '../../lib/workspace-store';
 import type { PersistedSession, PersistedWindow } from '../../lib/session-types';
 import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
 import { windowNeedsCloseConfirmation, windowReopenSnapshot, withFreshWindowIds } from './window-reopen';
@@ -118,14 +118,15 @@ describe('a closed window\'s sidebar', () => {
       registerWallHandle(stubWallHandle(id, { needsCloseConfirmation: () => false, serializeReported: () => session(`pane-${id}`) }));
     }
     pinSidebar('ws-2');
+    setSidebarWidth(300);
     const snapshot = windowReopenSnapshot()!;
-    expect(snapshot).toMatchObject({ sidebar: { id: 'ws-2', collapsed: false }, mainWorkspaceId: first });
+    expect(snapshot).toMatchObject({ sidebar: { id: 'ws-2', collapsed: false, width: 300 }, mainWorkspaceId: first });
 
     await installSurfaceIdPool(async count => Array.from({ length: count }, (_, i) => `surface:${500 + i}`), 0);
     await installWorkspaceIdPool(async count => Array.from({ length: count }, (_, i) => `workspace:${90 + i}`));
     const fresh = await withFreshWindowIds(snapshot);
     const [sidebarId, mainId] = fresh.workspaces.map(workspace => workspace.id);
-    expect(fresh).toMatchObject({ sidebar: { id: sidebarId, collapsed: false }, mainWorkspaceId: mainId });
+    expect(fresh).toMatchObject({ sidebar: { id: sidebarId, collapsed: false, width: 300 }, mainWorkspaceId: mainId });
     expect([sidebarId, mainId]).not.toContain('ws-2');
   });
 });

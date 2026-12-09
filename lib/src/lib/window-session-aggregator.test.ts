@@ -25,6 +25,7 @@ import {
   resetWorkspaces,
   setActiveWorkspace,
   setSidebarCollapsed,
+  setSidebarWidth,
   getWorkspacesSnapshot,
 } from './workspace-store';
 
@@ -82,6 +83,9 @@ describe('window session aggregator', () => {
     });
     setSidebarCollapsed(true);
     expect(getWindowSnapshot()).toMatchObject({ activeWorkspaceId: first, sidebar: { id: third, collapsed: true } });
+    expect(getWindowSnapshot().sidebar).not.toHaveProperty('width');
+    setSidebarWidth(444);
+    expect(getWindowSnapshot().sidebar).toEqual({ id: third, collapsed: true, width: 444 });
 
     // A sidebar the blob leaves out is none in it.
     markWorkspaceTransferring(third);

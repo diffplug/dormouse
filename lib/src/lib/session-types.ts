@@ -150,6 +150,9 @@ export function metaFromRecord(record: PersistedWorkspace): WorkspaceMeta {
 export interface PersistedSidebar {
   id: WorkspaceId;
   collapsed: boolean;
+  /** The width the user dragged it to, in CSS pixels; absent at the default
+   *  (`SIDEBAR_WIDTH` in `lib/src/components/WorkspaceWindow.tsx`). */
+  width?: number;
 }
 
 /** Standalone Window snapshot. VS Code persists one bare Session per webview. */
@@ -372,8 +375,10 @@ export function readPersistedWindow(raw: unknown): PersistedWindow | null {
  *  Workspace that is not there, `setWorkspaces` repairs. */
 function readSidebar(value: Record<string, unknown>): Pick<PersistedWindow, 'sidebar' | 'mainWorkspaceId'> {
   const raw = value.sidebar;
+  // A width that is not a positive finite number is dropped: the default.
+  const width = isRecord(raw) && typeof raw.width === 'number' && Number.isFinite(raw.width) && raw.width > 0 ? { width: raw.width } : {};
   return {
-    ...(isRecord(raw) && typeof raw.id === 'string' ? { sidebar: { id: raw.id, collapsed: raw.collapsed === true } } : {}),
+    ...(isRecord(raw) && typeof raw.id === 'string' ? { sidebar: { id: raw.id, collapsed: raw.collapsed === true, ...width } } : {}),
     ...(typeof value.mainWorkspaceId === 'string' ? { mainWorkspaceId: value.mainWorkspaceId } : {}),
   };
 }

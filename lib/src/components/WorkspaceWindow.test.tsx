@@ -5,7 +5,7 @@
  * and a switch that costs no Session anything (docs/specs/layout.md →
  * "Workspaces").
  */
-import { StrictMode, act } from 'react';
+import { Profiler, StrictMode, act, useContext } from 'react';
 import { flushSync } from 'react-dom';
 import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,9 @@ import { setOtherWindowWorkspaces } from '../lib/other-window-workspaces';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { browserLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
 import { leafTree } from '../lib/lath/model';
-import { SIDEBAR_WIDTH, WorkspaceWindow } from './WorkspaceWindow';
+import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_WIDTH, WorkspaceWindow } from './WorkspaceWindow';
+import { sidebarResizing } from './SidebarDivider';
+import { TerminalResizeContext } from './wall/wall-context';
 import { paneHeader } from './design';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
@@ -56,10 +58,15 @@ import {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Each mocked terminal's fit gate, as its Wall's Lath host provides it. */
+const resizeContexts = vi.hoisted(() => new Map<string, { canFit(id: string): boolean; subscribe(listener: () => void): () => void }>());
+
 vi.mock('./TerminalPane', () => ({
-  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => (
-    <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />
-  ),
+  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => {
+    const resize = useContext(TerminalResizeContext);
+    if (resize) resizeContexts.set(id, resize);
+    return <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />;
+  },
 }));
 
 let harness: WallHarness;
@@ -1172,8 +1179,9 @@ describe('a sidebar beside the main Workspace', () => {
   const content = () => container.querySelector<HTMLElement>('[data-workspace-content]')!;
   const column = (id: string) => wallFor(id).style.gridColumn;
   const shown = () => walls().filter(wall => wall.dataset.workspaceShown === 'true').map(wall => wall.dataset.workspaceWall);
-  // The sidebar's width less a pane gutter, the gutter the two Walls share, then main.
-  const sidebarTracks = new RegExp(`^calc\\(-7px \\+ ${SIDEBAR_WIDTH.replace(/[()]/g, '\\$&')}\\) 7px minmax`);
+  // The sidebar's width less a pane gutter, then main.
+  const sidebarTracks = `calc(${SIDEBAR_WIDTH} - 7px) minmax(0, 1fr)`;
+  const divider = () => container.querySelector<HTMLElement>('[data-sidebar-divider]');
 
   /** Three Workspaces, the first in the main area, and their Walls mounted. */
   async function three(): Promise<[string, string, string]> {
@@ -1184,10 +1192,10 @@ describe('a sidebar beside the main Workspace', () => {
     return [first, 'workspace:2', 'workspace:3'];
   }
 
-  it('never moves or remounts a Wall across pin, collapse, expand, and unpin', async () => {
+  it('never moves or remounts a Wall across pin, collapse, expand, unpin, and a width change', async () => {
     const [first, second, third] = await three();
     const before = walls();
-    const nodes = () => [...content().children];
+    const nodes = () => [...content().querySelectorAll(':scope > [data-workspace-wall]')];
     const order = nodes();
     const placed = new Map(before.map(wall => [wall.dataset.workspaceWall!, wall]));
     const unchanged = () => {
@@ -1198,30 +1206,192 @@ describe('a sidebar beside the main Workspace', () => {
     await act(async () => { workspaceStore.pinSidebar(third); });
     await flush();
     unchanged();
-    expect(content().style.gridTemplateColumns).toMatch(sidebarTracks);
+    expect(content().style.gridTemplateColumns).toBe(sidebarTracks);
     // Main's box starts one pane gutter inside the sidebar's, so their panes
     // sit a split's gutter apart.
-    expect([column(third), column(first), column(second)]).toEqual(['1 / 3', '2 / -1', '2 / -1']);
+    expect([column(third), column(first), column(second)]).toEqual(['1 / -1', '2', '2']);
+    expect(wallFor(third).style.width).toBe(SIDEBAR_WIDTH);
     expect(shown().sort()).toEqual([first, third].sort());
+    expect(divider()).not.toBeNull();
 
     await act(async () => { workspaceStore.setSidebarCollapsed(true); });
     await flush();
     unchanged();
-    // Collapsed, it keeps its column's width while the main area spans both.
-    expect(content().style.gridTemplateColumns).toMatch(sidebarTracks);
-    expect([column(third), column(first), column(second)]).toEqual(['1 / 3', '1 / -1', '1 / -1']);
+    // Collapsed, it keeps its width while its column closes.
+    expect(content().style.gridTemplateColumns).toBe('0px minmax(0px, 1fr)');
+    expect(wallFor(third).style.width).toBe(SIDEBAR_WIDTH);
+    expect([column(third), column(first), column(second)]).toEqual(['1 / -1', '2', '2']);
     expect(shown()).toEqual([first]);
+    expect(divider()).toBeNull();
 
     await act(async () => { workspaceStore.setSidebarCollapsed(false); });
     await flush();
     unchanged();
-    expect([column(third), column(first)]).toEqual(['1 / 3', '2 / -1']);
+    expect(content().style.gridTemplateColumns).toBe(sidebarTracks);
+
+    await act(async () => { workspaceStore.setSidebarWidth(480); });
+    await flush();
+    unchanged();
+    expect(content().style.getPropertyValue('--sidebar-px')).toBe('480px');
 
     await act(async () => { workspaceStore.unpinSidebar(); });
     await flush();
     unchanged();
     expect(content().style.gridTemplateColumns).not.toContain(SIDEBAR_WIDTH);
     expect([column(third), column(first), column(second)]).toEqual(['1', '1', '1']);
+  });
+
+  it('shows the stored width, the default where none is stored, clamped by CSS alone', async () => {
+    const [, , third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    expect(content().style.getPropertyValue('--sidebar-px')).toBe(`${SIDEBAR_DEFAULT_WIDTH_PX}px`);
+    expect(SIDEBAR_DEFAULT_WIDTH_PX).toBe(360);
+    // At least 200px, never more than half the content area, which wins.
+    expect(SIDEBAR_WIDTH).toBe('min(max(200px, var(--sidebar-drag-px, var(--sidebar-px))), 50%)');
+    await act(async () => { workspaceStore.setSidebarWidth(250); });
+    await flush();
+    expect(content().style.getPropertyValue('--sidebar-px')).toBe('250px');
+  });
+
+  it('slides collapse and expand, and snaps under reduced motion', async () => {
+    const instant = vi.spyOn(uiGeometry, 'motionIsInstant').mockReturnValue(false);
+    const [, , third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    expect(content().style.transition).toBe(`grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`);
+    instant.mockReturnValue(true);
+    await act(async () => { workspaceStore.setSidebarCollapsed(true); });
+    await flush();
+    expect(content().style.transition).toBe('');
+  });
+
+  describe('its divider', () => {
+    /** The sidebar Wall's width as CSS shows it: the drag's, else the
+     *  stored, at least 200px and at most 600px, half a 1200px window. */
+    function stubShownWidth(): void {
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+        const style = real(element, pseudo);
+        if ((element as HTMLElement).dataset?.workspaceWall !== 'workspace:3') return style;
+        const raw = content().style.getPropertyValue('--sidebar-drag-px') || content().style.getPropertyValue('--sidebar-px');
+        const width = `${Math.min(Math.max(200, parseFloat(raw)), 600)}px`;
+        return new Proxy(style, { get: (target, key) => (key === 'width' ? width : Reflect.get(target, key)) });
+      });
+    }
+    const pointer = (type: string, clientX: number, target: EventTarget = window) => act(async () => {
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    });
+
+    const commits = vi.fn();
+
+    async function pinned(): Promise<void> {
+      vi.spyOn(uiGeometry, 'motionIsInstant').mockReturnValue(false);
+      createWorkspace({ id: 'workspace:2', activate: false });
+      createWorkspace({ id: 'workspace:3', activate: false });
+      await render(<Profiler id="window" onRender={commits}><WorkspaceWindow initialPaneIds={['surface:a']} /></Profiler>);
+      await act(async () => { workspaceStore.pinSidebar('workspace:3'); });
+      await flush();
+      stubShownWidth();
+    }
+
+    it('follows the pointer through a CSS variable and stores the shown width only at release', async () => {
+      await pinned();
+      await pointer('pointerdown', 400, divider()!);
+      commits.mockClear();
+      await pointer('pointermove', 460);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('420px');
+      expect(content().style.transition).toBe('none');
+      expect(sidebarResizing()).toBe(true);
+      // Past half the window: CSS clamps what shows, and the release stores that.
+      await pointer('pointermove', 900);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('860px');
+      expect(getWorkspacesSnapshot().sidebar?.width).toBeUndefined();
+      // Nothing in the Window rendered mid-drag.
+      expect(commits).not.toHaveBeenCalled();
+      await pointer('pointerup', 900);
+      await flush();
+      expect(getWorkspacesSnapshot().sidebar?.width).toBe(600);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      expect(content().style.getPropertyValue('--sidebar-px')).toBe('600px');
+      expect(content().style.transition).toBe(`grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`);
+      expect(sidebarResizing()).toBe(false);
+    });
+
+    it('stores no narrower than the minimum', async () => {
+      await pinned();
+      await pointer('pointerdown', 400, divider()!);
+      await pointer('pointerup', 0);
+      expect(getWorkspacesSnapshot().sidebar?.width).toBe(200);
+    });
+
+    it('reverts on Escape, storing nothing, and shields iframes meanwhile', async () => {
+      await pinned();
+      const shielded = () => document.documentElement.hasAttribute('data-frame-shield');
+      await pointer('pointerdown', 400, divider()!);
+      expect(shielded()).toBe(true);
+      await pointer('pointermove', 300);
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(shielded()).toBe(false);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      await pointer('pointerup', 300);
+      expect(getWorkspacesSnapshot().sidebar?.width).toBeUndefined();
+    });
+
+    it('ignores a secondary-button press', async () => {
+      await pinned();
+      await act(async () => { divider()!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2, clientX: 400 })); });
+      await pointer('pointermove', 460);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      expect(sidebarResizing()).toBe(false);
+    });
+
+    it('holds off terminal fits while the slide runs, waking them as it ends or is reversed', async () => {
+      await pinned();
+      const resize = resizeContexts.get('surface:a')!;
+      const woken = vi.fn();
+      const unsubscribe = resize.subscribe(woken);
+      const transition = (type: string, target: EventTarget = content()) => act(async () => {
+        target.dispatchEvent(new Event(type, { bubbles: true }));
+      });
+      await transition('transitionrun');
+      expect(resize.canFit('surface:a')).toBe(false);
+      // A transition inside the Window is not the slide.
+      await transition('transitionend', wallFor('workspace:3'));
+      expect(resize.canFit('surface:a')).toBe(false);
+      await transition('transitioncancel');
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalledTimes(1);
+      await transition('transitionrun');
+      await transition('transitionend');
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalledTimes(2);
+      // A slide whose end never arrives settles by its deadline.
+      vi.useFakeTimers();
+      await transition('transitionrun');
+      expect(resize.canFit('surface:a')).toBe(false);
+      await act(async () => { vi.advanceTimersByTime(2 * LATH_MOTION_MS); });
+      vi.useRealTimers();
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalledTimes(3);
+      unsubscribe();
+    });
+
+    it('holds off terminal fits until the release, then wakes them', async () => {
+      await pinned();
+      const resize = resizeContexts.get('surface:a')!;
+      const woken = vi.fn();
+      const unsubscribe = resize.subscribe(woken);
+      expect(resize.canFit('surface:a')).toBe(true);
+      await pointer('pointerdown', 400, divider()!);
+      await pointer('pointermove', 460);
+      expect(resize.canFit('surface:a')).toBe(false);
+      expect(woken).not.toHaveBeenCalled();
+      await pointer('pointerup', 460);
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalled();
+      unsubscribe();
+    });
   });
 
   it('1 expands a collapsed sidebar, gives it the keyboard, and selects its tab', async () => {

@@ -44,6 +44,15 @@ describe('readPersistedWindow', () => {
       expect(readPersistedWindow(win)).toEqual(win);
       const collapsed = { ...win, activeWorkspaceId: 'ws-b', sidebar: { id: 'ws-c', collapsed: true } };
       expect(readPersistedWindow(collapsed)).toEqual(collapsed);
+      const wide = { ...win, sidebar: { id: 'ws-c', collapsed: false, width: 512 } };
+      expect(readPersistedWindow(wide)).toEqual(wide);
+    });
+
+    it('drops a stored width that is not a positive finite number, restoring the default', () => {
+      for (const width of ['400', 0, -10, Number.NaN, Number.POSITIVE_INFINITY, null]) {
+        const win = readPersistedWindow({ version: 2, activeWorkspaceId: 'ws-a', workspaces: three, sidebar: { id: 'ws-c', collapsed: false, width } })!;
+        expect(win.sidebar).toEqual({ id: 'ws-c', collapsed: false });
+      }
     });
 
     it('restores no sidebar from a window saved without one', () => {

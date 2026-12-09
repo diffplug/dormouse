@@ -111,3 +111,15 @@ export const SidebarBesideMain: Story = {
   },
 };
 
+
+/** The sidebar at a width dragged wider than the default, its column, the
+ *  main tabs, and the join band's break all following it. */
+export const SidebarStoredWidth: Story = {
+  parameters: {
+    primedWorkspaces: {
+      ...SidebarBesideMain.parameters!.primedWorkspaces,
+      sidebar: { id: SIDEBAR.id, collapsed: false, width: 520 },
+    },
+  },
+  play: SidebarBesideMain.play,
+};
