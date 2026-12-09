@@ -8,6 +8,7 @@ import type { DorControlRequest } from './use-dor-control';
 import {
   createWorkspace,
   getWorkspacesSnapshot,
+  pinSidebar,
   renameWorkspace,
   resetWorkspaces,
 } from '../../lib/workspace-store';
@@ -256,6 +257,29 @@ describe('workspace.move', () => {
     const handedBack = request('workspace.move', { workspace: 'workspace:7', toWindow: 'window:ws-2' });
     await handleWorkspaceControl(handedBack);
     expect(answer(handedBack)).toBe("workspace 'workspace:7' was not moved: the target window closed mid-arrival");
+  });
+});
+
+describe('the sidebar', () => {
+  it('refuses close, even with force, and move, saying to unpin it first', async () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    createWorkspace({ id: 'workspace:2', activate: false });
+    handleFor(first);
+    const closeAll = vi.fn(async () => null);
+    handleFor('workspace:2', { closeAll });
+    pinSidebar('workspace:2');
+
+    const close = request('workspace.close', { workspace: 'workspace:2', force: true });
+    await handleWorkspaceControl(close);
+    expect(answer(close)).toBe("workspace 'workspace:2' was not closed: Workspace is the sidebar; unpin it to close it");
+    expect(closeAll).not.toHaveBeenCalled();
+
+    for (const params of [{ index: 1 }, { toWindow: 'window:ws-2' }]) {
+      const move = request('workspace.move', { workspace: 'workspace:2', ...params });
+      await handleWorkspaceControl(move);
+      expect(answer(move)).toBe("workspace 'workspace:2' was not moved: Workspace is the sidebar; unpin it to move it");
+    }
+    expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual(['workspace:2', first]);
   });
 });
 

@@ -45,7 +45,7 @@ describe('handleWorkspaceShortcuts', () => {
     expect(ids()).toHaveLength(1);
   });
 
-  it('selects each position 1–9 through the store', () => {
+  it('activates each position 1–9', () => {
     for (let i = 2; i <= 9; i++) createWorkspace({ id: `ws-${i}` });
     const ordered = ids();
     for (const key of KEYS) {

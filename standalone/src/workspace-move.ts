@@ -12,6 +12,7 @@ import { REPLAY_MODE_RESET, writeReplay } from "dormouse-lib/lib/terminal-report
 import { restoreTransferredTerminalState, removeTerminalPaneState } from "dormouse-lib/lib/terminal-state-store";
 import { registry as terminalRegistry } from "dormouse-lib/lib/terminal-store";
 import { getWallHandle } from "dormouse-lib/components/wall/wall-handles";
+import { workspaceMoveRefusal } from "dormouse-lib/components/wall/workspace-lifecycle";
 import { collapseWorkspace } from "dormouse-lib/components/workspace-motion";
 import { forgetWorkspaceBootPlan, setWorkspaceBootPlan } from "dormouse-lib/components/wall/workspace-boot-plans";
 import { wallBootFromResult, type WallBootPlans } from "dormouse-lib/components/wall/wall-types";
@@ -133,6 +134,8 @@ async function startMove(
   discardedEditors: readonly string[],
 ): Promise<MoveOutcome> {
   if (isWorkspaceTransferPending(workspaceId)) return { moved: false, reason: "Workspace is already in flight" };
+  const unmovable = workspaceMoveRefusal(workspaceId);
+  if (unmovable) return { moved: false, reason: unmovable };
   const handle = getWallHandle(workspaceId);
   if (!handle) return { moved: false, reason: `no mounted Wall for '${workspaceId}'` };
   const hasUnsaved = () => handle.dirtyToolIds().some(id => !discardedEditors.includes(id));

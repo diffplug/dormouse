@@ -27,7 +27,7 @@ import { messageOf } from '../../lib/errors';
 import { awaitWallHandle, mountingRefusal, requestForWall, stringParam } from './dor-control-shared';
 import { attachSurfacePorts } from './surface-ports';
 import type { WallHandle } from './wall-handles';
-import { closeWorkspaceWithSurfaces, nameWorkspace, workspaceCloseRefusal, workspaceNeedsCloseConfirmation } from './workspace-lifecycle';
+import { closeWorkspaceWithSurfaces, nameWorkspace, workspaceCloseRefusal, workspaceMoveRefusal, workspaceNeedsCloseConfirmation } from './workspace-lifecycle';
 import type { DorControlParams, DorControlRequest } from './use-dor-control';
 
 /**
@@ -246,6 +246,11 @@ export async function handleWorkspaceControl(detail: DorControlRequest): Promise
       const isCurrent = toWindow !== undefined && !isWindowRef(toWindow) ? cancelPendingConfirmation() : () => true;
       const target = requireWorkspace(detail);
       if (!target) return;
+      const unmovable = workspaceMoveRefusal(target.id);
+      if (unmovable) {
+        detail.respond({ ok: false, error: `workspace '${target.id}' was not moved: ${unmovable}` });
+        return;
+      }
       const index = typeof params.index === 'number' && Number.isInteger(params.index) && params.index >= 0
         ? params.index : undefined;
       if (toWindow === undefined && index === undefined) {
@@ -319,8 +324,8 @@ export async function handleWorkspaceControl(detail: DorControlRequest): Promise
         detail.respond({ ok: false, error: 'Workspace close was superseded by a newer close or move' });
         return;
       }
-      // Ahead of `--force`, which answers only the close's confirmation: a pin,
-      // a transfer, or another close is no question it can answer
+      // Ahead of `--force`, which answers only the close's confirmation: the
+      // sidebar, a transfer, or another close is no question it can answer
       // (`docs/specs/dor-cli.md` → "dor workspace").
       const refused = workspaceCloseRefusal(target.id);
       if (refused) {

@@ -50,7 +50,7 @@ Three separate signals, never one lease (rationale):
 | Signal | Of | Holds while |
 |---|---|---|
 | Presence | a viewer — one renderer realm: a VS Code webview, a standalone window, the fake adapter | its window is focused and visible, with typing, pointer (down or move), wheel, or IME composition anywhere in it within `inactivityTimeoutMs` |
-| Focus | a viewer | the terminal Session its visible Wall points at: the passthrough pane, or the source of an open terminal context — never a command-mode selection, a Door, a browser Surface, or a hidden Workspace |
+| Focus | a viewer | the terminal Session its active Wall points at: the passthrough pane, or the source of an open terminal context — never a command-mode selection, a Door, a browser Surface, or a hidden Workspace |
 | Acknowledge | a Session | a human gesture on it, below |
 
 A Session is engaged while some present viewer focuses it.

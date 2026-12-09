@@ -1,5 +1,6 @@
 import type { WorkspaceId } from "dormouse-lib/lib/session-types";
 import { workspaceTabElement, workspaceTabElements } from "dormouse-lib/components/workspace-tab-elements";
+import { getWorkspacesSnapshot } from "dormouse-lib/lib/workspace-store";
 
 /**
  * One scan of this window's Workspace strip, shared by everything that has to
@@ -20,14 +21,18 @@ export interface WorkspaceDropTarget {
   rect: DOMRect | null;
 }
 
-/** Where a drop at viewport `x` lands in this window's strip. */
+/** Where a drop at viewport `x` lands in this window's strip: never before its
+ *  sidebar, as the store clamps the drop itself. */
 export function workspaceDropTarget(x: number): WorkspaceDropTarget {
   const elements = workspaceTabElements();
-  const index = elements.findIndex((tab) => {
+  // The tabs render in store order, so the sidebar's is the first.
+  const first = getWorkspacesSnapshot().sidebar ? 1 : 0;
+  const found = elements.findIndex((tab) => {
     const rect = tab.getBoundingClientRect();
     return x < rect.left + rect.width / 2;
   });
-  if (index !== -1) return { index, rect: elements[index].getBoundingClientRect() };
+  const index = found === -1 ? -1 : Math.max(found, first);
+  if (index !== -1 && index < elements.length) return { index, rect: elements[index].getBoundingClientRect() };
   const last = elements[elements.length - 1];
   return { index: undefined, rect: last ? last.getBoundingClientRect() : null };
 }
