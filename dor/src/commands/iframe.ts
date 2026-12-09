@@ -86,7 +86,7 @@ ${pane.reuse}
 
 A new surface replaces the caller surface if it is an untouched terminal. Otherwise Dormouse creates a split next to the caller/focused surface.
 
-${focusHelp({ minimize: true })}
+${focusHelp}
 
 The target is one of:
   <url>          An absolute ${pane.schemes} URL.

@@ -33,7 +33,7 @@ Source of truth: `resolveRenderMode` and `launchFallbackFromParams` in `lib/src/
 
 **Must share one placement rule across browser entry points**: replace an untouched terminal caller without an aux terminal in place, else split next to the reference surface. **Never replace a reference that already has a browser.** A replacement is a new Surface (`docs/specs/glossary.md` → "Invariants" I10). The pane context menu never replaces ([Pane Context Menu Connect](#pane-context-menu-connect)); `dor webview` and `dor iframe` may show a page in an open Surface instead (`docs/specs/dor-cli.md` → "dor webview and dor iframe"); aux terminal callers follow `docs/specs/dor-cli.md` → Aux callers and targets.
 
-CLI focus follows `docs/specs/dor-cli.md` → "Focus intent", and `--minimize` on an automated browser `docs/specs/dor-cli.md` → "Browser Surface Addressing"; Pane Context Menu placement and `docs/specs/layout.md` corner case #6 retain their GUI focus behavior.
+CLI focus follows `docs/specs/dor-cli.md` → "Focus intent"; Pane Context Menu placement and `docs/specs/layout.md` corner case #6 retain their GUI focus behavior.
 
 - **Must unpark a doored pane before killing it**, so its DOM dies with the Surface.
 - **Must kill an automated or webview pane, or swap away from its renderer, through `closeBrowserSurface`**: it closes the session or view and releases every client resource; the Surface's work in flight never outlives the close ([Browser Host](#browser-host)).

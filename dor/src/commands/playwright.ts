@@ -51,7 +51,7 @@ Launch once with open, then navigate with goto: playwright's open restarts the
 browser, dropping its tabs and cookies, while goto navigates the current tab.
 Chromium sessions can be viewed and controlled in Dormouse.
 
-${focusHelp({ minimize: true })}
+${focusHelp}
 
 ${browserExitHelp('playwright')}
 

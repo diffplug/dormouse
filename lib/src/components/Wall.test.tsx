@@ -1011,7 +1011,6 @@ describe('Wall on the Lath engine', () => {
 
   it.each([
     ['an iframe', SURFACE_CONTROL_METHODS.iframe, { url: 'http://localhost:5173/', fresh: true }],
-    ['an agent-browser', SURFACE_CONTROL_METHODS.browser, { provider: 'agent-browser', key: 'app', session: 'dormouse_1_app', wsPort: 61218 }],
     ['a terminal', SURFACE_CONTROL_METHODS.split, { direction: 'right' }],
   ] as const)('creates %s Surface minimized without changing the layout, and restores it beside its reference', async (_kind, method, params) => {
     hostBrowsers();

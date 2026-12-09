@@ -578,7 +578,7 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
       const preparedSurface = await client.browserSurface({
         ...(flags.from !== undefined ? { from: flags.from } : {}),
         focus: flags.focus === true,
-        ...minimizedParam(flags),
+        minimized: flags.minimize === true,
         provider: d.provider, key: flags.key, ...surfaceParam(flags.surface), session: binding.session, cwd: cwd ?? callerCwd,
         ...(binaryPath ? { binaryPath } : {}), ...(fresh && initialViewport ? { initialViewport } : {}),
         ...workspaceParam(flags.workspace),
@@ -629,7 +629,7 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
       await client.browserSurface({
         ...(flags.from !== undefined ? { from: flags.from } : {}),
         focus: flags.focus === true,
-        ...minimizedParam(flags),
+        minimized: flags.minimize === true,
         provider: d.provider,
         key: flags.key,
         ...surfaceParam(flags.surface),
@@ -646,12 +646,6 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
     }
   }
   return result;
-}
-
-/** `minimized` rides the bind only with `--minimize`, so a bind without it
- *  sends what it always did. */
-function minimizedParam(flags: ResolvedSessionFlags): { minimized?: true } {
-  return flags.minimize ? { minimized: true } : {};
 }
 
 /** A `--surface` handle rides the bind so the Workspace that holds that

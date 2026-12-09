@@ -99,7 +99,7 @@ minimized while the browser loads; a reused one stays shown or minimized. A
 playwright browser (render_mode playwright-*) is driven with
 dor playwright --surface instead.
 
-${focusHelp({ minimize: true })}
+${focusHelp}
 
 ${browserExitHelp('agent-browser')}
 

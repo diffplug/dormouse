@@ -617,8 +617,7 @@ export interface BrowserSurfaceRequest extends WorkspaceScopedRequest, FocusInte
    * command; the Surface streams from it instead of asking the host. */
   wsPort?: number;
   initialViewport?: BrowserViewportSetting;
-  /** `--minimize`: a Surface this bind creates is born a Door. Absent when not given. */
-  minimized?: boolean;
+  minimized: boolean;
 }
 
 /** Which browser Surface a Dormouse-owned browser verb names: exactly one of

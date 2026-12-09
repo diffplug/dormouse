@@ -165,10 +165,7 @@ export const focusFlag = {
 } as const;
 
 /** The focus paragraph of each Surface-producing command's help. */
-export function focusHelp({ minimize }: { minimize: boolean }): string {
-  return 'Focuses the created or reused Surface only with --focus; otherwise focus stays where it is.'
-    + (minimize ? ' --focus with --minimize is an error.' : '');
-}
+export const focusHelp = 'Focuses the created or reused Surface only with --focus; otherwise focus stays where it is. --focus with --minimize is an error.';
 
 /** An explicit `--focus` cannot apply to a Surface `--minimize` hides. */
 export function focusMinimizeConflict(flags: { readonly focus?: boolean; readonly minimize?: boolean }): Error | undefined {
