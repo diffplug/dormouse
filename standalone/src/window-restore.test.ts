@@ -172,6 +172,28 @@ describe("restoreWindowOrFresh", () => {
       { id: "ws-a", name: "A", nameIsAuto: false },
       { id: "ws-b", name: "B", nameIsAuto: false },
     ]);
+    expect(getWorkspacesSnapshot().sidebar).toBeNull();
+  });
+
+  it("restores the sidebar holding the keyboard beside the main area it was saved with", async () => {
+    const saved: PersistedWindow = {
+      version: 2,
+      workspaces: [
+        { id: "ws-s", name: "S", nameIsAuto: false, session: sessionOver("s1") },
+        { id: "ws-a", name: "A", nameIsAuto: false, session: sessionOver("a1") },
+        { id: "ws-b", name: "B", nameIsAuto: false, session: sessionOver("b1") },
+      ],
+      activeWorkspaceId: "ws-s",
+      sidebar: { workspaceId: "ws-s", collapsed: false },
+      mainWorkspaceId: "ws-b",
+    };
+    const { platform } = fakePlatform(["s1", "a1", "b1"].map((id) => ({ id, alive: true })), saved);
+
+    await restoreWindowOrFresh(platform);
+
+    expect(getWorkspacesSnapshot()).toMatchObject({
+      activeId: "ws-s", mainId: "ws-b", sidebar: { id: "ws-s", collapsed: false },
+    });
   });
 
   it("boots a fresh Window and rewrites the blob when the restore throws", async () => {

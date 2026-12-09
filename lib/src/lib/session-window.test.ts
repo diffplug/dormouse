@@ -29,6 +29,57 @@ describe('readPersistedWindow', () => {
     expect(readPersistedWindow(win)).toEqual(win);
   });
 
+  describe('the sidebar', () => {
+    const three = [
+      { id: 'ws-a', name: 'A', nameIsAuto: false, session: sessionA },
+      { id: 'ws-b', name: 'B', nameIsAuto: false, session: sessionB },
+      { id: 'ws-c', name: 'C', nameIsAuto: false, session: sessionA },
+    ];
+
+    it('round-trips a sidebar, collapsed or not, and the main area beside it', () => {
+      const win: PersistedWindow = {
+        version: 2, activeWorkspaceId: 'ws-c', workspaces: three,
+        sidebar: { workspaceId: 'ws-c', collapsed: false }, mainWorkspaceId: 'ws-b',
+      };
+      expect(readPersistedWindow(win)).toEqual(win);
+      const collapsed = { ...win, activeWorkspaceId: 'ws-b', sidebar: { workspaceId: 'ws-c', collapsed: true } };
+      expect(readPersistedWindow(collapsed)).toEqual(collapsed);
+    });
+
+    it('restores no sidebar from a window saved without one', () => {
+      const win = readPersistedWindow({ version: 2, activeWorkspaceId: 'ws-b', workspaces: three })!;
+      expect(win).not.toHaveProperty('sidebar');
+      expect(win).not.toHaveProperty('mainWorkspaceId');
+    });
+
+    it('repairs one naming a Workspace that is not there rather than rejecting the window', () => {
+      const gone = readPersistedWindow({
+        version: 2, activeWorkspaceId: 'ws-b', workspaces: three,
+        sidebar: { workspaceId: 'ws-gone', collapsed: false }, mainWorkspaceId: 'ws-b',
+      })!;
+      expect(gone.workspaces).toHaveLength(3);
+      expect(gone).not.toHaveProperty('sidebar');
+      expect(gone).not.toHaveProperty('mainWorkspaceId');
+
+      for (const mainWorkspaceId of ['ws-gone', 'ws-a', undefined, 7]) {
+        const main = readPersistedWindow({
+          version: 2, activeWorkspaceId: 'ws-a', workspaces: three,
+          sidebar: { workspaceId: 'ws-a', collapsed: 'yes' }, mainWorkspaceId,
+        })!;
+        expect(main.sidebar).toEqual({ workspaceId: 'ws-a', collapsed: false });
+        expect(main.mainWorkspaceId).toBe('ws-b');
+      }
+    });
+
+    it('never makes the only Workspace a sidebar', () => {
+      const win = readPersistedWindow({
+        version: 2, activeWorkspaceId: 'ws-a', workspaces: [three[0]],
+        sidebar: { workspaceId: 'ws-a', collapsed: false },
+      })!;
+      expect(win).not.toHaveProperty('sidebar');
+    });
+  });
+
   it('reads a Workspace record carrying a field it does not know, dropping the field', () => {
     // An older build wrote `pinned: true` at this same window version.
     const win = readPersistedWindow({

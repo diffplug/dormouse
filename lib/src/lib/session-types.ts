@@ -147,11 +147,21 @@ export function metaFromRecord(record: PersistedWorkspace): WorkspaceMeta {
   };
 }
 
+export interface PersistedSidebar {
+  workspaceId: WorkspaceId;
+  collapsed: boolean;
+}
+
 /** Standalone Window snapshot. VS Code persists one bare Session per webview. */
 export interface PersistedWindow {
   version: typeof PERSISTED_WINDOW_VERSION;
   workspaces: PersistedWorkspace[];
   activeWorkspaceId: WorkspaceId;
+  /** The pinned sidebar (`docs/specs/layout.md` → "Sidebar"); absent with none. */
+  sidebar?: PersistedSidebar;
+  /** The main area's Workspace, written with a sidebar, whose keyboard
+   *  `activeWorkspaceId` may hold instead. */
+  mainWorkspaceId?: WorkspaceId;
   /** A closed window's snapshot, kept for Reopen with that window's ids: the
    *  window that boots from it remaps them before restoring
    *  (`withFreshWindowIds` in `lib/src/components/wall/window-reopen.ts`). */
@@ -351,7 +361,40 @@ export function readPersistedWindow(raw: unknown): PersistedWindow | null {
   const activeWorkspaceId = workspaces.some((ws) => ws.id === value.activeWorkspaceId)
     ? (value.activeWorkspaceId as WorkspaceId)
     : workspaces[0].id;
-  return { version: PERSISTED_WINDOW_VERSION, workspaces, activeWorkspaceId, ...(value.reopened === true ? { reopened: true } : {}) };
+  return {
+    version: PERSISTED_WINDOW_VERSION, workspaces, activeWorkspaceId,
+    ...readSidebar(value, workspaces),
+    ...(value.reopened === true ? { reopened: true } : {}),
+  };
+}
+
+/** The sidebar and main area a Window names, repaired rather than rejected:
+ *  a sidebar naming a Workspace that is not there, or the only one, is none,
+ *  and a main area that is not there falls to the first other Workspace. */
+function readSidebar(value: Record<string, unknown>, workspaces: readonly PersistedWorkspace[]): Pick<PersistedWindow, 'sidebar' | 'mainWorkspaceId'> {
+  const raw = value.sidebar;
+  if (!isRecord(raw) || typeof raw.workspaceId !== 'string' || workspaces.length < 2) return {};
+  const sidebarId = raw.workspaceId;
+  if (!workspaces.some((ws) => ws.id === sidebarId)) return {};
+  const mainWorkspaceId = typeof value.mainWorkspaceId === 'string' && value.mainWorkspaceId !== sidebarId
+    && workspaces.some((ws) => ws.id === value.mainWorkspaceId)
+    ? value.mainWorkspaceId
+    : workspaces.find((ws) => ws.id !== sidebarId)!.id;
+  return { sidebar: { workspaceId: sidebarId, collapsed: raw.collapsed === true }, mainWorkspaceId };
+}
+
+/** The sidebar fields a Window writes from the store's model, for the
+ *  Workspaces its record holds. */
+export function sidebarRecord(
+  model: { mainId: WorkspaceId; sidebar: { id: WorkspaceId; collapsed: boolean } | null },
+  written: readonly { id: WorkspaceId }[],
+): Pick<PersistedWindow, 'sidebar' | 'mainWorkspaceId'> {
+  const { sidebar, mainId } = model;
+  if (!sidebar || !written.some((ws) => ws.id === sidebar.id)) return {};
+  return {
+    sidebar: { workspaceId: sidebar.id, collapsed: sidebar.collapsed },
+    ...(written.some((ws) => ws.id === mainId) ? { mainWorkspaceId: mainId } : {}),
+  };
 }
 
 /** Every Surface id a Session names: its panes, then its Doors. The twin of
