@@ -125,7 +125,6 @@ export interface BaseboardProps {
    *  point, so the Wall can start LathHost's threshold-gated external drag. Absent
    *  (constrained embedders without a Wall) leaves Doors click-only. */
   onDoorDragStart?: (item: DooredItem, press: { clientX: number; clientY: number }) => void;
-  /** Opens Improve Dormouse; absent, the host offers no wrench. */
 }
 export function Baseboard({ items, onReattach, notice, controls = true, hint = true, onDoorDragStart }: BaseboardProps) {
   const { elements: doorElements, bumpVersion } = useContext(DoorElementsContext);
