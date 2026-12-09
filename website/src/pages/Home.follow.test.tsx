@@ -62,7 +62,7 @@ describe("Home follow links", () => {
     expect(card.querySelector("h3")?.textContent).toBe("Follow along");
     const links = [...card.querySelectorAll<HTMLAnchorElement>("a")];
     expect(links.map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
-      [X_URL, "Follow @dormouse_sh on X"],
+      [X_URL, "Protips on X @dormouse_sh"],
       ["https://nedshed.dev", "Dev log at nedshed.dev"],
     ]);
     for (const link of links) {

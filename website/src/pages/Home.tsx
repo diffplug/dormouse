@@ -340,7 +340,7 @@ function FollowCard() {
       </h3>
       <div className="grid gap-3 sm:grid-cols-2 lg:w-[36rem] lg:shrink-0">
         <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
-          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>Follow @dormouse_sh on X</Peek>
+          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>Protips on X @dormouse_sh</Peek>
         </a>
         <a href={NEDSHED_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
           <Peek peek="right" button={ACTION_CLASS}>Dev log at nedshed.dev</Peek>
