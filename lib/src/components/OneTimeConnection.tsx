@@ -109,7 +109,7 @@ function atRest(state: OneTimeState): boolean {
 }
 
 /**
- * The one-time connection in Settings → Network's Phones section, enrolled or not
+ * The one-time connection in Settings → Remote control, enrolled or not
  * (`docs/specs/one-time.md` -> "Laptop UI"): a button at rest, and a framed
  * panel for everything from opening a link to reporting how it ended.
  *

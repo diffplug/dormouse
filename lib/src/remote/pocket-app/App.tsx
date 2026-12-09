@@ -1202,12 +1202,12 @@ export const FORGET_PHONE_CONFIRM = 'Forget this phone';
 export const FORGET_PHONE_BODY =
   'Removes every Burrow from this phone, stops its push notifications, and signs out. '
   + 'This can’t be undone: each Burrow must be paired again. '
-  + 'Each Burrow still lists this phone until you revoke it there, in Settings → Network.';
+  + 'Each Burrow still lists this phone until you revoke it there, in Settings → Remote control.';
 
 /** Remove sits beside Connect, and undoing it needs someone at the computer. */
 export const REMOVE_BURROW_BODY =
   'This can’t be undone from this phone: the computer must show a new code to pair again. '
-  + 'It still lists this phone until you revoke it there, in Settings → Network.';
+  + 'It still lists this phone until you revoke it there, in Settings → Remote control.';
 
 const PUSH_ENABLE_LABEL = 'Enable push notifications';
 

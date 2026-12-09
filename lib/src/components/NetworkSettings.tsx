@@ -8,7 +8,6 @@ import {
   ModalCloseButton,
   ModalFrame,
   OnOffSwitch,
-  SETTINGS_SECTION,
   SUBTLE_ACTION_COLOR_CLASS,
   SUBTLE_ACTION_INTERACTION_CLASS,
   TextInput,
@@ -53,8 +52,8 @@ import {
  * the networking switch and the phone restriction choose the level, and
  * {@link connectionsFor} lists exactly the connections it opens. Three parts,
  * each its own search group in the Settings dialog — {@link NetworkSettings}
- * (the switches, the list, the allowed networks) and {@link NetworkPhones}
- * under Network, {@link useUpdateChecks} for About — and all three render
+ * (the switches, the list, the allowed networks) and {@link RemoteControlSettings}
+ * under Remote control, {@link useUpdateChecks} for About — and all three render
  * nothing without a Burrow service, which holds the policy.
  *
  * **The service is the only writer.** Every change goes out as a whole policy
@@ -534,26 +533,25 @@ function NetworkRow({ control, name, prefixes }: { control: ReactNode; name: str
 }
 
 /**
- * The ways a phone reaches this computer: with networking on, the Remote
- * control choices; with it off, a pointer to the switch, and Disconnect for an
- * enrollment held meanwhile.
+ * Settings → Remote control: the ways a phone reaches this computer. With
+ * networking on, the Remote control choices; with it off, a pointer to the
+ * switch, and Disconnect for an enrollment held meanwhile.
  */
-export function NetworkPhones() {
+export function RemoteControlSettings({ onShowNetwork }: { onShowNetwork?: () => void }) {
   const view = useNetworkView();
   if (view.kind !== 'ready') return null;
   const { network, status } = view;
   return (
-    <section className={SETTINGS_SECTION} aria-labelledby="network-phones-label">
-      <div id="network-phones-label" className={LABEL}>Phones</div>
+    <div className="mt-2">
       {network.policy.level === 'nothing' ? (
         <>
-          <div className={HINT}>Turn on networking above to connect a phone.</div>
+          <div className={HINT}>Turn on networking in <NetworkTopicLink onShow={onShowNetwork} /> to connect a phone.</div>
           {status.enrolled ? <HeldEnrollment relayOrigin={status.relayOrigin} /> : null}
         </>
       ) : (
         <RemoteControlSection />
       )}
-    </section>
+    </div>
   );
 }
 

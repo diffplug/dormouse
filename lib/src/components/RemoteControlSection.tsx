@@ -460,14 +460,13 @@ function useEnrollmentActions() {
 /**
  * The two ways a phone can reach this machine — a one-time connection, or a
  * persistent Relay this machine enrolls with so a phone running Dormouse Pocket
- * can pair with it — as Settings → Network's Phones section shows them under
- * any level but Nothing (`NetworkPhones` in `NetworkSettings.tsx`), which
- * labels them.
+ * can pair with it — as Settings → Remote control shows them under any level
+ * but Nothing (`RemoteControlSettings` in `NetworkSettings.tsx`).
  *
  * Renders nothing at all on a build with no Burrow service behind it (the
  * website, the lib dev server): there is no Burrow to enroll, and offering the
  * form would promise something the build cannot do. Nor before the first
- * status, which `NetworkPhones` already waited for.
+ * status, which `RemoteControlSettings` already waited for.
  *
  * This is the same `enroll` / `enrollOffer` / `beginHostedEnrollment` /
  * `cancelHostedEnrollment` / `status` / `reconnect` / `clearEnrollment`
@@ -811,7 +810,7 @@ export function DisconnectConfirm({
 
 /**
  * An enrollment the network policy holds without running — under Nothing,
- * Settings → Network's Phones section shows no Remote control choices — so
+ * Settings → Remote control shows no choices — so
  * the one thing left to do with it, Disconnect, stays in reach without
  * choosing a level that opens the relay socket.
  */

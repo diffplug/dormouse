@@ -370,11 +370,11 @@ describe('SettingsDialog push line', () => {
     expect(pushLine()).toContain('Could not reach the Relay to list phones.');
   });
 
-  it('points the brief preview, which has no Remote control below it, at Settings → Network', async () => {
+  it('points the brief preview, which has no Remote control below it, at Settings → Remote control', async () => {
     platform.burrow = makeStubBurrowLink({ status: hosted('removed') });
     await act(async () => root.render(<AlarmSettingsSection sink="push" preview={{ shownEnabled: true, onToggle: () => {} }} />));
     await act(async () => {});
-    expect(text()).toContain('Enroll it again under Hosted Relay in Settings → Network.');
+    expect(text()).toContain('Enroll it again under Hosted Relay in Settings → Remote control.');
   });
 });
 

@@ -1,4 +1,4 @@
-import { BellIcon, FlaskIcon, GearIcon, GlobeIcon, InfoIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { BellIcon, BroadcastIcon, FlaskIcon, GearIcon, GlobeIcon, InfoIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { AboutSettings } from './AboutSettings';
 import { SecondsField, SwitchRow } from './AlarmSettingsControls';
 import { ScrollFades } from './ScrollFades';
@@ -20,7 +20,7 @@ import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
 import { TerminalFontSettings } from './TerminalFontSettings';
 import { CommandModeGestureSettings } from './CommandModeGestureSettings';
-import { NetworkPhones, NetworkSettings } from './NetworkSettings';
+import { NetworkSettings, RemoteControlSettings } from './NetworkSettings';
 import { hostOf, useNetworkPolicy } from './remote-control-shared';
 import { PushTestButton, SpeakTestButton } from './AlarmTestButtons';
 import { HostedPlansLink } from './HostedEnrollment';
@@ -105,7 +105,7 @@ function describePushTargets(
  * inert preview carries no plans link of its own; its live line may.
  */
 function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolean, preview: boolean): ReactNode {
-  const where = remoteControlBelow ? 'below' : 'in Settings → Network';
+  const where = remoteControlBelow ? 'below' : 'in Settings → Remote control';
   if (status.relayMode === 'self-host') {
     return `${hostOf(status.relayOrigin)} no longer accepts this computer, so no push is sent. ` +
       `Disconnect and enroll it again under Persistent Relay ${where}.`;
@@ -121,7 +121,8 @@ function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolea
 const TOPICS = [
   { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'font', 'shell', 'commandMode'] },
   { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
-  { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones'] },
+  { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network'] },
+  { id: 'remote', label: 'Remote control', icon: BroadcastIcon, groups: ['phones'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
   { id: 'about', label: 'About', icon: InfoIcon, groups: ['about'] },
 ] as const;
@@ -484,13 +485,15 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
                 </div>
               </section>
             </TopicSection>
-            {/* Network stays below push, whose `no-burrow` and refusal copy say "below". */}
             <TopicSection id="network" hidden={!visible('network')}>
               <div data-setting="network" hidden={!matches('network')}>
                 <NetworkSettings />
               </div>
+            </TopicSection>
+            {/* Remote control stays below push, whose `no-burrow` and refusal copy say "below". */}
+            <TopicSection id="remote" hidden={!visible('remote')}>
               <div data-setting="phones" hidden={!matches('phones')}>
-                <NetworkPhones />
+                <RemoteControlSettings onShowNetwork={showNetwork} />
               </div>
             </TopicSection>
             {labsAvailable() && (

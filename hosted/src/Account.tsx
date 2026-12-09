@@ -202,7 +202,7 @@ export function Account({
             <h2 id="computers-title" className={HEADING_CLASS}>Computers</h2>
             {shownComputers.length === 0 && (
               <p className={HELP_CLASS}>
-                No computers yet. To enroll one, open Dormouse on that computer and go to Settings → Network → Phones →
+                No computers yet. To enroll one, open Dormouse on that computer and go to Settings → Remote control →
                 Hosted Relay → Enroll remote control.
               </p>
             )}

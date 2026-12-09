@@ -378,9 +378,8 @@ export const HostOwnsShells: Story = {
 };
 
 /**
- * The Network topic sits below the push settings whose `no-burrow` copy points
- * at it, its Phones section holding the Remote control choices while
- * networking is on. Stories without `primedBurrow` represent a build with no Burrow
+ * The Remote control topic sits below the push settings whose `no-burrow` copy
+ * points at it, holding its choices while networking is on. Stories without `primedBurrow` represent a build with no Burrow
  * service behind the webview: the topic renders nothing at all rather than
  * offering a choice the build cannot honor (`docs/specs/remote-network.md` ->
  * "Settings → Network"). `NetworkSettings.stories` and
@@ -392,26 +391,26 @@ export const WithRemoteControl: Story = {
     primedAlertSettings: { pushEnabled: true },
   },
   play: async ({ canvasElement }) => {
-    await selectTopic('Network')({ canvasElement });
+    await selectTopic('Remote control')({ canvasElement });
     const body = dialog(canvasElement);
     await body.findByText('Paired phones');
-    await expect(body.getByRole('switch', { name: 'Enable networking on' })).toBeVisible();
+    await expect(body.getByRole('switch', { name: 'Enable networking on' })).toBeInTheDocument();
   },
 };
 
-export const NetworkSetup: Story = {
+export const RemoteControlSetup: Story = {
   ...PushNotEnrolled,
-  play: selectTopic('Network'),
+  play: selectTopic('Remote control'),
 };
 
-export const SearchNetwork: Story = {
+export const SearchRemoteControl: Story = {
   ...WithRemoteControl,
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
     fireEvent.change(body.getByRole('searchbox'), { target: { value: 'relay' } });
-    await expect(body.getByRole('region', { name: 'Network' })).toHaveTextContent('Persistent Relay');
-    await expect(contentsButton(body, 'Network')).toBeVisible();
-    // Updates live in About: a search for them leaves Network out.
+    await expect(body.getByRole('region', { name: 'Remote control' })).toHaveTextContent('Persistent Relay');
+    await expect(contentsButton(body, 'Remote control')).toBeVisible();
+    // Updates live in About: a search for them leaves Remote control out.
     fireEvent.change(body.getByRole('searchbox'), { target: { value: 'never updates itself' } });
     await waitFor(() => expect(body.getByText(/It never updates itself/)).toBeVisible());
     await expect(body.getByText('Paired phones')).not.toBeVisible();

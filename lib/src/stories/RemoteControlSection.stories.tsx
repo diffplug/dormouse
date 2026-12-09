@@ -18,7 +18,7 @@ import { networkPolicyResult } from '../remote/network-policy';
 import { TEST_SETUP_PASSWORD } from '../remote/test-setup-password';
 
 /**
- * The Remote control choices in Settings → Network's Phones section — the one
+ * The choices in Settings → Remote control — the one
  * step a self-hoster cannot skip (`docs/specs/relay.md`, "Remote control, in
  * the Settings dialog"). Rendered on its own rather than through
  * `SettingsDialog` so these stories are about the enrollment states

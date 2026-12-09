@@ -34,7 +34,7 @@ import {
 import { AboutPanel } from './AboutSettings';
 import {
   AUTO_CHECK_LABEL,
-  NetworkPhones,
+  RemoteControlSettings,
   useUpdateChecks,
   NetworkSettings,
   PATH_REFUSAL_LABEL,
@@ -328,7 +328,7 @@ async function render() {
     root.render(
       <>
         <NetworkSettings />
-        <NetworkPhones />
+        <RemoteControlSettings />
         <UpdateChecks />
       </>,
     ),
@@ -419,7 +419,7 @@ describe('Settings → Network', () => {
   it('turns networking on at Anywhere and the restriction to Local networks, keeping the allowed networks and allowing none by itself', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
     await render();
-    expect(text()).toContain('Turn on networking above to connect a phone.');
+    expect(text()).toContain('Turn on networking in Settings → Network to connect a phone.');
     await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
     await act(async () => toggle(RESTRICT)!.click());
@@ -428,7 +428,7 @@ describe('Settings → Network', () => {
       { level: 'anywhere', allowed: [], autoUpdate: false },
       { level: 'local', allowed: [], autoUpdate: false },
     ]);
-    // The Phones section now holds the Remote control choices, and the panel
+    // Remote control now holds its choices, and the panel
     // says no phone can connect yet.
     expect(text()).toContain('One-time connection');
     expect(text()).toContain('No network is allowed, so no phone can connect.');

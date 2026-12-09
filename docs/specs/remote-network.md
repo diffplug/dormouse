@@ -92,7 +92,7 @@ The lifecycle is `docs/specs/auto-update.md` → "How it works". Source of truth
 
 ## Settings → Network
 
-The Settings dialog's Network topic (`docs/specs/alert.md` -> "Settings dialog") holds the networking switch, its connection list, the phone restriction, the allowed networks, and Phones.
+The Settings dialog's Network topic (`docs/specs/alert.md` -> "Settings dialog") holds the networking switch, its connection list, the phone restriction, and the allowed networks.
 
 - **Renders nothing without a Burrow service**, which holds the policy.
 - **Never keep a draft**: every change sends a whole policy through `setNetworkPolicy`, and the panel renders the store's mirror of the answer; a refusal shows where the change was made. **Must make each change from the service's latest answer, one at a time** (`changeNetworkPolicy`).
@@ -100,7 +100,6 @@ The Settings dialog's Network topic (`docs/specs/alert.md` -> "Settings dialog")
 - **Every change of level must keep `allowed`**: Local networks allows no network until its switch is turned on (rationale).
 - **The connection list states only what is built** (rationale): `connectionsFor` lists every connection the level, this build, and the Burrow's standing open on their own, and nothing else; under `nothing`, none. **An empty list must say that terminals, browser panes, and agents still reach what they open, those Dormouse restores at launch included.**
 - **Allowed networks**, only with networking on: a switch per interface. **Must list every allowed range no switch reading On covers**, with Remove; **switching one off removes all its ranges**, one another interface shares included. **Its sentence and the restriction's must say what the list bounds** — phones under `local` alone, iframe previews always — **and that a page on an allowed network can reach this computer's services** (`ALLOWED_NETWORK_REACH`). Under `local`, a held path refusal shows here, with Dismiss.
-- **Phones**: with networking on, the Remote control choices (`docs/specs/relay.md` -> "Remote control, in the Settings dialog"); off, a pointer to the networking switch, and Disconnect for a held enrollment, which is local.
 - **Updates**, in About: a host with `hostOwnsUpdates` (VS Code) names the Marketplace, and a self-host build shows none. Any other build offers the automatic-check switch, absent with networking off, and **only with the platform's `updates` port** (`docs/specs/auto-update.md` -> "Threading") the last successful check and Check now.
 
 Source of truth: `NetworkSettings` and `connectionsFor` in `lib/src/components/NetworkSettings.tsx`; `lib/src/remote/burrow/network-policy-store.ts`.

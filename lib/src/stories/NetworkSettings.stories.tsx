@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ModalSurface } from '../components/design';
-import { NetworkPhones, NetworkSettings } from '../components/NetworkSettings';
+import { NetworkSettings, RemoteControlSettings } from '../components/NetworkSettings';
 import {
   ANYWHERE_ON,
   LOCAL_ON,
@@ -35,7 +35,7 @@ function NetworkStory() {
     <div className="flex justify-center p-6">
       <ModalSurface padding="spacious" className="w-full max-w-[36rem]">
         <NetworkSettings />
-        <NetworkPhones />
+        <RemoteControlSettings />
       </ModalSurface>
     </div>
   );
@@ -111,14 +111,14 @@ export const Nothing: Story = {
 };
 
 /**
- * With networking off the Phones hint points at its switch; restricting phones
+ * With networking off Remote control points at the switch; restricting phones
  * to the allowed networks allows none until one is switched on, and says so.
  */
 export const NothingTurnOn: Story = {
   parameters: { primedBurrow: hosted(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText('Turn on networking above to connect a phone.');
+    await canvas.findByText('Turn on networking in Settings → Network to connect a phone.');
     await userEvent.click(toggle(canvas, NETWORKING));
     await waitFor(() => expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'true'));
     await userEvent.click(toggle(canvas, RESTRICT));
@@ -336,7 +336,7 @@ export const SwitchingLevels: Story = {
     await userEvent.click(toggle(canvas, NETWORKING));
     await canvas.findByText(/^Connects to nothing on its own/);
     await waitFor(() => expect(canvas.queryByText('Allowed networks')).toBeNull());
-    await canvas.findByText('Turn on networking above to connect a phone.');
+    await canvas.findByText('Turn on networking in Settings → Network to connect a phone.');
   },
 };
 
