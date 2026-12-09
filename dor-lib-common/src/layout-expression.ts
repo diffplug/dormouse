@@ -29,7 +29,7 @@ export type LayoutParseResult = { ok: true; node: LayoutNode } | { ok: false; me
 
 type Token = { text: string; column: number };
 
-const OPERATOR: Readonly<Record<string, 'row' | 'col'>> = { '|': 'row', '/': 'col' };
+const OPERATOR: ReadonlyMap<string, 'row' | 'col'> = new Map([['|', 'row'], ['/', 'col']]);
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
@@ -63,7 +63,7 @@ export function parseLayout(text: string): LayoutParseResult {
       node = expr();
       if (peek().text !== ')') fail(`expected ')' (closing the '(' at column ${at.column})`);
       index += 1;
-    } else if (at === end || at.text in OPERATOR || at.text === ')' || at.text === '%') {
+    } else if (at === end || OPERATOR.has(at.text) || at.text === ')' || at.text === '%') {
       return fail("expected a surface handle, 'rest', or '('");
     } else {
       index += 1;
@@ -88,13 +88,13 @@ export function parseLayout(text: string): LayoutParseResult {
   const expr = (): LayoutNode => {
     const first = term();
     const operator = peek().text;
-    const dir = OPERATOR[operator];
+    const dir = OPERATOR.get(operator);
     if (!dir) {
       if (first.share !== undefined) fail('a share needs a sibling: put it on an operand of | or /', first.at);
       return first.node;
     }
     const terms = [first];
-    while (peek().text in OPERATOR) {
+    while (OPERATOR.has(peek().text)) {
       if (peek().text !== operator) {
         fail(`cannot mix '|' and '/' at one level; parenthesize one side, e.g. 'a | (b / c)'`);
       }
@@ -108,9 +108,11 @@ export function parseLayout(text: string): LayoutParseResult {
     const given = terms.filter((t) => t.share !== undefined);
     const total = given.reduce((sum, t) => sum + t.share!, 0);
     const unshared = terms.length - given.length;
-    if (unshared === 0) return terms.map((t) => ({ node: t.node, weight: t.share! / total }));
     const left = 100 - total;
-    if (left <= 0) {
+    if (unshared === 0 && left !== 0) {
+      fail(`the shares in this '${operator}' split add up to ${total}%, not 100%; leave one operand without a share and it takes what is left`, terms[0].at);
+    }
+    if (unshared > 0 && left <= 0) {
       fail(`the shares in this '${operator}' split add up to ${total}%, leaving nothing for its ${unshared} operand(s) without a share`, terms[0].at);
     }
     return terms.map((t) => ({ node: t.node, weight: (t.share ?? left / unshared) / 100 }));

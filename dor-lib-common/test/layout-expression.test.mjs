@@ -31,11 +31,6 @@ test('| lays operands side by side and / stacks them, n-ary, with unshared opera
   });
 });
 
-test('shares on every operand are proportions', () => {
-  assert.deepEqual(parsed('a 30% | b 30%').children.map((child) => child.weight), [0.5, 0.5]);
-  assert.deepEqual(parsed('a 60% | b 60% | c 60%').children.map((child) => child.weight), [1 / 3, 1 / 3, 1 / 3]);
-});
-
 test('errors say what is wrong and at which column', () => {
   assert.match(failure(''), /expected a surface handle, 'rest', or '\(' at column 1, found the end/);
   assert.match(failure('a | b / c'), /cannot mix '\|' and '\/'.* at column 7, found '\/'/);
@@ -45,6 +40,9 @@ test('errors say what is wrong and at which column', () => {
   assert.match(failure('a 100% | b'), /whole percentage from 1 to 99 before '%' at column 3, found '100'/);
   assert.match(failure('a 33.5% | b'), /whole percentage from 1 to 99/);
   assert.match(failure('a 0% | b'), /whole percentage from 1 to 99/);
+  assert.match(failure('a 30% | b 30%'), /add up to 60%, not 100%; leave one operand without a share/);
+  assert.match(failure('a 60% | b 60% | c 60%'), /add up to 180%, not 100%/);
+  assert.match(failure('a toString b'), /expected '\|', '\/', or the end; a share is written '40%' at column 3, found 'toString'/);
   assert.match(failure('a 60% | b 40% | c'), /add up to 100%, leaving nothing for its 1 operand\(s\) without a share/);
   assert.match(failure('a 50 | b'), /expected '\|', '\/', or the end; a share is written '40%' at column 3, found '50'/);
   assert.match(failure('a % | b'), /whole percentage before '%' at column 3/);

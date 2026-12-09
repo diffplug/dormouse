@@ -11,7 +11,7 @@ Rearranges this Workspace's panes in one step to a layout expression, the form d
 
   a | b          a and b side by side, left to right
   a / b          a stacked above b
-  a 70% | b      a takes 70% (shares are whole percentages, 1-99); operands without one divide what is left
+  a 70% | b      a takes 70% (shares are whole percentages, 1-99); operands without one divide what is left; shares on every operand must add up to 100
   (a / b) | c    parentheses nest; | and / never mix at one level without them
 
 Operands are Surface handles (surface:3, surface:self, surface:focused) and at most one rest: every paned Surface you did not name, kept as it is arranged now, as one block. A named minimized Surface is restored into its place.
