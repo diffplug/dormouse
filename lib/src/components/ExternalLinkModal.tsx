@@ -5,6 +5,7 @@ import { ProhibitIcon, WarningIcon, WarningOctagonIcon } from '@phosphor-icons/r
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
+  digitKey,
   MODAL_OVERLAY_INSET,
   ModalChoiceButton,
   ModalCloseButton,
@@ -78,7 +79,7 @@ export function ExternalLinkModal({
   const [startedBusy] = useState(busy);
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
   const opensOnEnter = userGesture && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
-  const numberKey = (index: number) => userGesture ? String(index + 1) : undefined;
+  const numberKey = (index: number) => userGesture ? digitKey(index) : undefined;
 
   const handleCopy = () => {
     void writeTextToClipboard(request.uri);

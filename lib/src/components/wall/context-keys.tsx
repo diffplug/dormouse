@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import { Shortcut } from '../design';
-import { holdKeyPress, pressInactive } from '../focus-step';
+import { pressInactive, pressKeyed } from '../focus-step';
 
 /** The properties' control keys, live whenever the properties show and labeled but for placement and close (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
@@ -42,12 +42,8 @@ export function Mnemonic({ text, k }: { text: string; k: string }) {
 /** Marks the control `key` activates; the context finds it by this. */
 export const contextKey = (key: string | undefined) => (key ? { 'data-context-key': key } : {});
 
-/** Presses the control `key` names inside `root` (`holdKeyPress`); a marked wrapper presses
- *  the button inside it. Returns whether a control answered. */
+/** Presses the control `key` names inside `root` (`pressKeyed`); returns whether one answered. */
 export function activateContextKey(root: HTMLElement, key: string, code: string): boolean {
-  const marked = root.querySelector<HTMLElement>(`[data-context-key="${CSS.escape(key)}"]`);
-  const control = marked?.matches('button') ? marked as HTMLButtonElement : marked?.querySelector('button');
-  if (!control || pressInactive(control)) return false;
-  holdKeyPress(control, code);
-  return true;
+  const control = pressKeyed(root, 'data-context-key', key, code);
+  return !!control && !pressInactive(control);
 }

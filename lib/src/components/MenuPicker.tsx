@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
-import { menuRowKey, MenuRowKey, OVERLAY_MAX_HEIGHT, PICKER_INSET_BORDER, POPUP_MENU_ITEM_CLASS, PopupButtonRow, themePreviewButton } from './design';
+import { digitKey, MenuRowKey, OVERLAY_MAX_HEIGHT, PICKER_INSET_BORDER, POPUP_MENU_ITEM_CLASS, PopupButtonRow, themePreviewButton } from './design';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 
 export interface MenuChoice {
@@ -81,7 +81,7 @@ export function MenuPicker({
                 type="button"
                 role="menuitemradio"
                 aria-checked={choice.value === value}
-                aria-keyshortcuts={menuRowKey(index)}
+                aria-keyshortcuts={digitKey(index)}
                 aria-disabled={choice.disabledReason ? true : undefined}
                 title={choice.disabledReason}
                 className={POPUP_MENU_ITEM_CLASS}
@@ -97,7 +97,7 @@ export function MenuPicker({
                   {choice.value === value ? <CheckIcon size={12} weight="bold" /> : null}
                 </span>
                 <span className="min-w-0 truncate">{choice.label}</span>
-                <MenuRowKey k={menuRowKey(index)} />
+                <MenuRowKey k={digitKey(index)} />
               </button>
             ))}
           </div>
