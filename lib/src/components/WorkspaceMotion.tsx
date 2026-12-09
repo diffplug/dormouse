@@ -5,8 +5,15 @@ import { WorkspaceVisibleContext } from './wall/wall-context';
 
 /** A stable grid cell; only its presentation transforms during workspace travel.
  *  `shown`: the Workspace is on screen, which drives its expand and fade and
- *  whether it takes pointer input. */
-export function WorkspaceMotion({ id, shown, children }: { id: string; shown: boolean; children: ReactNode }) {
+ *  whether it takes pointer input. `column`: its grid column, which only CSS
+ *  moves, never the DOM. `onPress`: a pointer press anywhere inside it. */
+export function WorkspaceMotion({ id, shown, column = '1', onPress, children }: {
+  id: string;
+  shown: boolean;
+  column?: string;
+  onPress?: () => void;
+  children: ReactNode;
+}) {
   const [visible, setVisible] = useState(shown);
   const element = useRef<HTMLDivElement>(null);
   const motion = useRef<ReturnType<typeof createWorkspaceMotion> | null>(null);
@@ -26,7 +33,9 @@ export function WorkspaceMotion({ id, shown, children }: { id: string; shown: bo
       data-workspace-wall={id}
       data-workspace-shown={shown ? 'true' : 'false'}
       inert={!shown}
-      className={clsx('col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col', shown ? 'z-10' : 'pointer-events-none', !painted && 'invisible')}
+      className={clsx('row-start-1 flex min-h-0 min-w-0 flex-col', shown ? 'z-10' : 'pointer-events-none', !painted && 'invisible')}
+      style={{ gridColumn: column }}
+      onPointerDownCapture={onPress}
     >
       <WorkspaceVisibleContext.Provider value={painted}>{children}</WorkspaceVisibleContext.Provider>
     </div>

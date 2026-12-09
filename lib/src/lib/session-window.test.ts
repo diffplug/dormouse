@@ -29,6 +29,42 @@ describe('readPersistedWindow', () => {
     expect(readPersistedWindow(win)).toEqual(win);
   });
 
+  describe('the sidebar', () => {
+    const three = [
+      { id: 'ws-a', name: 'A', nameIsAuto: false, session: sessionA },
+      { id: 'ws-b', name: 'B', nameIsAuto: false, session: sessionB },
+      { id: 'ws-c', name: 'C', nameIsAuto: false, session: sessionA },
+    ];
+
+    it('round-trips a sidebar, collapsed or not, and the main area beside it', () => {
+      const win: PersistedWindow = {
+        version: 2, activeWorkspaceId: 'ws-c', workspaces: three,
+        sidebar: { id: 'ws-c', collapsed: false }, mainWorkspaceId: 'ws-b',
+      };
+      expect(readPersistedWindow(win)).toEqual(win);
+      const collapsed = { ...win, activeWorkspaceId: 'ws-b', sidebar: { id: 'ws-c', collapsed: true } };
+      expect(readPersistedWindow(collapsed)).toEqual(collapsed);
+    });
+
+    it('restores no sidebar from a window saved without one', () => {
+      const win = readPersistedWindow({ version: 2, activeWorkspaceId: 'ws-b', workspaces: three })!;
+      expect(win).not.toHaveProperty('sidebar');
+      expect(win).not.toHaveProperty('mainWorkspaceId');
+    });
+
+    it('reads them by shape alone, leaving a Workspace that is not there to `setWorkspaces`', () => {
+      const read = (sidebar: unknown, mainWorkspaceId?: unknown) =>
+        readPersistedWindow({ version: 2, activeWorkspaceId: 'ws-a', workspaces: three, sidebar, mainWorkspaceId })!;
+      expect(read({ id: 'ws-gone', collapsed: 'yes' }, 'ws-gone')).toMatchObject({
+        sidebar: { id: 'ws-gone', collapsed: false }, mainWorkspaceId: 'ws-gone',
+      });
+      for (const unreadable of [{ id: 7, collapsed: false }, 'ws-a', null]) {
+        expect(read(unreadable, 7)).not.toHaveProperty('sidebar');
+        expect(read(unreadable, 7)).not.toHaveProperty('mainWorkspaceId');
+      }
+    });
+  });
+
   it('reads a Workspace record carrying a field it does not know, dropping the field', () => {
     // An older build wrote `pinned: true` at this same window version.
     const win = readPersistedWindow({

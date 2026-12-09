@@ -56,7 +56,7 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
     explicitSurface: false,
     minimized: false,
     preview: false,
-    workspaceActive: true,
+    workspaceShown: true,
     visible: true,
     kind: 'terminal',
     launchable: true,
@@ -76,7 +76,7 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
       ['--minimize asked for a background surface', { minimized: true }],
       ['--preview asked for the preview slot', { preview: true }],
       ['the caller is minimized', { visible: false }],
-      ['another Workspace is active', { workspaceActive: false }],
+      ['the Workspace is hidden', { workspaceShown: false }],
       ['the caller has an aux terminal', { auxPresent: true }],
       ['the caller is already a tool', { kind: 'tool' }],
       ['the caller is a browser', { kind: 'browser' }],
@@ -101,7 +101,7 @@ describe('after the prompt wait', () => {
     explicitSurface: false,
     minimized: false,
     preview: false,
-    workspaceActive: true,
+    workspaceShown: true,
     visible: true,
     kind: 'terminal',
     launchable: true,
@@ -112,7 +112,7 @@ describe('after the prompt wait', () => {
 
   it('a transformation needs a surviving plain pane with no aux terminal in place, regardless of Workspace selection', () => {
     expect(callerStillPlaceable(passing)).toBe(true);
-    expect(callerStillPlaceable({ ...passing, workspaceActive: false })).toBe(true);
+    expect(callerStillPlaceable({ ...passing, workspaceShown: false })).toBe(true);
     for (const override of [ { visible: false }, { cwdMatches: false }, { kind: 'tool' as const }, { auxPresent: true }]) {
       expect(callerStillPlaceable({ ...passing, ...override })).toBe(false);
     }

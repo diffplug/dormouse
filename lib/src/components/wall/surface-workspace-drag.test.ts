@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetWorkspaceUi } from '../../lib/workspace-ui-store';
-import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
+import { registerWallHandle, resetWallHandles, stubWallHandle, type WallHandle } from './wall-handles';
+import { setWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { requestSurfaceMove } from './surface-move';
 import { surfaceWorkspaceDrag } from './surface-workspace-drag';
 
@@ -58,4 +59,54 @@ it('updates the new-Workspace highlight if source membership changes under the p
 
 it('leaves the title-bar space after the strip to the host', () => {
   expect(surfaceWorkspaceDrag.hover('pane', 350, 15)).toBe(false);
+});
+
+describe('over another shown Wall', () => {
+  const placement = { kind: 'edge' as const, path: [], edge: 'left' as const };
+  let preview: ReturnType<typeof vi.fn<WallHandle['previewSurfaceDrop']>>;
+  let wall: HTMLElement;
+
+  beforeEach(() => {
+    preview = vi.fn<WallHandle['previewSurfaceDrop']>(point => point ? placement : null);
+    registerWallHandle(stubWallHandle('target', { canMoveSurfaces: true, previewSurfaceDrop: preview }));
+    document.body.insertAdjacentHTML('beforeend', '<div data-workspace-wall="source" data-workspace-shown="true"></div><div data-workspace-wall="target" data-workspace-shown="true"></div>');
+    document.querySelector<HTMLElement>('[data-workspace-wall="source"]')!.getBoundingClientRect = () => ({ left: 0, right: 360, top: 40, bottom: 900 }) as DOMRect;
+    wall = document.querySelector<HTMLElement>('[data-workspace-wall="target"]')!;
+    wall.getBoundingClientRect = () => ({ left: 353, right: 1440, top: 40, bottom: 900 }) as DOMRect;
+  });
+
+  it('previews the drop in that Wall and moves the Surface to where it showed', () => {
+    expect(surfaceWorkspaceDrag.hover('pane', 600, 400)).toBe(true);
+    expect(preview).toHaveBeenLastCalledWith({ x: 600, y: 400 });
+    expect(surfaceWorkspaceDrag.drop('pane', 610, 410)).toBe(true);
+    expect(requestSurfaceMove).toHaveBeenCalledWith('pane', { workspace: 'target' }, placement);
+    expect(preview).toHaveBeenLastCalledWith(null);
+  });
+
+  it('clears the preview when the pointer goes back to the source Wall, and leaves it its own drop', () => {
+    surfaceWorkspaceDrag.hover('pane', 600, 400);
+    expect(surfaceWorkspaceDrag.hover('pane', 200, 400)).toBe(false);
+    expect(preview).toHaveBeenLastCalledWith(null);
+    expect(surfaceWorkspaceDrag.drop('pane', 200, 400)).toBe(false);
+    expect(requestSurfaceMove).not.toHaveBeenCalled();
+  });
+
+  it('claims but neither previews nor moves where that Wall takes no drop, or the move is refused', () => {
+    preview.mockReturnValue(null);
+    expect(surfaceWorkspaceDrag.drop('pane', 600, 400)).toBe(true);
+    expect(requestSurfaceMove).not.toHaveBeenCalled();
+    preview.mockImplementation(point => point ? placement : null);
+    setWorkspaceTransferPending('target', true);
+    expect(surfaceWorkspaceDrag.hover('pane', 600, 400)).toBe(true);
+    expect(preview).toHaveBeenLastCalledWith(null);
+    expect(surfaceWorkspaceDrag.drop('pane', 600, 400)).toBe(true);
+    expect(requestSurfaceMove).not.toHaveBeenCalled();
+    setWorkspaceTransferPending('target', false);
+  });
+
+  it('ignores a hidden Wall', () => {
+    wall.dataset.workspaceShown = 'false';
+    expect(surfaceWorkspaceDrag.hover('pane', 600, 400)).toBe(false);
+    expect(preview).not.toHaveBeenCalled();
+  });
 });

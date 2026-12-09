@@ -4,7 +4,7 @@ import { awaitWallHandle, mountingRefusal } from './dor-control-shared';
 import { getWallHandle } from './wall-handles';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
-import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot, moveWorkspace, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace } from '../../lib/workspace-store';
+import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, unpinSidebar } from '../../lib/workspace-store';
 import { addPendingKill } from '../../lib/pending-kills';
 import { getAux, auxHasWork } from '../../lib/aux-terminal';
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
@@ -14,8 +14,8 @@ import type { WorkspaceCloseMode } from './wall-types';
 import { confirmToolEditorsClose, UNSAVED_TOOL_REFUSAL } from '../../lib/tool-editor';
 
 /**
- * The Workspace close and rename verbs, outside any component: the strip's
- * buttons and `dor workspace` take the same route
+ * The Workspace close, rename, and sidebar verbs, outside any component: the
+ * strip's buttons and `dor workspace` take the same route
  * (`docs/specs/layout.md` → "Workspaces"). The strip renders the confirmation
  * these open; it decides nothing.
  */
@@ -55,6 +55,11 @@ const CLOSE_IN_FLIGHT_REFUSAL = 'another Workspace is closing';
  *  or could not be inspected. */
 const AUX_WORK_REFUSAL = 'An aux terminal in this Workspace has running work. Stop it, then close the Workspace again.';
 const TRANSFERRING_REFUSAL = 'Workspace is transferring';
+/** Why the sidebar stays open: only its Window's close takes it
+ *  (`docs/specs/layout.md` → "Sidebar"). */
+const SIDEBAR_CLOSE_REFUSAL = 'Workspace is the sidebar; unpin it to close it';
+const SIDEBAR_MOVE_REFUSAL = 'Workspace is the sidebar; unpin it to move it';
+export const ONLY_WORKSPACE_REFUSAL = 'The only Workspace in this window';
 
 /** Serialize closure and successor selection across the Window. */
 let closeInFlight = false;
@@ -62,8 +67,43 @@ let closeInFlight = false;
 /** Why this Workspace cannot start closing now, or null: every close verb and
  *  the tab menu's Close ask this one question. */
 export function workspaceCloseRefusal(id: WorkspaceId): string | null {
+  return isSidebarWorkspace(id) ? SIDEBAR_CLOSE_REFUSAL : workspaceBusyRefusal(id);
+}
+
+/** Why the Workspace is busy: in flight to another Window, or a close runs. */
+function workspaceBusyRefusal(id: WorkspaceId): string | null {
   if (isWorkspaceTransferPending(id)) return TRANSFERRING_REFUSAL;
   if (closeInFlight) return CLOSE_IN_FLIGHT_REFUSAL;
+  return null;
+}
+
+/** Why this Workspace cannot be reordered or leave the Window, or null. */
+export function workspaceMoveRefusal(id: WorkspaceId): string | null {
+  return isSidebarWorkspace(id) ? SIDEBAR_MOVE_REFUSAL : null;
+}
+
+/** Why the Workspace cannot be pinned as the sidebar, or unpinned if it is
+ *  the sidebar, now, or null. */
+export function workspaceSidebarRefusal(id: WorkspaceId): string | null {
+  const busy = workspaceBusyRefusal(id);
+  if (busy || isSidebarWorkspace(id)) return busy;
+  const { sidebar, workspaces } = getWorkspacesSnapshot();
+  if (sidebar && sidebar.id !== id) return `${getWorkspace(sidebar.id)?.name ?? sidebar.id} is the sidebar`;
+  if (workspaces.length < 2) return ONLY_WORKSPACE_REFUSAL;
+  return null;
+}
+
+/**
+ * Pin a Workspace as the Window's sidebar, or unpin the sidebar: the tab
+ * menu's row. Resolves the refusal's message, else null.
+ */
+export function toggleSidebarPin(id: WorkspaceId): string | null {
+  // Supersedes a close's question or preparation, as a close or move does.
+  cancelPendingConfirmation();
+  const refused = workspaceSidebarRefusal(id);
+  if (refused) return refused;
+  if (isSidebarWorkspace(id)) unpinSidebar();
+  else pinSidebar(id);
   return null;
 }
 
@@ -245,8 +285,10 @@ function pendWorkspace(id: WorkspaceId): void {
   setHeld([...held, id]);
   // Its record goes with it: nothing pending survives a restart.
   dropFromStrip(id, true);
-  // The last Workspace leaving left a fresh replacement in its place.
-  const replacement = workspaces.length === 1 ? getActiveWorkspaceId() : null;
+  // The last Workspace besides the sidebar leaving left a fresh replacement
+  // in the main area.
+  const main = getMainWorkspaceId();
+  const replacement = workspaces.some(workspace => workspace.id === main) ? null : main;
   const release = () => setHeld(held.filter(heldId => heldId !== id));
   const restore = (focus: boolean) => {
     // Render its tab before selecting it, as `dropFromStrip` does.
