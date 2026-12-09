@@ -128,7 +128,7 @@ describe('settledRect', () => {
     store.setZoomed('a');
     const m = LATH_ZOOM_MARGIN;
     expect(store.settledRect('a')).toEqual({ x: m, y: m, width: 800 - 2 * m, height: 600 - 2 * m });
-    expect(store.settledRect('b')).toEqual(store.leafRect('b'));
+    expect(store.settledRect('b')).toEqual(layout(store.getSnapshot().tree, RECT, LATH_LAYOUT_OPTS).get('b'));
   });
 });
 

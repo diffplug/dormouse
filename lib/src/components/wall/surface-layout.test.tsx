@@ -59,13 +59,6 @@ async function list(): Promise<{ layout?: string; surfaces: Array<{ id: string; 
 }
 
 describe('dor list', () => {
-  /** A terminal's xterm, measured to a 10x20 cell or not at all. */
-  const xterm = (id: string, measured: boolean): MockTerminal => {
-    const terminal = terminalRegistry.getOrCreateTerminal(id).terminal as unknown as MockTerminal;
-    if (measured) terminal.dimensions = { css: { cell: { width: 10, height: 20 } } };
-    return terminal;
-  };
-
   it('reports the panes as a layout expression and the sizes the committed layout settles at, before any fit', async () => {
     // A 1007x637 wall: a 7px gutter leaves 1000 across and 630 down a column.
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1007, 637));
@@ -85,9 +78,9 @@ describe('dor list', () => {
       initialMode="command"
     />));
     await harness.flush();
-    // Never refit (the stub pane has no xterm to fit), so each is at its default 80x24.
-    xterm('surface:a', true);
-    xterm('surface:d', false);
+    // Never refit (the stub pane has no xterm to fit), so each is at its default 80x24; only a has measured a 10x20 cell.
+    (terminalRegistry.getOrCreateTerminal('surface:a').terminal as unknown as MockTerminal).dimensions = { css: { cell: { width: 10, height: 20 } } };
+    terminalRegistry.getOrCreateTerminal('surface:d');
 
     await control(SURFACE_CONTROL_METHODS.arrange, { layout: 'surface:a 60% | (surface:web / surface:d)' });
     const listed = await list();

@@ -54,11 +54,11 @@ describe('fitGrid', () => {
   it('takes a GPU terminal\'s cell until its own mount has tried the GPU renderer', () => {
     terminal('dom', { width: 8, height: 20 });
     terminal('gpu', { width: 7, height: 20 });
-    const renderer = (state: { gpu: boolean; decided: boolean }) => ({ ...state, unmount() {} }) as unknown as TerminalWebglRenderer;
-    getOrCreateTerminal('gpu').webglRenderer = renderer({ gpu: true, decided: true });
+    const renderer = (kept: 'gpu' | 'dom') => ({ kept, unmount() {} }) as unknown as TerminalWebglRenderer;
+    getOrCreateTerminal('gpu').webglRenderer = renderer('gpu');
     // (574 - 14) / 7 = 80, not the 70 its own DOM-measured cell gives.
     expect(fitGrid('dom', { width: 574, height: 200 })).toEqual({ cols: 80, rows: 10 });
-    getOrCreateTerminal('dom').webglRenderer = renderer({ gpu: false, decided: true });
+    getOrCreateTerminal('dom').webglRenderer = renderer('dom');
     expect(fitGrid('dom', { width: 574, height: 200 })).toEqual({ cols: 70, rows: 10 });
   });
 });

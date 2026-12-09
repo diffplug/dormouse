@@ -12,14 +12,9 @@ export class TerminalWebglRenderer {
     this.markDom();
   }
 
-  /** On the GPU renderer now. */
-  get gpu(): boolean {
-    return this.addon !== undefined;
-  }
-
-  /** This mount has made its one GPU attempt: the renderer in place is the one it keeps. */
-  get decided(): boolean {
-    return this.attempted;
+  /** The renderer this mount keeps once it has made its one GPU attempt; undefined before. */
+  get kept(): 'gpu' | 'dom' | undefined {
+    return this.attempted ? (this.addon ? 'gpu' : 'dom') : undefined;
   }
 
   mount(): void {

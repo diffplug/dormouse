@@ -62,9 +62,8 @@ export function planArrange(
 }
 
 /** A laid-out Surface's size once its committed layout settles, never an
- *  animation's: its terminal's grid as a fit to that box would make it (a size
- *  hold's, or with no box or cell metrics, the current one), else its content
- *  box in CSS pixels; nothing before either exists. */
+ *  animation's: its terminal's goal grid (a held terminal keeps its grid), else
+ *  its body in CSS pixels. */
 export function surfaceSize(store: LathWallStore, id: string, terminalBacked: boolean): { size?: SurfaceSize } {
   const rect = store.settledRect(id);
   // A leaf lays out as its fixed-height header over the body.
