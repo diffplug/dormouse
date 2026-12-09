@@ -12,11 +12,12 @@ function leaf(id: string, parked: boolean, parent: HTMLElement = document.body):
   return el.appendChild(document.createElement('iframe'));
 }
 
-/** A Wall's cell as WorkspaceWindow renders it. */
-function wall(id: string, shown: boolean): HTMLElement {
+/** A Wall's cell as WorkspaceMotion renders it: hidden is inert. */
+function wall(id: string | undefined, shown: boolean): HTMLElement {
   const el = document.body.appendChild(document.createElement('div'));
-  el.dataset.workspaceWall = id;
+  if (id !== undefined) el.dataset.workspaceWall = id;
   el.dataset.workspaceShown = String(shown);
+  if (!shown) el.setAttribute('inert', '');
   return el;
 }
 
@@ -25,6 +26,14 @@ describe('parked focus', () => {
   const parked = new Set<string>();
   let parkedFrame: HTMLIFrameElement;
   let visibleFrame: HTMLIFrameElement;
+  let stop: (() => void) | null = null;
+
+  /** Starts the watch, torn down after the test; returns its `refocus`. */
+  function watch() {
+    const refocus = vi.fn();
+    stop = watchKeyboardFocus(refocus);
+    return refocus;
+  }
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -38,6 +47,8 @@ describe('parked focus', () => {
   });
 
   afterEach(() => {
+    stop?.();
+    stop = null;
     vi.useRealTimers();
     resetWallHandles();
     document.body.replaceChildren();
@@ -62,85 +73,53 @@ describe('parked focus', () => {
     expect(unseenFocusHolder()).toBe(frame);
   });
 
-  it('names a focused element inside a hidden Workspace, parked or not', () => {
-    const hidden = document.body.appendChild(document.createElement('div'));
-    hidden.dataset.workspaceShown = 'false';
-    const frame = hidden.appendChild(document.createElement('iframe'));
-    frame.focus();
-    expect(unseenFocusHolder()).toBe(frame);
-    hidden.dataset.workspaceShown = 'true';
-    expect(unseenFocusHolder()).toBeNull();
-  });
-
   it('takes focus out of a frame in a hidden Workspace on its poll', () => {
-    const refocus = vi.fn();
-    const hidden = document.body.appendChild(document.createElement('div'));
-    hidden.dataset.workspaceShown = 'false';
-    const frame = hidden.appendChild(document.createElement('iframe'));
-    const stop = watchKeyboardFocus(refocus);
-    try {
-      frame.focus();
-      vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-      expect(document.activeElement).toBe(document.body);
-      expect(refocus).toHaveBeenCalledOnce();
-    } finally {
-      stop();
-    }
+    const frame = wall(undefined, false).appendChild(document.createElement('iframe'));
+    const refocus = watch();
+    frame.focus();
+    vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
+    expect(document.activeElement).toBe(document.body);
+    expect(refocus).toHaveBeenCalledOnce();
   });
 
   it('takes focus out of a parked frame one task after the window blurs, never inside the handler', () => {
-    const refocus = vi.fn();
-    const stop = watchKeyboardFocus(refocus);
-    try {
-      parkedFrame.focus();
-      window.dispatchEvent(new FocusEvent('blur'));
-      expect(document.activeElement).toBe(parkedFrame);
-      expect(refocus).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(0);
-      expect(document.activeElement).toBe(document.body);
-      expect(refocus).toHaveBeenCalledOnce();
-    } finally {
-      stop();
-    }
+    const refocus = watch();
+    parkedFrame.focus();
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(document.activeElement).toBe(parkedFrame);
+    expect(refocus).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
+    expect(document.activeElement).toBe(document.body);
+    expect(refocus).toHaveBeenCalledOnce();
   });
 
   it('leaves a frame that is not parked, and any element outside a parked leaf, alone', () => {
-    const refocus = vi.fn();
     const field = document.body.appendChild(document.createElement('input'));
-    const stop = watchKeyboardFocus(refocus);
-    try {
-      for (const el of [visibleFrame, field]) {
-        el.focus();
-        window.dispatchEvent(new FocusEvent('blur'));
-        vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-        expect(document.activeElement).toBe(el);
-      }
-      expect(refocus).not.toHaveBeenCalled();
-    } finally {
-      stop();
+    const refocus = watch();
+    for (const el of [visibleFrame, field]) {
+      el.focus();
+      window.dispatchEvent(new FocusEvent('blur'));
+      vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
+      expect(document.activeElement).toBe(el);
     }
+    expect(refocus).not.toHaveBeenCalled();
   });
 
   it('finds a frame-to-frame move, which blurs nothing here, on its poll', () => {
-    const refocus = vi.fn();
-    const stop = watchKeyboardFocus(refocus);
-    try {
-      visibleFrame.focus();
-      parkedFrame.focus();
-      vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-      expect(document.activeElement).toBe(document.body);
-      expect(refocus).toHaveBeenCalledOnce();
-    } finally {
-      stop();
-    }
+    const refocus = watch();
+    visibleFrame.focus();
+    parkedFrame.focus();
+    vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
+    expect(document.activeElement).toBe(document.body);
+    expect(refocus).toHaveBeenCalledOnce();
   });
 
   it('stops watching and removes its focus sink when torn down', () => {
-    const refocus = vi.fn();
     const before = document.body.childElementCount;
-    const stop = watchKeyboardFocus(refocus);
+    const refocus = watch();
     expect(document.body.childElementCount).toBe(before + 1);
-    stop();
+    stop!();
+    stop = null;
     expect(document.body.childElementCount).toBe(before);
     parkedFrame.focus();
     window.dispatchEvent(new FocusEvent('blur'));
@@ -159,57 +138,37 @@ describe('parked focus', () => {
       return { other, otherParked: leaf('surface:q', true, other), otherVisible: leaf('surface:w', false, other) };
     }
 
-    it('takes focus back from a page parked there, never handing that Wall the keyboard', () => {
-      const { otherParked } = besideMain();
-      const refocus = vi.fn();
-      const stop = watchKeyboardFocus(refocus);
-      try {
-        otherParked.focus();
-        vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-        expect(document.activeElement).toBe(document.body);
-        expect(refocus).toHaveBeenCalledOnce();
-        expect(getActiveWorkspaceId()).toBe('workspace:1');
-      } finally {
-        stop();
-      }
-    });
-
-    it('takes focus back from an inert subtree there, never handing that Wall the keyboard', () => {
-      const { other } = besideMain();
-      const subtree = other.appendChild(document.createElement('div'));
-      const frame = subtree.appendChild(document.createElement('iframe'));
-      const refocus = vi.fn();
-      const stop = watchKeyboardFocus(refocus);
-      try {
-        frame.focus();
+    it.each([
+      ['a page parked there', (beside: ReturnType<typeof besideMain>) => beside.otherParked],
+      ['an inert subtree there', ({ other }: ReturnType<typeof besideMain>) => {
+        const subtree = other.appendChild(document.createElement('div'));
         subtree.setAttribute('inert', '');
-        vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-        expect(document.activeElement).toBe(document.body);
-        expect(getActiveWorkspaceId()).toBe('workspace:1');
-      } finally {
-        stop();
-      }
+        return subtree.appendChild(document.createElement('iframe'));
+      }],
+    ])('takes focus back from %s, never handing that Wall the keyboard', (_, holder) => {
+      const frame = holder(besideMain());
+      const refocus = watch();
+      frame.focus();
+      vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
+      expect(document.activeElement).toBe(document.body);
+      expect(refocus).toHaveBeenCalledOnce();
+      expect(getActiveWorkspaceId()).toBe('workspace:1');
     });
 
     it('hands the keyboard over when focus moves into a page there the user can see, and only on a move', () => {
       const { otherVisible } = besideMain();
-      const refocus = vi.fn();
       otherVisible.focus();
       // A frame that kept focus through a hand-off the other way.
-      const stop = watchKeyboardFocus(refocus);
-      try {
-        vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-        expect(getActiveWorkspaceId()).toBe('workspace:1');
-        visibleFrame.focus();
-        vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-        otherVisible.focus();
-        vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
-        expect(getActiveWorkspaceId()).toBe('workspace:2');
-        expect(document.activeElement).toBe(otherVisible);
-        expect(refocus).not.toHaveBeenCalled();
-      } finally {
-        stop();
-      }
+      const refocus = watch();
+      vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
+      expect(getActiveWorkspaceId()).toBe('workspace:1');
+      visibleFrame.focus();
+      vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
+      otherVisible.focus();
+      vi.advanceTimersByTime(PARKED_FOCUS_POLL_MS);
+      expect(getActiveWorkspaceId()).toBe('workspace:2');
+      expect(document.activeElement).toBe(otherVisible);
+      expect(refocus).not.toHaveBeenCalled();
     });
   });
 });

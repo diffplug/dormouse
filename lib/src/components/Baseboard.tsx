@@ -104,6 +104,10 @@ function OverflowArrow({ direction, count, alerts, onClick, measureRef }: {
   );
 }
 
+/** The room the command-mode hint needs beside the right cluster: the default
+ *  gesture's hint is about 240px in the app's mono, so it shows whole. */
+const HINT_MIN_ROOM_PX = 270;
+
 export interface BaseboardProps {
   items: DoorChip[];
   onReattach: (item: DooredItem) => void;
@@ -111,12 +115,15 @@ export interface BaseboardProps {
   /** The right-hand controls beside the Doors (default true): page count,
    *  notice, one-time indicator, and buttons. */
   controls?: boolean;
+  /** The command-mode hint while no Door needs the room (default true); one
+   *  Baseboard per Window shows it. */
+  hint?: boolean;
   /** A visible Door received a primary-button press (drag-out): the item + the press
    *  point, so the Wall can start LathHost's threshold-gated external drag. Absent
    *  (constrained embedders without a Wall) leaves Doors click-only. */
   onDoorDragStart?: (item: DooredItem, press: { clientX: number; clientY: number }) => void;
 }
-export function Baseboard({ items, onReattach, notice, controls = true, onDoorDragStart }: BaseboardProps) {
+export function Baseboard({ items, onReattach, notice, controls = true, hint = true, onDoorDragStart }: BaseboardProps) {
   const { elements: doorElements, bumpVersion } = useContext(DoorElementsContext);
   const selectedId = useContext(SelectedIdContext);
   const activityStates = useSyncExternalStore(subscribeToActivity, getActivitySnapshot);
@@ -250,7 +257,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, onDoorDr
   const previousItems = useRef(itemKey);
 
   const shortcutHint = `${formatLeaderGesture(leaderGesture)} to enter command mode`;
-  const showHint = items.length === 0 && containerWidth > 350;
+  const showHint = hint && items.length === 0 && containerWidth - rightClusterWidth > HINT_MIN_ROOM_PX;
 
   // contentRect.width already excludes container padding
   const availableWidth = containerWidth;
@@ -370,7 +377,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, onDoorDr
         <OverflowArrow measureRef={arrowMeasureEl} direction="right" count={9} alerts={{ ringing: 0, todo: 9 }} />
       </div>
 
-      {items.length === 0 && showHint && (
+      {showHint && (
         <span className="truncate pb-1 text-sm font-mono text-muted">
           {shortcutHint}
         </span>

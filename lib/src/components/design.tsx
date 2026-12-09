@@ -106,10 +106,12 @@ export const TAB_WALL_JOIN_GRADIENT = 'linear-gradient(to bottom, var(--color-he
 export const APP_BAR_HEIGHT_PX = 30;
 
 /** The join band under a title bar, over the Wall's top gutter. The bar must
- *  be its positioned ancestor. */
+ *  be its positioned ancestor. The Workspace strip breaks it between a shown
+ *  sidebar and main (`useMainColumnAlignment`). */
 export function TabWallJoin() {
   return (
     <div
+      data-tab-wall-join
       aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-full z-10"
       style={{ height: PANE_GUTTER_PX, backgroundImage: TAB_WALL_JOIN_GRADIENT }}

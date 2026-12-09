@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { WorkspaceStrip } from './WorkspaceStrip';
 import { chromeKeyboardHeld, resetChromeKeyboardLeases } from './wall/chrome-keyboard-lease';
 import { registerWallHandle, resetWallHandles, stubWallHandle, type WallHandle } from './wall/wall-handles';
-import { ensureResizeObserver } from './wall/wall-test-utils';
+import { ensureResizeObserver, stubResizeObserver } from './wall/wall-test-utils';
 import { installFakeFrames } from './motion-test-utils';
 import { requestWorkspaceClose, toggleSidebarPin, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
@@ -37,6 +37,7 @@ import {
   setAutoWorkspaceName,
   setSidebarCollapsed,
   setWorkspaceAlertDelivery,
+  unpinSidebar,
 } from '../lib/workspace-store';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -1210,7 +1211,7 @@ describe('tab context menu', () => {
       expect(tabs().map(tab => tab.dataset.workspaceTab)).toEqual(['workspace:2', first]);
     });
 
-    it('keeps Pin, Move to new window, and Close in place, disabled with their reasons', async () => {
+    it('keeps Pin and Move to new window in place, disabled with their reasons', async () => {
       const tearOut = vi.fn();
       const first = getWorkspacesSnapshot().workspaces[0].id;
       await act(async () => {
@@ -1227,12 +1228,37 @@ describe('tab context menu', () => {
       await dismiss();
 
       await rightClick('workspace:2');
-      for (const row of ['new-window', 'close']) {
-        expect(item(row).getAttribute('aria-disabled')).toBe('true');
-        expect(item(row).title).toContain('unpin it');
-      }
+      expect(item('new-window').getAttribute('aria-disabled')).toBe('true');
+      expect(item('new-window').title).toContain('unpin it');
       await act(async () => { item('new-window').click(); });
       expect(tearOut).not.toHaveBeenCalled();
+    });
+
+    it('ends the sidebar\'s menu with its toggle in Close\'s place, the keyboard following it', async () => {
+      const first = getWorkspacesSnapshot().workspaces[0].id;
+      await act(async () => {
+        createWorkspace({ id: 'workspace:2', name: 'Notes' });
+        pinSidebar('workspace:2');
+      });
+      await render();
+      await rightClick(first);
+      const mainRows = itemKeys();
+      expect(mainRows.at(-1)).toBe('close');
+      await dismiss();
+
+      await rightClick('workspace:2');
+      expect(itemKeys()).toEqual([...mainRows.slice(0, -1), 'collapse']);
+      expect(item('collapse').textContent).toContain('Collapse sidebar');
+      await key(menuEl()!, { key: String(mainRows.length) });
+      expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: true });
+      expect(getActiveWorkspaceId()).toBe(first);
+
+      await rightClick('workspace:2');
+      expect(itemKeys()).toEqual([...mainRows.slice(0, -1), 'collapse']);
+      expect(item('collapse').textContent).toContain('Expand sidebar');
+      await act(async () => { item('collapse').click(); });
+      expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: false });
+      expect(getActiveWorkspaceId()).toBe('workspace:2');
     });
 
     it('refuses while the Workspace transfers, and answers a pending confirmation no when it starts', async () => {
@@ -1424,29 +1450,45 @@ describe('the sidebar tab', () => {
       grid = null;
     });
 
-    it('starts the main tabs at the main column\'s edge plus the pane gutter', async () => {
+    it('starts the main tabs where the sidebar\'s box ends, over main\'s first pane', async () => {
       windowGrid(360);
       await pinned();
-      // The column's edge plus the 7px pane gutter, from where the slot begins.
-      expect(slot().style.minWidth).toBe(`${360 + 7 - SLOT_LEFT}px`);
+      // Main's panes begin where the sidebar's box ends, from where the slot begins.
+      expect(slot().style.minWidth).toBe(`${360 - SLOT_LEFT}px`);
       expect(slot().contains(tabFor('workspace:2'))).toBe(true);
     });
 
     it('follows the column\'s own width and the window\'s resize, without rendering the strip', async () => {
-      const observed = new Map<Element, () => void>();
-      vi.stubGlobal('ResizeObserver', class {
-        constructor(private readonly callback: () => void) {}
-        observe(element: Element) { observed.set(element, this.callback); }
-        disconnect() { observed.clear(); }
-      });
+      const resize = stubResizeObserver(360);
       const wall = windowGrid(360);
       await pinned();
       wall.style.width = '300px';
-      act(() => { observed.get(wall)!(); });
-      expect(slot().style.minWidth).toBe(`${300 + 7 - SLOT_LEFT}px`);
+      act(() => resize(300));
+      expect(slot().style.minWidth).toBe(`${300 - SLOT_LEFT}px`);
       wall.style.width = '320px';
       act(() => { window.dispatchEvent(new Event('resize')); });
-      expect(slot().style.minWidth).toBe(`${320 + 7 - SLOT_LEFT}px`);
+      expect(slot().style.minWidth).toBe(`${320 - SLOT_LEFT}px`);
+    });
+
+    it('breaks the host\'s join band across the gutter between the columns while the sidebar is expanded', async () => {
+      const resize = stubResizeObserver(360);
+      const wall = windowGrid(360);
+      const band = document.createElement('div');
+      band.setAttribute('data-tab-wall-join', '');
+      grid!.appendChild(band);
+      const gap = (start: number) => `linear-gradient(to right, rgb(0, 0, 0) ${start}px, transparent ${start}px, transparent ${start + 7}px, rgb(0, 0, 0) ${start + 7}px)`;
+      await pinned();
+      // From the sidebar's last pane to main's first, in the band's own box.
+      expect(band.style.maskImage).toBe(gap(360 - 7));
+      wall.style.width = '300px';
+      act(() => resize(300));
+      expect(band.style.maskImage).toBe(gap(300 - 7));
+      await act(async () => { setSidebarCollapsed(true); });
+      expect(band.style.maskImage).toBe('');
+      await act(async () => { setSidebarCollapsed(false); });
+      expect(band.style.maskImage).toBe(gap(300 - 7));
+      await act(async () => { unpinSidebar(); });
+      expect(band.style.maskImage).toBe('');
     });
 
     it('lets the main tabs follow the sidebar tab while it is collapsed, and realigns on expand', async () => {
@@ -1455,7 +1497,7 @@ describe('the sidebar tab', () => {
       await act(async () => { setSidebarCollapsed(true); });
       expect(slot().style.minWidth).toBe('');
       await act(async () => { setSidebarCollapsed(false); });
-      expect(slot().style.minWidth).toBe(`${360 + 7 - SLOT_LEFT}px`);
+      expect(slot().style.minWidth).toBe(`${360 - SLOT_LEFT}px`);
     });
 
     it('only floors the slot, so a sidebar tab wider than its column pushes the main tabs after it', async () => {

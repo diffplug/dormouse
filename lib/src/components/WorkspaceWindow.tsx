@@ -13,6 +13,7 @@ import { RingHandoffContext } from './wall/wall-context';
 import type { RingFrame } from '../lib/rect-tween';
 import { PendingKillOverlay } from './PendingKillOverlay';
 import { getHeldWorkspaces, subscribeToHeldWorkspaces } from './wall/workspace-lifecycle';
+import { PANE_GUTTER_PX } from './design';
 
 /** The sidebar column's width: a fixed default, never more than half the
  *  content area (`docs/specs/layout.md` → "Sidebar"). */
@@ -67,6 +68,8 @@ export function WorkspaceWindow({
   const live = new Set([...workspaces.map(workspace => workspace.id), ...held]);
   mountOrder.current = [...mountOrder.current.filter(id => live.has(id)), ...[...live].filter(id => !mountOrder.current.includes(id))];
   const mounted = mountOrder.current;
+  // The command-mode hint sits once, at the Window's far left.
+  const leftmost = sidebar && !sidebar.collapsed ? sidebar.id : mainId;
   const ringHandoff = useRef<RingFrame | null>(null);
   // One shape for both callers, fixed at first render: without per-Workspace
   // plans the single boot record belongs to the Workspace that was active then.
@@ -101,15 +104,18 @@ export function WorkspaceWindow({
     // One grid cell holds every Wall but the sidebar, so each keeps the same box
     // whether or not it is the visible one; the sidebar's column keeps its width
     // while collapsed, the main column then spanning both, so expanding it
-    // resizes no terminal of its own. The strip anchors its close confirmation
-    // here, not on its tab: ModalOverlay centers in its target's box without
-    // clamping to the viewport, so a tab-anchored dialog was clipped at the top
-    // of the window.
+    // resizes no terminal of its own. Main's box starts one pane gutter inside
+    // the sidebar's, so their panes sit a split's gutter apart; the ring in
+    // that gutter is drawn outside both (`RingHandoffContext`).
+    //
+    // The strip anchors its close confirmation here, not on its tab:
+    // ModalOverlay centers in its target's box without clamping to the
+    // viewport, so a tab-anchored dialog was clipped at the top of the window.
     <RingHandoffContext.Provider value={ringHandoff}>
       <div
         data-workspace-content
         className="grid min-h-0 flex-1 grid-rows-1 overflow-hidden bg-app-bg"
-        style={{ gridTemplateColumns: sidebar ? `${SIDEBAR_WIDTH} minmax(0, 1fr)` : 'minmax(0, 1fr)' }}
+        style={{ gridTemplateColumns: sidebar ? `calc(${SIDEBAR_WIDTH} - ${PANE_GUTTER_PX}px) ${PANE_GUTTER_PX}px minmax(0, 1fr)` : 'minmax(0, 1fr)' }}
       >
         {mounted.map((workspaceId) => {
           const active = workspaceId === activeId;
@@ -121,7 +127,7 @@ export function WorkspaceWindow({
               key={workspaceId}
               id={workspaceId}
               shown={shown}
-              column={isSidebar || !sidebar ? '1' : sidebar.collapsed ? '1 / -1' : '2'}
+              column={!sidebar ? '1' : isSidebar ? '1 / 3' : sidebar.collapsed ? '1 / -1' : '2 / -1'}
               onPress={shown && !active ? () => setActiveWorkspace(workspaceId) : undefined}
             >
               <Wall
@@ -133,6 +139,7 @@ export function WorkspaceWindow({
                 // wherever the keyboard is.
                 baseboardNotice={workspaceId === mainId ? baseboardNotice : undefined}
                 baseboardControls={!isSidebar}
+                baseboardHint={workspaceId === leftmost}
                 dialogHost={active ? dialogHost : undefined}
                 enableBurrow={enableBurrow}
                 initialMode={initialMode}

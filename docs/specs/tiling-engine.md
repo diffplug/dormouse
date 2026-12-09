@@ -60,7 +60,7 @@ Source of truth: `lib/src/lib/lath/ops.ts`.
 
 ## Hierarchical drag and drop
 
-Drags use pointer events only, never HTML5 DnD, so they are drivable from CDP. **Must hit-test each preview and the release against the store's live tree**, including commits React has not rendered, so a background `dor split` / `dor kill` mid-drag shows up in the next preview.
+Drags use pointer events only, never HTML5 DnD, so CDP drives them. **Must hit-test each preview and the release against the store's live tree**, including commits React has not rendered, so a background `dor split` / `dor kill` mid-drag shows in the next preview.
 
 `hitTest` returns the one drop a point would commit: its target, its preview rect, and its scope. The scope model:
 
@@ -70,7 +70,7 @@ Drags use pointer events only, never HTML5 DnD, so they are drivable from CDP. *
 - **Must anchor a slide only where the pointer pauses on an edge drop**, never on the dragged pane's own rejected edge, so sweeping a header along the header row drops beside one pane at a time (rationale).
 - **An edge drop previews where it lands in the current layout**, before the dragged pane's slot closes: a speculative `insert` sized as the commit would be, plus `layout`, never a heuristic zone (rationale). A swap previews both panes' slots. Rejected moves and beside-itself no-ops yield no drop.
 
-A pane drag starts on a leaf's header, and **never while zoomed or during a sash drag**. The press has already run the header's click path, so a drag begins from passthrough on that pane (rationale). Drops surface as proposals the Wall commits: drag start moves selection onto the dragged pane, a candidate drop `move`s it, and a release below the wall minimizes it with its token. Escape, pointer cancellation, a real window blur (`docs/specs/layout.md` → Corner cases #2), or a release on nothing cancels, and a Door stays. **Must shield every `<iframe>` from the pointer during a pane, Door, sash, or Workspace tab drag**, so Tool and browser panes drag and resize like terminals (`shieldFrames` in `lib/src/lib/frame-shield.ts`). **Must delegate Workspace-strip pane drops to `docs/specs/layout.md` → Moving Surfaces between Workspaces** before local hit-testing.
+A pane drag starts on a leaf's header, and **never while zoomed or during a sash drag**. The press has already run the header's click path, so a drag begins from passthrough on that pane (rationale). Drops surface as proposals the Wall commits: drag start moves selection onto the dragged pane, a candidate drop `move`s it, and a release below the wall minimizes it with its token. Escape, pointer cancellation, a real window blur (`docs/specs/layout.md` → Corner cases #2), or a release on nothing cancels, and a Door stays. **Must shield every `<iframe>` from the pointer during a pane, Door, sash, or Workspace tab drag**, so Tool and browser panes drag and resize like terminals (`shieldFrames` in `lib/src/lib/frame-shield.ts`). **Must delegate pane drops on the strip or another shown Wall to `docs/specs/layout.md` → Moving Surfaces between Workspaces** before local hit-testing.
 
 A Door drag-out **never starts while zoomed** and yields no swap. Its drop inserts the Surface at the hit-tested position — **the token is not consulted, because the user chose the position**.
 

@@ -92,7 +92,9 @@ export const NewWorkspaceSelected: Story = { play: () => selectWorkspaceChrome(W
 const SIDEBAR = { id: 'story-window-notes', name: 'Notes' };
 
 /** A pinned sidebar beside the main Workspace: two columns of the one grid,
- *  the sidebar holding the keyboard, its Baseboard showing Doors only. */
+ *  their panes a pane gutter apart, the join band broken across that gutter,
+ *  the sidebar holding the keyboard, its Baseboard showing Doors only and the
+ *  Window's one command-mode hint. */
 export const SidebarBesideMain: Story = {
   parameters: {
     primedWorkspaces: {
