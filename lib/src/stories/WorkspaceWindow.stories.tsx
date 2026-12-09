@@ -49,16 +49,22 @@ export const TwoWorkspaces: Story = {
       'second workspace tab',
     );
     second.click();
-    const activeHeader = `[data-workspace-wall="${WORKSPACES[1].id}"][data-workspace-shown="true"] [data-pane-header-for]`;
-    const header = await requireElement(activeHeader, 'active Deploys pane header');
-    await settleTerminals();
-    // The terminal can finish painting before the header observes its width.
-    // Split is the last control to appear as the pane grows.
-    if (terminalHeaderTier(header.getBoundingClientRect().width) === 'full') {
-      await requireElement(`${activeHeader} button[aria-label="Split left/right"]`, 'wide pane split button');
-    }
+    await settlePaneHeader(WORKSPACES[1].id);
   },
 };
+
+/** Waits for the shown Workspace's pane header to reach the tier its final
+ *  width selects. The terminal can finish painting before the header observes
+ *  its width, so `settleTerminals` alone can snapshot a narrow-tier header. */
+async function settlePaneHeader(workspaceId: string) {
+  const shownHeader = `[data-workspace-wall="${workspaceId}"][data-workspace-shown="true"] [data-pane-header-for]`;
+  const header = await requireElement(shownHeader, 'shown pane header');
+  await settleTerminals();
+  // Split is the last control to appear as the pane grows.
+  if (terminalHeaderTier(header.getBoundingClientRect().width) === 'full') {
+    await requireElement(`${shownHeader} button[aria-label="Split left/right"]`, 'wide pane split button');
+  }
+}
 
 async function selectWorkspaceChrome(next: number) {
   await settleTerminals();
@@ -77,6 +83,7 @@ async function selectWorkspaceChrome(next: number) {
     const to = target.getBoundingClientRect();
     return Math.abs(from.left - to.left) < 0.1 && Math.abs(from.width - to.width) < 0.1;
   });
+  await settlePaneHeader(WORKSPACES[0].id);
 }
 
 export const WorkspaceSelected: Story = { play: () => selectWorkspaceChrome(1) };
