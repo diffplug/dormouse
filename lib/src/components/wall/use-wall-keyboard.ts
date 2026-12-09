@@ -35,7 +35,8 @@ export function markKeyConsumed(code: string): void {
   consumedKeys.add(code);
 }
 
-export function useWallKeyboard(ctx: WallKeyboardCtx): void {
+/** Returns the Wall's arrow breadcrumb, which a crossing from another Wall seeds. */
+export function useWallKeyboard(ctx: WallKeyboardCtx): NavHistoryRef {
   const navHistory = useRef<NavHistoryRef['current']>(null);
 
   // Refs are stable across renders, so the handler can close over `ctx` once
@@ -129,4 +130,5 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
       window.removeEventListener('keyup', onKeyUp, true);
     };
   }, []);
+  return navHistory;
 }
