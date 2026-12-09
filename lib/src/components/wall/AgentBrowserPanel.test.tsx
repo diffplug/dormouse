@@ -21,6 +21,7 @@ import { ModeContext, PaneWriteContext, SelectedIdContext, WallActionsContext, W
 import { setHostShown } from '../../lib/host-shown';
 import { installBrowserHost, stubWallActions as stubActions } from './wall-test-utils';
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
+import { focusSession } from '../../lib/terminal-registry';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
 
 // Any test host counts as a Mac for the forwarder's ⌘A exemption.
@@ -1359,6 +1360,16 @@ describe('AgentBrowserPanel tabs', () => {
     } finally {
       terminal.remove();
     }
+  });
+
+  // A context closing hands the keyboard back through `focusSession` (issue #2098).
+  it('takes and gives up the keyboard when the Wall moves focus', async () => {
+    await renderWithTabs();
+    (document.activeElement as HTMLElement).blur();
+    act(() => focusSession('ab-panel', true));
+    expect(container.contains(document.activeElement)).toBe(true);
+    act(() => focusSession('ab-panel', false));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('gives a Tool\'s page its tab chords, and offers no new tab', async () => {

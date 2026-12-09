@@ -24,6 +24,13 @@ export function unseenFocusHolder(): HTMLElement | null {
   return listWallHandles().some((handle) => handle.parksSurface(leafId)) ? active : null;
 }
 
+/** Whether DOM focus rests where keys reach nothing: on `<body>`, or inside
+ *  an inert subtree such as a closing context. */
+export function keyboardFocusLost(): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || !!active.closest('[inert]');
+}
+
 /**
  * Watch where DOM focus lands, for the active Wall: take it out of anything
  * `unseenFocusHolder` names, then let `refocus` place it for the current mode;
