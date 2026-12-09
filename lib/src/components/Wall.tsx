@@ -2149,10 +2149,9 @@ export function Wall({
     contextWasOpen.current = !!contextSourceId;
   }, [contextSourceId, refocusPassthroughTerminal]);
 
-  // A page in a parked leaf or another Workspace can still focus itself; the
-  // active Wall watches where focus lands while either exists, taking back what
-  // the user cannot see with no frame's wait, during which typed keys would
-  // reach `<body>` and be lost.
+  // Only the active Wall watches, and only while a page could be out of sight;
+  // its refocus has no frame's wait, during which typed keys would reach
+  // `<body>` and be lost.
   const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
   const hasOtherWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
   useEffect(() => {

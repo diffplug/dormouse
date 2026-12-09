@@ -1,11 +1,7 @@
 /**
- * Where DOM focus lands decides who holds the keyboard. A parked leaf and a
- * hidden Workspace are out of sight, but no style and no `inert` stops a framed
- * page inside either from focusing itself, and every key then goes to a page
- * nobody can see. While anything is parked or another Workspace exists, the
- * active Wall runs this one watch: focus the user cannot see, in any Wall, is
- * taken back, and focus moving into the other shown Wall hands that Wall the
- * keyboard.
+ * Where DOM focus lands decides who holds the keyboard. No style and no `inert`
+ * stops a framed page out of sight from focusing itself, and every key then
+ * goes to a page nobody can see.
  */
 import { getActiveWorkspaceId, setActiveWorkspace } from '../../lib/workspace-store';
 import { listWallHandles } from './wall-handles';
@@ -14,14 +10,15 @@ import { listWallHandles } from './wall-handles';
  *  in this document, so only a look catches it. */
 export const PARKED_FOCUS_POLL_MS = 250;
 
-/** The element holding DOM focus where the user cannot see it — a hidden
- *  Workspace, an inert subtree, or a leaf its Wall still holds parked — or null.
+/** The element holding DOM focus where the user cannot see it — an inert
+ *  subtree, a hidden Workspace's included, or a leaf its Wall still holds
+ *  parked — or null.
  *  A leaf the store has already unparked (a restore focusing its page) does not
  *  count. */
 export function unseenFocusHolder(): HTMLElement | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement)) return null;
-  if (active.closest('[inert], [data-workspace-shown="false"]')) return active;
+  if (active.closest('[inert]')) return active;
   const leafId = active.closest<HTMLElement>('[data-lath-parked]')?.dataset.lathLeaf;
   if (leafId === undefined) return null;
   return listWallHandles().some((handle) => handle.parksSurface(leafId)) ? active : null;

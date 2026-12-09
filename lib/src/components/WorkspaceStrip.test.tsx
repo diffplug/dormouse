@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { WorkspaceStrip } from './WorkspaceStrip';
 import { chromeKeyboardHeld, resetChromeKeyboardLeases } from './wall/chrome-keyboard-lease';
 import { registerWallHandle, resetWallHandles, stubWallHandle, type WallHandle } from './wall/wall-handles';
-import { ensureResizeObserver } from './wall/wall-test-utils';
+import { ensureResizeObserver, stubResizeObserver } from './wall/wall-test-utils';
 import { installFakeFrames } from './motion-test-utils';
 import { requestWorkspaceClose, toggleSidebarPin, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
@@ -1433,16 +1433,11 @@ describe('the sidebar tab', () => {
     });
 
     it('follows the column\'s own width and the window\'s resize, without rendering the strip', async () => {
-      const observed = new Map<Element, () => void>();
-      vi.stubGlobal('ResizeObserver', class {
-        constructor(private readonly callback: () => void) {}
-        observe(element: Element) { observed.set(element, this.callback); }
-        disconnect() { observed.clear(); }
-      });
+      const resize = stubResizeObserver(360);
       const wall = windowGrid(360);
       await pinned();
       wall.style.width = '300px';
-      act(() => { observed.get(wall)!(); });
+      act(() => resize(300));
       expect(slot().style.minWidth).toBe(`${300 + 7 - SLOT_LEFT}px`);
       wall.style.width = '320px';
       act(() => { window.dispatchEvent(new Event('resize')); });

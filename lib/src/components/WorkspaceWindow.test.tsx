@@ -89,6 +89,11 @@ afterEach(() => {
 });
 
 const flush = (): Promise<void> => harness.flush();
+/** Focus, then the task after, when the keyboard watch looks. */
+async function focusThenLook(target: HTMLElement): Promise<void> {
+  act(() => target.focus());
+  await flush();
+}
 const flushFrame = (): Promise<void> => harness.flushFrame();
 
 /** A window keydown, as the user types it, then a settle. */
@@ -1231,15 +1236,13 @@ describe('a sidebar beside the main Workspace', () => {
       wallFor(id).appendChild(target);
       return target;
     };
-    // The watch looks a task after focus moves.
-    const focus = (target: HTMLElement) => act(async () => { target.focus(); await new Promise(resolve => setTimeout(resolve, 0)); });
-    await focus(focusable(third));
+    await focusThenLook(focusable(third));
     expect(getActiveWorkspaceId()).toBe(third);
     const hidden = focusable(second);
-    await focus(hidden);
+    await focusThenLook(hidden);
     expect(getActiveWorkspaceId()).toBe(third);
     expect(document.activeElement).not.toBe(hidden);
-    await focus(focusable(first));
+    await focusThenLook(focusable(first));
     expect(getActiveWorkspaceId()).toBe(first);
   });
 
@@ -1254,7 +1257,7 @@ describe('a sidebar beside the main Workspace', () => {
     leaf.dataset.lathParked = '';
     const page = leaf.appendChild(document.createElement('button'));
     vi.spyOn(getWallHandle(third)!, 'parksSurface').mockImplementation(id => id === 'surface:doored');
-    await act(async () => { page.focus(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    await focusThenLook(page);
     expect(getActiveWorkspaceId()).toBe(first);
     expect(document.activeElement).not.toBe(page);
   });

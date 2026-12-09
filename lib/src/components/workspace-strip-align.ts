@@ -3,20 +3,13 @@ import { PANE_GUTTER_PX } from './design';
 import type { WorkspaceSidebar } from '../lib/workspace-store';
 
 /**
- * Starts the main tabs over the main column while the sidebar is expanded: the
- * sidebar's slot in the strip (its tab, then empty space) gets a min-width
- * reaching the main column's left edge plus the pane gutter, so the first main
- * tab lines up with the main Wall's panes.
- *
- * The edge is read from the Window's grid as drawn — its left plus the sidebar
- * Wall's laid-out width — so the column's width has one source, wherever it is
- * set. The strip renders in the host's bar, sharing no containing block with
- * that grid, so it measures rather than computes.
+ * Floors the sidebar's slot in the strip at the main column's edge plus the
+ * pane gutter while the sidebar is expanded. The strip renders in the host's
+ * bar, sharing no containing block with the Window's grid, so it reads the
+ * edge from the grid as drawn: the column's width keeps one source.
  *
  * Writes a style, never React state: a resize re-lays out the bar without
- * rendering the strip. A sidebar tab wider than its column overflows the
- * min-width and the main tabs follow it; a collapsed sidebar, or no Window on
- * the page (strip-only stories), leaves it unset.
+ * rendering the strip.
  */
 export function useMainColumnAlignment(slotRef: RefObject<HTMLElement | null>, sidebar: WorkspaceSidebar | null): void {
   const expanded = sidebar && !sidebar.collapsed ? sidebar.id : null;
