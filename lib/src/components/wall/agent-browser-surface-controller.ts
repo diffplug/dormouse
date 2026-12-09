@@ -36,6 +36,8 @@ import {
 import { dispatchTabChord, type BrowserTabs } from './browser-tabs';
 import { closeWebviewTabs, forgetAllWebviewTabs } from './webview-tabs';
 import { hasPrimaryModifier, isAppMenuChord } from './keyboard/chords';
+import { sidebarChordModifier } from './keyboard/handle-sidebar-chord';
+import { isSidebarChord } from '../../lib/sidebar-chord';
 import { hostPathDisplay, tabDisplayTitle } from './browser-url';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import {
@@ -1765,10 +1767,11 @@ export class AgentBrowserSurfaceController {
   /** A key the pane takes itself — a tab chord, paste, an editing chord —
    *  never reaches the page, nor does its keyup. macOS sends no keyup for a
    *  key released under ⌘, so a key's record lasts only until it goes down
-   *  again. False for a macOS app-menu chord, which the view leaves
-   *  uncancelled so the menu takes it; true for every key the pane answered. */
+   *  again. False for a macOS app-menu chord, or `⌘B` while the menu's Toggle
+   *  Sidebar takes it, which the view leaves uncancelled so the menu takes it;
+   *  true for every key the pane answered. */
   handleKeyDownLike(e: KeyLike): boolean {
-    if (isAppMenuChord(e)) return false;
+    if (isAppMenuChord(e) || (sidebarChordModifier() === 'meta' && isSidebarChord(e, 'meta'))) return false;
     this.forwardedKeys.delete(e.code);
     if (dispatchTabChord(this.id, e)) return true;
     // Paste and the editing chords below take the platform's own modifier,
