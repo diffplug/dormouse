@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { clsx } from 'clsx';
-import { menuRowKey, MenuRowKey, OVERLAY_MAX_HEIGHT, POPUP_MENU_ITEM_CLASS, PopupButtonRow, portalToBody } from './design';
+import { digitKey, MenuRowKey, OVERLAY_MAX_HEIGHT, POPUP_MENU_ITEM_CLASS, PopupButtonRow, portalToBody } from './design';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 
 export interface RowMenuItem {
@@ -87,7 +87,7 @@ export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttri
             role="menuitem"
             tabIndex={-1}
             {...{ [rowAttribute]: item.key }}
-            aria-keyshortcuts={menuRowKey(index)}
+            aria-keyshortcuts={digitKey(index)}
             aria-disabled={item.disabledReason ? true : undefined}
             aria-description={item.disabledReason}
             title={item.disabledReason}
@@ -96,7 +96,7 @@ export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttri
           >
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {item.hint && <span className="min-w-0 shrink truncate pl-4 text-muted">{item.hint}</span>}
-            <MenuRowKey k={menuRowKey(index)} />
+            <MenuRowKey k={digitKey(index)} />
           </button>
         </div>
       ))}

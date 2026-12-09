@@ -1,8 +1,8 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
-import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
-import { holdKeyPress, stepFocus } from '../focus-step';
+import { digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
+import { pressKeyed, stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
@@ -457,7 +457,7 @@ const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} justify-star
 
 /** A dialog over a context's content; a press beside it closes it. It takes focus, onto its first
  *  enabled choice where it has one, and gives it back as it goes. Its `choices` follow `children`,
- *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses on its release (`holdKeyPress`);
+ *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses on its release (`pressKeyed`);
  *  a last `[Esc]` row names the way out (`escape`). It holds every unmodified key: Tab and the arrows
  *  move, Escape closes. */
 function ContextDialog({ label, onClose, className, choices, escape = 'back', children }: {
@@ -488,15 +488,12 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
         const steps = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         if (steps) stepFocus(Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), steps);
         else if (event.key === 'Escape') onClose();
-        else {
-          const choice = root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`);
-          if (choice) holdKeyPress(choice, event.code);
-        }
+        else pressKeyed(event.currentTarget, 'data-choice-key', event.key, event.code);
       }}>
       {children}
       {/* Numbered wherever the dialog shows, the terminal mode's included. */}
       <ContextKeysContext.Provider value>{choices.map((choice, index) => {
-        const key = choice.key ?? (index < 9 ? String(index + 1) : undefined);
+        const key = choice.key ?? digitKey(index);
         return <Fragment key={index}>
           {choice.group !== undefined && choice.group !== choices[index - 1]?.group && <div className="px-2 pt-1 text-xs text-muted">{choice.group}</div>}
           <button type="button" data-choice data-choice-key={key} disabled={choice.disabled} aria-label={choice.label ?? choice.text} title={choice.label}
