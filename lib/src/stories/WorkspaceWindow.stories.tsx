@@ -53,16 +53,16 @@ export const TwoWorkspaces: Story = {
   },
 };
 
-/** Waits for the active Workspace's pane header to reach the tier its final
+/** Waits for the shown Workspace's pane header to reach the tier its final
  *  width selects. The terminal can finish painting before the header observes
  *  its width, so `settleTerminals` alone can snapshot a narrow-tier header. */
 async function settlePaneHeader(workspaceId: string) {
-  const activeHeader = `[data-workspace-wall="${workspaceId}"][data-workspace-active="true"] [data-pane-header-for]`;
-  const header = await requireElement(activeHeader, 'active pane header');
+  const shownHeader = `[data-workspace-wall="${workspaceId}"][data-workspace-shown="true"] [data-pane-header-for]`;
+  const header = await requireElement(shownHeader, 'shown pane header');
   await settleTerminals();
   // Split is the last control to appear as the pane grows.
   if (terminalHeaderTier(header.getBoundingClientRect().width) === 'full') {
-    await requireElement(`${activeHeader} button[aria-label="Split left/right"]`, 'wide pane split button');
+    await requireElement(`${shownHeader} button[aria-label="Split left/right"]`, 'wide pane split button');
   }
 }
 

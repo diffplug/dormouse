@@ -65,7 +65,7 @@ export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) 
 }
 
 /** The key a hardware keyboard answers with, before its choice's name; touch
- *  never shows it, as with the Sessions rows' digits. */
+ *  never shows it. */
 export const keyHint = (key: string) => <span aria-hidden="true" className="opacity-70 pointer-coarse:hidden">[{key}] </span>;
 
 function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; firstButton: React.RefObject<HTMLButtonElement | null> }) {

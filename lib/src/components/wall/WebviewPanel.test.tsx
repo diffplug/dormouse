@@ -14,7 +14,7 @@ import { browserDisplayModeFromParams } from './browser-surface';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
 import { runTabCommand } from './browser-tabs';
-import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext, WorkspaceActiveContext, type PaneWriteActions, type WallActions } from './wall-context';
+import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext, WorkspaceShownContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installPaneWebview, stubWallActions } from './wall-test-utils';
 import { forgetAllWebviewTabs } from './webview-tabs';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
@@ -81,18 +81,18 @@ function Occluder() {
 interface Shown {
   params?: Record<string, unknown>;
   parked?: boolean;
-  active?: boolean;
+  shown?: boolean;
   /** The pane in passthrough, if any. */
   passthrough?: string | null;
   actions?: WallActions;
   extra?: ReactNode;
 }
 
-async function show({ params = { surfaceType: 'browser', renderMode: 'webview', url: URL }, parked, active = true, passthrough = null, actions = stubWallActions(), extra }: Shown = {}): Promise<void> {
+async function show({ params = { surfaceType: 'browser', renderMode: 'webview', url: URL }, parked, shown = true, passthrough = null, actions = stubWallActions(), extra }: Shown = {}): Promise<void> {
   await act(async () => {
     root.render(
       <StrictMode>
-        <WorkspaceActiveContext.Provider value={active}>
+        <WorkspaceShownContext.Provider value={shown}>
           <PassthroughPaneIdContext.Provider value={passthrough}>
             <PaneWriteContext.Provider value={paneWrite}>
               <WallActionsContext.Provider value={actions}>
@@ -103,7 +103,7 @@ async function show({ params = { surfaceType: 'browser', renderMode: 'webview', 
               </WallActionsContext.Provider>
             </PaneWriteContext.Provider>
           </PassthroughPaneIdContext.Provider>
-        </WorkspaceActiveContext.Provider>
+        </WorkspaceShownContext.Provider>
       </StrictMode>,
     );
   });
@@ -180,7 +180,7 @@ describe('WebviewPanel', () => {
     await show({ parked: true });
     expect(lastPlace()).toEqual(['place', VIEW, null]);
     await show();
-    await show({ active: false });
+    await show({ shown: false });
     expect(lastPlace()).toEqual(['place', VIEW, null]);
   });
 

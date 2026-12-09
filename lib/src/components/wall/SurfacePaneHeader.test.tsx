@@ -19,7 +19,7 @@ import { removeTerminalPaneState, setTerminalUserTitle } from '../../lib/termina
 import * as terminalState from '../../lib/terminal-state';
 import {
   ModeContext,
-  WorkspaceActiveContext,
+  WorkspaceShownContext,
   SelectedIdContext,
   WallActionsContext,
   WindowFocusedContext,
@@ -68,12 +68,12 @@ afterEach(() => {
 function renderHeader(
   props: PaneProps,
   actions: WallActions,
-  state: { active?: boolean; zoomedId?: string | null; workspaceActive?: boolean } = {},
+  state: { active?: boolean; zoomedId?: string | null; workspaceShown?: boolean } = {},
 ) {
   act(() => {
     root.render(
       <StrictMode>
-        <WorkspaceActiveContext.Provider value={state.workspaceActive ?? true}>
+        <WorkspaceShownContext.Provider value={state.workspaceShown ?? true}>
           <ModeContext.Provider value={state.active ? 'passthrough' : 'command'}>
             <SelectedIdContext.Provider value={state.active ? props.id : null}>
               <WindowFocusedContext.Provider value={true}>
@@ -85,7 +85,7 @@ function renderHeader(
               </WindowFocusedContext.Provider>
             </SelectedIdContext.Provider>
           </ModeContext.Provider>
-        </WorkspaceActiveContext.Provider>
+        </WorkspaceShownContext.Provider>
       </StrictMode>,
     );
   });
@@ -118,7 +118,7 @@ describe('SurfacePaneHeader — browser chrome', () => {
       act(() => resizeHeader(OVERFLOW_PX));
       openPopup();
       otherWorkspaceControl.focus();
-      renderHeader({ ...props, parked: hiddenBy === 'parked' }, actions, { workspaceActive: hiddenBy !== 'workspace' });
+      renderHeader({ ...props, parked: hiddenBy === 'parked' }, actions, { workspaceShown: hiddenBy !== 'workspace' });
       expect(popup()).toBeNull();
       expect(document.activeElement).toBe(otherWorkspaceControl);
       renderHeader(props, actions);

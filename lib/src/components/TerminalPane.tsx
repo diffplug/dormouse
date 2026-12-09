@@ -14,7 +14,7 @@ import { MouseOverrideBanner } from './wall/MouseOverrideBanner';
 import { SizeHoldStrip } from './wall/SizeHoldStrip';
 import { getSizeHolds, subscribeToSizeHolds } from '../lib/size-hold-store';
 import { TERMINAL_BOTTOM_RADIUS_CLASS } from './design';
-import { TerminalResizeContext, WorkspaceActiveContext, WorkspaceVisibleContext } from './wall/wall-context';
+import { TerminalResizeContext, WorkspaceShownContext, WorkspaceVisibleContext } from './wall/wall-context';
 
 interface TerminalPaneProps {
   id: string;
@@ -34,8 +34,8 @@ const REFIT_DEBOUNCE_MS = 150;
 export function TerminalPane({ id, isFocused = true }: TerminalPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const resize = useContext(TerminalResizeContext);
-  const workspaceActive = useContext(WorkspaceActiveContext);
-  const workspaceVisible = useContext(WorkspaceVisibleContext) ?? workspaceActive;
+  const workspaceShown = useContext(WorkspaceShownContext);
+  const workspaceVisible = useContext(WorkspaceVisibleContext) ?? workspaceShown;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -44,7 +44,7 @@ export function TerminalPane({ id, isFocused = true }: TerminalPaneProps) {
     getOrCreateTerminal(id);
     // A hidden Workspace's terminal is minimized: the Session and PTY exist, but
     // the element stays detached so xterm stops rasterizing and holds no GL
-    // context (docs/specs/layout.md → "Workspaces"). Activation re-runs this
+    // context (docs/specs/layout.md → "Workspaces"). Showing it re-runs this
     // effect, and the reattach fit finds the box the hidden Wall kept.
     if (!workspaceVisible) return;
     mountElement(id, container);

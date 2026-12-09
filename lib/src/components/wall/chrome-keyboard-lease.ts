@@ -12,7 +12,7 @@ import { getWallHandle } from './wall-handles';
  * One window-wide flag, reference-counted by the same coordinator a Wall uses for
  * its own dialogs, so overlapping holders each release only their own. When the
  * last one goes, the editor or menu that held it has usually unmounted with DOM
- * focus, leaving it on `<body>`: the visible Wall takes it back in passthrough,
+ * focus, leaving it on `<body>`: the active Wall takes it back in passthrough,
  * as it does when its own last dialog closes.
  */
 const held = { current: false };
