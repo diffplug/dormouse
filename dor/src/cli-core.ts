@@ -21,6 +21,7 @@ import { ensureCommand } from './commands/ensure.js';
 import { iframeCommand, webviewCommand } from './commands/iframe.js';
 import { moveCommand } from './commands/move.js';
 import { killCommand } from './commands/kill.js';
+import { setCommand } from './commands/set.js';
 import { listCommand } from './commands/list.js';
 import { readCommand } from './commands/read.js';
 import { reopenCommand } from './commands/reopen.js';
@@ -56,6 +57,7 @@ const COMMANDS = [
   killCommand,
   reopenCommand,
   moveCommand,
+  setCommand,
   iframeCommand,
   webviewCommand,
   agentBrowserCommand,

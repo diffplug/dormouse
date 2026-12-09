@@ -16,13 +16,14 @@ export function IllegalRenameWarning({ anchorRect, reason, attemptedValue, onClo
       data-testid="illegal-rename-warning"
       anchorRect={anchorRect}
       title="Illegal name"
-      message={describeReason(reason, attemptedValue)}
+      message={describeRenameRejection(reason, attemptedValue)}
       onClose={onClose}
     />
   );
 }
 
-function describeReason(reason: RenameRejection, attemptedValue: string): string {
+/** Why a title was refused, for the inline rename and `dor set --title` alike. */
+export function describeRenameRejection(reason: RenameRejection, attemptedValue: string): string {
   if (reason === 'empty') return 'Pane names cannot be blank.';
   const trimmed = attemptedValue.trim();
   return `"${trimmed}" is reserved for derived labels.`;

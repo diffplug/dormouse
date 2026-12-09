@@ -340,10 +340,16 @@ export function isReservedUserTitle(trimmed: string): boolean {
   return trimmed === DEFAULT_IDLE_TITLE || trimmed.startsWith(DEFAULT_IDLE_TITLE);
 }
 
-export function setTerminalUserTitle(id: string, title: string): SetTerminalUserTitleResult {
+/** Why `setTerminalUserTitle` would refuse `title`, else null. */
+export function userTitleRefusal(title: string): 'empty' | 'reserved' | null {
   const trimmed = title.trim();
-  if (!trimmed) return { accepted: false, reason: 'empty' };
-  if (isReservedUserTitle(trimmed)) return { accepted: false, reason: 'reserved' };
+  return !trimmed ? 'empty' : isReservedUserTitle(trimmed) ? 'reserved' : null;
+}
+
+export function setTerminalUserTitle(id: string, title: string): SetTerminalUserTitleResult {
+  const reason = userTitleRefusal(title);
+  if (reason) return { accepted: false, reason };
+  const trimmed = title.trim();
   const terminalTitle: TerminalTitle = {
     title: trimmed,
     source: 'user',

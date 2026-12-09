@@ -23,6 +23,7 @@ export {
   setTerminalActivity,
   restoreBrowserSurfaceTodo,
   subscribeToActivity,
+  setSessionAttention,
   toggleSessionTodo,
 } from './session-activity-store';
 
@@ -99,6 +100,7 @@ export {
   seedTerminalManualCwd,
   setTerminalUserTitle,
   subscribeToTerminalPaneState,
+  userTitleRefusal,
 } from './terminal-state-store';
 export type { SetTerminalUserTitleResult } from './terminal-state-store';
 

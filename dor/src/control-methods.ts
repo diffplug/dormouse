@@ -16,6 +16,8 @@ import type {
   IframeSurfaceResponse,
   MoveSurfaceRequest,
   MoveSurfaceResponse,
+  SetSurfaceRequest,
+  SetSurfaceResponse,
   KillSurfaceRequest,
   KillSurfaceResponse,
   ListSurfacesRequest,
@@ -136,6 +138,10 @@ export abstract class MethodControlClient implements ControlClient {
       request,
       { timeoutMs: TERMINAL_CONTEXT_CHILD_TIMEOUT_MS + 5_000 },
     );
+  }
+
+  setSurface(request: SetSurfaceRequest): Promise<SetSurfaceResponse> {
+    return this.request<SetSurfaceResponse>(SURFACE_CONTROL_METHODS.set, request);
   }
 
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse> {

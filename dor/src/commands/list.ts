@@ -27,7 +27,7 @@ import type {
   WorkspaceRow,
   WorkspaceScopedFlags,
 } from './types.js';
-import { hasBrowser, hasTerminal, SURFACE_KINDS } from './types.js';
+import { hasBrowser, hasTerminal, SURFACE_KINDS, SURFACE_VIEWS } from './types.js';
 import {
   callerWorkingDirectory,
   cwdParser,
@@ -83,7 +83,7 @@ Text output:
     workspace:2  build        [ringing]  [attention 1]`;
 
 const LIST_USAGE = [
-  `[--workspace ref|--all] [--window ref] [--kind ${SURFACE_KINDS.join('|')}] [--view paned|zoomed|minimized] [--command text] [--cwd path] [--port number] [--ports] [--json]`,
+  `[--workspace ref|--all] [--window ref] [--kind ${SURFACE_KINDS.join('|')}] [--view ${SURFACE_VIEWS.join('|')}] [--command text] [--cwd path] [--port number] [--ports] [--json]`,
   '--workspaces [--window ref] [--json]',
 ];
 
@@ -143,7 +143,7 @@ function buildListCommand(): Command['command'] {
       parse: parseSurfaceView,
       brief: 'Surface view to show.',
       optional: true,
-      placeholder: 'paned|zoomed|minimized',
+      placeholder: SURFACE_VIEWS.join('|'),
     },
     workspace: workspaceFlag,
     workspaces: {
@@ -475,7 +475,8 @@ function parseSurfaceKind(value: string): SurfaceKind {
 }
 
 function parseSurfaceView(value: string): SurfaceView {
-  if (value === 'paned' || value === 'zoomed' || value === 'minimized') return value;
+  const view = SURFACE_VIEWS.find((candidate) => candidate === value);
+  if (view) return view;
   throw new SyntaxError(`invalid --view '${value}'`);
 }
 
