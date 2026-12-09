@@ -1009,6 +1009,107 @@ describe('Wall on the Lath engine', () => {
     expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse_pw_x', cwd: '/project' }, op: 'attach' }]);
   });
 
+  it.each([
+    ['an iframe', SURFACE_CONTROL_METHODS.iframe, { url: 'http://localhost:5173/', fresh: true }],
+    ['a terminal', SURFACE_CONTROL_METHODS.split, { direction: 'right' }],
+  ] as const)('creates %s Surface minimized without changing the layout, and restores it beside its reference', async (_kind, method, params) => {
+    hostBrowsers();
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    // A terminal born a Door gets its Session at once; jsdom has no renderer for it.
+    const terminalSpy = vi.spyOn(terminalRegistry, 'getOrCreateTerminal').mockImplementation(() => ({}) as ReturnType<typeof terminalRegistry.getOrCreateTerminal>);
+    try {
+      // Along the row: a split beside surface:a then a remove would leave 1/3 | 2/3.
+      const row = { root: { kind: 'split' as const, dir: 'row' as const, children: [
+        { node: { kind: 'leaf' as const, id: 'surface:a' }, weight: 0.5 },
+        { node: { kind: 'leaf' as const, id: 'surface:b' }, weight: 0.5 },
+      ] } };
+      await act(async () => root.render(<Wall initialMode="command" restoredLathLayout={{
+        version: 1,
+        tree: row,
+        leafMeta: {
+          'surface:a': { component: 'terminal', tabComponent: 'terminal', title: 'a' },
+          'surface:b': { component: 'terminal', tabComponent: 'terminal', title: 'b' },
+        },
+      }} />));
+      await flush();
+      const savedTree = async () => {
+        await act(async () => { await getWallHandle(DEFAULT_WORKSPACE_ID)!.flushPersistence(); });
+        return (fake.getState() as { lathLayout?: { tree?: unknown } }).lathLayout?.tree;
+      };
+      expect(await savedTree()).toEqual(row);
+
+      let response: { ok: boolean; result?: { surfaceId: string; minimized: boolean } } | undefined;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+          detail: { method, params: { ...params, minimized: true, focus: false }, surfaceId: 'surface:a', respond: (r: typeof response) => { response = r; } },
+        }));
+      });
+      await flush();
+      expect(response).toMatchObject({ ok: true, result: { minimized: true } });
+      const id = response!.result!.surfaceId;
+      expect(await savedTree()).toEqual(row);
+      // A browser keeps its DOM mounted while a Door; a terminal mounts nothing.
+      expect(container.querySelector(`[data-lath-leaf="${id}"]`)?.hasAttribute('data-lath-parked') ?? false).toBe(method !== SURFACE_CONTROL_METHODS.split);
+
+      await act(async () => { container.querySelector<HTMLElement>(`[data-door-id="${id}"] button`)!.click(); });
+      await flush();
+      const restored = await savedTree() as { root: { children: { node: { id?: string } }[] } };
+      expect(restored.root.children.map((child) => child.node.id)).toEqual(['surface:a', id, 'surface:b']);
+    } finally {
+      untouchedSpy.mockRestore();
+      terminalSpy.mockRestore();
+    }
+  });
+
+  it('opens a browser born a Door with --minimize, which its key still finds, and leaves a reused one as it is', async () => {
+    const { browser } = hostBrowsers();
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    try {
+      await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
+      await flush();
+      const control = async (method: string, params: Record<string, unknown>) => {
+        let response: { ok: boolean; error?: string; result?: { binding?: { session: string }; status?: string; surfaceId?: string; minimized?: boolean } } | undefined;
+        await act(async () => {
+          window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+            detail: { method, params, surfaceId: 'surface:a', respond: (r: typeof response) => { response = r; } },
+          }));
+        });
+        await flush();
+        return response;
+      };
+      const bind = (key: string, extra: Record<string, unknown> = {}) =>
+        control(SURFACE_CONTROL_METHODS.browser, { provider: 'agent-browser', key, session: `dormouse_1_${key}`, wsPort: 61218, focus: false, ...extra });
+
+      const hidden = await bind('app', { minimized: true });
+      expect(hidden).toMatchObject({ ok: true, result: { status: 'created', minimized: true } });
+      const id = hidden!.result!.surfaceId!;
+      // Parked, not laid out: its stream still attaches while it is a Door.
+      expect(container.querySelector(`[data-door-id="${id}"]`)).not.toBeNull();
+      expect(container.querySelector(`[data-lath-leaf="${id}"]`)?.hasAttribute('data-lath-parked')).toBe(true);
+      expect(browser).toHaveBeenCalledWith(expect.objectContaining({ op: 'view', stream: 61218 }));
+
+      // A later command for the key finds it, and binding again leaves it minimized.
+      expect(await control(SURFACE_CONTROL_METHODS.resolveBrowser, { provider: 'agent-browser', key: 'app' }))
+        .toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_app' }, fresh: false } });
+      for (const extra of [{}, { minimized: true }]) {
+        expect(await bind('app', extra)).toMatchObject({ ok: true, result: { status: 'existing', surfaceId: id, minimized: true } });
+      }
+      expect(container.querySelector(`[data-door-id="${id}"]`)).not.toBeNull();
+
+      // A shown browser stays shown.
+      const shown = await bind('docs');
+      expect(shown).toMatchObject({ ok: true, result: { status: 'created', minimized: false } });
+      expect(await bind('docs', { minimized: true })).toMatchObject({ ok: true, result: { status: 'existing', surfaceId: shown!.result!.surfaceId, minimized: false } });
+
+      // Restored, it lays out like any other Door.
+      await act(async () => { container.querySelector<HTMLElement>(`[data-door-id="${id}"] button`)!.click(); });
+      await flush();
+      expect(container.querySelector(`[data-lath-leaf="${id}"]`)?.hasAttribute('data-lath-parked')).toBe(false);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
+  });
+
   it('reports the measured browser viewport and persists an explicit fixed size', async () => {
     let actual = { width: 1440, height: 900, dpr: 1 };
     const { requests } = hostBrowsers({

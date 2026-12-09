@@ -649,6 +649,7 @@ export interface BrowserSurfaceRequest extends WorkspaceScopedRequest, FocusInte
    * command; the Surface streams from it instead of asking the host. */
   wsPort?: number;
   initialViewport?: BrowserViewportSetting;
+  minimized: boolean;
 }
 
 /** Which browser Surface a Dormouse-owned browser verb names: exactly one of

@@ -957,6 +957,19 @@ export function Wall({
     insertDoorAt(doorsRef.current.length, { id, token }, opts?.select !== false);
   }, [insertDoorAt, lath]);
 
+  /** Place a new Surface beside a visible `refId`: split there, or with `minimized`
+   *  a Door that leaves the tree as it is. False if it could not be placed. */
+  const placeBeside = useCallback((id: string, meta: LeafMeta, refId: string, edge: Edge, minimized: boolean, focusNeutral: boolean): boolean => {
+    if (minimized) {
+      const { token } = lath.store.addDoorBeside(id, meta, { refId, edge }, { park: shouldParkOnMinimize(meta) });
+      if (token) insertDoorAt(doorsRef.current.length, { id, token }, !focusNeutral);
+      return token !== null;
+    }
+    if (!lath.store.addLeaf(id, meta, { refId, edge }).ok) return false;
+    settleAddSelection(focusNeutral, false, id);
+    return true;
+  }, [insertDoorAt, settleAddSelection, lath]);
+
   const enterCommandMode = useCallback(() => {
     // Command-mode selection stays on the pane, so its zoom stays too.
     releaseZoomExcept(selectedTypeRef.current === 'pane' ? selectedIdRef.current : null);
@@ -1591,17 +1604,16 @@ export function Wall({
       return { ok: true, value: { id: newId, minimized: true } };
     }
 
+    // A Door never mounts the pane that would consume the staged shell opts.
+    if (minimized && !deferTerminal) getOrCreateTerminal(newId);
     // The caller supplies focus intent independently of the initial command.
     // In passthrough mode selection also carries DOM focus.
-    lath.store.addLeaf(newId, leafMeta ?? terminalLeafMeta(), { refId: referenceId, edge });
-    const selectedNew = settleAddSelection(!!focusNeutral, false, newId);
-    splitEvent();
-    if (minimized) {
-      if (!deferTerminal) getOrCreateTerminal(newId);
-      minimizePane(newId, { select: selectedNew });
+    if (!placeBeside(newId, leafMeta ?? terminalLeafMeta(), referenceId, edge, minimized, !!focusNeutral)) {
+      return { ok: false, message: 'Could not split the source pane' };
     }
+    splitEvent();
     return { ok: true, value: { id: newId, minimized } };
-  }, [insertDoorAt, minimizePane, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
+  }, [insertDoorAt, placeBeside, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
 
   /**
    * Create a non-terminal content surface (iframe, agent-browser) next to a
@@ -1665,17 +1677,14 @@ export function Wall({
     // direction derives from it.
     const lathEdge = lath.store.autoEdgeFor(reference.id);
     const horizontal = lathEdge === 'right';
-    const placed = lath.store.addLeaf(newId, browserMeta, { refId: reference.id, edge: lathEdge });
-    if (!placed.ok) return { ok: false, message: 'Could not split the source pane' };
-    const selectedNew = settleAddSelection(!!focusNeutral, false, newId);
+    if (!placeBeside(newId, browserMeta, reference.id, lathEdge, minimized, !!focusNeutral)) return { ok: false, message: 'Could not split the source pane' };
     onEventRef.current?.({
       type: 'split',
       direction: horizontal ? 'horizontal' : 'vertical',
       source: 'dor',
     });
-    if (minimized) minimizePane(newId, { select: selectedNew });
     return { ok: true, value: { id: newId, status: 'created' } };
-  }, [minimizePane, lath, settleAddSelection, nav, transferRefusal]);
+  }, [minimizePane, placeBeside, lath, settleAddSelection, nav, transferRefusal]);
 
   /**
    * Swap a browser Surface's renderer in place, keeping its id, slot, and
@@ -1898,7 +1907,7 @@ export function Wall({
         if (pending.minimized) {
           // Minimizing detaches the leaf before it can mount, so the PTY that
           // consumes the staged opts has to be created here — the same reason
-          // `createSplitSurface` spawns before `addDoor` / `minimizePane`.
+          // `createSplitSurface` spawns before `addDoor` / `placeBeside`.
           getOrCreateTerminal(id);
           minimizePane(id);
         }

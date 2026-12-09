@@ -23,8 +23,8 @@ USAGE
   dor set <surface>... [--view paned|zoomed|minimized] [--focus] [--title text] [--todo on|off] [--ringing off] [--preview off] [--workspace ref] [--json]
   dor iframe [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
   dor webview [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
-  dor agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]
-  dor playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]
+  dor agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]
+  dor playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]
   dor list [--workspace ref|--all] [--window ref] [--kind terminal|browser|tool] [--view paned|zoomed|minimized] [--command text] [--cwd path] [--port number] [--ports] [--json]
   dor list --workspaces [--window ref] [--json]
   dor workspace new|rename|close|switch|move [args...] [flags...]
