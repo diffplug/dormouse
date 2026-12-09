@@ -20,10 +20,10 @@ reference: the Surface a new playwright pane splits from, whose Workspace a
 --key resolves in. It places only a pane this command creates, and cannot be
 combined with --surface. --minimize opens a new pane minimized while the
 browser loads; a reused pane stays shown or minimized. dor reads these,
---workspace, and --focus anywhere in the arguments, up to an optional bare --,
-which it forwards unchanged; everything else, and everything after that --,
-belongs to playwright. Put the -- after the command, before a value spelled
-like a dor flag:
+--workspace, --focus, and --minimize anywhere in the arguments, up to an
+optional bare --, which it forwards unchanged; everything else, and everything
+after that --, belongs to playwright. Put the -- after the command, before a
+value spelled like a dor flag:
   dor playwright fill e1 -- --focus
 
 Dormouse intercepts dor-embed-size to query or set the pane's browser viewport:
