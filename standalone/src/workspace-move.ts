@@ -498,13 +498,11 @@ async function adoptWorkspace(platform: PlatformAdapter, payload: MovePayload): 
     // the one under the pointer's release — this window alone knows its own
     // tabs, which is why a drag sends a point rather than an index — else the
     // end.
-    const index = payload.index ?? (payload.at ? workspaceDropTarget(payload.at.x, payload.workspace.pinned).index : undefined);
-    // A pinned Workspace arrives pinned, in this window's pinned group, and the
-    // index below clamps within that group: no index is that group's end.
+    const index = payload.index ?? (payload.at ? workspaceDropTarget(payload.at.x).index : undefined);
     // A carrier stays in the background: its Surface moves on and activates
     // its destination instead.
     createWorkspace({ ...metaFromRecord(payload.workspace), activate: !payload.surfaceArrival });
-    moveWorkspace(id, index ?? Number.MAX_SAFE_INTEGER);
+    if (index !== undefined) moveWorkspace(id, index);
     // Last, and only now: it is what tells the source to let the Workspace go.
     // Awaited, because a refusal is the one signal that the transaction was
     // retired underneath this window.

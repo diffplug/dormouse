@@ -15,7 +15,7 @@ export const PARKED_FOCUS_POLL_MS = 250;
 export function parkedFocusHolder(isParked: (leafId: string) => boolean): HTMLElement | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement)) return null;
-  if (active.closest('[data-workspace-active="false"]')) return active;
+  if (active.closest('[data-workspace-shown="false"]')) return active;
   const leafId = active.closest<HTMLElement>('[data-lath-parked]')?.dataset.lathLeaf;
   return leafId !== undefined && isParked(leafId) ? active : null;
 }

@@ -601,7 +601,7 @@ describe('a tab opened at a page while parked', () => {
     const controller = withPort('id', { session: 'sess' }, 4321);
     controller.attachView(makeSink());
     await vi.advanceTimersByTimeAsync(0);
-    const inputs = { docVisible: true, hostShown: true, workspaceActive: false, parked: false, covered: false };
+    const inputs = { docVisible: true, hostShown: true, workspaceShown: false, parked: false, covered: false };
     controller.setSight(inputs);
     await vi.advanceTimersByTimeAsync(HIDDEN_PARK_DELAY_MS + 50);
     expect(controller.isParked()).toBe(true);
@@ -610,7 +610,7 @@ describe('a tab opened at a page while parked', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(host.requests('tab')).toEqual([]);
 
-    controller.setSight({ ...inputs, workspaceActive: true });
+    controller.setSight({ ...inputs, workspaceShown: true });
     await vi.advanceTimersByTimeAsync(0);
     expect(host.requests('tab')).toEqual([expect.objectContaining({ action: 'new', url: 'https://reopened.example/' })]);
   });
@@ -625,12 +625,12 @@ describe('diagnostics', () => {
     const controller = withPort('id', { session: 'sess' }, 4321);
     controller.attachView(makeSink());
     await vi.advanceTimersByTimeAsync(0);
-    const inputs = { docVisible: true, hostShown: true, workspaceActive: false, parked: false, covered: false };
+    const inputs = { docVisible: true, hostShown: true, workspaceShown: false, parked: false, covered: false };
     controller.setSight(inputs);
     controller.setSight(inputs);
     await vi.advanceTimersByTimeAsync(HIDDEN_PARK_DELAY_MS + 50);
     expect(controller.isParked()).toBe(true);
-    controller.setSight({ ...inputs, workspaceActive: true });
+    controller.setSight({ ...inputs, workspaceShown: true });
     await vi.advanceTimersByTimeAsync(0);
     expect(controller.isParked()).toBe(false);
     host.browser.mockClear();

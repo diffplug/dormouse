@@ -93,6 +93,11 @@ export class WebviewTabs implements BrowserTabs {
     this.set(this.tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })));
   };
 
+  /** A view never opened has no page to reload: it loads when first shown. */
+  reload = (tabId: string): void => {
+    if (this.opened.has(tabId)) this.host.history(tabId, 'reload');
+  };
+
   move = (tabId: string, index: number): void => {
     const tab = this.tabs.find((candidate) => candidate.tabId === tabId);
     const rest = this.tabs.filter((candidate) => candidate !== tab);

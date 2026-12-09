@@ -35,6 +35,12 @@ const pointer = (label: string, type: 'mouseover' | 'mouseout') => act(() => {
 });
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
+it('shows a tooltip key that ends in a bracket as one key', () => {
+  act(() => root.render(<HeaderActionButton className="" ariaLabel="Forward" tooltip="Forward [⌘]] or [⌘[]" onClick={() => {}}>F</HeaderActionButton>));
+  act(() => button('Forward').focus());
+  expect([...document.querySelectorAll('[role="tooltip"] span')].map(key => key.textContent)).toEqual(['[⌘]]', '[⌘[]']);
+});
+
 it('shows the first tooltip after a rest, its neighbours at once, and on focus at once', () => {
   pointer('Zoom', 'mouseover');
   wait(cfg.overlays.tooltipDelayMs - 1);

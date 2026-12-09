@@ -29,7 +29,7 @@ beforeEach(() => {
     surfaceId: 'surface:12', title: 'Settings · Dormouse', url: 'http://localhost:5173/settings', todo: false,
     served: { label: 'pnpm dev', port: 5173, onFocus: vi.fn() },
     current: 'webview', offered: ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe', 'webview'],
-    onClose: vi.fn(), onTodo: vi.fn(), onBack: vi.fn(), onForward: vi.fn(), onReload: vi.fn(),
+    onClose: vi.fn(), onTodo: vi.fn(),
     onCopy: vi.fn(async () => {}), onDisplay: vi.fn(),
   };
 });
@@ -53,6 +53,8 @@ it('shows the page, its origin terminal, where it shows, and that agents cannot 
   expect(container.querySelector('[data-context-display]')!.textContent).toBe('native webviewsw[i]tch…');
   expect(container.querySelector('[data-context-agent]')!.textContent).toBe('agents can’t drive a webview');
   expect(container.querySelector('[data-context-size]')).toBeNull();
+  // History is the pane header's and its chords'.
+  expect(['Back', 'Forward', 'Reload'].filter(label => container.querySelector(`[aria-label="${label}"]`))).toEqual([]);
   // The list names every target, the one showing now marked.
   await switchTo();
   const rows = [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] [data-choice]')];
@@ -75,7 +77,7 @@ it('names the command that drives an automated browser, and says when no termina
   expect(container.querySelector('[role="dialog"] [data-choice-key="3"]')!.getAttribute('aria-label')).toBe('Open in agent-browser screencast');
 });
 
-it('answers its keys: copies, TODO, origin, display, and history', async () => {
+it('answers its keys: copies, TODO, origin, and display', async () => {
   render();
   await press('c');
   expect(props.onCopy).toHaveBeenLastCalledWith('Settings · Dormouse');
@@ -85,10 +87,6 @@ it('answers its keys: copies, TODO, origin, display, and history', async () => {
   expect(props.onCopy).toHaveBeenLastCalledWith('surface:12');
   await press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
-  await press('[');
-  await press(']');
-  await press('r');
-  expect([props.onBack, props.onForward, props.onReload].map(fn => vi.mocked(fn).mock.calls.length)).toEqual([1, 1, 1]);
   // The system browser, which leaves the app, is the last display target, as on a terminal's port row.
   await press('i');
   await press('7');

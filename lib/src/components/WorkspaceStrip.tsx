@@ -18,7 +18,7 @@ import { WorkspaceTabMenu } from './WorkspaceTabMenu';
 import { useTodoPillContent } from './TodoPillBody';
 import { AlertRingInset, useAlertRingBurst } from './alert-ring';
 import { programPhaseLabel, ProgramStatusSlot } from './ProgramStatusSlot';
-import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalChoiceButton, ModalFrame, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
+import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE, ModalChoiceButton, ModalFrame, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-drag';
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { getWallHandle } from './wall/wall-handles';
@@ -39,12 +39,11 @@ import {
   createWorkspace,
   getWorkspacesSnapshot,
   moveWorkspace,
-  pinnedBoundary,
   setActiveWorkspace,
   subscribeToWorkspaces,
 } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
-import { revealWorkspaceTab, workspaceStripAreas } from './workspace-tab-elements';
+import { revealWorkspaceTab } from './workspace-tab-elements';
 import { useWorkspaceTabTween } from './workspace-tab-tween';
 
 /**
@@ -62,7 +61,6 @@ export function WorkspaceStrip({
   onDropOnOtherWindow,
   onDragCancelled,
   onMoveToNewWindow,
-  spacerAttributes,
   afterNew,
 }: {
   className?: string;
@@ -75,9 +73,6 @@ export function WorkspaceStrip({
   /** The tab menu's Move to new window: the host's tear-out. A host with one
    *  window supplies none, and the menu offers no such row. */
   onMoveToNewWindow?: (id: WorkspaceId) => void;
-  /** Attributes for the empty space between `+` and the pinned group, which
-   *  the host may claim (the standalone title bar's window-drag region). */
-  spacerAttributes?: Record<`data-${string}`, string | boolean>;
   /** A host's own control, just after `+` (the website playground's reset). */
   afterNew?: ReactNode;
 }) {
@@ -156,10 +151,10 @@ export function WorkspaceStrip({
     dragRef.current = createWorkspaceStripDrag({
       order: () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id),
       tabElement: (id) => tabElementsRef.current.get(id) ?? null,
-      stripRects: () => workspaceStripAreas().map((area) => area.getBoundingClientRect()),
+      stripRect: () => stripRef.current?.getBoundingClientRect() ?? null,
       move: (id, toIndex) => { moveWorkspace(id, toIndex); },
       setDragging: setDraggingId,
-      onDragOutsideWindow: (point, id) => windowHooksRef.current.onDragOutsideWindow?.(point, id),
+      onDragOutsideWindow: (point) => windowHooksRef.current.onDragOutsideWindow?.(point),
       onDragBackInsideStrip: () => windowHooksRef.current.onDragBackInsideStrip?.(),
       onDropOnOtherWindow: (id, point, insideStrip) =>
         windowHooksRef.current.onDropOnOtherWindow?.(id, point, insideStrip),
@@ -210,49 +205,42 @@ export function WorkspaceStrip({
     return next;
   };
 
-  const renderTab = (workspace: (typeof workspaces)[number]) => {
-    const isActive = workspace.id === activeId;
-    return (
-      <WorkspaceTab
-        key={workspace.id}
-        id={workspace.id}
-        name={workspace.name}
-        nameIsAuto={workspace.nameIsAuto}
-        pinned={!!workspace.pinned}
-        active={isActive}
-        union={unionFor(workspace.id, isActive)}
-        renaming={renamingId === workspace.id}
-        dragging={draggingId === workspace.id}
-        registerElement={registerElement}
-        onActivate={activate}
-        onEnterNext={enterNext}
-        onPeekNext={peekNext}
-        onStartRename={requestWorkspaceRename}
-        onFinishRename={finishRename}
-        onCancelRename={cancelRename}
-        onRequestClose={requestWorkspaceClose}
-        onOpenMenu={requestWorkspaceMenu}
-        onPress={press}
-        wasDragged={drag.dragged}
-      />
-    );
-  };
-  const boundary = pinnedBoundary(workspaces);
-  const pinned = workspaces.slice(boundary);
   const menuWorkspace = menu ? workspaces.find((workspace) => workspace.id === menu.id) : undefined;
 
-  // Unpinned tabs and `+` scroll and shrink; an empty spacer with a floor takes
-  // the rest of the strip's width, so the pinned group sits flush against its
-  // right end and never scrolls. The store keeps the list partitioned, so DOM
-  // order is strip order.
+  // Tabs and `+` scroll and shrink rather than growing past the host's room.
   return (
     <div
       ref={stripRef}
       data-workspace-strip
-      className={clsx('flex min-w-0 flex-1 items-end gap-1.5', className)}
+      className={clsx('flex min-w-0 items-end gap-1.5', className)}
     >
-      <div data-workspace-strip-area className="flex min-w-0 items-end gap-1.5 overflow-x-auto">
-        {workspaces.slice(0, boundary).map(renderTab)}
+      <div className="flex min-w-0 items-end gap-1.5 overflow-x-auto">
+        {workspaces.map((workspace) => {
+          const isActive = workspace.id === activeId;
+          return (
+            <WorkspaceTab
+              key={workspace.id}
+              id={workspace.id}
+              name={workspace.name}
+              nameIsAuto={workspace.nameIsAuto}
+              active={isActive}
+              union={unionFor(workspace.id, isActive)}
+              renaming={renamingId === workspace.id}
+              dragging={draggingId === workspace.id}
+              registerElement={registerElement}
+              onActivate={activate}
+              onEnterNext={enterNext}
+              onPeekNext={peekNext}
+              onStartRename={requestWorkspaceRename}
+              onFinishRename={finishRename}
+              onCancelRename={cancelRename}
+              onRequestClose={requestWorkspaceClose}
+              onOpenMenu={requestWorkspaceMenu}
+              onPress={press}
+              wasDragged={drag.dragged}
+            />
+          );
+        })}
         <button
           type="button"
           data-workspace-new
@@ -265,12 +253,6 @@ export function WorkspaceStrip({
         </button>
         {afterNew}
       </div>
-      <div {...spacerAttributes} data-workspace-strip-spacer className="min-w-8 flex-1 self-stretch" />
-      {pinned.length > 0 && (
-        <div data-workspace-strip-area data-workspace-pinned-group className="flex shrink-0 items-end gap-1.5">
-          {pinned.map(renderTab)}
-        </div>
-      )}
       {menu && menuWorkspace && (
         <WorkspaceTabMenu
           key={menu.id}
@@ -348,7 +330,6 @@ const WorkspaceTab = memo(function WorkspaceTab({
   id,
   name,
   nameIsAuto,
-  pinned,
   active,
   union,
   renaming,
@@ -368,8 +349,6 @@ const WorkspaceTab = memo(function WorkspaceTab({
   id: WorkspaceId;
   name: string;
   nameIsAuto: boolean;
-  /** Pinned right: no `×`. */
-  pinned: boolean;
   active: boolean;
   union: WorkspaceUnion;
   renaming: boolean;
@@ -393,7 +372,6 @@ const WorkspaceTab = memo(function WorkspaceTab({
   // The blocked mark has the pill's place while any member is blocked, whichever
   // member holds the TODO; the TODO itself stands.
   const todoPill = useTodoPillContent(union.todo, blocked);
-  const showClose = active && !pinned;
   // A floor for when the strip squeezes the tab, never above its natural width:
   // the name in `ch` (the tab is monospace) plus the least padding around it.
   // The editor is never squeezed, and has no floor to inflate an empty draft.
@@ -406,7 +384,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
     showAlarmInset ? 'ringing' : null,
     union.ringingSince === null ? null : { startedAt: union.ringingSince },
   );
-  const named = [name, pinned && 'pinned', union.phase && programPhaseLabel(union.phase)].filter(Boolean).join(', ');
+  const named = [name, union.phase && programPhaseLabel(union.phase)].filter(Boolean).join(', ');
   const label = (showAlarmInset || union.todo) && union.count > 0
     ? `${named}, ${union.count} needing attention` : named;
   const nextTodoButton = useNextMemberButton(id, name, 'todo', onEnterNext, onPeekNext, wasDragged);
@@ -420,10 +398,9 @@ const WorkspaceTab = memo(function WorkspaceTab({
       role="group"
       className={clsx(
         DOOR_TAB_CLASS,
-        HEADER_PALETTE_TRANSITION_CLASS,
         'w-max',
         renaming ? 'shrink-0' : 'shrink',
-        active ? 'bg-header-active-bg text-header-active-fg' : 'bg-header-inactive-bg text-header-inactive-fg',
+        HEADER_PALETTE[active ? 'active' : 'inactive'],
         dragging && 'opacity-60',
       )}
       style={{ ...(!active && TAB_INACTIVE_FADE_STYLE), minWidth }}
@@ -460,8 +437,8 @@ const WorkspaceTab = memo(function WorkspaceTab({
           {/* The tab as it was, unseen and sharing the editor's cell: the space
               its `×` held is slack the draft fills before the tab has to grow. */}
           <span data-workspace-rename-slack aria-hidden="true" className="invisible col-start-1 row-start-1 flex">
-            <span className={clsx('whitespace-pre pl-2.5', showClose ? 'pr-1' : 'pr-2.5', nameIsAuto && AUTO_NAME_CLASS)}>{name}</span>
-            {showClose && <span className={TAB_CLOSE_SLOT_CLASS}><XIcon size={11} weight="bold" /></span>}
+            <span className={clsx('whitespace-pre pl-2.5', active ? 'pr-1' : 'pr-2.5', nameIsAuto && AUTO_NAME_CLASS)}>{name}</span>
+            {active && <span className={TAB_CLOSE_SLOT_CLASS}><XIcon size={11} weight="bold" /></span>}
           </span>
           <InlineEditInput
             data-workspace-rename-for={id}
@@ -481,7 +458,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
             type="button"
             className={clsx(
               'flex h-full min-w-0 flex-1 items-center overflow-hidden pl-2.5 text-left',
-              blocked || showTodoPill || showClose ? 'pr-1' : 'pr-2.5',
+              blocked || showTodoPill || active ? 'pr-1' : 'pr-2.5',
             )}
             aria-label={label}
             title={label}
@@ -511,7 +488,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 // the inactive and the active tab in both themes.
                 PRESS_SHRINK_CLASS, 'hover:opacity-70',
                 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
-                showClose ? 'mr-1' : 'mr-2.5',
+                active ? 'mr-1' : 'mr-2.5',
               )}
               {...nextBlockedButton}
             >
@@ -531,7 +508,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 PRESS_SHRINK_CLASS, 'hover:bg-current/10 active:bg-current/20',
                 // Current-coloured, as a theme's focus ring can match the active tab.
                 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
-                !showClose && 'mr-1.5',
+                !active && 'mr-1.5',
               )}
               data-flourishing={todoPill.flourishing ? 'true' : 'false'}
               {...nextTodoButton}
@@ -541,7 +518,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
           )}
         </>
       )}
-      {showClose && !renaming && (
+      {active && !renaming && (
         <button
           type="button"
           data-workspace-tab-close={id}

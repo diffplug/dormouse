@@ -29,18 +29,24 @@ describe('readPersistedWindow', () => {
     expect(readPersistedWindow(win)).toEqual(win);
   });
 
-  it('round-trips a pin, and reads anything but `true` as unpinned', () => {
-    const win: PersistedWindow = {
+  it('reads a Workspace record carrying a field it does not know, dropping the field', () => {
+    // An older build wrote `pinned: true` at this same window version.
+    const win = readPersistedWindow({
       version: 2,
-      activeWorkspaceId: 'ws-a',
+      activeWorkspaceId: 'ws-b',
       workspaces: [
         { id: 'ws-a', name: 'Left', nameIsAuto: false, session: sessionA },
         { id: 'ws-b', name: 'Notes', nameIsAuto: false, pinned: true, session: sessionB },
       ],
-    };
-    expect(readPersistedWindow(win)).toEqual(win);
-    const odd = readPersistedWindow({ ...win, workspaces: [{ ...win.workspaces[1], pinned: 'yes' }] });
-    expect(odd?.workspaces[0]).not.toHaveProperty('pinned');
+    });
+    expect(win).toEqual({
+      version: 2,
+      activeWorkspaceId: 'ws-b',
+      workspaces: [
+        { id: 'ws-a', name: 'Left', nameIsAuto: false, session: sessionA },
+        { id: 'ws-b', name: 'Notes', nameIsAuto: false, session: sessionB },
+      ],
+    });
   });
 
   it('drops a Workspace record without `nameIsAuto`', () => {

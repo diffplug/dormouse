@@ -14,6 +14,9 @@ export function hasPrimaryModifier(e: Pick<KeyLike, 'ctrlKey' | 'metaKey'>, mac 
   return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 }
 
+/** {@link hasPrimaryModifier}'s modifier as a chord's label spells it, before its key. */
+export const PRIMARY_MODIFIER_LABEL = IS_MAC ? '⌘' : 'Ctrl+';
+
 /** The copy chord: `c` with the copy modifier, Shift or not. */
 export function isCopyChord(e: KeyboardEvent): boolean {
   return hasCopyModifier(e) && e.key.toLowerCase() === 'c';

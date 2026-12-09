@@ -1,11 +1,11 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { WorkspaceId } from '../../lib/session-types';
 import { getWorkspacesSnapshot, subscribeToWorkspaces } from '../../lib/workspace-store';
 import { getWorkspaceSurfacesSnapshot, subscribeToWorkspaceSurfaces } from '../../lib/workspace-surfaces';
 import { getOtherWindowWorkspaces, subscribeToOtherWindowWorkspaces } from '../../lib/other-window-workspaces';
 import { requestSurfaceMove, requestSurfaceMoveToWindow, surfaceMoveRefusal } from './surface-move';
 import { getWallHandle } from './wall-handles';
-import { ContextAction, ContextChoices, type ContextChoice } from './TerminalContextView';
+import { ContextChoices, type ContextChoice } from './TerminalContextView';
 import { CONTEXT_KEYS, Mnemonic } from './context-keys';
 
 /** With other Windows open, each Window's Workspaces sit under its own heading. */
@@ -14,7 +14,6 @@ export function MoveWorkspaceAction({ id, sourceId }: { id: string; sourceId: Wo
   const otherWindows = useSyncExternalStore(subscribeToOtherWindowWorkspaces, getOtherWindowWorkspaces);
   // Membership decides whether New workspace is offered.
   useSyncExternalStore(subscribeToWorkspaceSurfaces, getWorkspaceSurfacesSnapshot);
-  const [choosing, setChoosing] = useState(false);
   const source = getWallHandle(sourceId);
   const newRefusal = surfaceMoveRefusal(source, { new: true }) ?? undefined;
   const elsewhereRefusal = surfaceMoveRefusal(source, { new: true }, true) ?? undefined;
@@ -30,8 +29,5 @@ export function MoveWorkspaceAction({ id, sourceId }: { id: string; sourceId: Wo
       onChoose: () => requestSurfaceMoveToWindow(id, other.window, workspace.id),
     }))),
   ];
-  return <>
-    <ContextAction label="Move to workspace" shortcut={CONTEXT_KEYS.move} keyInLabel onClick={() => setChoosing(true)}><Mnemonic text="move to workspace…" k={CONTEXT_KEYS.move} /></ContextAction>
-    {choosing && <ContextChoices label="Move to workspace" choices={choices} onClose={() => setChoosing(false)} />}
-  </>;
+  return <ContextChoices label="Move to workspace" shortcut={CONTEXT_KEYS.move} keyInLabel choices={choices}><Mnemonic text="move to workspace…" k={CONTEXT_KEYS.move} /></ContextChoices>;
 }

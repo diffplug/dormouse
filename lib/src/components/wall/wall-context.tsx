@@ -131,14 +131,21 @@ export const PaneWriteContext = createContext<PaneWriteActions>({
  *  alarm delivery overrides. Null outside a Wall. */
 export const WorkspaceIdContext = createContext<WorkspaceId | null>(null);
 
-/** Whether this Wall's Workspace is the visible one. A hidden Workspace stays
- *  mounted and live, so streaming bodies read this to idle
+/** Whether this Wall's Workspace is on screen. A hidden one stays mounted and
+ *  live, so streaming bodies read this to idle, and its Surfaces count as unseen
  *  (`docs/specs/layout.md` → "Workspaces"). Default true: a bare Wall, and any
- *  component rendered outside one, is always active. */
+ *  component rendered outside one, is always shown. */
+export const WorkspaceShownContext = createContext(true);
+
+/** Whether this Wall holds the keyboard: it alone answers window keyboard
+ *  input, takes focus back, and renders the modal hosts and key-trapping
+ *  overlays (`docs/specs/layout.md` → "Workspaces"). Default true: a bare Wall,
+ *  and any component rendered outside one, is always active. */
 export const WorkspaceActiveContext = createContext(true);
 
-/** Presentation can outlive activation while the outgoing Workspace fades.
- * Null outside WorkspaceMotion: bare Walls follow their active state. */
+/** Presentation: true while shown, and still while the outgoing Workspace fades
+ * after it stops being shown. Null outside WorkspaceMotion: bare Walls follow
+ * their shown state. */
 export const WorkspaceVisibleContext = createContext<boolean | null>(null);
 
 export const RenamingIdContext = createContext<string | null>(null);
@@ -147,6 +154,15 @@ export const RenamingIdContext = createContext<string | null>(null);
  * another pane's Unzoom state. */
 export const ZoomedIdContext = createContext<string | null>(null);
 export const WindowFocusedContext = createContext(true);
+
+/** Whether `id`'s pane chrome draws in the active header palette: it is
+ *  selected, in passthrough, in the focused window. */
+export function useActiveHeader(id: string): boolean {
+  const mode = useContext(ModeContext);
+  const selectedId = useContext(SelectedIdContext);
+  const windowFocused = useContext(WindowFocusedContext);
+  return mode === 'passthrough' && selectedId === id && windowFocused;
+}
 
 /** Take one keyboard-suppression lease; the returned release drops it (idempotent). */
 export type AcquireDialogKeyboard = () => () => void;

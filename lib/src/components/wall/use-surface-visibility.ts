@@ -1,11 +1,11 @@
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { hostShown, subscribeHostShown } from '../../lib/host-shown';
 import { coveredByZoom, isSeenObserved, type SurfaceSightObserved } from '../../lib/surface-sight';
-import { WorkspaceActiveContext, ZoomedIdContext } from './wall-context';
+import { WorkspaceShownContext, ZoomedIdContext } from './wall-context';
 
 /**
  * Whether a Surface is actually on screen (`lib/src/lib/surface-sight.ts`): its
- * window — or VS Code webview — is shown, its Workspace is the visible one,
+ * window — or VS Code webview — is shown, its Workspace is on screen,
  * and its leaf is not **parked** (mounted but out of the tree,
  * docs/specs/tiling-engine.md → "Parked leaves"). Callers gate streaming work
  * on it so a hidden pane stops consuming resources while its daemon/session
@@ -25,13 +25,13 @@ export function useSurfaceVisibility(parked = false): boolean {
  *  input changes. */
 export function useSurfaceSight(parked = false, id?: string): SurfaceSightObserved {
   const docVisible = useDocumentVisible();
-  const workspaceActive = useContext(WorkspaceActiveContext);
+  const workspaceShown = useContext(WorkspaceShownContext);
   const zoomedId = useContext(ZoomedIdContext);
   const hostShownNow = useSyncExternalStore(subscribeHostShown, hostShown);
   const covered = id !== undefined && coveredByZoom(id, zoomedId);
   return useMemo(
-    () => ({ docVisible, hostShown: hostShownNow, workspaceActive, parked, covered }),
-    [docVisible, hostShownNow, workspaceActive, parked, covered],
+    () => ({ docVisible, hostShown: hostShownNow, workspaceShown, parked, covered }),
+    [docVisible, hostShownNow, workspaceShown, parked, covered],
   );
 }
 

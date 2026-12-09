@@ -132,6 +132,7 @@ function BrowserChromeStory(args: StoryArgs) {
         open: () => console.log('[story] new tab'),
         select: (tabId: string) => console.log('[story] select tab', tabId),
         close: (tabId: string) => console.log('[story] close tab', tabId),
+        reload: (tabId: string) => console.log('[story] reload tab', tabId),
       } } : {}),
       hostCapable: args.hostCapable,
     });

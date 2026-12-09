@@ -13,8 +13,8 @@ import { BrowserPanel } from './BrowserPanel';
 import { browserDisplayModeFromParams } from './browser-surface';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
-import { runTabCommand } from './browser-tabs';
-import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext, WorkspaceActiveContext, type PaneWriteActions, type WallActions } from './wall-context';
+import { CLOSE_TAB_CHORD, RELOAD_CHORD, runTabCommand, tabPositionChord } from './browser-tabs';
+import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext, WorkspaceShownContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installPaneWebview, stubWallActions } from './wall-test-utils';
 import { forgetAllWebviewTabs } from './webview-tabs';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
@@ -81,18 +81,18 @@ function Occluder() {
 interface Shown {
   params?: Record<string, unknown>;
   parked?: boolean;
-  active?: boolean;
+  shown?: boolean;
   /** The pane in passthrough, if any. */
   passthrough?: string | null;
   actions?: WallActions;
   extra?: ReactNode;
 }
 
-async function show({ params = { surfaceType: 'browser', renderMode: 'webview', url: URL }, parked, active = true, passthrough = null, actions = stubWallActions(), extra }: Shown = {}): Promise<void> {
+async function show({ params = { surfaceType: 'browser', renderMode: 'webview', url: URL }, parked, shown = true, passthrough = null, actions = stubWallActions(), extra }: Shown = {}): Promise<void> {
   await act(async () => {
     root.render(
       <StrictMode>
-        <WorkspaceActiveContext.Provider value={active}>
+        <WorkspaceShownContext.Provider value={shown}>
           <PassthroughPaneIdContext.Provider value={passthrough}>
             <PaneWriteContext.Provider value={paneWrite}>
               <WallActionsContext.Provider value={actions}>
@@ -103,7 +103,7 @@ async function show({ params = { surfaceType: 'browser', renderMode: 'webview', 
               </WallActionsContext.Provider>
             </PaneWriteContext.Provider>
           </PassthroughPaneIdContext.Provider>
-        </WorkspaceActiveContext.Provider>
+        </WorkspaceShownContext.Provider>
       </StrictMode>,
     );
   });
@@ -115,7 +115,7 @@ const dialogEvent = (dialog: 'alert' | 'confirm' | 'prompt', text?: string) =>
 const prompt = () => container.querySelector('[role="alertdialog"]');
 /** The strip's tabs by label, the active one starred; empty with one tab. */
 const strip = () => [...container.querySelectorAll<HTMLElement>('[data-tab-id]')]
-  .map((tab) => `${tab.querySelector('span')!.textContent}${tab.className.includes('text-foreground') ? '*' : ''}`);
+  .map((tab) => `${tab.querySelector('span')!.textContent}${tab.getAttribute('aria-selected') === 'true' ? '*' : ''}`);
 const key = (target: Element, key: string) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
 
 describe('WebviewPanel', () => {
@@ -180,7 +180,7 @@ describe('WebviewPanel', () => {
     await show({ parked: true });
     expect(lastPlace()).toEqual(['place', VIEW, null]);
     await show();
-    await show({ active: false });
+    await show({ shown: false });
     expect(lastPlace()).toEqual(['place', VIEW, null]);
   });
 
@@ -742,8 +742,99 @@ describe('WebviewPanel', () => {
       await act(async () => pane.emit({ id: `${ID}#1`, kind: 'tab-key', command: 'close' }));
       expect(pane.of('close')).toEqual([['close', `${ID}#1`]]);
       expect(strip()).toEqual(['b.test*', 'c.test']);
+      // A page chord drives the active tab's view, whichever view heard it.
+      act(() => pane.emit({ id: `${ID}#3`, kind: 'tab-key', command: 'back' }));
+      expect(pane.of('history')).toEqual([['history', `${ID}#2`, 'back']]);
       await act(async () => pane.emit({ id: `${ID}#2`, kind: 'tab-key', command: 'open' }));
       expect(strip()).toEqual(['b.test', 'c.test', 'New tab*']);
+    });
+
+    describe('menu', () => {
+      const chip = (label: string) => [...container.querySelectorAll<HTMLElement>('[data-tab-id]')].find((tab) => tab.textContent?.startsWith(label))!;
+      /** A right press then its context menu event, as a browser sends them. */
+      const menuOn = async (tab: HTMLElement) => {
+        const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+        await act(async () => {
+          tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+          tab.dispatchEvent(event);
+        });
+        return event;
+      };
+      const row = (key: string) => document.querySelector<HTMLElement>(`[data-tab-menu-item="${key}"]`)!;
+      const choose = (key: string) => act(async () => row(key).click());
+
+      it('opens on a right-click over the page\'s view, selecting nothing and leaving the pane be, until Escape or its Workspace hides', async () => {
+        const actions = stubWallActions();
+        await show({ params: tabbed, actions });
+        expect((await menuOn(chip('a.test'))).defaultPrevented).toBe(true);
+        expect([...document.querySelectorAll('[data-tab-menu-item]')].map((item) => item.textContent))
+          .toEqual([`Reload${RELOAD_CHORD}[1]`, 'Duplicate[2]', `Close${CLOSE_TAB_CHORD}[3]`, 'Close other tabs[4]', 'Close tabs to the right[5]']);
+        expect(strip()).toEqual(['a.test', 'b.test*', 'c.test']);
+        expect(chip('c.test').title).toBe(`https://c.test/\n${tabPositionChord(2, 3)}`);
+        await act(async () => { row('reload').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
+        expect(actions.onClickPanel).not.toHaveBeenCalled();
+        expect(paneWebviewsOccluded()).toBe(true);
+        await key(row('reload'), 'Escape');
+        expect(document.querySelector('[data-tab-menu-for]')).toBeNull();
+        expect(paneWebviewsOccluded()).toBe(false);
+        await menuOn(chip('a.test'));
+        await show({ params: tabbed, actions, shown: false });
+        await show({ params: tabbed, actions });
+        expect(document.querySelector('[data-tab-menu-for]')).toBeNull();
+      });
+
+      it('reloads a background tab\'s open view without selecting it, nothing for one never opened, and the active tab as its header does', async () => {
+        await show({ params: tabbed });
+        await act(async () => tabsOf().select(`${ID}#1`));
+        await act(async () => tabsOf().select(`${ID}#2`));
+        await menuOn(chip('a.test'));
+        await choose('reload');
+        expect(pane.of('history')).toEqual([['history', `${ID}#1`, 'reload']]);
+        expect(strip()).toEqual(['a.test', 'b.test*', 'c.test']);
+        await menuOn(chip('c.test'));
+        await choose('reload');
+        expect(pane.of('history')).toHaveLength(1);
+        await menuOn(chip('b.test'));
+        await choose('reload');
+        expect(pane.of('history').at(-1)).toEqual(['history', `${ID}#2`, 'reload']);
+      });
+
+      it('duplicates a tab right after it, active; and closes the others or those to its right, right to left, for Reopen', async () => {
+        await show({ params: tabbed });
+        await menuOn(chip('a.test'));
+        await choose('duplicate');
+        expect(strip()).toEqual(['a.test', 'a.test*', 'b.test', 'c.test']);
+        expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#4`, A]);
+
+        await menuOn(chip('c.test'));
+        expect(row('close-right').getAttribute('aria-description')).toBe('No tabs to the right');
+        await choose('close-right');
+        expect(pane.of('close')).toEqual([]);
+
+        await menuOn(container.querySelectorAll<HTMLElement>('[data-tab-id]')[1]);
+        await choose('close-right');
+        expect(pane.of('close')).toEqual([['close', `${ID}#3`], ['close', `${ID}#2`]]);
+        expect(strip()).toEqual(['a.test', 'a.test*']);
+        expect(_reopenRecordsForTesting().map((record) => record.kind === 'tab' && record.url)).toEqual([B, C]);
+
+        await menuOn(chip('a.test'));
+        await choose('close-others');
+        expect(pane.of('close').at(-1)).toEqual(['close', `${ID}#4`]);
+        expect(strip()).toEqual([]);
+      });
+
+      it('closes the tab it was opened on, and duplicates no blank tab', async () => {
+        await show({ params: tabbed });
+        await act(async () => runTabCommand(ID, 'open'));
+        await menuOn(chip('New tab'));
+        expect(row('duplicate').getAttribute('aria-description')).toBe('This tab has no page to duplicate');
+        await choose('duplicate');
+        expect(strip()).toEqual(['a.test', 'b.test', 'c.test', 'New tab*']);
+        await menuOn(chip('b.test'));
+        await choose('close');
+        expect(strip()).toEqual(['a.test', 'c.test', 'New tab*']);
+        expect(pane.of('close')).toEqual([['close', `${ID}#2`]]);
+      });
     });
 
     it('asks before a swap to the iframe would close its other tabs, and carries them to a provider without asking', async () => {

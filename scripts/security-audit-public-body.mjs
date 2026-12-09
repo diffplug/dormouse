@@ -58,10 +58,10 @@ const RECENT_DISCLOSURES = 10;
 
 const STATUS_MARKER = /^<!-- security-audit-status outcome=(PASS|FAIL|INCONCLUSIVE) -->/;
 /** `[audit-disclosure <key>/<ledger number>] …`: one per ledger issue, since a finding that recurs after its fix is filed again under its key. */
-const DISCLOSURE_TITLE = /^\[audit-disclosure ([A-Za-z0-9._-]+)\/([1-9]\d*)\] (FAIL|BLOCKER|WARNING) (failed check|finding)$/;
+const DISCLOSURE_TITLE = /^\[audit-disclosure ([A-Za-z0-9._-]+)\/([1-9]\d*)\] (FAIL|BLOCKER|WARNING|INFO) (failed check|finding)$/;
 const MINTED_KEY = /^[0-9a-f]{12}$/;
 const KEY = /^(?:[0-9a-f]{12}|manual-[a-z0-9][a-z0-9-]{0,59})$/;
-const SEVERITY = /^(FAIL|BLOCKER|WARNING)$/;
+const SEVERITY = /^(FAIL|BLOCKER|WARNING|INFO)$/;
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z$/;
 const SPEC = /^docs\/specs\/security[a-z-]*\.md$/;
 /** A repo-relative path with no `..` segment, in characters a path in this tree uses. */
