@@ -5,7 +5,7 @@ import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/
 import { recordToolDirty } from '../../lib/tool-dirty-store';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { getPlatform, PLATFORM_STRING } from '../../lib/platform';
-import { currentWindowRef, getActiveWorkspaceId } from '../../lib/workspace-store';
+import { currentWindowRef, isWorkspaceShown } from '../../lib/workspace-store';
 import type { WorkspaceId } from '../../lib/session-types';
 import type { DorControlRequestPayload, DorControlResult } from 'dor/protocol';
 import { compareSurfaceIds, parseSurfaceTarget, SURFACE_CONTROL_METHODS, unsupportedControlMethodMessage, type ParsedSurfaceTarget } from 'dor/protocol';
@@ -1367,7 +1367,7 @@ export function useDorControl({
             explicitSurface: stringParam(params.surface) !== undefined,
             minimized: booleanParam(params.minimized),
             preview: previewSignal !== null,
-            workspaceActive: !scope || getActiveWorkspaceId() === scope,
+            workspaceShown: !scope || isWorkspaceShown(scope),
             visible: nav.hasPane(id) && isTargetable(id),
             kind: surfaceKindFromParams(lath.getMeta(id)?.params),
             launchable: hasLaunchPrompt(id),

@@ -76,7 +76,7 @@ import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
-import { getWorkspace, getWorkspacesSnapshot, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
 import { closeKind, type CloseKind } from './wall/close-kind';
 import { registerWallHandle, type WallHandle } from './wall/wall-handles';
@@ -109,6 +109,7 @@ import { usePreviewSlotPin } from './wall/preview-slot';
 import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './wall/browser-url';
 import { WorkspaceSelectionOverlay } from './wall/WorkspaceSelectionOverlay';
 import { surfaceWorkspaceDrag } from './wall/surface-workspace-drag';
+import type { DragController } from './wall/lath-drag-controller';
 import { LathHost } from './wall/LathHost';
 import {
   type LathWallEngine,
@@ -132,7 +133,7 @@ import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
 import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForToolRun } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
-import { watchParkedFocus } from './wall/parked-focus';
+import { watchKeyboardFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
 import {
   DialogKeyboardContext,
@@ -253,6 +254,8 @@ export function Wall({
   emptyForMove = false,
   onEvent,
   baseboardNotice,
+  baseboardControls = true,
+  baseboardHint = true,
   dialogHost,
   enableBurrow = false,
   workspaceId,
@@ -262,6 +265,12 @@ export function Wall({
   initialMode?: WallMode;
   onEvent?: (event: WallEvent) => void;
   baseboardNotice?: ReactNode;
+  /** Whether the Baseboard carries the window-level controls beside its Doors;
+   *  a sidebar's shows Doors only. */
+  baseboardControls?: boolean;
+  /** Whether the Baseboard may show the command-mode hint: in a Window, only
+   *  the leftmost shown Wall's does. */
+  baseboardHint?: boolean;
   /**
    * Host-provided modal host(s) (e.g. the standalone teardown dialog), mounted
    * beside the built-in modal hosts inside the Wall's `DialogKeyboardContext`
@@ -287,7 +296,8 @@ export function Wall({
   shown?: boolean;
   /**
    * Whether this Wall holds the keyboard. An inactive Wall dispatches no window
-   * input and renders no modal host (docs/specs/layout.md → "Workspaces").
+   * input, renders no modal host, and presents as a Wall in an unfocused window
+   * (docs/specs/layout.md → "Workspaces").
    */
   active?: boolean;
 } = {}) {
@@ -1912,6 +1922,7 @@ export function Wall({
    *  tab is no member, so the search starts from the top. */
   const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
+  const foreignDropRef = useRef<DragController | null>(null);
   // The methods close over current state, so they are rebuilt each render and
   // assigned INTO one stable object: the registry holds that object, so a
   // re-render never replaces a registered entry.
@@ -1976,20 +1987,24 @@ export function Wall({
         },
       };
     },
-    adoptSurfaceMove: (id, meta) => {
+    adoptSurfaceMove: (id, meta, placement) => {
       if (ownsSurface(id) || closingWorkspaceRef.current) throw new Error('The destination cannot accept this Surface');
       const rollback = captureMoveRollback();
       movingSurfaceRef.current = true;
       const ref = livePaneId();
-      if (!lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
+      // A drop's placement may have gone stale while the move awaited.
+      if (!(placement && lath.store.insertLeaf(id, meta, placement).ok)
+        && !lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
       // A Wall created for the move skips the seed that selects its first pane.
       if (selectedIdRef.current === null) selectPane(id);
       publishMembership();
       return rollback;
     },
+    previewSurfaceDrop: (point) => foreignDropRef.current?.hoverForeign(point) ?? null,
     finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
-      if (memberSurfaceIds().length) refillEmptyTree();
+      // The sidebar is never discarded: it refills as a kill of its last pane does.
+      if (memberSurfaceIds().length || isSidebarWorkspace(effectiveWorkspaceId)) refillEmptyTree();
     },
     focusSurface: (id, acknowledge) => {
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
@@ -2005,6 +2020,7 @@ export function Wall({
 
     surfaceIds: memberSurfaceIds,
     ownsSurface,
+    parksSurface: (id) => lath.store.getSnapshot().parked.has(id),
     surfaceMeta: (id) => lath.getMeta(id),
     iframeSurfaceIds,
     browserSessions,
@@ -2142,15 +2158,15 @@ export function Wall({
     contextWasOpen.current = !!contextSourceId;
   }, [contextSourceId, refocusPassthroughTerminal]);
 
-  // A page in a parked leaf or a hidden Workspace can still focus itself and take
-  // every key; the active Wall takes the keyboard back while either exists, with
-  // no frame's wait, during which typed keys would reach `<body>` and be lost.
+  // Only the active Wall watches, and only while a page could be out of sight;
+  // its refocus has no frame's wait, during which typed keys would reach
+  // `<body>` and be lost.
   const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
-  const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
+  const hasOtherWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
   useEffect(() => {
-    if (!active || !(hasParked || hasHiddenWorkspace)) return;
-    return watchParkedFocus((id) => lath.store.getSnapshot().parked.has(id), returnPassthroughFocus);
-  }, [active, hasParked, hasHiddenWorkspace, lath, returnPassthroughFocus]);
+    if (!active || !(hasParked || hasOtherWorkspace)) return;
+    return watchKeyboardFocus(returnPassthroughFocus);
+  }, [active, hasParked, hasOtherWorkspace, returnPassthroughFocus]);
 
   // --- Wall actions (for tab buttons) ---
 
@@ -2690,7 +2706,7 @@ export function Wall({
           <DoorElementsContext.Provider value={doorElementsContextValue}>
           <RenamingIdContext.Provider value={renamingPaneId}>
           <ZoomedIdContext.Provider value={zoomedId}>
-          <WindowFocusedContext.Provider value={windowFocused}>
+          <WindowFocusedContext.Provider value={windowFocused && active}>
           <DialogKeyboardContext.Provider value={acquireDialogKeyboard}>
           <div className="flex-1 min-h-0 flex flex-col bg-app-bg text-app-fg font-sans overflow-hidden">
             {/* The tiling area — 2px bottom inset keeps rounded panes distinct from the baseboard. */}
@@ -2707,6 +2723,7 @@ export function Wall({
                   externalDrag={doorDrag ? { id: doorDrag.item.id, startX: doorDrag.startX, startY: doorDrag.startY } : null}
                   onExternalDrop={onExternalDrop}
                   workspaceDrag={workspaceId !== undefined ? surfaceWorkspaceDrag : undefined}
+                  foreignDropRef={foreignDropRef}
                 />
                 <WorkspaceSelectionOverlay lathStore={lath.store} subscribeLathFrames={lath.subscribeFrames} selectedId={terminalContext?.id ?? selectedId} selectedType={terminalContext ? 'pane' : selectedType} mode={mode} active={active} contextPanel={lath.contextPanel} />
               </div>
@@ -2717,6 +2734,8 @@ export function Wall({
               items={doorChips}
               onReattach={reattachFromDoor}
               notice={baseboardNotice}
+              controls={baseboardControls}
+              hint={baseboardHint}
               onDoorDragStart={onDoorDragStart}
             />
 

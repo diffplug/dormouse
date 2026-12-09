@@ -15,9 +15,11 @@ function tweenItems(strip: HTMLElement): [string, HTMLElement][] {
 }
 
 /** Whether two states draw the same strip: the same tabs in the same order,
- *  with the same names and the same one active (its `×`). */
+ *  with the same names, the same one in the main area (its `×`), and the same
+ *  sidebar. */
 function sameStrip(a: WorkspacesState, b: WorkspacesState): boolean {
-  return a.activeId === b.activeId && (a.workspaces === b.workspaces || (a.workspaces.length === b.workspaces.length
+  return a.mainId === b.mainId && a.sidebar?.id === b.sidebar?.id && a.sidebar?.collapsed === b.sidebar?.collapsed
+    && (a.workspaces === b.workspaces || (a.workspaces.length === b.workspaces.length
     && a.workspaces.every((workspace, index) => {
       const other = b.workspaces[index];
       return workspace.id === other.id && workspace.name === other.name;
@@ -90,8 +92,8 @@ function createStripTween(strip: () => HTMLElement | null) {
 /**
  * Tweens the strip's tabs and `+` into their new places and widths rather than
  * snapping: a drag's live reorder, a move, a create or close, activation (the
- * `×` moving), a name change, and the rename editor opening, closing, and
- * following its text.
+ * `×` moving), pinning and unpinning the sidebar, a name change, and the rename
+ * editor opening, closing, and following its text.
  *
  * Widths tween as layout, so the tabs after a growing one are pushed along with
  * it; a reorder's jump in position is a transform on top. A TODO pill coming or

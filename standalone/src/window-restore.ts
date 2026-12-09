@@ -131,6 +131,8 @@ export function installWindowPersistence(
     setWorkspaces({
       workspaces: saved.workspaces.map(metaFromRecord),
       activeId: saved.activeWorkspaceId,
+      mainId: saved.mainWorkspaceId,
+      sidebar: saved.sidebar,
     });
   } else {
     // A fresh Window mints its first Workspace's id rather than taking the

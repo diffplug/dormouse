@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { clsx } from 'clsx';
-import { PlusIcon, XIcon } from '@phosphor-icons/react';
+import { PlusIcon, SidebarSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { InlineEditInput } from './wall/InlineEditInput';
 import { WorkspaceKillConfirm } from './WorkspaceKillConfirm';
 import { WorkspaceTabMenu } from './WorkspaceTabMenu';
@@ -38,13 +38,16 @@ import {
 import {
   createWorkspace,
   getWorkspacesSnapshot,
+  isWorkspaceShown,
   moveWorkspace,
   setActiveWorkspace,
+  setSidebarCollapsed,
   subscribeToWorkspaces,
 } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 import { revealWorkspaceTab } from './workspace-tab-elements';
 import { useWorkspaceTabTween } from './workspace-tab-tween';
+import { useMainColumnAlignment } from './workspace-strip-align';
 
 /**
  * The Window's Workspace tabs. Store-driven end to end (Workspaces, membership,
@@ -62,6 +65,7 @@ export function WorkspaceStrip({
   onDragCancelled,
   onMoveToNewWindow,
   afterNew,
+  gapAttributes,
 }: {
   className?: string;
   /** The four cross-Window drag hooks (`StripDragHost`). A composition with no
@@ -75,8 +79,13 @@ export function WorkspaceStrip({
   onMoveToNewWindow?: (id: WorkspaceId) => void;
   /** A host's own control, just after `+` (the website playground's reset). */
   afterNew?: ReactNode;
+  /** The host's attributes for the empty space beside the sidebar's tab — a
+   *  title bar's drag region. That space is the press target there, and no tab
+   *  carries them. */
+  gapAttributes?: Record<`data-${string}`, string | boolean>;
 }) {
-  const { workspaces, activeId } = useSyncExternalStore(subscribeToWorkspaces, getWorkspacesSnapshot);
+  const snapshot = useSyncExternalStore(subscribeToWorkspaces, getWorkspacesSnapshot);
+  const { workspaces, activeId, sidebar } = snapshot;
   const membership = useSyncExternalStore(subscribeToWorkspaceSurfaces, getWorkspaceSurfacesSnapshot);
   const activity = useSyncExternalStore(subscribeToActivity, getActivitySnapshot);
   const { renamingId, confirmation, moveError, menu } = useSyncExternalStore(subscribeToWorkspaceUi, getWorkspaceUiSnapshot);
@@ -84,6 +93,7 @@ export function WorkspaceStrip({
 
   const tabElementsRef = useRef(new Map<WorkspaceId, HTMLElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const sidebarSlotRef = useRef<HTMLDivElement | null>(null);
   const moveErrorClose = useRef<HTMLButtonElement>(null);
 
   // The editor, the confirmation, and the tab menu all sit outside every Wall,
@@ -113,6 +123,8 @@ export function WorkspaceStrip({
   }, [activate]);
   const peekNext = useCallback((id: WorkspaceId, kind: NextMemberKind) => getWallHandle(id)?.peekNextMember(kind) ?? null, []);
 
+  // Before the reveal and the tween: both measure where the main tabs begin.
+  useMainColumnAlignment(sidebarSlotRef, sidebar);
   // Activation changes the close button and therefore the intrinsic tab width.
   // Reveal it after layout, including activation through a shortcut or create.
   useLayoutEffect(() => {
@@ -186,7 +198,7 @@ export function WorkspaceStrip({
   for (const id of unionsRef.current.keys()) {
     if (!workspaces.some((workspace) => workspace.id === id)) unionsRef.current.delete(id);
   }
-  const unionFor = (id: WorkspaceId, active: boolean): WorkspaceUnion => {
+  const unionFor = (id: WorkspaceId, shown: boolean): WorkspaceUnion => {
     const projected = computeWorkspaceUnion(membership.get(id) ?? [], activity);
     const previous = unionsRef.current.get(id);
     // One uninterrupted ringing interval per hidden tab: while the Workspace
@@ -194,7 +206,7 @@ export function WorkspaceStrip({
     // member that set `ringingSince` must not advance it to a survivor's later
     // start and re-burst the tab. The visible tab wears no inset, so it carries
     // nothing: leaving it clocks the summons from the rings still sounding.
-    const next = !active && previous?.ringing && projected.ringing
+    const next = !shown && previous?.ringing && projected.ringing
       ? { ...projected, ringingSince: previous.ringingSince }
       : projected;
     // Hand back the previous object when nothing in it changed, so a memoized
@@ -207,40 +219,56 @@ export function WorkspaceStrip({
 
   const menuWorkspace = menu ? workspaces.find((workspace) => workspace.id === menu.id) : undefined;
 
-  // Tabs and `+` scroll and shrink rather than growing past the host's room.
+  // A tab's selected look and its `×` follow what is on screen; its rename on
+  // click follows the keyboard.
+  const renderTab = (workspace: (typeof workspaces)[number]) => {
+    const shown = isWorkspaceShown(workspace.id, snapshot);
+    return (
+      <WorkspaceTab
+        key={workspace.id}
+        id={workspace.id}
+        name={workspace.name}
+        nameIsAuto={workspace.nameIsAuto}
+        shown={shown}
+        holdsKeyboard={workspace.id === activeId}
+        sidebar={workspace.id === sidebar?.id ? (sidebar.collapsed ? 'collapsed' : 'expanded') : null}
+        union={unionFor(workspace.id, shown)}
+        renaming={renamingId === workspace.id}
+        dragging={draggingId === workspace.id}
+        registerElement={registerElement}
+        onActivate={activate}
+        onEnterNext={enterNext}
+        onPeekNext={peekNext}
+        onStartRename={requestWorkspaceRename}
+        onFinishRename={finishRename}
+        onCancelRename={cancelRename}
+        onRequestClose={requestWorkspaceClose}
+        onOpenMenu={requestWorkspaceMenu}
+        onPress={press}
+        wasDragged={drag.dragged}
+      />
+    );
+  };
+  const pinned = sidebar ? workspaces.find((workspace) => workspace.id === sidebar.id) : undefined;
+
+  // Tabs and `+` scroll and shrink rather than growing past the host's room;
+  // the sidebar's tab leads them and never scrolls, its slot reaching over the
+  // sidebar column while expanded. The slot's padding, not a flex gap, spaces
+  // the main tabs from it, so all the space between them is the slot's. The
+  // store keeps the sidebar first, so DOM order is strip order.
   return (
     <div
       ref={stripRef}
       data-workspace-strip
-      className={clsx('flex min-w-0 items-end gap-1.5', className)}
+      className={clsx('flex min-w-0 items-end', className)}
     >
+      {pinned && (
+        <div ref={sidebarSlotRef} {...gapAttributes} data-workspace-strip-sidebar className="flex shrink-0 items-end self-stretch pr-1.5">
+          {renderTab(pinned)}
+        </div>
+      )}
       <div className="flex min-w-0 items-end gap-1.5 overflow-x-auto">
-        {workspaces.map((workspace) => {
-          const isActive = workspace.id === activeId;
-          return (
-            <WorkspaceTab
-              key={workspace.id}
-              id={workspace.id}
-              name={workspace.name}
-              nameIsAuto={workspace.nameIsAuto}
-              active={isActive}
-              union={unionFor(workspace.id, isActive)}
-              renaming={renamingId === workspace.id}
-              dragging={draggingId === workspace.id}
-              registerElement={registerElement}
-              onActivate={activate}
-              onEnterNext={enterNext}
-              onPeekNext={peekNext}
-              onStartRename={requestWorkspaceRename}
-              onFinishRename={finishRename}
-              onCancelRename={cancelRename}
-              onRequestClose={requestWorkspaceClose}
-              onOpenMenu={requestWorkspaceMenu}
-              onPress={press}
-              wasDragged={drag.dragged}
-            />
-          );
-        })}
+        {workspaces.filter((workspace) => workspace !== pinned).map(renderTab)}
         <button
           type="button"
           data-workspace-new
@@ -255,7 +283,8 @@ export function WorkspaceStrip({
       </div>
       {menu && menuWorkspace && (
         <WorkspaceTabMenu
-          key={menu.id}
+          // Beside the sidebar's tab, which is keyed by the same id.
+          key={`menu:${menu.id}`}
           menu={menu}
           workspace={menuWorkspace}
           onMoveToNewWindow={onMoveToNewWindow}
@@ -295,6 +324,8 @@ const TAB_NAME_PADDING_PX = 20;
 
 /** The `×`'s box, which the rename editor keeps as slack. */
 const TAB_CLOSE_SLOT_CLASS = 'flex h-full shrink-0 items-center pl-0.5 pr-2';
+/** The button in that slot: the `×`, or the sidebar's toggle. */
+const TAB_END_BUTTON_CLASS = clsx(TAB_CLOSE_SLOT_CLASS, 'rounded hover:bg-current/10');
 
 /** A tab's TODO pill or blocked mark: its name, tooltip, and click. Where it
  *  lands depends on the Wall's selection, which renders nothing here, so the
@@ -330,7 +361,9 @@ const WorkspaceTab = memo(function WorkspaceTab({
   id,
   name,
   nameIsAuto,
-  active,
+  shown,
+  holdsKeyboard,
+  sidebar,
   union,
   renaming,
   dragging,
@@ -349,7 +382,12 @@ const WorkspaceTab = memo(function WorkspaceTab({
   id: WorkspaceId;
   name: string;
   nameIsAuto: boolean;
-  active: boolean;
+  /** On screen: the selected look, and the `×`. */
+  shown: boolean;
+  /** Holding the keyboard: a click renames rather than activates. */
+  holdsKeyboard: boolean;
+  /** The sidebar's tab: never dragged, and its toggle in the `×`'s place. */
+  sidebar: 'expanded' | 'collapsed' | null;
   union: WorkspaceUnion;
   renaming: boolean;
   dragging: boolean;
@@ -377,8 +415,10 @@ const WorkspaceTab = memo(function WorkspaceTab({
   // The editor is never squeezed, and has no floor to inflate an empty draft.
   const minWidth = renaming ? 0 : `min(${DOOR_TAB_MIN_WIDTH_PX}px, calc(${[...name].length}ch + ${TAB_NAME_PADDING_PX}px))`;
   // The TODO pill shows whichever Workspace is visible, as a pane's does. The
-  // alarm inset is a hidden Workspace's summons: the visible one's panes ring.
-  const showAlarmInset = !active && union.ringing;
+  // alarm inset is a hidden Workspace's summons: a shown one's panes ring.
+  const showAlarmInset = !shown && union.ringing;
+  const endSlot = sidebar !== null || shown;
+  const toggleLabel = sidebar === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar';
   const showTodoPill = todoPill.visible;
   const burst = useAlertRingBurst(
     showAlarmInset ? 'ringing' : null,
@@ -394,20 +434,22 @@ const WorkspaceTab = memo(function WorkspaceTab({
     <div
       ref={registerElement}
       data-workspace-tab={id}
-      data-workspace-tab-active={active ? 'true' : 'false'}
+      data-workspace-tab-shown={shown ? 'true' : 'false'}
+      data-workspace-tab-sidebar={sidebar ?? undefined}
       role="group"
       className={clsx(
         DOOR_TAB_CLASS,
         'w-max',
-        renaming ? 'shrink-0' : 'shrink',
-        HEADER_PALETTE[active ? 'active' : 'inactive'],
+        renaming || sidebar ? 'shrink-0' : 'shrink',
+        HEADER_PALETTE[shown ? 'active' : 'inactive'],
         dragging && 'opacity-60',
       )}
-      style={{ ...(!active && TAB_INACTIVE_FADE_STYLE), minWidth }}
+      style={{ ...(!shown && TAB_INACTIVE_FADE_STYLE), minWidth }}
       onPointerDown={(event) => {
         // The close button has its own click, and a press inside the open rename
-        // editor is a text selection — neither may start a reorder drag.
-        if (renaming) return;
+        // editor is a text selection — neither may start a reorder drag. The
+        // sidebar never moves.
+        if (renaming || sidebar) return;
         if (event.target instanceof Element && event.target.closest('[data-workspace-tab-close]')) return;
         onPress(id, event);
       }}
@@ -437,8 +479,8 @@ const WorkspaceTab = memo(function WorkspaceTab({
           {/* The tab as it was, unseen and sharing the editor's cell: the space
               its `×` held is slack the draft fills before the tab has to grow. */}
           <span data-workspace-rename-slack aria-hidden="true" className="invisible col-start-1 row-start-1 flex">
-            <span className={clsx('whitespace-pre pl-2.5', active ? 'pr-1' : 'pr-2.5', nameIsAuto && AUTO_NAME_CLASS)}>{name}</span>
-            {active && <span className={TAB_CLOSE_SLOT_CLASS}><XIcon size={11} weight="bold" /></span>}
+            <span className={clsx('whitespace-pre pl-2.5', endSlot ? 'pr-1' : 'pr-2.5', nameIsAuto && AUTO_NAME_CLASS)}>{name}</span>
+            {endSlot && <span className={TAB_CLOSE_SLOT_CLASS}><XIcon size={11} weight="bold" /></span>}
           </span>
           <InlineEditInput
             data-workspace-rename-for={id}
@@ -458,15 +500,15 @@ const WorkspaceTab = memo(function WorkspaceTab({
             type="button"
             className={clsx(
               'flex h-full min-w-0 flex-1 items-center overflow-hidden pl-2.5 text-left',
-              blocked || showTodoPill || active ? 'pr-1' : 'pr-2.5',
+              blocked || showTodoPill || endSlot ? 'pr-1' : 'pr-2.5',
             )}
             aria-label={label}
             title={label}
             aria-description="Right-click or press Shift+F10 for workspace actions."
-            aria-current={active ? 'true' : undefined}
+            aria-current={shown ? 'true' : undefined}
             onClick={() => {
               if (wasDragged()) return;
-              if (active) onStartRename(id);
+              if (holdsKeyboard) onStartRename(id);
               else onActivate(id);
             }}
           >
@@ -488,7 +530,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 // the inactive and the active tab in both themes.
                 PRESS_SHRINK_CLASS, 'hover:opacity-70',
                 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
-                active ? 'mr-1' : 'mr-2.5',
+                endSlot ? 'mr-1' : 'mr-2.5',
               )}
               {...nextBlockedButton}
             >
@@ -508,7 +550,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 PRESS_SHRINK_CLASS, 'hover:bg-current/10 active:bg-current/20',
                 // Current-coloured, as a theme's focus ring can match the active tab.
                 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
-                !active && 'mr-1.5',
+                !endSlot && 'mr-1.5',
               )}
               data-flourishing={todoPill.flourishing ? 'true' : 'false'}
               {...nextTodoButton}
@@ -518,11 +560,27 @@ const WorkspaceTab = memo(function WorkspaceTab({
           )}
         </>
       )}
-      {active && !renaming && (
+      {sidebar !== null && !renaming && (
+        <button
+          type="button"
+          data-workspace-sidebar-toggle={id}
+          className={TAB_END_BUTTON_CLASS}
+          aria-label={toggleLabel}
+          aria-pressed={sidebar === 'expanded'}
+          title={toggleLabel}
+          onClick={(event) => {
+            event.stopPropagation();
+            setSidebarCollapsed(sidebar === 'expanded');
+          }}
+        >
+          <SidebarSimpleIcon size={11} weight={sidebar === 'expanded' ? 'fill' : 'regular'} aria-hidden="true" />
+        </button>
+      )}
+      {sidebar === null && shown && !renaming && (
         <button
           type="button"
           data-workspace-tab-close={id}
-          className={clsx(TAB_CLOSE_SLOT_CLASS, 'rounded hover:bg-current/10')}
+          className={TAB_END_BUTTON_CLASS}
           aria-label={`Close ${name}`}
           title={`Close ${name}`}
           onClick={(event) => {
