@@ -69,6 +69,9 @@ export async function browserLaunchEnv(cwd: string, runtime: BrowserShellRuntime
   const result = await spawnAndCapture(shell, args, {
     // Unlike a .cmd shim, explicit cmd.exe bypasses cross-spawn's shell wrapper.
     windowsVerbatimArguments: shellCommandKind(shell, process.platform) === 'cmd',
+    // An interactive shell's startup must never reach the terminal a host was
+    // started from (`pnpm innerdogfood`, `pnpm dev:standalone`).
+    newSession: true,
     cwd: isDirectory(cwd) ? cwd : neutralBrowserCwd(), env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, timeoutMs: 15_000, maxOutputBytes: 2 * 1024 * 1024,
   });
   if (!result.ok || result.exitCode !== 0) throw new Error(`Browser launch shell failed (${shell}); check its startup configuration${!result.ok && result.error.code ? ` [${result.error.code}]` : ''}`);

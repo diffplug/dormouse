@@ -283,3 +283,16 @@ test('spawnAndCapture builds its command with that cmd.exe in place', { skip: pr
   // No `SystemRoot` off Windows, so the default.
   assert.equal((await pending).stdout, 'C:\\Windows\\System32\\cmd.exe');
 });
+
+test('newSession starts the child without the caller\'s controlling terminal', { skip: process.platform === 'win32' ? 'POSIX sessions only' : false }, async () => {
+  // A session leader also leads its own process group, which `ps` reports on
+  // Linux and macOS alike; without the option the child keeps the caller's group.
+  const script = 'echo $$; ps -o pgid= -p $$';
+  const fresh = await spawnAndCapture('/bin/sh', ['-c', script], { newSession: true });
+  assert.equal(fresh.ok, true);
+  const [pid, pgid] = fresh.stdout.trim().split(/\s+/);
+  assert.equal(pgid, pid);
+  const inherited = await spawnAndCapture('/bin/sh', ['-c', script]);
+  const [otherPid, otherPgid] = inherited.stdout.trim().split(/\s+/);
+  assert.notEqual(otherPgid, otherPid);
+});
