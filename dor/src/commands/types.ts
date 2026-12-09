@@ -191,8 +191,6 @@ export interface WorkspaceRow {
   name: string;
   /** Derived from its terminals rather than set by a user. */
   auto: boolean;
-  /** Pinned right: in the strip's right-hand group, and never closed alone. */
-  pinned: boolean;
   active: boolean;
   ringing: boolean;
   todo: boolean;
@@ -227,12 +225,6 @@ export interface CloseWorkspaceRequest {
   force: boolean;
 }
 
-/** Pin a Workspace right, or unpin it. */
-export interface PinWorkspaceRequest {
-  workspace: string;
-  pinned: boolean;
-}
-
 export interface SwitchWorkspaceRequest {
   workspace: string;
 }
@@ -252,7 +244,7 @@ export interface MoveWorkspaceRequest {
 /** The answer every mutating Workspace verb gives: what it did, and the
  *  Workspace it did it to. */
 export interface WorkspaceMutationResponse {
-  status: 'created' | 'renamed' | 'closed' | 'active' | 'moved' | 'pinned' | 'unpinned';
+  status: 'created' | 'renamed' | 'closed' | 'active' | 'moved';
   workspaceId: string;
   name: string;
 }
@@ -694,7 +686,6 @@ export interface ControlClient {
   renameWorkspace(request: RenameWorkspaceRequest): Promise<WorkspaceMutationResponse>;
   closeWorkspace(request: CloseWorkspaceRequest): Promise<WorkspaceMutationResponse>;
   switchWorkspace(request: SwitchWorkspaceRequest): Promise<WorkspaceMutationResponse>;
-  pinWorkspace(request: PinWorkspaceRequest): Promise<WorkspaceMutationResponse>;
   moveWorkspace(request: MoveWorkspaceRequest): Promise<WorkspaceMutationResponse>;
   restartApp(): Promise<AppRestartResponse>;
   reopenClosed(): Promise<ReopenResponse>;

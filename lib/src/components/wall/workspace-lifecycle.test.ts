@@ -8,8 +8,6 @@ import {
   closeWorkspaceWithSurfaces,
   enterWorkspace,
   nameWorkspace,
-  PINNED_CLOSE_REFUSAL,
-  pinWorkspace,
   requestWorkspaceClose,
   requestWorkspaceRename,
 } from './workspace-lifecycle';
@@ -29,7 +27,6 @@ import {
   getWorkspacesSnapshot,
   resetWorkspaces,
   setActiveWorkspace,
-  setWorkspacePinned,
 } from '../../lib/workspace-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import { cancelEditorClose, decideEditorClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../../lib/tool-editor';
@@ -287,81 +284,17 @@ it('answers a pending confirmation no when a close is requested', () => {
   expect(getWorkspaceUiSnapshot().confirmation).toBeNull();
 });
 
-describe('a pinned Workspace', () => {
-  afterEach(() => _resetLabsSettingsForTesting());
-
-  it('refuses every close verb, a silent one included, without touching a Surface', async () => {
-    const [first] = ids();
-    createWorkspace({ id: 'workspace:2' });
-    const closeAll = vi.fn(async () => null);
-    handleFor('workspace:2', { closeAll });
-    setWorkspacePinned('workspace:2', true);
-
-    expect(await closeWorkspaceWithSurfaces('workspace:2')).toBe(PINNED_CLOSE_REFUSAL);
-    expect(await closeWorkspaceWithSurfaces('workspace:2', 'silent')).toBe(PINNED_CLOSE_REFUSAL);
-    requestWorkspaceClose('workspace:2');
-    await Promise.resolve();
-    expect(closeAll).not.toHaveBeenCalled();
-    expect(ids()).toEqual([first, 'workspace:2']);
-
-    // Unpinned, the same gesture closes it.
-    setWorkspacePinned('workspace:2', false);
-    requestWorkspaceClose('workspace:2');
-    await vi.waitFor(() => expect(ids()).toEqual([first]));
-  });
-
-  it('asks nothing itself, and answers a pending question no as any refused close does', async () => {
-    const [first] = ids();
-    createWorkspace({ id: 'workspace:2' });
-    handleFor('workspace:2', { needsCloseConfirmation: () => true });
-    setWorkspacePinned('workspace:2', true);
-    const answer = vi.fn();
-    requestConfirmation({ id: first, char: 'a', answer });
-    requestWorkspaceClose('workspace:2');
-    await Promise.resolve();
-    expect(getWorkspaceUiSnapshot().confirmation).toBeNull();
-    expect(answer).toHaveBeenCalledExactlyOnceWith(false);
-  });
-
-  it('pinning supersedes a close already asking, and the transfer freezes the pin', async () => {
-    createWorkspace({ id: 'workspace:2' });
-    handleFor('workspace:2', { needsCloseConfirmation: () => true });
-    requestWorkspaceClose('workspace:2');
-    await Promise.resolve();
-    const question = getWorkspaceUiSnapshot().confirmation!;
-    expect(question.id).toBe('workspace:2');
-    expect(pinWorkspace('workspace:2', true)).toBeNull();
-    expect(getWorkspaceUiSnapshot().confirmation).toBeNull();
-
-    setWorkspaceTransferPending('workspace:2', true);
-    try {
-      expect(pinWorkspace('workspace:2', false)).toBe('Workspace is transferring');
-      expect(nameWorkspace('workspace:2', 'Renamed')).toBe('Workspace is transferring');
-      requestWorkspaceRename('workspace:2');
-      expect(getWorkspaceUiSnapshot().renamingId).toBeNull();
-      expect(getWorkspacesSnapshot().workspaces.find((ws) => ws.id === 'workspace:2')).toMatchObject({ pinned: true, name: 'Workspace 2' });
-    } finally {
-      setWorkspaceTransferPending('workspace:2', false);
-    }
-  });
-
-  it('never becomes a Labs pending kill', async () => {
-    const fake = new FakePtyAdapter();
-    Object.assign(fake, { offersLabs: true });
-    setPlatform(fake);
-    setDelayedKillSetting(true);
-    const [first] = ids();
-    createWorkspace({ id: 'workspace:2' });
-    handleFor('workspace:2', { needsCloseConfirmation: () => true });
-    // Pinned while the gesture waits out the Wall's registration gap.
-    requestWorkspaceClose('workspace:2');
-    setWorkspacePinned('workspace:2', true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(getPendingKills()).toEqual([]);
-    expect(ids()).toEqual([first, 'workspace:2']);
-    expect(getWorkspaceUiSnapshot().confirmation).toBeNull();
-  });
-
+it('a transfer freezes the name', () => {
+  createWorkspace({ id: 'workspace:2' });
+  setWorkspaceTransferPending('workspace:2', true);
+  try {
+    expect(nameWorkspace('workspace:2', 'Renamed')).toBe('Workspace is transferring');
+    requestWorkspaceRename('workspace:2');
+    expect(getWorkspaceUiSnapshot().renamingId).toBeNull();
+    expect(getWorkspacesSnapshot().workspaces.find((ws) => ws.id === 'workspace:2')).toMatchObject({ name: 'Workspace 2' });
+  } finally {
+    setWorkspaceTransferPending('workspace:2', false);
+  }
 });
 
 describe('enterWorkspace', () => {

@@ -42,18 +42,18 @@ describe('parked focus', () => {
 
   it('names a focused element inside a hidden Workspace, parked or not', () => {
     const hidden = document.body.appendChild(document.createElement('div'));
-    hidden.dataset.workspaceActive = 'false';
+    hidden.dataset.workspaceShown = 'false';
     const frame = hidden.appendChild(document.createElement('iframe'));
     frame.focus();
     expect(parkedFocusHolder(isParked)).toBe(frame);
-    hidden.dataset.workspaceActive = 'true';
+    hidden.dataset.workspaceShown = 'true';
     expect(parkedFocusHolder(isParked)).toBeNull();
   });
 
   it('takes focus out of a frame in a hidden Workspace on its poll', () => {
     const refocus = vi.fn();
     const hidden = document.body.appendChild(document.createElement('div'));
-    hidden.dataset.workspaceActive = 'false';
+    hidden.dataset.workspaceShown = 'false';
     const frame = hidden.appendChild(document.createElement('iframe'));
     const stop = watchParkedFocus(isParked, refocus);
     try {

@@ -5,7 +5,7 @@ import { wallHandleOwning } from './wall-handles';
 import { MoveWorkspaceAction } from './MoveWorkspaceAction';
 import { TerminalPane } from '../TerminalPane';
 import { TerminalContextView, type ContextScan, type TerminalContextViewProps } from './TerminalContextView';
-import { TerminalContextContext, WallActionsContext, WorkspaceActiveContext, type ContextView, type TerminalContextState } from './wall-context';
+import { TerminalContextContext, WallActionsContext, WorkspaceShownContext, type ContextView, type TerminalContextState } from './wall-context';
 import { getAux, auxRevision, openAux, resetAux, setAuxVisible, subscribeAuxTerminals } from '../../lib/aux-terminal';
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
@@ -33,7 +33,7 @@ export function canOpenDirectory(cwd: CwdState, windows: boolean): boolean {
 export function TerminalContext({ id, mode: contextMode, focusRequest, title, closing, origin, warning: openWarning, tool = false, preview = false, placement, params }: TerminalContextState & ContextView & { title?: string; tool?: boolean; preview?: boolean; params?: Record<string, unknown> } & Pick<TerminalContextViewProps, 'placement'>) {
   const context = useContext(TerminalContextContext);
   const actions = useContext(WallActionsContext);
-  const workspaceActive = useContext(WorkspaceActiveContext);
+  const workspaceShown = useContext(WorkspaceShownContext);
   const states = useSyncExternalStore(subscribeToTerminalPaneState, getTerminalPaneStateSnapshot);
   const activities = useSyncExternalStore(subscribeToActivity, getActivitySnapshot);
   useSyncExternalStore(subscribeAuxTerminals, auxRevision);
@@ -83,10 +83,10 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   // properties pauses it at once, and so does its Workspace going out of view,
   // which leaves the context open.
   useEffect(() => {
-    if (closing || tool || !auxMode || !workspaceActive) return;
+    if (closing || tool || !auxMode || !workspaceShown) return;
     setAuxVisible(id, true);
     return () => setAuxVisible(id, false);
-  }, [id, closing, tool, auxMode, workspaceActive]);
+  }, [id, closing, tool, auxMode, workspaceShown]);
   // No focus call: a passthrough source regains xterm focus through its own
   // `isFocused` once the context lets go, and in command mode the Session
   // must not hold focus, or unbound keys would reach its PTY.

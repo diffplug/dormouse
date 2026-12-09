@@ -2,19 +2,19 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 /** Closes what it guards, or returns false when that is not shown, passing the
  *  Escape to the layer below. */
-type Layer = () => boolean | void;
+export type EscapeLayer = () => boolean | void;
 
 /**
  * What a dialog's Escape closes before the dialog itself: an open menu or an
  * inline confirm inside it, latest last. `ModalFrame`'s Escape listener stops
- * the key before anything inside the dialog hears it, so the dialog's
- * `onEscape` asks here first (`escapeTopLayer`). Outside a dialog there is no
- * stack, and a menu answers Escape itself.
+ * the key before anything inside the dialog hears it, so it asks here first
+ * (`escapeTopLayer`), then its `onEscape`. Outside a dialog there is no stack,
+ * and a menu answers Escape itself.
  */
-export const EscapeLayers = createContext<Layer[] | null>(null);
+export const EscapeLayers = createContext<EscapeLayer[] | null>(null);
 
 /** While `active`, the enclosing dialog's Escape runs `close` instead. */
-export function useEscapeLayer(active: boolean, close: Layer): void {
+export function useEscapeLayer(active: boolean, close: EscapeLayer): void {
   const layers = useContext(EscapeLayers);
   useEffect(() => {
     if (!active || !layers) return;
@@ -26,7 +26,7 @@ export function useEscapeLayer(active: boolean, close: Layer): void {
 }
 
 /** Close the latest shown layer, returning whether there was one. */
-export function escapeTopLayer(layers: Layer[]): boolean {
+export function escapeTopLayer(layers: EscapeLayer[]): boolean {
   for (let index = layers.length - 1; index >= 0; index--) if (layers[index]!() !== false) return true;
   return false;
 }

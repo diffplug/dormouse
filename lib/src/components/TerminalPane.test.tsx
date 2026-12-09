@@ -9,7 +9,7 @@ import { createLathWallEngine, terminalLeafMeta, type LathWallEngine } from './w
 import { createLathWallStore, type LathWallStore } from './wall/lath-wall-store';
 import { leaf, split, tree } from '../lib/lath/test-util';
 import { PANE_HEADER_HEIGHT_PX } from './design';
-import { WorkspaceActiveContext, WorkspaceVisibleContext } from './wall/wall-context';
+import { WorkspaceActiveContext, WorkspaceShownContext, WorkspaceVisibleContext } from './wall/wall-context';
 import { clearSizeHold, getSizeHolds, holdSize, releaseSizeHold } from '../lib/size-hold-store';
 import { setPlatform, type PlatformAdapter } from '../lib/platform';
 
@@ -153,14 +153,14 @@ const paneComponents = {
   bodies: { terminal: ({ id }: { id: string }) => <TerminalPane id={id} /> },
   tabs: { terminal: () => null },
 };
-function render(active: boolean, visible: boolean | null = null) {
-  act(() => root.render(<WorkspaceActiveContext.Provider value={active}><WorkspaceVisibleContext.Provider value={visible}><LathHost lath={engine}
+function render(shown: boolean, visible: boolean | null = null, active = shown) {
+  act(() => root.render(<WorkspaceShownContext.Provider value={shown}><WorkspaceActiveContext.Provider value={active}><WorkspaceVisibleContext.Provider value={visible}><LathHost lath={engine}
     onCommitResize={(path, boundary, delta) => { store.resizeBoundary(path, boundary, delta); }}
     componentsOverride={paneComponents}
-  /></WorkspaceVisibleContext.Provider></WorkspaceActiveContext.Provider>));
+  /></WorkspaceVisibleContext.Provider></WorkspaceActiveContext.Provider></WorkspaceShownContext.Provider>));
 }
-function mount(active = true) {
-  render(active);
+function mount(shown = true) {
+  render(shown);
   settle();
   registry.resizes.length = 0;
   registry.fits.mockClear();
@@ -380,6 +380,13 @@ describe('a hidden Workspace minimizes its terminals', () => {
     expect(registry.resizes).toEqual([
       { id: 'a', cols: 59, rows: 28 }, { id: 'b', cols: 59, rows: 28 },
     ]);
+  });
+
+  it('keeps a shown Workspace\'s terminals attached while another Wall holds the keyboard', () => {
+    render(true, null, false);
+    settle();
+    expect(registry.entries.get('a')!.container).toBeDefined();
+    expect(registry.entries.get('b')!.container).toBeDefined();
   });
 
   it('creates a Session mounted into a hidden Workspace without attaching it', () => {

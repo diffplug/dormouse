@@ -1,6 +1,6 @@
 /**
  * When to reap and rehydrate this Wall's Tools (`docs/specs/dor-tool.md` ->
- * Reaping): a Tool out of sight — Doored, in an inactive Workspace, or in a
+ * Reaping): a Tool out of sight — Doored, in a hidden Workspace, or in a
  * hidden webview — and silent for the idle threshold is stopped if it declared
  * itself safe to stop; a reaped one starts again once it is seen.
  */
@@ -23,20 +23,20 @@ export function useToolReaper({
   lath,
   doors,
   doorsRef,
-  active,
+  shown,
   paused,
 }: {
   lath: LathWallEngine;
   /** This Wall's Doors, as rendered: a change re-evaluates at once. */
   doors: readonly DooredItem[];
   doorsRef: MutableRefObject<DooredItem[]>;
-  /** Whether this Wall's Workspace is the visible one. */
-  active: boolean;
+  /** Whether this Wall's Workspace is on screen. */
+  shown: boolean;
   /** A closing or transferring Workspace: nothing is stopped or started. */
   paused: () => boolean;
 }): void {
-  const activeRef = useRef(active);
-  activeRef.current = active;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const evaluate = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export function useToolReaper({
 
     evaluate.current = () => {
       const now = Date.now();
-      const hidden = !activeRef.current || webviewHidden();
+      const hidden = !shownRef.current || webviewHidden();
       const doorIds = new Set(doorsRef.current.map(door => door.id));
       const leaves = toolLeaves(lath, doorsRef.current);
       tools = new Set(leaves.map(leaf => leaf.id));
@@ -94,5 +94,5 @@ export function useToolReaper({
   }, [lath, doorsRef, paused]);
 
   // A reattach or switch shows a reaped Tool: start it now, not at the next tick.
-  useEffect(() => { evaluate.current(); }, [active, doors]);
+  useEffect(() => { evaluate.current(); }, [shown, doors]);
 }

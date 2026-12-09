@@ -25,8 +25,8 @@ export function resetWorkspaceWindow(): void {
 /**
  * One Window's Workspaces: a mounted `<Wall>` each, all in the same grid cell so
  * a switch never changes a Wall's box and the reattach fit finds the same grid
- * (docs/specs/layout.md → "Workspaces"). Switching flips which Wall is `active`;
- * nothing re-seeds, re-parents, or unmounts a leaf — only a hidden Wall's
+ * (docs/specs/layout.md → "Workspaces"). Switching flips which Wall is shown
+ * and active; nothing re-seeds, re-parents, or unmounts a leaf — only a hidden Wall's
  * terminal elements detach, as minimize does, so they hold no GL context.
  */
 export function WorkspaceWindow({
@@ -102,20 +102,23 @@ export function WorkspaceWindow({
         className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 overflow-hidden bg-app-bg"
       >
         {mounted.map((workspaceId) => {
-          const isActive = workspaceId === activeId;
+          // The one Workspace on screen is the one holding the keyboard.
+          const active = workspaceId === activeId;
+          const shown = active;
           const plan = getWorkspaceBootPlan(workspaceId);
           return (
             <WorkspaceMotion
               key={workspaceId}
               id={workspaceId}
-              active={isActive}
+              shown={shown}
             >
               <Wall
                 {...plan}
                 workspaceId={workspaceId}
-                active={isActive}
-                baseboardNotice={isActive ? baseboardNotice : undefined}
-                dialogHost={isActive ? dialogHost : undefined}
+                shown={shown}
+                active={active}
+                baseboardNotice={active ? baseboardNotice : undefined}
+                dialogHost={active ? dialogHost : undefined}
                 enableBurrow={enableBurrow}
                 initialMode={initialMode}
                 onEvent={onEvent}

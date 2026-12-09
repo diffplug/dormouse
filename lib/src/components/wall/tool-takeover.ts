@@ -42,8 +42,8 @@ export interface ToolTakeoverGate {
   minimized: boolean;
   /** `--preview`: a request for the preview slot, which always gets its own pane. */
   preview: boolean;
-  /** Whether the answering Workspace is the active one — a pane a human is
-   *  typing in is on screen. */
+  /** Whether the answering Workspace is the active one, holding the keyboard,
+   *  as one a human is typing in does. */
   workspaceActive: boolean;
   /** Whether the caller is a laid-out pane of that Workspace, neither a Door
    *  nor on its way out. */

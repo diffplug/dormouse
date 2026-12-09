@@ -478,6 +478,8 @@ export class AgentBrowserSurfaceController {
       snapshot: () => this.tabs,
       select: (tabId) => this.selectTab(tabId),
       close: (tabId) => void this.drive(`tab close ${tabId}`, (browser) => browser.tab('close', tabId)),
+      // Both CLIs reload only the active tab.
+      reload: (tabId) => void this.selectTab(tabId)?.then((result) => { if (result.ok) this.chromeActions.reload(); }),
       ...(this.isTool ? {} : { open: (url) => this.openTab(url) }),
     };
 
@@ -1712,17 +1714,19 @@ export class AgentBrowserSurfaceController {
   }
 
   /** Shown at once, so a run of next-tab chords steps from each other's
-   *  choice rather than the stream's last word; put back if the host refuses. */
-  private selectTab(tabId: string): void {
+   *  choice rather than the stream's last word; put back if the host refuses.
+   *  Its run, or null when nothing was asked. */
+  private selectTab(tabId: string): Promise<BrowserResult> | null {
     const before = this.tabs;
-    if (!before.some((tab) => tab.tabId === tabId && !tab.active)) return;
+    if (!before.some((tab) => tab.tabId === tabId && !tab.active)) return null;
     const run = this.drive(`tab ${tabId}`, (browser) => browser.tab('select', tabId));
-    if (!run) return;
+    if (!run) return null;
     const shown = before.map((tab) => tab.active === (tab.tabId === tabId) ? tab : { ...tab, active: !tab.active });
     this.setTabs(shown);
     this.selectionShown = shown;
-    void run.then((result) => {
+    return run.then((result) => {
       if (!result.ok && this.tabs === shown) this.setTabs(before);
+      return result;
     });
   }
 
