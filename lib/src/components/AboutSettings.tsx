@@ -4,6 +4,7 @@ import { buildTag } from 'dor/commands/terminal-text';
 import { CopyButton } from './CopyButton';
 import { ExternalTextLink } from './ExternalTextLink';
 import { modalActionButton } from './design';
+import { useUpdateChecks, type UpdateChecks } from './NetworkSettings';
 import { hostOf } from './remote-control-shared';
 import { readBuildStamp, type AboutHost, type BuildStamp } from '../lib/build-info';
 import { PLATFORM_STRING } from '../lib/platform';
@@ -94,7 +95,7 @@ function explanation(kind: InstallKind, { stamp, relay }: AboutFacts): string {
 }
 
 /** About from facts alone, which the unit tests render. */
-export function AboutPanel({ facts }: { facts: AboutFacts }) {
+export function AboutPanel({ facts, updates }: { facts: AboutFacts; updates?: UpdateChecks | null }) {
   const { stamp } = facts;
   const kind = kindOf(facts);
   const ref = stamp ? (stamp.official ? `v${stamp.version}` : stamp.commit) : null;
@@ -108,13 +109,18 @@ export function AboutPanel({ facts }: { facts: AboutFacts }) {
 
   return (
     <div className="mt-2 text-sm leading-relaxed">
-      <div className="text-foreground">{versionLine(stamp)}</div>
+      {/* The update controls stay on the version's row, its text wrapping first. */}
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0 text-foreground">{versionLine(stamp)}</div>
+        {updates?.controls}
+      </div>
       <div className="text-muted">
         {kind ? KIND_LABEL[kind] : '…'}
         {stamp ? <> · {commitLine(stamp)}</> : null}
         {stamp && kind !== 'playground' ? <> · {HOST_LABEL[stamp.host]}</> : null}
       </div>
       {kind ? <div className="mt-1 text-muted">{explanation(kind, facts)}</div> : null}
+      {updates?.note ? <div className="mt-1 text-muted">{updates.note}</div> : null}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="text-muted">
           {links.map(([label, href], index) => (
@@ -149,9 +155,10 @@ function relayFact(state: BurrowStatusState): AboutFacts['relay'] {
 }
 
 /** Settings → About for this window's build (`docs/specs/deploy.md` → "Build stamp"). */
-export function AboutSettings() {
+export function AboutSettings({ onShowNetwork }: { onShowNetwork?: () => void }) {
   // The relay mode comes from the Burrow, never the webview's own bundle: the
   // VS Code webview is built without the relay define.
   const burrow = useSyncExternalStore(subscribeToBurrowStatus, getBurrowStatusSnapshot);
-  return <AboutPanel facts={{ stamp: readBuildStamp(), relay: relayFact(burrow) }} />;
+  const updates = useUpdateChecks(onShowNetwork);
+  return <AboutPanel facts={{ stamp: readBuildStamp(), relay: relayFact(burrow) }} updates={updates} />;
 }

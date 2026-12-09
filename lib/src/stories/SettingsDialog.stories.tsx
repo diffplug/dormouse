@@ -695,3 +695,59 @@ export const CommandModeTest: Story = {
     await waitFor(() => expect(within(test).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['2Faster', '1Good']));
   },
 };
+
+const DAY = 86_400_000;
+
+/** About with update checks on: Check for updates now and the switch beside the version. */
+export const AboutUpdates: Story = {
+  args: { initialTopic: 'about' },
+  parameters: {
+    primedAlertSettings: {},
+    primedBurrow: {
+      status: UNENROLLED_STATUS,
+      network: networkPolicyResult({ level: 'local', allowed: [], autoUpdate: true }, 'hosted', []),
+    },
+    primedUpdates: { checkedAt: Date.now() },
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByRole('button', { name: 'Check for updates now' });
+    await expect(body.getByRole('switch', { name: 'Check automatically on' })).toBeVisible();
+    await body.findByText(/^Last checked today\./);
+  },
+};
+
+/** Networking off and nine days since the last check: no switch, and Check for updates now still works. */
+export const AboutCheckDue: Story = {
+  args: { initialTopic: 'about' },
+  parameters: {
+    primedAlertSettings: {},
+    primedBurrow: { status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', []) },
+    primedUpdates: { checkedAt: Date.now() - 9 * DAY },
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByText(/Last checked 9 days ago\./);
+    await expect(body.queryByRole('switch', { name: /^Check automatically/ })).toBeNull();
+    await userEvent.click(body.getByRole('button', { name: 'Check for updates now' }));
+    await body.findByText(/Last checked today\./);
+  },
+};
+
+/** VS Code: the Marketplace, not Dormouse, updates the extension, so About offers no checks. */
+export const AboutVsCode: Story = {
+  args: { initialTopic: 'about' },
+  parameters: {
+    primedAlertSettings: {},
+    primedBurrow: {
+      status: UNENROLLED_STATUS,
+      network: networkPolicyResult({ level: 'local', allowed: [], autoUpdate: false }, 'hosted', []),
+    },
+    hostOwnsUpdates: true,
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByText(/installs Dormouse updates from the Marketplace/);
+    await expect(body.queryByRole('switch', { name: /^Check automatically/ })).toBeNull();
+  },
+};

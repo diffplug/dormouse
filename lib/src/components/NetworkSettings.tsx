@@ -54,7 +54,7 @@ import {
  * {@link connectionsFor} lists exactly the connections it opens. Three parts,
  * each its own search group in the Settings dialog — {@link NetworkSettings}
  * (the switches, the list, the allowed networks) and {@link NetworkPhones}
- * under Network, {@link NetworkUpdates} under About — and all three render
+ * under Network, {@link useUpdateChecks} for About — and all three render
  * nothing without a Burrow service, which holds the policy.
  *
  * **The service is the only writer.** Every change goes out as a whole policy
@@ -564,70 +564,70 @@ function useUpdates(port: UpdatesPort | undefined): UpdatesSnapshot | null {
   return useSyncExternalStore(subscribe, snapshot);
 }
 
+/** What About shows of update checks: controls beside the version, and a note under it. */
+export interface UpdateChecks {
+  controls: ReactNode;
+  note: ReactNode;
+}
+
 /**
- * Update checks, in About: the switch with networking on, and — where this
- * window has the updater's port — the last check and Check now. VS Code has no
- * updater of Dormouse's to show, and a self-host build nothing to add to About.
+ * Update checks, for About: Check for updates now where this window has the
+ * updater's port, and the automatic switch with networking on. VS Code has no
+ * updater of Dormouse's to show, and a self-host build's About already says it
+ * never updates itself.
  */
-export function NetworkUpdates({ onShowNetwork }: { onShowNetwork?: () => void }) {
+export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null {
   const view = useNetworkView();
   const { error, save } = useSave();
   const port = getPlatform().updates;
   const updates = useUpdates(port);
-  if (view.kind !== 'ready') return null;
-  const { policy } = view.network;
-
-  // A self-host build's About line already says it never updates itself.
-  if (view.status.relayMode === 'self-host') return null;
+  if (view.kind !== 'ready' || view.status.relayMode === 'self-host') return null;
   if (!updatesItself(view.status)) {
-    return (
-      <section className={SETTINGS_SECTION}>
-        <div className={LABEL}>Updates</div>
-        <div className={HINT}>
-          VS Code installs Dormouse updates from the Marketplace, following its own extension update setting.
-        </div>
-      </section>
-    );
+    return {
+      controls: null,
+      note: 'VS Code installs Dormouse updates from the Marketplace, following its own extension update setting.',
+    };
   }
+  const { policy } = view.network;
   const off = policy.level === 'nothing';
-  const auto = checksForUpdates(policy);
-  return (
-    <section className={SETTINGS_SECTION}>
-      {off ? (
-        <div className={LABEL}>Updates</div>
-      ) : (
-        <SwitchRow
-          label="Check for updates automatically"
-          on={policy.autoUpdate}
-          onChange={(autoUpdate) => void save(({ policy: latest }) => ({ ...latest, autoUpdate }))}
-        />
-      )}
-      <div className={off ? HINT : `${UNDER_SWITCH_INDENT} ${HINT}`}>
-        {off ? (
-          <>Checked only when you ask, while networking is off in <NetworkTopicLink onShow={onShowNetwork} />.</>
-        ) : auto ? 'Checked at each launch.' : 'Checked only when you ask.'}
+  return {
+    controls: (
+      <div className="flex shrink-0 items-center gap-4">
+        {port && updates ? (
+          <button
+            type="button"
+            disabled={updates.checking}
+            className={modalActionButton({ tone: 'secondary' })}
+            onClick={() => port.checkNow()}
+          >
+            {updates.checking ? 'Checking…' : 'Check for updates now'}
+          </button>
+        ) : null}
+        {off ? null : (
+          <SwitchRow
+            label={AUTO_CHECK_LABEL}
+            on={policy.autoUpdate}
+            onChange={(autoUpdate) => void save(({ policy: latest }) => ({ ...latest, autoUpdate }))}
+          />
+        )}
+      </div>
+    ),
+    note: (
+      <>
+        {off ? <>Networking is off in <NetworkTopicLink onShow={onShowNetwork} />, so updates are checked only when you ask. </> : null}
         {port && updates ? (
           <>
-            {' '}
-            {updates.checkedAt === null
-              ? 'Never checked on this computer.'
-              : `Last checked ${daysAgo(updates.checkedAt)}.`}{' '}
-            <button
-              type="button"
-              disabled={updates.checking}
-              className={INLINE_ACTION_CLASS}
-              onClick={() => port.checkNow()}
-            >
-              {updates.checking ? 'Checking…' : 'Check now'}
-            </button>
-            <div>The bottom bar reminds you after a week without a successful check.</div>
+            {updates.checkedAt === null ? 'Never checked on this computer.' : `Last checked ${daysAgo(updates.checkedAt)}.`}{' '}
+            The bottom bar reminds you after a week without a successful check.
           </>
         ) : null}
         {error ? <div className={ERROR}>{error}</div> : null}
-      </div>
-    </section>
-  );
+      </>
+    ),
+  };
 }
+
+export const AUTO_CHECK_LABEL = 'Check automatically';
 
 function daysAgo(at: number): string {
   const days = Math.floor((Date.now() - at) / 86_400_000);

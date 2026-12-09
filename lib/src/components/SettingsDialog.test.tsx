@@ -298,11 +298,11 @@ describe('SettingsDialog under Network → Nothing', () => {
     });
     platform.updates = makeStubUpdatesPort(null);
     await render();
-    await search('check now');
+    await search('check for updates');
     const found = visible('[data-setting]');
-    expect(found.map((node) => node.dataset.setting)).toEqual(['updates']);
+    expect(found.map((node) => node.dataset.setting)).toEqual(['about']);
     expect(found[0].closest('[data-settings-topic]')?.getAttribute('data-settings-topic')).toBe('about');
-    expect(found[0].textContent).toContain('Checked only when you ask, while networking is off in Network.');
+    expect(found[0].textContent).toContain('Networking is off in Network, so updates are checked only when you ask.');
   });
 
   it('clears a search that hides the Network topic before following the link to it', async () => {

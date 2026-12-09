@@ -31,10 +31,12 @@ import {
   type NetworkInterfaceInfo,
   type NetworkPolicy,
 } from '../remote/network-policy';
+import { AboutPanel } from './AboutSettings';
 import {
+  AUTO_CHECK_LABEL,
   NetworkPhones,
+  useUpdateChecks,
   NetworkSettings,
-  NetworkUpdates,
   PATH_REFUSAL_LABEL,
   connectionsFor,
   type NetworkFacts,
@@ -315,13 +317,19 @@ function intercept(answer: (cmd: string, params: unknown, stub: Command) => unkn
 const sentPolicies = () =>
   command.mock.calls.filter(([cmd]) => cmd === 'setNetworkPolicy').map(([, params]) => (params as { policy: NetworkPolicy }).policy);
 
+/** About's update checks alone, so a panel with nothing to show renders nothing. */
+function UpdateChecks() {
+  const updates = useUpdateChecks();
+  return updates ? <AboutPanel facts={{ stamp: null, relay: null }} updates={updates} /> : null;
+}
+
 async function render() {
   await act(async () =>
     root.render(
       <>
         <NetworkSettings />
         <NetworkPhones />
-        <NetworkUpdates />
+        <UpdateChecks />
       </>,
     ),
   );
@@ -671,10 +679,10 @@ describe('Settings → Network', () => {
       link(hosted({ ...LOCAL, autoUpdate: true }));
       platform.updates = makeStubUpdatesPort(null);
       await render();
-      expect(text()).toContain('Checked at each launch. Never checked on this computer.');
-      expect(text()).toContain('The bottom bar reminds you after a week without a successful check.');
+      expect(isOn(AUTO_CHECK_LABEL)).toBe(true);
+      expect(text()).toContain('Never checked on this computer. The bottom bar reminds you after a week without a successful check.');
       // Only the stub's `checkNow` records a check.
-      await act(async () => button('Check now').click());
+      await act(async () => button('Check for updates now').click());
       expect(text()).toContain('Last checked today.');
     });
 
@@ -682,23 +690,23 @@ describe('Settings → Network', () => {
       link(hosted({ ...nothingPolicy(), autoUpdate: true }));
       platform.updates = makeStubUpdatesPort(Date.now() - 9 * 86_400_000);
       await render();
-      expect(text()).toContain('Checked only when you ask, while networking is off in Settings → Network. Last checked 9 days ago.');
-      expect(container.querySelector('[role="switch"][aria-label^="Check for updates"]')).toBeNull();
+      expect(text()).toContain('Networking is off in Settings → Network, so updates are checked only when you ask. Last checked 9 days ago.');
+      expect(toggle(AUTO_CHECK_LABEL)).toBeNull();
+      expect(button('Check for updates now')).toBeTruthy();
     });
 
     it('turns automatic checks on through the policy', async () => {
       link(hosted(LOCAL));
       await render();
-      const toggle = container.querySelector<HTMLElement>('[role="switch"][aria-label^="Check for updates automatically"]')!;
-      await act(async () => toggle.click());
+      await act(async () => toggle(AUTO_CHECK_LABEL)!.click());
       expect(command).toHaveBeenCalledWith('setNetworkPolicy', { policy: { ...LOCAL, autoUpdate: true } });
     });
 
-    it('offers no last check or Check now without the updater', async () => {
+    it('offers no last check or Check for updates now without the updater', async () => {
       link(hosted(LOCAL));
       await render();
-      expect(text()).toContain('Checked only when you ask.');
-      expect(text()).not.toContain('Check now');
+      expect(isOn(AUTO_CHECK_LABEL)).toBe(false);
+      expect(text()).not.toContain('Check for updates now');
       expect(text()).not.toContain('Never checked');
     });
 
@@ -707,7 +715,7 @@ describe('Settings → Network', () => {
       platform.hostOwnsUpdates = true;
       await render();
       expect(text()).toContain('VS Code installs Dormouse updates from the Marketplace');
-      expect(text()).not.toContain('Check for updates automatically');
+      expect(toggle(AUTO_CHECK_LABEL)).toBeNull();
 
       await act(async () => root.unmount());
       root = createRoot(container);
@@ -715,8 +723,8 @@ describe('Settings → Network', () => {
       link({ status: enrolledStatus(), network: networkPolicyResult(RELAY_ON, 'self-host', INTERFACES) });
       platform.updates = makeStubUpdatesPort(null);
       await render();
-      expect(text()).not.toContain('Updates');
-      expect(text()).not.toContain('Check now');
+      expect(text()).not.toContain('Check for updates now');
+      expect(toggle(AUTO_CHECK_LABEL)).toBeNull();
     });
   });
 });

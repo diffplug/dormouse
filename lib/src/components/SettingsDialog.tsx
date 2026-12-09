@@ -20,7 +20,7 @@ import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
 import { TerminalFontSettings } from './TerminalFontSettings';
 import { CommandModeGestureSettings } from './CommandModeGestureSettings';
-import { NetworkPhones, NetworkSettings, NetworkUpdates } from './NetworkSettings';
+import { NetworkPhones, NetworkSettings } from './NetworkSettings';
 import { hostOf, useNetworkPolicy } from './remote-control-shared';
 import { PushTestButton, SpeakTestButton } from './AlarmTestButtons';
 import { HostedPlansLink } from './HostedEnrollment';
@@ -123,7 +123,7 @@ const TOPICS = [
   { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
   { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
-  { id: 'about', label: 'About', icon: InfoIcon, groups: ['about', 'updates'] },
+  { id: 'about', label: 'About', icon: InfoIcon, groups: ['about'] },
 ] as const;
 export type TopicId = typeof TOPICS[number]['id'];
 type GroupId = typeof TOPICS[number]['groups'][number];
@@ -506,11 +506,8 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
             )}
             <TopicSection id="about" hidden={!visible('about')}>
               <section data-setting="about" hidden={!matches('about')}>
-                <AboutSettings />
+                <AboutSettings onShowNetwork={showNetwork} />
               </section>
-              <div data-setting="updates" hidden={!matches('updates')}>
-                <NetworkUpdates onShowNetwork={showNetwork} />
-              </div>
             </TopicSection>
           </div>
           <ScrollFades above={above} below={below} />

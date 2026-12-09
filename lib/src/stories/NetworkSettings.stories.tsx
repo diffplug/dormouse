@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ModalSurface } from '../components/design';
-import { NetworkPhones, NetworkSettings, NetworkUpdates } from '../components/NetworkSettings';
+import { NetworkPhones, NetworkSettings } from '../components/NetworkSettings';
 import {
   ANYWHERE_ON,
   LOCAL_ON,
@@ -26,7 +26,7 @@ import {
  *
  * Every state comes from the stub link's `network` option under `primedBurrow`
  * — the policy, the build's levels, this machine's interfaces — and the
- * `primedUpdates` / `primedManagedVoice` ports, since the panel reads its whole
+ * `primedManagedVoice` port, since the panel reads its whole
  * world from the platform. Changes go to the stub, which holds and answers
  * them as the service does.
  */
@@ -36,7 +36,6 @@ function NetworkStory() {
       <ModalSurface padding="spacious" className="w-full max-w-[36rem]">
         <NetworkSettings />
         <NetworkPhones />
-        <NetworkUpdates />
       </ModalSurface>
     </div>
   );
@@ -52,8 +51,6 @@ const DOCKER: NetworkInterfaceInfo = {
   id: 'bridge100', label: 'Virtual network', kind: 'virtual', prefixes: ['192.168.215.0/24'],
 };
 const INTERFACES = [WIFI, TAILSCALE, DOCKER];
-
-const DAY = 86_400_000;
 
 /** A Hosted build holding `policy`, on a laptop with Wi-Fi, a tailnet, and Docker. */
 function hosted(policy: NetworkPolicy, status = UNENROLLED_STATUS, refusal: PathRefusal | null = null) {
@@ -103,25 +100,13 @@ async function details(canvas: Body): Promise<Body> {
 
 /** Every new install: nothing leaves this computer unless its user clicks something. */
 export const Nothing: Story = {
-  parameters: { primedBurrow: hosted(nothingPolicy()), primedUpdates: { checkedAt: null } },
+  parameters: { primedBurrow: hosted(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'false');
     await expect(canvas.queryByRole('switch', { name: /^Phones connect only/ })).toBeNull();
-    await canvas.findByText(/Never checked on this computer\./);
     await canvas.findByText(/^Connects to nothing on its own/);
     await (await details(canvas)).findByText(/^Nothing\. Terminals, browser panes, and agents/);
-  },
-};
-
-/** Nine days since the last check: the Baseboard is reminding them (`UpdateBanner` → CheckDue). */
-export const NothingCheckDue: Story = {
-  parameters: { primedBurrow: hosted(nothingPolicy()), primedUpdates: { checkedAt: Date.now() - 9 * DAY } },
-  play: async ({ canvasElement }) => {
-    const canvas = await settled(canvasElement);
-    await canvas.findByText(/Last checked 9 days ago\./);
-    await userEvent.click(canvas.getByRole('button', { name: 'Check now' }));
-    await canvas.findByText(/Last checked today\./);
   },
 };
 
@@ -146,17 +131,15 @@ export const NothingTurnOn: Story = {
   },
 };
 
-/** Pocket, but terminal traffic stays on the home Wi-Fi and the tailnet; update checks on. */
+/** Pocket, but terminal traffic stays on the home Wi-Fi and the tailnet. */
 export const LocalNetworks: Story = {
   parameters: {
     primedBurrow: hosted({ level: 'local', allowed: [...WIFI.prefixes, ...TAILSCALE.prefixes], autoUpdate: true }),
-    primedUpdates: { checkedAt: Date.now() },
   },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await canvas.findByText('Your phone, on an allowed network');
     await canvas.findByText('dormouse.sh');
-    await canvas.findByText(/Checked at each launch\. Last checked today\./);
   },
 };
 
@@ -369,7 +352,7 @@ export const ManagedVoice: Story = {
   },
 };
 
-/** A self-host build: its own Relay or nothing, so no phone restriction; push through it, and no updater. */
+/** A self-host build: its own Relay or nothing, so no phone restriction; push through it. */
 export const SelfHost: Story = {
   parameters: { primedBurrow: selfHost(RELAY_ON, enrolledStatus({ pairedClients: 1 })) },
   play: async ({ canvasElement }) => {
@@ -377,7 +360,6 @@ export const SelfHost: Story = {
     await expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'true');
     await expect(canvas.queryByRole('switch', { name: /^Phones connect only/ })).toBeNull();
     await canvas.findByText('ned-mac.tail9c2f1.ts.net → your phone’s push service');
-    await expect(canvas.queryByText(/Check now/)).toBeNull();
     await canvas.findByText('Paired phones');
   },
 };
@@ -399,14 +381,5 @@ export const SelfHostNothingEnrolled: Story = {
     await canvas.findByText(/which nothing reaches while networking is off/);
     await userEvent.click(canvas.getByRole('button', { name: 'Disconnect' }));
     await canvas.findByText('Paired phones will need to pair again.');
-  },
-};
-
-/** VS Code: the Marketplace, not Dormouse, updates the extension. */
-export const VsCode: Story = {
-  parameters: { primedBurrow: hosted({ ...LOCAL_ON, allowed: WIFI.prefixes }), hostOwnsUpdates: true },
-  play: async ({ canvasElement }) => {
-    const canvas = await settled(canvasElement);
-    await canvas.findByText(/installs Dormouse updates from the Marketplace/);
   },
 };
