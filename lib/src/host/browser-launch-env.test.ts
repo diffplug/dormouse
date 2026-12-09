@@ -43,6 +43,12 @@ describe.skipIf(!existsSync('/bin/zsh'))('fresh browser shell', () => {
     const f = await fixture('echo secret-on-stdout\necho secret-on-stderr >&2\nexit 2\n');
     await expect(browserLaunchEnv(f.dir, f.runtime, f.env)).rejects.toThrow(/^Browser launch shell failed \(\/bin\/zsh\); check its startup configuration$/);
   });
+  it('runs startup in a session of its own, away from the host\'s terminal', async () => {
+    // A process group of its own, which only a new session gives a shell run with -c.
+    const f = await fixture('export BROWSER_SHELL_PID=$$ BROWSER_SHELL_PGID=$(ps -o pgid= -p $$)\n');
+    const env = await browserLaunchEnv(f.dir, f.runtime, f.env);
+    expect(env.BROWSER_SHELL_PGID?.trim()).toBe(env.BROWSER_SHELL_PID);
+  });
   it('rejects a shell which exits without running the helper', async () => {
     const f = await fixture('exit 0\n');
     await expect(browserLaunchEnv(f.dir, f.runtime, f.env)).rejects.toThrow('did not return its environment');

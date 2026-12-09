@@ -112,13 +112,18 @@ const CLOSE_GRACE_MS = 250;
  * `input` is written to the child's stdin, which is then closed; without it
  * stdin is ignored unless `stdin: inherit` forwards the caller's stream.
  *
+ * `newSession` starts the child in its own session off Windows, so it has no
+ * controlling terminal: an interactive shell run with one takes the terminal's
+ * foreground for its jobs and, exiting, leaves it on a group that no longer
+ * exists, so the terminal's Ctrl-C reaches nothing.
+ *
  * Explicit cmd.exe /s /c callers must set windowsVerbatimArguments: Node's
  * default MSVCRT escaping inserts backslashes that cmd.exe does not decode.
  */
 export function spawnAndCapture(
   binary: string,
   args: readonly string[],
-  options: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; maxOutputBytes?: number; windowsVerbatimArguments?: boolean; input?: string; stdin?: 'inherit' } = {},
+  options: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; maxOutputBytes?: number; windowsVerbatimArguments?: boolean; input?: string; stdin?: 'inherit'; newSession?: boolean } = {},
 ): Promise<SpawnCaptureResult> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
@@ -128,7 +133,7 @@ export function spawnAndCapture(
       ? cmdShimTarget(binary, options.env ?? process.env)
       : undefined;
     try {
-      child = withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, { stdio: [options.input === undefined ? (options.stdin ?? 'ignore') : 'pipe', 'pipe', 'pipe'], windowsHide: true, cwd: options.cwd, env: options.env, windowsVerbatimArguments: options.windowsVerbatimArguments }));
+      child = withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, { stdio: [options.input === undefined ? (options.stdin ?? 'ignore') : 'pipe', 'pipe', 'pipe'], windowsHide: true, cwd: options.cwd, env: options.env, windowsVerbatimArguments: options.windowsVerbatimArguments, detached: options.newSession === true && process.platform !== 'win32' }));
     } catch (error) {
       // Invalid argv (for example a NUL in an eval string) throws before a child
       // exists; preserve the same result contract as an asynchronous ENOENT.
