@@ -253,6 +253,7 @@ export function Wall({
   emptyForMove = false,
   onEvent,
   baseboardNotice,
+  baseboardControls = true,
   dialogHost,
   enableBurrow = false,
   workspaceId,
@@ -262,6 +263,9 @@ export function Wall({
   initialMode?: WallMode;
   onEvent?: (event: WallEvent) => void;
   baseboardNotice?: ReactNode;
+  /** Whether the Baseboard carries the window-level controls beside its Doors;
+   *  a sidebar's shows Doors only. */
+  baseboardControls?: boolean;
   /**
    * Host-provided modal host(s) (e.g. the standalone teardown dialog), mounted
    * beside the built-in modal hosts inside the Wall's `DialogKeyboardContext`
@@ -287,7 +291,8 @@ export function Wall({
   shown?: boolean;
   /**
    * Whether this Wall holds the keyboard. An inactive Wall dispatches no window
-   * input and renders no modal host (docs/specs/layout.md → "Workspaces").
+   * input, renders no modal host, and presents as a Wall in an unfocused window
+   * (docs/specs/layout.md → "Workspaces").
    */
   active?: boolean;
 } = {}) {
@@ -2690,7 +2695,7 @@ export function Wall({
           <DoorElementsContext.Provider value={doorElementsContextValue}>
           <RenamingIdContext.Provider value={renamingPaneId}>
           <ZoomedIdContext.Provider value={zoomedId}>
-          <WindowFocusedContext.Provider value={windowFocused}>
+          <WindowFocusedContext.Provider value={windowFocused && active}>
           <DialogKeyboardContext.Provider value={acquireDialogKeyboard}>
           <div className="flex-1 min-h-0 flex flex-col bg-app-bg text-app-fg font-sans overflow-hidden">
             {/* The tiling area — 2px bottom inset keeps rounded panes distinct from the baseboard. */}
@@ -2717,6 +2722,7 @@ export function Wall({
               items={doorChips}
               onReattach={reattachFromDoor}
               notice={baseboardNotice}
+              controls={baseboardControls}
               onDoorDragStart={onDoorDragStart}
             />
 
