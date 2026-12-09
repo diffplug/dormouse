@@ -129,18 +129,24 @@ const COPIED = <><CheckIcon size={14} weight="bold" />copied</>;
 
 /** `confirmation` replaces the face on a successful copy; an unlabeled button confirms with the check alone. */
 export function ContextCopyAction({ children, label, onCopy, confirmation = COPIED, shortcut, keyInLabel }: { children: ReactNode; label: string; onCopy: () => Promise<boolean>; confirmation?: ReactNode; shortcut?: string; keyInLabel?: boolean }) {
+  const [confirmed, copy] = useConfirmation(onCopy);
+  return <ContextAction label={label} shortcut={shortcut} keyInLabel={keyInLabel} onClick={copy}>
+    <ActionFace status={confirmed ? confirmation : null}>{children}</ActionFace>
+  </ContextAction>;
+}
+
+/** Runs `action` and holds `confirmed` for a moment after each success; a repeat restarts the moment. */
+export function useConfirmation(action: () => boolean | Promise<boolean>): [confirmed: boolean, run: () => void] {
   const [confirmed, setConfirmed] = useState(0);
   useEffect(() => {
     if (!confirmed) return;
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <ContextAction label={label} shortcut={shortcut} keyInLabel={keyInLabel} onClick={() => {
+  return [confirmed > 0, () => {
     setConfirmed(0);
-    void onCopy().then(success => { if (success) setConfirmed(value => value + 1); });
-  }}>
-    <ActionFace status={confirmed ? confirmation : null}>{children}</ActionFace>
-  </ContextAction>;
+    void Promise.resolve(action()).then(success => { if (success) setConfirmed(value => value + 1); });
+  }];
 }
 
 /** `children`, covered by `status` while it is set without giving up their width. */

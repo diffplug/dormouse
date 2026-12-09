@@ -10,6 +10,7 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
   VibrateIcon,
+  WrenchIcon,
 } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { chromeButton, DOOR_TAB_CLASS, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
@@ -21,6 +22,8 @@ import type { AlertSink } from '../lib/alert-delivery-model';
 import { SettingsPreview } from './SettingsPreview';
 import { Door } from './Door';
 import { OneTimeIndicator } from './OneTimeIndicator';
+import { ImproveDormouseModalHost } from './wall/ImproveDormouseModal';
+import { getPlatform } from '../lib/platform';
 import { RetainedPagesIndicator } from './RetainedPagesIndicator';
 import { DoorElementsContext, SelectedIdContext, useDialogKeyboardOwner, WorkspaceActiveContext } from './wall/wall-context';
 import type { DoorChip, DooredItem } from './wall/wall-types';
@@ -122,6 +125,7 @@ export interface BaseboardProps {
    *  point, so the Wall can start LathHost's threshold-gated external drag. Absent
    *  (constrained embedders without a Wall) leaves Doors click-only. */
   onDoorDragStart?: (item: DooredItem, press: { clientX: number; clientY: number }) => void;
+  /** Opens Improve Dormouse; absent, the host offers no wrench. */
 }
 export function Baseboard({ items, onReattach, notice, controls = true, hint = true, onDoorDragStart }: BaseboardProps) {
   const { elements: doorElements, bumpVersion } = useContext(DoorElementsContext);
@@ -147,7 +151,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
   const rightClusterEl = useRef<HTMLDivElement>(null);
   const [rightClusterWidth, setRightClusterWidth] = useState(0);
   const layoutMetrics = useRef({ doorGap: 0, arrowWidth: 0 });
-  const [settingsOpen, setSettingsOpen] = useState<{ dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<{ dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | { dialog: 'improve' } | null>(null);
   const workspaceSettingsTrigger = useRef<HTMLButtonElement | null>(null);
   const [settingsPreview, setSettingsPreview] = useState<{
     sink: AlertSink;
@@ -416,6 +420,17 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
 
             <OneTimeIndicator />
 
+            {/* `reapsTools` stands for a desktop host: the flow writes a note and clones onto this machine. */}
+            {getPlatform().reapsTools && <button
+              className={`${SETTINGS_BUTTON_CLASS} mr-1.5 text-muted`}
+              aria-label="Improve Dormouse"
+              title="Improve Dormouse"
+              aria-haspopup="dialog"
+              onClick={() => setSettingsOpen({ dialog: 'improve' })}
+            >
+              <WrenchIcon size={16} weight="bold" />
+            </button>}
+
             <div className="flex items-center gap-0.5">
               <button
                 className={`${SETTINGS_BUTTON_CLASS} ${settings.speakEnabled ? 'text-app-fg' : 'text-muted'}`}
@@ -482,6 +497,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
           onClose={() => setSettingsOpen(null)}
         />
       )}
+      {dialog?.dialog === 'improve' && <ImproveDormouseModalHost onClose={() => setSettingsOpen(null)} />}
       {dialog?.dialog === 'workspace' && (
         <WorkspaceAlarmSettingsDialog onClose={() => {
           setSettingsOpen(null);

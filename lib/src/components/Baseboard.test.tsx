@@ -5,10 +5,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const platform = vi.hoisted(() => ({ reapsTools: false }));
 vi.mock('../lib/platform', () => ({
   IS_MAC: false,
   IS_WINDOWS: false,
-  getPlatform: () => ({ alertPublishSettings: vi.fn() }),
+  getPlatform: () => ({ alertPublishSettings: vi.fn(), reapsTools: platform.reapsTools }),
   getPlatformOrNull: () => ({ alertPublishSettings: vi.fn() }),
 }));
 
@@ -198,6 +199,19 @@ describe('Baseboard settings controls', () => {
     expect(container.querySelector('[data-alarm-setting="push"]')?.getAttribute('aria-pressed'))
       .toBe('false');
     expect(container.querySelector('[data-open-settings]')).not.toBeNull();
+  });
+
+  it('offers the Improve Dormouse wrench only on a host that reaps Tools, and opens its dialog', () => {
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    expect(container.querySelector('[aria-label="Improve Dormouse"]')).toBeNull();
+    platform.reapsTools = true;
+    try {
+      act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="Improve Dormouse"]')?.click());
+      expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('improve-dormouse-title');
+    } finally {
+      platform.reapsTools = false;
+    }
   });
 
   it('reflects enabled states and opens the shared dialog from Settings', () => {

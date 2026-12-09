@@ -2,7 +2,7 @@ import type { OpenHandler, OpenHandlersResponse } from 'dor/commands/types';
 import { SURFACE_CONTROL_METHODS, TOOL_CONTROL_METHODS } from 'dor/protocol';
 import type { ExternalLinkSource } from '../../lib/external-link-confirmation';
 import { getPlatform } from '../../lib/platform';
-import { dispatchDorControlRequest } from '../../lib/platform/dor-control-dispatch';
+import { requestDorControl } from '../../lib/platform/dor-control-dispatch';
 import { wallHandleOwning } from './wall-handles';
 
 /**
@@ -39,11 +39,8 @@ export async function openWebLink(uri: string, source: ExternalLinkSource): Prom
 }
 
 function control<T>(source: ExternalLinkSource, method: string, params: Record<string, unknown>): Promise<T> {
-  return new Promise((resolve, reject) => dispatchDorControlRequest(
-    { requestId: `confirmed-link-${crypto.randomUUID()}`, surfaceId: source.surfaceId, method, params },
-    response => response.ok ? resolve(response.result as T) : reject(new Error(response.error ?? 'The link could not be opened.')),
+  return requestDorControl<T>('confirmed-link', { surfaceId: source.surfaceId, method, params }, 'The link could not be opened.',
     // Confirming the printed URI chooses a viewer; the resolved file still
     // needs the terminal-link gate if that viewer would run its scripts.
-    { terminalLink: method === SURFACE_CONTROL_METHODS.tool },
-  ));
+    { terminalLink: method === SURFACE_CONTROL_METHODS.tool });
 }

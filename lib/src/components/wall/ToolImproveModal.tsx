@@ -17,7 +17,7 @@ import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { PRIMARY_MODIFIER_LABEL } from './keyboard/chords';
 import { useDialogKeyboardOwner } from './wall-context';
-import { ActionFace, ContextCopyAction } from './TerminalContextView';
+import { ActionFace, ContextCopyAction, useConfirmation } from './TerminalContextView';
 import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolImproveApproach, type ToolImproveFacts, type ToolImprovePromptLine } from './tool-improve-prompt';
 
 const COPY_ICON = <CopyIcon size={12} />;
@@ -107,14 +107,8 @@ function Copyable({ children, label, onCopy }: { children: ReactNode; label: str
 function ConfirmingButton({ ref, label, title, chord, done, onAction, children }: {
   ref?: Ref<HTMLButtonElement>; label?: string; title?: string; chord: string; done: string; onAction: () => boolean | Promise<boolean>; children: ReactNode;
 }) {
-  const [confirmed, setConfirmed] = useState(0);
-  useEffect(() => {
-    if (!confirmed) return;
-    const timer = setTimeout(() => setConfirmed(0), 1400);
-    return () => clearTimeout(timer);
-  }, [confirmed]);
-  return <ModalChoiceButton ref={ref} tone="primary" aria-label={label} title={title} data-modal-key={`${MOD_NAME}+${chord}`} className="min-w-0 text-sm"
-    onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
+  const [confirmed, run] = useConfirmation(onAction);
+  return <ModalChoiceButton ref={ref} tone="primary" aria-label={label} title={title} data-modal-key={`${MOD_NAME}+${chord}`} className="min-w-0 text-sm" onClick={run}>
     <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${PRIMARY_MODIFIER_LABEL}${chord}`}</Shortcut></ActionFace>
   </ModalChoiceButton>;
 }

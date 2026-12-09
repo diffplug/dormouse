@@ -5,7 +5,7 @@
  *
  * One method: resolve a tool name against the nearest `dormouse.yml`, list
  * the Tools there, resolve and list `dor open` handlers, read browser
- * settings, and record a trust decision a human made in Dormouse's own chrome. Everything crossing back to the webview is
+ * settings, create Improve Dormouse's note, and record a trust decision a human made in Dormouse's own chrome. Everything crossing back to the webview is
  * plain JSON — the standalone path goes through Rust.
  */
 import { dirname } from 'node:path';
@@ -13,6 +13,7 @@ import type { ToolControlResult, ToolHostRequest } from '../lib/platform/tool-ty
 import { resolveUpstreamUrl } from './git-upstream';
 import { listTools } from './tool-list';
 import { listOpenHandlers, resolveOpenTool } from './tool-open';
+import { ensureImproveNote } from './improve-note';
 import type { ToolInput } from './tool-input';
 import { parseBrowserSection, type ToolEntry } from './tool-registry';
 import { mergeBrowserConfig, toolViewport } from './browser-config';
@@ -87,6 +88,7 @@ export function createToolHost(options: { stateDir?: string; userConfigPath?: st
         }
         if (request.op === 'open') return await resolveOpenTool(request, userPath);
         if (request.op === 'open-handlers') return { status: 'open-handlers', handlers: await listOpenHandlers(request, userPath) };
+        if (request.op === 'note') return { status: 'note', path: await ensureImproveNote(request.date) };
         if (request.op === 'list') return { status: 'list', listing: await listTools(request, { trust, userPath }) };
         const args = request.args ?? [];
         const project = request.global ? null : await lookupTool(request.name, request.cwd, trust, { args, userPath });
