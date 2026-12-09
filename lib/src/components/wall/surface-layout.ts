@@ -6,7 +6,9 @@ import { printLayout, type LayoutNode } from 'dor-lib-common/layout-expression';
 import type { SurfaceSize } from 'dor/commands/types';
 import { leaves, normalize, type LathNode, type LathTree } from '../../lib/lath/model';
 import { remove } from '../../lib/lath/ops';
-import { getTerminalInstance } from '../../lib/terminal-registry';
+import { getSizeHolds } from '../../lib/size-hold-store';
+import { fitGrid, getTerminalInstance } from '../../lib/terminal-registry';
+import { PANE_HEADER_HEIGHT_PX } from '../design';
 import type { LathWallStore } from './lath-wall-store';
 
 function toLayoutNode(node: LathNode): LayoutNode {
@@ -59,13 +61,19 @@ export function planArrange(
   return { tree: { root: root && normalize(root) }, minimize, restored: named.filter((id) => !paned.includes(id)) };
 }
 
-/** A laid-out Surface's size: its terminal's grid, else its pane in CSS
- *  pixels; nothing before either exists. */
+/** A laid-out Surface's size once its committed layout settles, never an
+ *  animation's: its terminal's grid as a fit to that box would make it (a size
+ *  hold's, or with no box or cell metrics, the current one), else its content
+ *  box in CSS pixels; nothing before either exists. */
 export function surfaceSize(store: LathWallStore, id: string, terminalBacked: boolean): { size?: SurfaceSize } {
+  const rect = store.settledRect(id);
+  // A leaf lays out as its fixed-height header over the body.
+  const box = rect && { width: rect.width, height: Math.max(0, rect.height - PANE_HEADER_HEIGHT_PX) };
   if (terminalBacked) {
     const terminal = getTerminalInstance(id);
-    return terminal ? { size: { cols: terminal.cols, rows: terminal.rows } } : {};
+    if (!terminal) return {};
+    const goal = box && getSizeHolds(id).length === 0 ? fitGrid(id, box) : null;
+    return { size: goal ?? { cols: terminal.cols, rows: terminal.rows } };
   }
-  const rect = store.leafRect(id);
-  return rect ? { size: { width: Math.round(rect.width), height: Math.round(rect.height) } } : {};
+  return box ? { size: { width: Math.round(box.width), height: Math.round(box.height) } } : {};
 }

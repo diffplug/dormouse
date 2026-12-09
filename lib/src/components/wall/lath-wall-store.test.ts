@@ -3,6 +3,7 @@ import {
   createLathWallStore,
   type LathWallStore,
   LATH_LAYOUT_OPTS,
+  LATH_ZOOM_MARGIN,
 } from './lath-wall-store';
 import { leaves, oppositeEdge, type LathNode, type LathTree } from '../../lib/lath/model';
 import { layout } from '../../lib/lath/layout';
@@ -117,6 +118,17 @@ describe('removeLeaf', () => {
     // Removing the zoomed leaf clears it (invariant: zoomedId names a live leaf).
     store.removeLeaf('a');
     expect(store.getSnapshot().zoomedId).toBeNull();
+  });
+});
+
+describe('settledRect', () => {
+  it('is the zoom rect for the zoomed leaf and the tiled rect for the rest', () => {
+    const store = seeded();
+    store.setLayoutGeometry(RECT);
+    store.setZoomed('a');
+    const m = LATH_ZOOM_MARGIN;
+    expect(store.settledRect('a')).toEqual({ x: m, y: m, width: 800 - 2 * m, height: 600 - 2 * m });
+    expect(store.settledRect('b')).toEqual(store.leafRect('b'));
   });
 });
 

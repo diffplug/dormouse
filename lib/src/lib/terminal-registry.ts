@@ -29,6 +29,7 @@ export {
 export {
   disposeAllSessions,
   disposeSession,
+  fitGrid,
   focusSession,
   getOrCreateTerminal,
   getTerminalShellKind,

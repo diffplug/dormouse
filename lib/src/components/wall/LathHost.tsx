@@ -24,7 +24,7 @@ import { type DropTarget, resize } from '../../lib/lath/ops';
 import { useFocusRingColor } from '../../lib/themes/use-focus-ring-color';
 import { ELEVATED_PANE_SHADOW, PANE_HEADER_HEIGHT_PX } from '../design';
 import type { PaneProps } from './pane-props';
-import { type LeafMeta, LATH_LAYOUT_OPTS } from './lath-wall-store';
+import { type LeafMeta, LATH_LAYOUT_OPTS, zoomRect } from './lath-wall-store';
 import { nowMs, type LathWallEngine } from './lath-wall-engine';
 import { type DragController, type DragPreview, createDragController } from './lath-drag-controller';
 import { shieldFrames } from '../../lib/frame-shield';
@@ -54,10 +54,6 @@ const Z_ZOOMED = 40;
 /** The drop-preview overlay floats above every tiled/dying leaf (a drag can't start
  *  while a leaf is zoomed, so it never competes with `Z_ZOOMED`). */
 const Z_PREVIEW = 45;
-/** Reveal half a pane header of tiled layout around an elevated zoomed pane: the thin
- *  perimeter plus the shadow read as "floating above the wall", not replacing it, so
- *  the user trusts unzoom to put everything back. */
-export const LATH_ZOOM_MARGIN = PANE_HEADER_HEIGHT_PX / 2;
 /** Soft app-chrome halo separates the elevated pane from tiled content below. */
 export const LATH_ZOOM_SHADOW = ELEVATED_PANE_SHADOW;
 
@@ -65,16 +61,6 @@ const PANE_HEADER_STYLE: CSSProperties = {
   flex: `0 0 ${PANE_HEADER_HEIGHT_PX}px`,
   height: PANE_HEADER_HEIGHT_PX,
 };
-
-function zoomRect(rect: Rect): Rect {
-  const inset = Math.min(LATH_ZOOM_MARGIN, rect.width / 2, rect.height / 2);
-  return {
-    x: rect.x + inset,
-    y: rect.y + inset,
-    width: Math.max(0, rect.width - inset * 2),
-    height: Math.max(0, rect.height - inset * 2),
-  };
-}
 
 function zIndexForLayer(layer: number): number {
   if (layer >= LATH_LAYER_ELEVATED) return Z_ZOOMED;

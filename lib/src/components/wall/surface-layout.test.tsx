@@ -7,17 +7,22 @@
 import { act } from 'react';
 import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Terminal } from '@xterm/xterm';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
 import { Wall } from '../Wall';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import * as terminalRegistry from '../../lib/terminal-registry';
+import type { Terminal as MockTerminal } from '../../lib/xterm-test-mock';
 import { resetSurfaceIdPool } from '../../lib/surface-ids';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock('@xterm/xterm', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-fit', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-image', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-serialize', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-unicode-graphemes', () => import('../../lib/xterm-test-mock'));
 vi.mock('../TerminalPane', async () => ({ TerminalPane: (await import('./wall-test-utils')).StubTerminalPane }));
 
 let harness: WallHarness;
@@ -32,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   harness.dispose();
+  terminalRegistry.disposeAllSessions();
   vi.restoreAllMocks();
 });
 
@@ -53,17 +59,46 @@ async function list(): Promise<{ layout?: string; surfaces: Array<{ id: string; 
 }
 
 describe('dor list', () => {
-  it('reports the panes as a layout expression and each laid-out terminal\'s grid', async () => {
-    vi.spyOn(terminalRegistry, 'getTerminalInstance').mockImplementation((id) => ({ cols: id === 'surface:a' ? 120 : 80, rows: 40 }) as Terminal);
-    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialDoors={[{ id: 'surface:d', title: 'D' }]} initialMode="command" />));
-    await harness.flush();
+  /** A terminal's xterm, measured to a 10x20 cell or not at all. */
+  const xterm = (id: string, measured: boolean): MockTerminal => {
+    const terminal = terminalRegistry.getOrCreateTerminal(id).terminal as unknown as MockTerminal;
+    if (measured) terminal.dimensions = { css: { cell: { width: 10, height: 20 } } };
+    return terminal;
+  };
 
+  it('reports the panes as a layout expression and the sizes the committed layout settles at, before any fit', async () => {
+    // A 1007x637 wall: a 7px gutter leaves 1000 across and 630 down a column.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1007, 637));
+    await act(async () => root.render(<Wall
+      restoredLathLayout={{
+        version: 1,
+        tree: { root: { kind: 'split', dir: 'row', children: [
+          { node: { kind: 'leaf', id: 'surface:a' }, weight: 0.5 },
+          { node: { kind: 'leaf', id: 'surface:web' }, weight: 0.5 },
+        ] } },
+        leafMeta: {
+          'surface:a': { component: 'terminal', tabComponent: 'terminal', title: 'shell' },
+          'surface:web': { component: 'browser', tabComponent: 'surface', title: 'example.com', params: { surfaceType: 'browser', renderMode: 'iframe', url: 'https://example.com' } },
+        },
+      }}
+      initialDoors={[{ id: 'surface:d', title: 'D' }]}
+      initialMode="command"
+    />));
+    await harness.flush();
+    // Never refit (the stub pane has no xterm to fit), so each is at its default 80x24.
+    xterm('surface:a', true);
+    xterm('surface:d', false);
+
+    await control(SURFACE_CONTROL_METHODS.arrange, { layout: 'surface:a 60% | (surface:web / surface:d)' });
     const listed = await list();
-    expect(listed.layout).toMatch(/^surface:a 50% [|/] surface:b 50%$/);
+    expect(listed.layout).toBe('surface:a 60% | (surface:web 50% / surface:d 50%) 40%');
+    // Each body is its leaf less the 30px header; a terminal's grid also loses
+    // the 14px scrollbar: a is 600x607, web and d are 400x285.
     expect(listed.surfaces.map(({ id, view, size }) => [id, view, size])).toEqual([
-      ['surface:a', 'paned', { cols: 120, rows: 40 }],
-      ['surface:b', 'paned', { cols: 80, rows: 40 }],
-      ['surface:d', 'minimized', undefined],
+      ['surface:a', 'paned', { cols: 58, rows: 30 }],
+      // Restored from its Door, never rendered: it measures by a's cell.
+      ['surface:d', 'paned', { cols: 38, rows: 14 }],
+      ['surface:web', 'paned', { width: 400, height: 285 }],
     ]);
   });
 });

@@ -28,7 +28,7 @@ import {
   swap,
 } from '../../lib/lath/ops';
 import type { LeafMeta } from '../../lib/lath/persistence';
-import { PANE_GUTTER_PX } from '../design';
+import { PANE_GUTTER_PX, PANE_HEADER_HEIGHT_PX } from '../design';
 
 // Re-exported for the wall modules that read/write the store's meta map — the type
 // itself lives with the persisted-layout wire format it serializes into.
@@ -36,6 +36,22 @@ export type { LeafMeta };
 
 /** Shared by LathHost rendering and the store's geometry-dependent queries. */
 export const LATH_LAYOUT_OPTS: LayoutOpts = { gap: PANE_GUTTER_PX, minLeaf: { width: 100, height: 60 } };
+
+/** Reveal half a pane header of tiled layout around an elevated zoomed pane: the thin
+ *  perimeter plus the shadow read as "floating above the wall", not replacing it, so
+ *  the user trusts unzoom to put everything back. */
+export const LATH_ZOOM_MARGIN = PANE_HEADER_HEIGHT_PX / 2;
+
+/** Where the zoomed leaf rests inside the wall's `rect`. */
+export function zoomRect(rect: Rect): Rect {
+  const inset = Math.min(LATH_ZOOM_MARGIN, rect.width / 2, rect.height / 2);
+  return {
+    x: rect.x + inset,
+    y: rect.y + inset,
+    width: Math.max(0, rect.width - inset * 2),
+    height: Math.max(0, rect.height - inset * 2),
+  };
+}
 
 /** An immutable view of the store. `getSnapshot` returns the same object identity
  *  until the next commit, as `useSyncExternalStore` requires. */
@@ -181,6 +197,9 @@ export type LathWallStore = {
   /** Where `id` lays out under the last reported geometry, or null (not in the
    *  tree, or no geometry yet). */
   leafRect(id: LeafId): Rect | null;
+  /** Where `id` rests once motion settles: the zoom rect for the zoomed leaf,
+   *  else `leafRect`. */
+  settledRect(id: LeafId): Rect | null;
 };
 
 const EMPTY_TREE: LathTree = { root: null };
@@ -518,5 +537,6 @@ export function createLathWallStore(): LathWallStore {
       return autoEdge(snapshot.tree, geometry.rect, id, LATH_LAYOUT_OPTS);
     },
     leafRect,
+    settledRect: (id) => (geometry && snapshot.zoomedId === id ? zoomRect(geometry.rect) : leafRect(id)),
   };
 }
