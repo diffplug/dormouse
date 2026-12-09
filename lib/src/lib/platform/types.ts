@@ -354,7 +354,8 @@ export interface PlatformAdapter {
 
   /**
    * Whether Settings offers Labs (`docs/specs/reopen.md` → "Labs: No-confirm
-   * delayed kill"). Absent reads as `false`; only the Standalone adapters set it.
+   * delayed kill"). Absent reads as `false`; set by the Standalone adapters
+   * and, on the fake adapter, by the website's desktop playground.
    */
   offersLabs?: boolean;
 

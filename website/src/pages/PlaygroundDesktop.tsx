@@ -137,10 +137,13 @@ function PlaygroundDesktopExperience() {
       // A pretend dev server's port opens the music video in a system browser.
       const openExternal = adapter.openExternal.bind(adapter);
       adapter.openExternal = (uri: string) => openExternal(devServerPage(uri));
+      // Settings offers Labs here as Standalone does; Pocket and Storybook do not.
+      adapter.offersLabs = true;
       disposeFsRef.current = () => {
         fsHost.dispose();
         // Back to the prototype's, for the Pocket page sharing this adapter.
         delete (adapter as { openExternal?: unknown }).openExternal;
+        adapter.offersLabs = false;
       };
 
       const tutorialState = new TutorialState(DESKTOP_TUTORIAL_PROFILE.sections);
