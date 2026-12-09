@@ -7,7 +7,8 @@ import type { IframeNetworkOffer, IframeProxyResult } from '../../lib/platform/t
 import { IFRAME_HTTP_ONLY } from '../../lib/platform/iframe-proxy-types';
 import type { PaneProps } from './pane-props';
 import { usePaneChrome } from './use-pane-chrome';
-import { PaneWriteContext, WallActionsContext } from './wall-context';
+import { PassthroughPaneIdContext, PaneWriteContext, WallActionsContext, WorkspaceActiveContext } from './wall-context';
+import { keyboardFocusLost } from './parked-focus';
 import {
   openAgentBrowserScreenModal,
   registerAgentBrowserScreen,
@@ -198,6 +199,11 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
 }) {
   const actions = useContext(WallActionsContext);
   const paneWrite = useContext(PaneWriteContext);
+  const workspaceActive = useContext(WorkspaceActiveContext);
+  const passthroughPaneId = useContext(PassthroughPaneIdContext);
+  const keyboard = workspaceActive && passthroughPaneId === id;
+  const keyboardRef = useRef(keyboard);
+  keyboardRef.current = keyboard;
   const elRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   usePaneChrome(id, elRef);
@@ -563,7 +569,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // Focusing the element moves keyboard focus into the frame.
   useEffect(() => {
     if (resolution.kind !== 'proxied' && resolution.kind !== 'raw') return;
-    return registerSurfaceFocusHandle(id, {
+    const handle = {
       // Skip if the frame already holds focus: re-focusing a cross-origin frame
       // on WebKit can blank it (the frame is already focused after a click).
       focus: () => {
@@ -576,7 +582,12 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         iframeRef.current?.blur();
         elRef.current?.focus();
       },
-    });
+    };
+    const unregister = registerSurfaceFocusHandle(id, handle);
+    // A pane created or swapped in while selected in passthrough had its focus
+    // asked for before the proxy resolved, when there was no frame to take it.
+    if (keyboardRef.current && keyboardFocusLost()) handle.focus();
+    return unregister;
   }, [id, resolution.kind]);
 
   const src = resolution.kind === 'proxied' || resolution.kind === 'raw' ? resolution.src : '';

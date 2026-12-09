@@ -45,13 +45,12 @@ import { TouchUiContext } from './touch-ui-context';
 import type { BrowserDisplayMode } from './wall/agent-browser-screen';
 import { BrowserDisplayIcon } from './wall/BrowserDisplayIcon';
 import { ClipboardFailureGlobal } from './ClipboardFailureDialog';
-import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, PRESS_SHRINK_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
+import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, PRESS_SHRINK_CLASS, Shortcut, TODO_PILL_TRACKING_CLASS } from './design';
 import { AlertRingInset, alertRingRow, useAlertRingBurst } from './alert-ring';
 import type { AlertEpisode } from '../lib/alert-episode';
 import { getTerminalInstance, type SessionStatus } from '../lib/terminal-registry';
 import { EdgeScrollMotion, isEdgeScrollOrigin, isMobileScrollWheel, scrollMobileTerminal } from '../lib/mobile-terminal-scroll';
 import { kittyKeyboardFlags } from '../lib/terminal-modes';
-import { keyHint } from './MobileCloseDialog';
 import { IS_MAC } from '../lib/platform';
 import { acknowledgeSession } from '../lib/session-activity-store';
 import { getMouseSelectionState, type MouseTrackingMode, type OverrideState } from '../lib/mouse-selection';
@@ -487,7 +486,7 @@ function Composer({
             onClick={onCancel}
             className={modalActionButton({ tone: 'secondary', class: 'px-3 hover:bg-app-bg' })}
           >
-            {keyHint('Esc')}Cancel
+            <Shortcut keyboardOnly>Esc</Shortcut>Cancel
           </button>
           <button
             type="button"
@@ -495,7 +494,7 @@ function Composer({
             onClick={send}
             className={modalActionButton({ tone: 'primary', class: 'px-3' })}
           >
-            {keyHint(SEND_CHORD_LABEL)}Send
+            <Shortcut keyboardOnly>{SEND_CHORD_LABEL}</Shortcut>Send
           </button>
         </div>
       </div>

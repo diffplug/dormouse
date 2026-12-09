@@ -16,15 +16,18 @@ export function stepFocus(items: HTMLElement[], delta: number): void {
 }
 
 /**
- * A bare digit presses the row among `rows` whose `aria-keyshortcuts` names it
- * (`holdKeyPress`). Returns whether the key was a bare digit, which the caller
- * consumes either way. Used by every numbered menu (`useAnchoredMenu`).
+ * Presses (`holdKeyPress`) the control inside `root` whose `attribute` names
+ * `key`: a marked button, or the button inside a marked wrapper. Returns it,
+ * pressable or not, or undefined when nothing names the key. Every keyed choice
+ * finds its control through this: a modal's (`data-modal-key`), a menu row
+ * (`aria-keyshortcuts`), a context's control (`data-context-key`) and list row
+ * (`data-choice-key`); each surface decides which keys reach it.
  */
-export function pickByDigit(event: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, rows: HTMLElement[]): boolean {
-  if (!/^[0-9]$/.test(event.key) || event.metaKey || event.ctrlKey || event.altKey) return false;
-  const row = rows.find((row) => row.getAttribute('aria-keyshortcuts') === event.key);
-  if (row) holdKeyPress(row, event.code);
-  return true;
+export function pressKeyed(root: ParentNode, attribute: string, key: string, code: string): HTMLElement | undefined {
+  const marked = root.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(key)}"]`);
+  const control = marked?.matches('button') ? marked : marked?.querySelector('button');
+  if (control) holdKeyPress(control, code);
+  return control ?? undefined;
 }
 
 /** Whether `control` ignores a press: disabled, natively or by `aria-disabled`. */

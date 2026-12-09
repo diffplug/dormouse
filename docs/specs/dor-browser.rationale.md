@@ -42,6 +42,8 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **Why GUI launches resolve in a fresh shell.** The installed macOS sidecar had `/usr/bin:/bin:/usr/sbin:/sbin` while both provider CLIs were installed under `/opt/homebrew/bin` (measured 2026-09-28). Remembering an executable alone also misses the Node runtime needed by its shebang. A fresh shell exports both without shell-integration state publication or a global cache. Calling the public `dor … open` command would duplicate the host's pane-binding lifecycle, so the private helper only supplies environment.
 
+**Why the launch shell gets a session of its own.** A host started from a terminal (`pnpm innerdogfood`, `pnpm dev:standalone`) hands that terminal to its children. An interactive zsh opens it through `/dev/tty` even with piped stdio, gives each external command its startup runs the foreground, and exits leaving the foreground on a group that no longer exists, so the terminal's Ctrl-C reaches nothing (zsh 5.9, 2026-12; #2249).
+
 **Why one-session-one-surface is not an invariant.** `dor` forwards the user's command before it asks the host for a surface, so a surface killed or render-swapped inside that window is gone by the time the trailing request arrives — and the session behind it is still live and needs somewhere to render.
 
 **Why session names use `_`, not `.`.** Session names were `dormouse.<scope>.<key>` until agent-browser 0.41.1 (2026-11-01) began refusing any `--session` outside letters, digits, `-` and `_` before starting a browser (upstream `validate session names before use`, #2272): every pane then failed to open and fell back to an iframe. Every earlier release accepts `_`.

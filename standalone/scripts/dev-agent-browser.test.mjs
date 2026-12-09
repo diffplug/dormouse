@@ -25,6 +25,7 @@ async function fixture(t) {
   }));
   await writeFile(path.join(standalone, 'sidecar/main.js'), `
     console.error('SIDECAR_AB_DIR ' + process.env.AGENT_BROWSER_SOCKET_DIR);
+    if (process.env.TEST_INNER_DAEMON) require(process.env.TEST_INNER_DAEMON);
     const { createInterface } = require('node:readline');
     createInterface({ input: process.stdin }).on('line', line => {
       const { event, data } = JSON.parse(line);
@@ -325,6 +326,44 @@ test('the inner app gets its own agent-browser socket dir; the harness browser k
   assert.equal((await run.stop()).code, 0);
   await assert.rejects(access(inner), { code: 'ENOENT' });
   await assert.rejects(access(state), { code: 'ENOENT' });
+});
+
+test('stopping takes the inner app\'s agent-browser daemons and their browsers with it', {
+  timeout: 30000, skip: process.platform === 'win32',
+}, async t => {
+  const a = await fixture(t);
+  // Stands in for the inner host's `agent-browser open`: a daemon in a session
+  // of its own, with a browser, named by a pid file in the inner socket dir.
+  const starter = path.join(a.root, 'inner-daemon.cjs');
+  await writeFile(starter, `
+    const { spawn } = require('node:child_process');
+    const daemon = spawn(process.execPath, ['-e', [
+      "const browser = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+      "require('node:fs').writeFileSync(require('node:path').join(process.env.AGENT_BROWSER_SOCKET_DIR, 'inner.pid'), String(process.pid));",
+      "console.log(browser.pid);",
+      "setInterval(() => {}, 1000);",
+    ].join('\\n')], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    daemon.stdout.once('data', data => {
+      console.error('INNER_DAEMON ' + daemon.pid + ' ' + String(data).trim());
+      daemon.stdout.destroy();
+    });
+    daemon.unref();
+  `);
+  const run = await a.start({ TEST_INNER_DAEMON: starter }).ready();
+  const pids = (await run.wait(/INNER_DAEMON (\d+) (\d+)/)).slice(1).map(Number);
+  t.after(() => {
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+  });
+  for (const pid of pids) process.kill(pid, 0);
+  assert.equal((await run.stop()).code, 0);
+  for (const pid of pids) {
+    await assert.rejects(async () => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        process.kill(pid, 0);
+        await delay(25);
+      }
+    }, { code: 'ESRCH' });
+  }
 });
 
 test('run as a Tool, leaves the browser to the Tool instead of opening a second', { timeout: 60000 }, async t => {

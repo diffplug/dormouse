@@ -5,13 +5,13 @@ import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakePtyAdapter, getPlatform, setPlatform } from '../../lib/platform';
-import type { PlatformAdapter } from '../../lib/platform/types';
+import type { IframeProxyResult, PlatformAdapter } from '../../lib/platform/types';
 import type { PaneProps } from './pane-props';
 import { runInNewContext } from 'node:vm';
 import { iframeShim } from '../../host/iframe-proxy-rewrite';
 import { IframePanel } from './IframePanel';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
-import { PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
+import { PassthroughPaneIdContext, PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installBrowserHost, installPaneWebview, stubWallActions as stubActions } from './wall-test-utils';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { decideEditorClose } from '../../lib/tool-editor';
@@ -269,6 +269,48 @@ describe('IframePanel', () => {
     });
 
     expect(onEnterPanel).not.toHaveBeenCalled();
+  });
+
+  // The Wall asks for focus as the pane enters passthrough, while the proxy is
+  // still resolving and there is no frame to take it (issue #2098).
+  describe('once its proxy resolves', () => {
+    async function resolveWith(passthroughPaneId: string | null): Promise<HTMLIFrameElement> {
+      let resolve!: (result: IframeProxyResult) => void;
+      const platform = proxyPlatform();
+      platform.createIframeProxyUrl.mockImplementation(() => new Promise((r) => { resolve = r; }));
+      await act(async () => {
+        root.render(
+          <PassthroughPaneIdContext.Provider value={passthroughPaneId}>
+            <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+              <WallActionsContext.Provider value={stubActions()}>
+                <IframePanel {...paneProps('iframe-late')} />
+              </WallActionsContext.Provider>
+            </PaneWriteContext.Provider>
+          </PassthroughPaneIdContext.Provider>,
+        );
+      });
+      expect(container.querySelector('iframe')).toBeNull();
+      await act(async () => resolve({ ok: true, url: `${PROXY}/app` }));
+      return container.querySelector('iframe')!;
+    }
+
+    it('focuses the frame of the pane in passthrough when focus was lost', async () => {
+      const iframe = await resolveWith('iframe-late');
+      expect(document.activeElement).toBe(iframe);
+    });
+
+    it('leaves focus that something else holds, and a pane not in passthrough', async () => {
+      const field = document.body.appendChild(document.createElement('input'));
+      field.focus();
+      await resolveWith('iframe-late');
+      expect(document.activeElement).toBe(field);
+      field.remove();
+
+      act(() => root.unmount());
+      root = createRoot(container);
+      await resolveWith('another-pane');
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   it('drives iframe back and forward from the registered chrome actions', async () => {

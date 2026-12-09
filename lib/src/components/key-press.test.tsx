@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { answerModalChoice, POPUP_MENU_ITEM_CLASS, PRESS_SHRINK_CLASS, themePreviewButton } from './design';
-import { holdKeyPress, pickByDigit } from './focus-step';
+import { holdKeyPress, pressKeyed } from './focus-step';
 import { activateContextKey } from './wall/context-keys';
 import { ContextChoices } from './wall/TerminalContextView';
 
@@ -61,7 +61,7 @@ it('a modal choice and a numbered menu row stay down while their key does', () =
   window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Digit2' }));
 
   const row = button({ 'aria-keyshortcuts': '3' });
-  pickByDigit({ key: '3', code: 'Digit3', metaKey: false, ctrlKey: false, altKey: false }, [row]);
+  pressKeyed(document.body, 'aria-keyshortcuts', '3', 'Digit3');
   expect(pressed(row)).toBe(true);
 });
 

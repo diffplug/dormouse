@@ -3,8 +3,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { AGENT_BROWSER_SOCKET_DIR_ENV, sessionForKey } from 'dor-lib-common/browser-providers';
+import { treeKillCommand } from 'dor-lib-common';
 // cross-spawn, not node:child_process: this script spawns `dor` and
 // `agent-browser`, which are `.cmd` shims on Windows that a bare-name spawn
 // can't resolve (ENOENT) and Node >=22 won't run directly (EINVAL). cross-spawn
@@ -603,10 +605,45 @@ async function callerToolId() {
   }
 }
 
+/**
+ * The inner app's agent-browser daemons, each with its browser. They never idle
+ * out, and once their socket directory goes nothing can reach them again, so
+ * they go with the run. Every `<session>.pid` there was written during this run,
+ * by a daemon the inner app started. The whole tree is read before any signal,
+ * since a browser whose daemon dies first is reparented out of reach.
+ */
+function stopInnerDaemons() {
+  let pids;
+  try {
+    pids = readdirSync(agentBrowserDir).filter(name => name.endsWith('.pid'))
+      .map(name => Number(readFileSync(path.join(agentBrowserDir, name), 'utf8').trim()))
+      .filter(pid => Number.isSafeInteger(pid) && pid > 0);
+  } catch {
+    return;
+  }
+  for (const pid of pids) {
+    const killer = treeKillCommand(pid, process.env, process.platform === 'win32');
+    if (killer) {
+      spawnSync(killer.binary, killer.args, { stdio: 'ignore', windowsHide: true });
+      continue;
+    }
+    const tree = [pid];
+    const listed = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }).stdout ?? '';
+    const parents = listed.trim().split('\n').map(line => line.trim().split(/\s+/).map(Number));
+    for (let i = 0; i < tree.length; i++) {
+      for (const [child, parent] of parents) if (parent === tree[i] && !tree.includes(child)) tree.push(child);
+    }
+    for (const member of tree) {
+      try { process.kill(member, 'SIGTERM'); } catch { /* already gone */ }
+    }
+  }
+}
+
 // Both directories belong to this run alone, so they go with it. Removed only
 // once the children are gone, since the sidecar writes its state there while
 // it shuts down.
 function removeRunDirs() {
+  stopInnerDaemons();
   for (const dir of [stateDir, agentBrowserDir]) rmSync(dir, { recursive: true, force: true });
 }
 

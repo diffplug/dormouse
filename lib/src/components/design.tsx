@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
 import { EscapeLayers, escapeTopLayer, type EscapeLayer } from './escape-layers';
-import { holdKeyPress, stepFocus } from './focus-step';
+import { pressKeyed, stepFocus } from './focus-step';
 import { isComposingKey, isEditableTarget } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
@@ -279,9 +279,9 @@ export const popupButton = tv({
  *  row stays focusable and reads as unavailable. */
 export const POPUP_MENU_ITEM_CLASS = `flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground ${PRESS_SHRINK_CLASS} not-aria-disabled:hover:bg-foreground/10 focus:bg-foreground/10 focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted`;
 
-/** The digit a menu row answers, by position from 1; rows past nine have none.
- *  A row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
-export const menuRowKey = (index: number): string | undefined => (index < 9 ? String(index + 1) : undefined);
+/** The digit a choice answers, by position from 1; choices past nine have none.
+ *  A menu row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
+export const digitKey = (index: number): string | undefined => (index < 9 ? String(index + 1) : undefined);
 
 /** A menu row's key at the row's end; `className` may recolor it for a row in
  *  colors of its own (a theme's preview). */
@@ -439,16 +439,19 @@ export const modalActionButton = tv({
  *  and `[Esc]` last; a disabled one keeps its number. Only the button Enter
  *  presses, the one the dialog focuses, takes the primary tone, and its ring
  *  shows after that programmatic focus too. `keyClassName` sizes the key, to
- *  line up the labels of a stacked list. */
-export function ModalChoiceButton({ choiceKey, keyClassName, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
+ *  line up the labels of a stacked list. `keyboardOnly` draws the mobile
+ *  composition's: its key a `keyboardOnly` `Shortcut`, its ring on keyboard
+ *  focus only. */
+export function ModalChoiceButton({ choiceKey, keyClassName, keyboardOnly = false, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
   choiceKey?: string;
   keyClassName?: string;
+  keyboardOnly?: boolean;
   tone?: 'primary' | 'secondary';
 }) {
   return (
     <button type="button" data-modal-key={choiceKey?.length === 1 ? choiceKey : undefined}
-      className={modalActionButton({ tone, class: clsx('focus:outline focus:outline-1 focus:outline-focus-ring', className) })} {...props}>
-      {choiceKey && <><Shortcut onFill={tone === 'primary'} className={keyClassName}>{choiceKey}</Shortcut>{' '}</>}
+      className={modalActionButton({ tone, class: clsx(!keyboardOnly && 'focus:outline focus:outline-1 focus:outline-focus-ring', className) })} {...props}>
+      {choiceKey && <><Shortcut onFill={tone === 'primary'} keyboardOnly={keyboardOnly} className={keyClassName}>{choiceKey}</Shortcut>{!keyboardOnly && ' '}</>}
       {children}
     </button>
   );
@@ -927,12 +930,13 @@ export function blockRepeatActivation(event: KeyboardEvent): boolean {
   return true;
 }
 
-/** The `data-modal-key` an unrepeated keydown names: its character unmodified, or a
+/** The `data-modal-key` an unrepeated keydown names: its character unmodified, a
+ *  letter in lower case (Caps Lock still answers a typed-letter confirm), or a
  *  chord of one of Ctrl and Cmd with a key (`Control+Enter`, `Meta+C`). Cmd/Ctrl+C
  *  names nothing while text inside `modal` is selected, so that selection keeps its
  *  own copy; one left behind the dialog does not. */
 function modalKeyName(modal: HTMLElement, event: KeyboardEvent): string | undefined {
-  if (!event.ctrlKey && !event.metaKey) return event.key.length === 1 ? event.key : undefined;
+  if (!event.ctrlKey && !event.metaKey) return event.key.length === 1 ? event.key.toLowerCase() : undefined;
   if (event.shiftKey || (event.ctrlKey && event.metaKey)) return undefined;
   const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
   const selection = document.getSelection();
@@ -946,14 +950,10 @@ function modalKeyName(modal: HTMLElement, event: KeyboardEvent): string | undefi
 export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boolean {
   if (event.repeat || event.altKey || isComposingKey(event) || isEditableTarget(event.target)) return false;
   const name = modalKeyName(modal, event);
-  if (name === undefined) return false;
-  const choice = Array.from(modal.querySelectorAll<HTMLButtonElement>('button[data-modal-key]'))
-    .find(button => button.dataset.modalKey === name);
-  if (!choice || document.querySelector('dialog[open]')) return false;
+  if (name === undefined || document.querySelector('dialog[open]') || !pressKeyed(modal, 'data-modal-key', name, event.code)) return false;
   event.preventDefault();
   // Immediate: a modal under this one may listen after it.
   event.stopImmediatePropagation();
-  holdKeyPress(choice, event.code);
   return true;
 }
 
@@ -1087,14 +1087,19 @@ export function Shortcut({
   children,
   className,
   onFill = false,
+  keyboardOnly = false,
 }: {
   children: ReactNode;
   className?: string;
   /** On a filled (primary) control, where muted text loses its contrast: the
    *  control's own colour, dimmed. */
   onFill?: boolean;
+  /** The mobile composition's, before a choice's name: the control's own colour
+   *  dimmed, filled or not, with its trailing space; touch never shows it, nor
+   *  does the accessible name. */
+  keyboardOnly?: boolean;
 }) {
-  return <span className={clsx(onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]</span>;
+  return <span aria-hidden={keyboardOnly || undefined} className={clsx(keyboardOnly ? 'opacity-70 pointer-coarse:hidden' : onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]{keyboardOnly && ' '}</span>;
 }
 
 /** Render a string with any `[...]` segments replaced by <Shortcut>; a

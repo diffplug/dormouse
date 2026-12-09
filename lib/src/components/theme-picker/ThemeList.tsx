@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import type { DormouseTheme } from '../../lib/themes';
-import { menuRowKey, MenuRowKey, themePreviewButton } from '../design';
+import { digitKey, MenuRowKey, themePreviewButton } from '../design';
 import { ScrollFades } from '../ScrollFades';
 import { getThemePreview, ThemePreview } from './ThemePreview';
 
@@ -68,14 +68,14 @@ export function ThemeList({
                   type="button"
                   role="menuitemradio"
                   aria-checked={theme.id === activeId}
-                  aria-keyshortcuts={numbered ? menuRowKey(index) : undefined}
+                  aria-keyshortcuts={numbered ? digitKey(index) : undefined}
                   title={theme.label}
                   onClick={() => onSelect(theme.id)}
                   className={`group/theme-preview ${themePreviewButton({ kind: 'entry' })} ${isInstalled ? 'pr-1' : 'pr-2'}`}
                   style={{ color: 'inherit' }}
                 >
                   <ThemePreview colors={preview.swatch} label={theme.label} />
-                  {numbered && <MenuRowKey k={menuRowKey(index)} className="text-inherit! opacity-65" />}
+                  {numbered && <MenuRowKey k={digitKey(index)} className="text-inherit! opacity-65" />}
                 </button>
                 {isInstalled ? (
                   <button
