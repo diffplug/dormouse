@@ -42,7 +42,7 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 | `1`–`9` | Select by position | The nth Workspace in strip order; out of range is a consumed no-op. |
 | `,` | Rename selected item | Edit the highlighted Workspace tab, without activating it. |
 | `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation. |
-| `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
+| `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. The sidebar has no binding of its own (`docs/specs/layout.md` → "Sidebar"). |
 | `Enter` (`+`) | New Workspace | Creates and focuses its terminal in passthrough after mount. |
 | `?` (Workspace tab) | Tab menu | Opens the highlighted tab's menu (`docs/specs/layout.md` → Workspace tabs). |
 

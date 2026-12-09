@@ -7,7 +7,7 @@
 
 ## Conceptual model
 
-A Wall renders one Workspace's Surfaces as Panes in Content or Doors on the Baseboard. Pane↔Door preserves the Surface; a Doored browser or Tool Surface keeps its backing session while releasing its viewer resources ([Minimize and reattach](#minimize-and-reattach)). Standalone and the website's desktop playground mount one Wall per Workspace and switch between them ([Workspaces](#workspaces)). VS Code maps each Workspace to a webview (`docs/specs/vscode.md`).
+A Wall renders one Workspace's Surfaces as Panes in Content or Doors on the Baseboard. Pane↔Door preserves the Surface; a Doored browser or Tool Surface keeps its backing session while releasing its viewer resources ([Minimize and reattach](#minimize-and-reattach)). Standalone and the website's desktop playground mount one Wall per Workspace and switch between them ([Workspaces](#workspaces)), one of which may be pinned beside the rest ([Sidebar](#sidebar)). VS Code maps each Workspace to a webview (`docs/specs/vscode.md`).
 
 ## Shell layout
 
@@ -113,13 +113,13 @@ Source of truth: `lib/src/components/Baseboard.tsx`.
 ### Workspace tabs
 
 - Middle-click may close an inactive tab.
-- **Must activate inactive tabs in command mode on click; clicking the active tab renames without changing mode.**
+- **Must give a tab's Workspace the keyboard in command mode on click; clicking the tab holding it renames without changing mode.** A tab's selected look and `×` follow whether its Workspace is shown ([Sidebar](#sidebar)).
 - **Must make a tab's TODO pill and blocked mark (`docs/specs/alert.md` → Workspace union) each its own button, beside the tab's and never inside it.** Its click activates the Workspace and enters the next member with a TODO after the current selection — panes in tree pre-order, then Doors in baseboard order — wrapping. It enters that member as a click on it would, unlike the tab's click: passthrough, reattaching a Door (rationale). With none left it only activates in command mode, never renaming. Its tooltip names the Surface a click enters as its header or Door shows it; that Surface plays the landing spotlight (`spotlightTodo` in `lib/src/lib/todo-spotlight.ts`). The blocked mark does the same for blocked members alone, without the spotlight.
 - **Must enter the Workspace `+` creates in passthrough, keyboard focus included, after mount, unless the user has switched away.** Deactivation restores a Wall's chrome selection to its last live pane. External removal of the highlighted Workspace selects a live pane.
 - **Must route command-mode `x` / `k` on a highlighted Workspace tab through the tab's `×` close action**, including inactive tabs.
 - **Must reveal a Workspace in command mode before a user close or its confirmation.** Successful user closure selects the next Workspace tab in command mode (previous at the end). Command closures stay focus-neutral.
 - **Must order the strip tabs in the store's list order, then `+` (then any host control), then empty space**: a new Workspace goes just left of `+`. **The empty space belongs to the host, never to the strip's drag or drop targets.**
-- **Must open the tab menu on right-click, `Shift+F10` / `ContextMenu` on a focused tab, or command-mode `?` on a highlighted one** ([Menus](#menus)): Rename, Use automatic name, Copy id, Move to new window (hosts that tear out, with the tear-out's consents), Close. **Never drop a row that does not apply** (an automatic name's Use automatic name, a sole Workspace's Move to new window): it stays disabled with its reason, so no number shifts. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
+- **Must open the tab menu on right-click, `Shift+F10` / `ContextMenu` on a focused tab, or command-mode `?` on a highlighted one** ([Menus](#menus)): Rename, Use automatic name, Pin as sidebar (Unpin sidebar on the sidebar), Copy id, Move to new window (hosts that tear out, with the tear-out's consents), Close. **Never drop a row that does not apply** (an automatic name's Use automatic name, a sole Workspace's Move to new window): it stays disabled with its reason, so no number shifts. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
 
 Source of truth: `WorkspaceStrip` in `lib/src/components/WorkspaceStrip.tsx`; `nextTodoMember` in `lib/src/lib/workspace-union.ts`.
 
@@ -166,7 +166,7 @@ Source of truth: `moveSurface` and `requestSurfaceMoveToWindow` in `lib/src/comp
 
 VS Code mounts a bare Wall with no Workspace id, which behaves exactly as a single-Workspace Window.
 
-- **Must mount every Workspace's Wall in one grid cell**, hidden Walls `inert`, then `visibility:hidden` after their fade and never `display:none` (rationale).
+- **Must mount every Workspace's Wall in one grid cell**, the sidebar's aside ([Sidebar](#sidebar)), hidden Walls `inert`, then `visibility:hidden` after their fade and never `display:none` (rationale).
 - **Must preserve mounted leaves across switches**: no re-seed, no re-parent, no leaf unmount, and no `resumeTerminal` / `restoreTerminal`; the only mount work is the terminal reattach below, which replays nothing, so I8 holds by construction.
 - **A hidden Wall's terminals must hold no element and no GL context**: the outgoing fade's completion unmounts every terminal element, as minimize does ([Renderer](#renderer)); activation mounts and fits through the [Animations](#animations) gate, so an unchanged grid sends no PTY resize. Browser Surfaces keep their live documents (rationale).
 - **An inactive Wall must consume no window input**: every listener that dispatches, forwards, or `preventDefault`s window input is gated on `active`. **Never let a hidden Workspace's page keep the keyboard**: focus landing there returns to the active Wall, as for a parked leaf (`docs/specs/tiling-engine.md` → Parked leaves). **Only the active Wall may render the modal hosts and the overlays that trap keys** — the kill confirmation and a terminal's copy editor; a staged prompt survives the switch and is answered only where the user can see it.
@@ -179,13 +179,28 @@ VS Code mounts a bare Wall with no Workspace id, which behaves exactly as a sing
 - **Must refuse a Workspace whose Wall has not registered** (`workspace '<id>' is still mounting`, one wording for every caller), never close past it (I4). A gesture waits out the registration gap first, as `dor workspace close` does, and is dropped unannounced on its timeout, a pending transfer, or a close in flight.
 - Rename edits the Workspace `name` only, never a Surface title or the per-pane inline rename, and keeps it ([Workspace names](#workspace-names)). **A press inside the open rename editor must never start a reorder.**
 - **Must drop the closing Workspace's rename editor and pending confirmation, and no other's.**
-- **Must run every Workspace verb outside the strip**, which renders the rename editor and confirmation from a store, so tab gestures and `dor` commands take one path. Every Workspace verb has a `dor` counterpart (`docs/specs/dor-cli.md` → "dor workspace"): a command close raises no confirmation, refusing instead, and closes its member Surfaces silently.
+- **Must run every Workspace verb outside the strip**, which renders the rename editor and confirmation from a store, so tab gestures and `dor` commands take one path. Every Workspace verb but pinning has a `dor` counterpart (`docs/specs/dor-cli.md` → "dor workspace"): a command close raises no confirmation, refusing instead, and closes its member Surfaces silently.
 
 A Workspace may leave the Window for another: `docs/specs/standalone.md` -> "Transfer". **Must confirm before a move that would destroy an iframe's page state**: a Workspace holding a plain iframe or serving iframe Tool, Doored ones included, asks with the Close's typed confirmation before it leaves, since that document reopens at its saved URL; agent-browser Surfaces reconnect and ask nothing (`iframeSurfaceIds` on the Wall handle). **Must show drag refusals over Window content in a dialog** until dismissal, retry, or Workspace departure; it waits behind a pending confirmation and an open rename.
 
 **Must use `WorkspaceKillConfirm` for Workspace close, the iframe move gates, and host termination confirmations**: a bare matching letter or a click on it confirms, another bare key cancels, and a modifier or chord never answers, so `Cmd+Q` still quits. **Must ignore the close confirmation's answer while that Workspace transfers, and refuse renaming it.** **Must hold at most one pending Workspace confirmation** (close, cross-Window move gate, Surface move iframe consent), answered no when a newer one is raised or any close, cross-Window move, or Surface move starts, by gesture or `dor`, even one that refuses. **Must abandon superseded preparation while awaiting a Wall, window probe, persistence flush or editor decision**, so an older verb cannot later act or replace the newer question. A successful transfer dismisses only the departing Workspace's pending confirmation and rename UI; a failed transfer retains them. No pending kill follows a Workspace to its destination.
 
 Source of truth: `WorkspaceWindow` in `lib/src/components/WorkspaceWindow.tsx`; the hidden-Wall mount gate in `lib/src/components/TerminalPane.tsx`; `requestWorkspaceClose` in `lib/src/components/wall/workspace-lifecycle.ts`; `requestConfirmation` in `lib/src/lib/workspace-ui-store.ts`; `prepareWorkspaceTransfer` in `lib/src/components/wall/workspace-transfer.ts`; `onDropOnOtherWindow` in `standalone/src/workspace-drag.ts`.
+
+### Sidebar
+
+A Window may pin one Workspace as its **sidebar**, in a left column beside its **main** Workspace. The sidebar is never the main Workspace, and a sole Workspace is never the sidebar. A Workspace is **shown** while it is main or the expanded sidebar, else hidden; the active Workspace, holding the keyboard, is one of those shown.
+
+- **Must pin and unpin only from the tab menu**, with no key binding. Pin stays disabled with its reason while another Workspace is the sidebar or for a sole Workspace; both refuse while that Workspace transfers or any close is in flight, and starting either answers a pending confirmation no.
+- **Pinning the main Workspace must show its next neighbor (previous at the end) as main, leaving the keyboard in the sidebar.** Unpinning a sidebar holding the keyboard makes it main.
+- **The sidebar must lead the list and never move**: reorders and arrivals from another Window land behind it, and its tab stays outside the strip's scroll and never drags or tears out.
+- **Never close or move the sidebar until unpinned**: it has no `×`, middle-click and `x` / `k` do nothing, Move to new window stays disabled, and the close verb, `dor workspace close`, and `dor workspace move` refuse, saying to unpin it first. A Surface move that empties it refills it. Closing or transferring the last other Workspace replaces it with a fresh main Workspace.
+- **Activating the sidebar must expand it and give it the keyboard; activating any other Workspace makes it main.** Its tab's toggle, in the `×` slot, collapses it, handing the keyboard to main, and expands it, taking the keyboard.
+- **Must place the sidebar and main Walls as two columns of one grid by CSS alone, never moving or remounting a Wall** on pin, collapse, expand, or unpin; hidden Walls share the main column. A collapsed sidebar is hidden as any hidden Workspace is and takes no width, but keeps its expanded box, so expanding sends no PTY resize.
+- **A pointer press or focus in the shown Wall not holding the keyboard must give it the keyboard.** Until then it presents as in an unfocused window.
+- **Its Baseboard must show Doors only**: the right-hand controls and the host's notice stay on main's ([Baseboard](#baseboard)).
+
+Source of truth: `pinSidebar` in `lib/src/lib/workspace-store.ts`; `WorkspaceWindow` in `lib/src/components/WorkspaceWindow.tsx`; `pinWorkspaceAsSidebar` in `lib/src/components/wall/workspace-lifecycle.ts`.
 
 ## Modes
 

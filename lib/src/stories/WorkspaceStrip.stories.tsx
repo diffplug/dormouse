@@ -260,3 +260,50 @@ export const TabMenu: Story = {
     await requireElement('[role="menu"]', 'tab menu');
   },
 };
+
+/** The first Workspace pinned as the sidebar (`docs/specs/layout.md` → "Sidebar"),
+ *  the second main beside it. */
+function pinnedFirst(names: string[], collapsed: boolean) {
+  return { ...primed(names, collapsed ? 1 : 0), mainId: ws(1), sidebar: { id: ws(0), collapsed } };
+}
+
+/** The sidebar's tab leads the strip, outside its scroll, with its toggle where
+ *  others show `×`. Expanded, it and the main Workspace's tab both look selected,
+ *  whichever holds the keyboard. */
+export const SidebarExpanded: Story = {
+  parameters: { primedWorkspaces: pinnedFirst(['Notes', 'Workspace 1', 'Deploys'], false) },
+  play: () => requireElement('[data-workspace-tab-sidebar="expanded"]', 'expanded sidebar tab').then(() => {}),
+};
+
+/** Collapsed, the sidebar's tab reads as hidden, its toggle unfilled. */
+export const SidebarCollapsed: Story = {
+  parameters: { primedWorkspaces: pinnedFirst(['Notes', 'Workspace 1', 'Deploys'], true) },
+  play: () => requireElement('[data-workspace-tab-sidebar="collapsed"]', 'collapsed sidebar tab').then(() => {}),
+};
+
+/** The sidebar's own menu: Unpin sidebar, with Move to new window and Close kept
+ *  in place, disabled until it is unpinned. */
+export const SidebarTabMenu: Story = {
+  args: { tearsOut: true },
+  parameters: { primedWorkspaces: pinnedFirst(['Notes', 'Workspace 1', 'Deploys'], false) },
+  play: async () => {
+    const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(0)}"]`, 'sidebar tab');
+    tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    const close = await requireElement<HTMLElement>('[data-workspace-menu-item="close"]', 'close row');
+    await expect(close.getAttribute('aria-disabled')).toBe('true');
+  },
+};
+
+/** Another tab's menu while a sidebar is pinned: Pin as sidebar stays in place,
+ *  disabled, naming the sidebar. */
+export const PinDisabledTabMenu: Story = {
+  args: { tearsOut: true },
+  parameters: { primedWorkspaces: pinnedFirst(['Notes', 'Workspace 1', 'Deploys'], false) },
+  play: async () => {
+    const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(2)}"]`, 'Deploys tab');
+    tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    const pin = await requireElement<HTMLElement>('[data-workspace-menu-item="sidebar"]', 'pin row');
+    await expect(pin.getAttribute('aria-disabled')).toBe('true');
+  },
+};
+
