@@ -30,16 +30,16 @@ let fake: FakePtyAdapter & { reapsTools?: boolean };
 let lath: LathWallEngine;
 let paused: boolean;
 
-function Harness({ doors, active }: { doors: DooredItem[]; active: boolean }) {
+function Harness({ doors, shown }: { doors: DooredItem[]; shown: boolean }) {
   const doorsRef = { current: doors };
-  useToolReaper({ lath, doors, doorsRef, active, paused: () => paused });
+  useToolReaper({ lath, doors, doorsRef, shown, paused: () => paused });
   return null;
 }
 
 const door: DooredItem = { id: ID } as DooredItem;
 
-function render(doors: DooredItem[], active = true): void {
-  act(() => root.render(<Harness doors={doors} active={active} />));
+function render(doors: DooredItem[], shown = true): void {
+  act(() => root.render(<Harness doors={doors} shown={shown} />));
 }
 
 beforeEach(() => {

@@ -139,6 +139,7 @@ import {
   DoorElementsContext,
   ModeContext,
   WorkspaceActiveContext,
+  WorkspaceShownContext,
   WorkspaceIdContext,
   PaneElementsContext,
   PaneWriteContext,
@@ -255,6 +256,7 @@ export function Wall({
   dialogHost,
   enableBurrow = false,
   workspaceId,
+  shown = true,
   active = true,
 }: WallBootProps & {
   initialMode?: WallMode;
@@ -278,9 +280,14 @@ export function Wall({
    */
   workspaceId?: WorkspaceId;
   /**
-   * Whether this Wall's Workspace is the visible one. An inactive Wall stays
-   * mounted and live but dispatches no window input and renders no modal host
+   * Whether this Wall's Workspace is on screen. A hidden Wall stays mounted and
+   * live, but its terminals detach and its Surfaces count as unseen
    * (docs/specs/layout.md → "Workspaces").
+   */
+  shown?: boolean;
+  /**
+   * Whether this Wall holds the keyboard. An inactive Wall dispatches no window
+   * input and renders no modal host (docs/specs/layout.md → "Workspaces").
    */
   active?: boolean;
 } = {}) {
@@ -1024,7 +1031,7 @@ export function Wall({
 
   // The terminal Session this Wall points its realm at (`docs/specs/alert.md` ->
   // Engagement): an open terminal context's source, else the passthrough pane —
-  // never a command-mode selection, a Door, a browser Surface, or a hidden Wall.
+  // never a command-mode selection, a Door, a browser Surface, or an inactive Wall.
   const focusCandidate = contextSourceId ?? passthroughPaneId;
   useEngagementFocus(
     active && focusCandidate !== null && surfaceHasTerminal(focusCandidate)
@@ -1677,7 +1684,7 @@ export function Wall({
   useEffect(() => {
     const handler = (e: Event) => {
       // Host New Terminal (and shell replacement) targets the Workspace the user
-      // is looking at, not every mounted one.
+      // is in, not every mounted one.
       if (!activeRef.current || transferRefusal(selectedIdRef.current ?? undefined)) return;
       const detail = ((e as CustomEvent<ShellSpawnRequest>).detail ?? {}) as ShellSpawnRequest;
       const newId = mintSurfaceId();
@@ -1740,7 +1747,7 @@ export function Wall({
   const toolsPaused = useCallback(() => closingWorkspaceRef.current || isWorkspaceTransferPending(effectiveWorkspaceId), [effectiveWorkspaceId]);
   useToolServing({ lath, doorsRef, paused: toolsPaused });
   useToolRunEnd({ lath, doorsRef, paused: toolsPaused });
-  useToolReaper({ lath, doors, doorsRef, active, paused: toolsPaused });
+  useToolReaper({ lath, doors, doorsRef, shown, paused: toolsPaused });
 
   const previewSlot = usePreviewSlotPin(lath);
   const { findSurfaceByParams, openBrowserPage, handleDorControl } = useDorControl({
@@ -2134,7 +2141,7 @@ export function Wall({
   }, [contextSourceId, refocusPassthroughTerminal]);
 
   // A page in a parked leaf or a hidden Workspace can still focus itself and take
-  // every key; the visible Wall takes the keyboard back while either exists, with
+  // every key; the active Wall takes the keyboard back while either exists, with
   // no frame's wait, during which typed keys would reach `<body>` and be lost.
   const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
   const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
@@ -2669,6 +2676,7 @@ export function Wall({
 
   return (
     <WorkspaceIdContext.Provider value={effectiveWorkspaceId}>
+    <WorkspaceShownContext.Provider value={shown}>
     <WorkspaceActiveContext.Provider value={active}>
     <ModeContext.Provider value={mode}>
       <SelectedIdContext.Provider value={selectedId}>
@@ -2712,7 +2720,7 @@ export function Wall({
 
             {/* Kill confirmation overlay — centered over the pane being killed.
                 Gated on `active` with the modal hosts below: its Escape trap is
-                a window listener, and a hidden Wall consumes no window input
+                a window listener, and an inactive Wall consumes no window input
                 (docs/specs/layout.md → "Workspaces"). The staged confirmation
                 is React state, so a switch away and back shows it again. */}
             {active && confirmKill && (
@@ -2750,7 +2758,7 @@ export function Wall({
               version={paneElementsVersion}
             />
 
-            {/* Modal hosts belong to the visible Workspace only — each is a
+            {/* Modal hosts belong to the active Wall only — each is a
                 window-level dialog, and each needs THIS Wall's
                 `DialogKeyboardContext` to suppress command-mode dispatch, so
                 they are gated rather than hoisted. Their state lives in stores,
@@ -2785,6 +2793,7 @@ export function Wall({
       </SelectedIdContext.Provider>
     </ModeContext.Provider>
     </WorkspaceActiveContext.Provider>
+    </WorkspaceShownContext.Provider>
     </WorkspaceIdContext.Provider>
   );
 }

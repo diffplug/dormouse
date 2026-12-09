@@ -10,7 +10,7 @@ import { TerminalPanel } from './TerminalPanel';
 import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
-import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext } from './wall-context';
+import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext, WorkspaceShownContext } from './wall-context';
 import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN } from './wall-test-utils';
 import { registerAgentBrowserScreen } from './agent-browser-screen';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
@@ -821,7 +821,7 @@ it('position buttons preserve input focus and report the destination', async () 
 it('pauses its aux terminal while its Workspace is out of view, and resumes when it returns', async () => {
   const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'hidden-source' });
   const visible = vi.spyOn(auxTerminals, 'setAuxVisible');
-  const show = (active: boolean) => act(async () => root.render(<WorkspaceActiveContext.Provider value={active}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceActiveContext.Provider>));
+  const show = (shown: boolean) => act(async () => root.render(<WorkspaceShownContext.Provider value={shown}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceShownContext.Provider>));
   try {
     await show(true);
     expect(visible.mock.calls.at(-1)).toEqual(['hidden-source', true]);
@@ -839,7 +839,7 @@ it('pauses its aux terminal while its Workspace is out of view, and resumes when
 
 it('hides every pane webview while it shows, but not from a Workspace out of view', async () => {
   const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'hidden-source' });
-  const show = (active: boolean) => act(async () => root.render(<WorkspaceActiveContext.Provider value={active}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceActiveContext.Provider>));
+  const show = (shown: boolean) => act(async () => root.render(<WorkspaceShownContext.Provider value={shown}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceShownContext.Provider>));
   try {
     await show(true);
     expect(paneWebviewsOccluded()).toBe(true);

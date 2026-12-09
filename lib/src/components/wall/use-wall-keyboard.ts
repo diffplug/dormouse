@@ -48,7 +48,7 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
 
     const handler = (e: KeyboardEvent) => {
       const c = ctxRef.current;
-      // A hidden Workspace's Wall keeps its listeners but dispatches nothing:
+      // An inactive Wall keeps its listeners but dispatches nothing:
       // exactly one Wall answers window input (docs/specs/layout.md →
       // "Workspaces").
       if (!c.activeRef.current || answeredKeys.has(e)) return;

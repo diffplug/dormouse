@@ -17,6 +17,8 @@ import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { browserLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
 import { leafTree } from '../lib/lath/model';
 import { WorkspaceWindow } from './WorkspaceWindow';
+import { WorkspaceMotion } from './WorkspaceMotion';
+import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
 import * as workspaceStore from '../lib/workspace-store';
 import * as workspaceMotion from './workspace-motion';
@@ -1068,8 +1070,54 @@ it('lists every Workspace with ids unique across them, and no second spelling', 
   for (const row of rows) expect(row).not.toHaveProperty('ref');
 });
 
+// WorkspaceWindow shows only the active Wall, so this composes the pair itself.
+describe('a Wall shown but not active', () => {
+  async function renderShown(active: boolean): Promise<string> {
+    const id = getActiveWorkspaceId();
+    await render(
+      <WorkspaceMotion id={id} shown active={active}>
+        <Wall workspaceId={id} shown active={active} initialPaneIds={['surface:a']} dialogHost={<div data-testid="dialog-host" />} />
+      </WorkspaceMotion>,
+    );
+    return id;
+  }
+  const press = async (key: string) => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    await flush();
+  };
+
+  it('takes pointer input', async () => {
+    const id = await renderShown(false);
+    expect(wallFor(id).hasAttribute('inert')).toBe(false);
+    expect(wallFor(id).className).not.toContain('pointer-events-none');
+    expect(wallFor(id).className).not.toContain('invisible');
+  });
+
+  it('answers no window key', async () => {
+    const id = await renderShown(false);
+    await press('|');
+    expect(leafIdsIn(id)).toEqual(['surface:a']);
+  });
+
+  it('renders no modal host or kill confirmation, keeping the one it staged while active', async () => {
+    vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    const dialogHost = () => container.querySelector('[data-testid="dialog-host"]');
+    await renderShown(true);
+    await press('x');
+    expect(killConfirms()).toHaveLength(1);
+    expect(dialogHost()).not.toBeNull();
+    await renderShown(false);
+    expect(killConfirms()).toHaveLength(0);
+    expect(dialogHost()).toBeNull();
+    await renderShown(true);
+    expect(killConfirms()).toHaveLength(1);
+  });
+});
+
 describe('Surface moves between Workspaces', () => {
-  const request = (destination: { workspace: string } | { new: true }, focus = false) => ({ destination, focus, dangerouslyDestroyIframePageState: false });
+  const request =(destination: { workspace: string } | { new: true }, focus = false) => ({ destination, focus, dangerouslyDestroyIframePageState: false });
   async function twoWalls(sourcePanes = ['surface:a', 'surface:b']) {
     const source = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', name: 'new', activate: false });
