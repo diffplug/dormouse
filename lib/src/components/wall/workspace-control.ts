@@ -124,6 +124,7 @@ export async function listAllWorkspaceSurfaces(detail: DorControlRequest): Promi
   }));
 
   const surfaces: GroupedSurface[] = [];
+  const workspaces: WorkspaceRow[] = [];
   for (const { row, answer } of answers) {
     if (!answer) {
       detail.respond({ ok: false, error: mountingRefusal(row.id) });
@@ -134,6 +135,7 @@ export async function listAllWorkspaceSurfaces(detail: DorControlRequest): Promi
       return;
     }
     const listed = answer.result as ListSurfacesResponse;
+    workspaces.push(listed.layout === undefined ? row : { ...row, layout: listed.layout });
     for (const surface of listed.surfaces) {
       // Each Wall marks its own selection focused, but the Window has one focus:
       // a row of an inactive Workspace is not it (`docs/specs/dor-cli.md` →
@@ -146,7 +148,7 @@ export async function listAllWorkspaceSurfaces(detail: DorControlRequest): Promi
     ok: true,
     result: {
       surfaces: includePorts ? await attachSurfacePorts(surfaces) : surfaces,
-      workspaces: rows,
+      workspaces,
       workspaceId: (rows.find((row) => row.active) ?? rows[0]).id,
       windowRef: currentWindowRef(),
     } satisfies ListSurfacesResponse,

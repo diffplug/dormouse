@@ -1,8 +1,9 @@
 exitCode: 0
 stdout:
-* surface:1  terminal  -                         paned      /Users/me/projects/site  pnpm dev  [working 75%]  :5173
-  surface:2  terminal  -                         paned      /Users/me/repo           repo "watch"  (you)  [todo]  [awaited]
-  surface:3  browser   agent-browser-screencast  paned      http://localhost:5173/   Dormouse
-  surface:4  terminal  -                         minimized  /Users/me/api            <idle> server.js  [ringing]  [blocked: permission]  :8080
+layout  surface:1 50% | (surface:2 50% / surface:3 50%) 50%
+* surface:1  terminal  -                         paned 118x52     /Users/me/projects/site  pnpm dev  [working 75%]  :5173
+  surface:2  terminal  -                         paned 80x24      /Users/me/repo           repo "watch"  (you)  [todo]  [awaited]
+  surface:3  browser   agent-browser-screencast  paned 640x480px  http://localhost:5173/   Dormouse
+  surface:4  terminal  -                         minimized        /Users/me/api            <idle> server.js  [ringing]  [blocked: permission]  :8080
 
 stderr:

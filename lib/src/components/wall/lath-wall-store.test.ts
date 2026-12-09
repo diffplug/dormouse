@@ -3,6 +3,7 @@ import {
   createLathWallStore,
   type LathWallStore,
   LATH_LAYOUT_OPTS,
+  LATH_ZOOM_MARGIN,
 } from './lath-wall-store';
 import { leaves, oppositeEdge, type LathNode, type LathTree } from '../../lib/lath/model';
 import { layout } from '../../lib/lath/layout';
@@ -117,6 +118,17 @@ describe('removeLeaf', () => {
     // Removing the zoomed leaf clears it (invariant: zoomedId names a live leaf).
     store.removeLeaf('a');
     expect(store.getSnapshot().zoomedId).toBeNull();
+  });
+});
+
+describe('settledRect', () => {
+  it('is the zoom rect for the zoomed leaf and the tiled rect for the rest', () => {
+    const store = seeded();
+    store.setLayoutGeometry(RECT);
+    store.setZoomed('a');
+    const m = LATH_ZOOM_MARGIN;
+    expect(store.settledRect('a')).toEqual({ x: m, y: m, width: 800 - 2 * m, height: 600 - 2 * m });
+    expect(store.settledRect('b')).toEqual(layout(store.getSnapshot().tree, RECT, LATH_LAYOUT_OPTS).get('b'));
   });
 });
 
@@ -511,6 +523,40 @@ describe('doored leaves', () => {
     store.doorLeaf('b', { park: true });
     store.replaceLeaf('a', 'b', leafMeta());
     expect(store.getSnapshot().parked.size).toBe(0);
+  });
+
+  it('arrange doors and re-admits in ONE commit: parked at the held rect, unparked on return, tokens from the tree left', () => {
+    const store = seeded();
+    store.setLayoutGeometry({ x: 0, y: 0, width: 100, height: 100 });
+    store.setZoomed('b');
+    const revisions: number[] = [];
+    store.subscribe(() => revisions.push(store.getSnapshot().revision));
+    const doored = store.arrange(tree(leaf('a')), [{ id: 'b', park: true }]);
+    expect(doored.ok).toBe(true);
+    expect(doored.tokens.get('b')).toMatchObject({ leafId: 'b', siblingId: 'a', edge: 'right' });
+    let s = store.getSnapshot();
+    expect(revisions).toHaveLength(1);
+    expect(leaves(s.tree)).toEqual(['a']);
+    expect(s.parked.get('b')).toMatchObject({ width: expect.any(Number), height: expect.any(Number) });
+    expect(s.leafMeta.get('b')?.title).toBe('B');
+    expect(s.zoomedId).toBeNull();
+
+    expect(store.arrange(tree(split('col', [leaf('b'), 0.3] as [LathNode, number], [leaf('a'), 0.7] as [LathNode, number])), []).ok).toBe(true);
+    s = store.getSnapshot();
+    expect(revisions).toHaveLength(2);
+    expect(leaves(s.tree)).toEqual(['b', 'a']);
+    expect(s.parked.size).toBe(0);
+    expect(store.consumeEnterHints().get('b')).toMatchObject({ width: expect.any(Number) });
+  });
+
+  it('arrange rejects an invalid tree, an id without meta, and a doored id it keeps, without committing', () => {
+    const store = seeded();
+    const before = store.getSnapshot();
+    expect(store.arrange(tree(split('row', [leaf('a'), 0.4] as [LathNode, number], [leaf('b'), 0.4] as [LathNode, number])), []).ok).toBe(false);
+    expect(store.arrange(tree(leaf('zz')), []).ok).toBe(false);
+    expect(store.arrange(twoLeafRow(), [{ id: 'b', park: false }]).ok).toBe(false);
+    expect(store.arrange(tree(leaf('a')), [{ id: 'missing', park: false }]).ok).toBe(false);
+    expect(store.getSnapshot()).toBe(before);
   });
 
   it('forgetLeaf destroys a Door, and is a no-op for anything else', () => {

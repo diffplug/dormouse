@@ -104,6 +104,9 @@ export interface Surface {
   toolScope?: 'project' | 'user' | 'builtin';
   /** Where a project or user Tool is declared; a built-in has none. */
   toolOrigin?: ToolOrigin;
+  /** A paned or zoomed Surface's size: its terminal's columns and rows, else
+   *  its pane in CSS pixels. Omitted on a Door, and by an older host. */
+  size?: SurfaceSize;
   /** Listening ports opened by this terminal Surface. Present only when the
    *  request set `includePorts` (`dor list --ports`); never on browser Surfaces. */
   ports?: SurfacePort[];
@@ -112,6 +115,8 @@ export interface Surface {
    *  one carries it ({@link GroupedSurface}). */
   workspaceId?: string;
 }
+
+export type SurfaceSize = { cols: number; rows: number } | { width: number; height: number };
 
 /** A Surface's program status as `dor list` shows it: the one state the host
  *  projects from the Session's records, the kind when `blocked`, and the
@@ -180,8 +185,13 @@ export interface ListSurfacesResponse {
   workspaceId: string;
   windowRef: string;
   /** Present only for `scope: 'all'`: this Window's Workspaces in strip order,
-   *  so the caller can render a header for each group of `surfaces`. */
+   *  so the caller can render a header for each group of `surfaces`, each
+   *  carrying its `layout`. */
   workspaces?: WorkspaceRow[];
+  /** The answering Workspace's panes as a layout expression
+   *  (`dor-lib-common/layout-expression`); absent for `scope: 'all'`, and from
+   *  an older host. */
+  layout?: string;
 }
 
 /** One Workspace of this Window, as `dor list --workspaces` prints it: its
@@ -201,6 +211,9 @@ export interface WorkspaceRow {
   todo: boolean;
   /** Member Surfaces owing attention (ringing or TODO); each counts once. */
   count: number;
+  /** Its panes as a layout expression; only a `scope: 'all'` listing's rows
+   *  carry it. */
+  layout?: string;
 }
 
 export interface ListWorkspacesRequest {
@@ -537,6 +550,23 @@ export interface MoveSurfaceResponse {
   workspaceId: string;
 }
 
+/** Rearrange one Workspace's panes to a layout expression
+ *  (`dor-lib-common/layout-expression`). */
+export interface ArrangeSurfacesRequest extends WorkspaceScopedRequest {
+  layout: string;
+  minimizeOthers: boolean;
+}
+
+export interface ArrangeSurfacesResponse {
+  status: 'arranged';
+  /** The resulting layout, as `dor list` prints it. */
+  layout: string;
+  /** Surfaces `--minimize-others` made Doors. */
+  minimized: string[];
+  /** Doors the expression named, now paned. */
+  restored: string[];
+}
+
 /** `dor set`: each property named and valued as `dor list --json` reports it. */
 export interface SetSurfaceRequest extends WorkspaceScopedRequest {
   /** Every one must be in the Workspace answering for the first. */
@@ -712,6 +742,7 @@ export interface ControlClient {
   readSurface(request: ReadSurfaceRequest): Promise<ReadSurfaceResponse>;
   awaitSurface(request: AwaitSurfaceRequest): Promise<AwaitSurfaceResponse>;
   moveSurface(request: MoveSurfaceRequest): Promise<MoveSurfaceResponse>;
+  arrangeSurfaces(request: ArrangeSurfacesRequest): Promise<ArrangeSurfacesResponse>;
   killSurface(request: KillSurfaceRequest): Promise<KillSurfaceResponse>;
   setSurface(request: SetSurfaceRequest): Promise<SetSurfaceResponse>;
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;

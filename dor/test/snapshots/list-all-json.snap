@@ -9,6 +9,10 @@ stdout:
       "has_browser": false,
       "render_mode": null,
       "view": "paned",
+      "size": {
+        "cols": 118,
+        "rows": 52
+      },
       "title": "pnpm dev",
       "focused": true,
       "cwd": "/Users/me/projects/site",
@@ -33,6 +37,10 @@ stdout:
       "has_browser": true,
       "render_mode": "agent-browser-screencast",
       "view": "paned",
+      "size": {
+        "width": 640,
+        "height": 480
+      },
       "title": "Dormouse",
       "focused": false,
       "cwd": null,
@@ -87,7 +95,8 @@ stdout:
       "shown": true,
       "ringing": false,
       "todo": false,
-      "count": 0
+      "count": 0,
+      "layout": "surface:1"
     },
     {
       "id": "workspace:2",
@@ -98,7 +107,8 @@ stdout:
       "shown": true,
       "ringing": true,
       "todo": true,
-      "count": 2
+      "count": 2,
+      "layout": "surface:3"
     }
   ],
   "host": {

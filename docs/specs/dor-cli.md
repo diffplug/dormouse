@@ -182,6 +182,8 @@ Implemented commands call private `surface.*` control methods, **enumerated once
 
 `surface.list` joins one Workspace's Surfaces — visible panes **plus minimized (doored)** ones, each tagged `view` — with terminal state, activity, and program status (`docs/specs/alert.md` → Program status) snapshots, and reports the answering Workspace's id and Window's `window:<label>`. **Its `scope: 'all'` spans every Workspace of the Window**, tagging each row with its Workspace; **one Workspace that cannot answer fails the whole listing** — including one whose Wall never registers, after the routing retry ([Handle Model](#handle-model)) — since a missing Workspace reads as one holding nothing. **Only the active Workspace's selection is `focused`** in such a listing.
 
+**`surface.list` reports the answering Workspace's panes as `layout`, one layout expression**, the grammar [dor arrange](#dor-arrange) takes, printed from the live tree and its stored weights; Doors are not in it and zoom does not change it. With `scope: 'all'` each Workspace row carries its own. **Each paned or zoomed row carries a `size`**: a terminal-backed Surface's columns and rows, else its pane's body in CSS pixels; a Door has none. **Must report the size the committed layout settles at**, never an animation's or a grid not yet refit; a held terminal (`docs/specs/remote-api.md` → "Size authority: last-attach-wins") reports its grid. **A host that omits either must leave the listing working**, with no layout line.
+
 **Port enumeration is opt-in** (`dor list --ports` / `--port`): the host scans each terminal Surface's process tree (`docs/specs/dor-browser.md` → Dev-Server Chip). **One listing costs one scan** (`PlatformAdapter.getOpenPortsMany`), `--all` included. A remote paired session reports none, and any error degrades to an empty list rather than failing the call. Source of truth: `attachSurfacePorts` in `lib/src/components/wall/surface-ports.ts`, `getOpenPortsForPids` in `standalone/sidecar/pty-core.js`.
 
 **Must require `--` before `dor split`'s initial command.**
@@ -228,6 +230,18 @@ Source of truth: `dor/src/commands/send.ts`; `dor/src/input-events.ts`; `useDorC
 **Must require exactly one destination: a Workspace reference or `--new-workspace`.** `--workspace` scopes the source. CLI moves preserve focus unless `--focus` follows the pane; if the active source disappears, activate the destination in command mode. **Must refuse iframe moves unless `--dangerously-destroy-iframe-page-state` is explicit**, without a GUI prompt. Single-Workspace hosts refuse `surface.move`.
 
 Source of truth: `moveCommand` in `dor/src/commands/move.ts`; `moveSurface` in `lib/src/components/wall/surface-move.ts`.
+
+## dor arrange
+
+**Must rearrange one Workspace's panes to a layout expression in one store commit**, so one animation plays. The CLI parses first to fail fast; the host parses again and decides.
+
+- **Must resolve every handle against the listed Surfaces, Doors included**, as `dor kill` does, and refuse an unknown, closing, or dying Surface, an aux terminal, and one Surface named twice under any spelling.
+- `rest` stands for the paned Surfaces the expression does not name, kept as they are arranged, as one block; with none, it drops out after the shares are read.
+- **Must refuse to leave a paned Surface unplaced**, naming it, unless `--minimize-others` minimizes every such Surface, so an arrange built from a stale listing fails. **Must refuse `rest` with `--minimize-others`.** The focused Surface follows [Focus intent](#focus-intent).
+- A named Door is restored where the expression puts it. A minimized Surface becomes a Door as a minimize makes one (`docs/specs/tiling-engine.md` → "Parked leaves"), its token captured against the tree before the arrange. Both changes reach the Baseboard in the commit's tick; a new Door is not selected.
+- **Must leave selection, mode, and keyboard focus put**, except that a selected Door's selection follows it onto its pane; zoom clears only when its pane is minimized. **A refused arrange changes nothing.** A Workspace being closed refuses it.
+
+Source of truth: `arrangeCommand` in `dor/src/commands/arrange.ts`; `parseLayout` in `dor-lib-common/src/layout-expression.ts`; `handleDorControl` in `lib/src/components/wall/use-dor-control.ts`.
 
 ## dor set
 
