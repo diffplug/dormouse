@@ -10,14 +10,14 @@ export const playwrightCommand: Command = {
   helpPatches: [
     {
       scope: 'root',
-      findReplace: ['playwright [--key name] [--session name] [--surface handle]<TO-EOL>', 'playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]\n'],
+      findReplace: ['playwright [--key name] [--session name] [--surface handle]<TO-EOL>', 'playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]\n'],
     },
     {
       scope: 'command-usage',
-      findReplace: ['playwright [--key name] [--session name] [--surface handle]<TO-EOL>', 'playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]\n'],
+      findReplace: ['playwright [--key name] [--session name] [--surface handle]<TO-EOL>', 'playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]\n'],
     },
   ],
-  command: buildCommand<{ key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; from?: string }, string[], DorCommandContext>({
+  command: buildCommand<{ key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; minimize?: boolean; from?: string }, string[], DorCommandContext>({
     docs: {
       brief: 'Drive a browser surface via your playwright CLI install.',
       fullDescription: `Forwards native playwright-cli commands to your installed @playwright/cli.
@@ -31,10 +31,12 @@ file paths, run there. --session (or -s) selects a native session instead.
 These three identities are mutually exclusive. --from <handle> is a placement
 reference: the Surface a new playwright pane splits from, whose Workspace a
 --key resolves in. It places only a pane this command creates, and cannot be
-combined with --surface. dor reads these, --workspace, and --focus anywhere in
-the arguments, up to an optional bare --, which it forwards unchanged;
-everything else, and everything after that --, belongs to playwright. Put the --
-after the command, before a value spelled like a dor flag:
+combined with --surface. --minimize opens a new pane minimized while the
+browser loads; a reused pane stays shown or minimized. dor reads these,
+--workspace, and --focus anywhere in the arguments, up to an optional bare --,
+which it forwards unchanged; everything else, and everything after that --,
+belongs to playwright. Put the -- after the command, before a value spelled
+like a dor flag:
   dor playwright fill e1 -- --focus
 
 Dormouse intercepts dor-embed-size to query or set the pane's browser viewport:
@@ -49,7 +51,7 @@ Launch once with open, then navigate with goto: playwright's open restarts the
 browser, dropping its tabs and cookies, while goto navigates the current tab.
 Chromium sessions can be viewed and controlled in Dormouse.
 
-${focusHelp({ minimize: false })}
+${focusHelp({ minimize: true })}
 
 ${browserExitHelp('playwright')}
 
@@ -70,6 +72,7 @@ Examples:
         from: { kind: 'parsed', parse: stringParser, brief: 'Reference Surface for placement and managed-key Workspace.', optional: true, placeholder: 'handle' },
         workspace: workspaceFlag,
         focus: focusFlag,
+        minimize: { kind: 'boolean', brief: 'Create the surface minimized.', optional: true, withNegated: false },
       },
       positional: { kind: 'array', parameter: { parse: stringParser, brief: 'Native playwright CLI arguments.', placeholder: 'args' }, minimum: 0 },
     },

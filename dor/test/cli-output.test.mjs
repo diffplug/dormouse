@@ -1346,6 +1346,34 @@ test('browser --focus belongs to dor anywhere before --, and is not forwarded to
   }
 });
 
+test('browser --minimize belongs to dor anywhere before --, rides the bind only when given, and refuses --focus before the provider runs', async () => {
+  for (const [argv, minimized] of [
+    [['open', ':5173'], undefined],
+    [['--minimize', 'open', ':5173'], true],
+    [['open', ':5173', '--minimize=true'], true],
+    [['open', '--minimize=false', ':5173'], undefined],
+    [['open', ':5173', '--minimize', '--focus=false'], true],
+  ]) {
+    const ab = fakeAgentBrowser();
+    const client = fixtureClient();
+    const result = await runCli(['agent-browser', ...argv], { client, execAgentBrowser: ab.exec });
+    assert.equal(result.exitCode, 0, argv.join(' '));
+    assert.equal(client.requests.find(r => r.method === 'browserSurface').request.minimized, minimized, argv.join(' '));
+    assert.equal(ab.calls.some(args => args.some(arg => arg.startsWith('--minimize'))), false, argv.join(' '));
+  }
+  const ab = fakeAgentBrowser();
+  await runCli(['agent-browser', 'fill', '#q', '--', '--minimize'], { client: fixtureClient(), execAgentBrowser: ab.exec });
+  assert.equal(ab.calls.some(args => args.includes('--minimize')), true);
+  for (const argv of [['--focus', 'open', ':5173', '--minimize'], ['--minimize=no', 'open', ':5173'], ['--minimize', '--minimize', 'open', ':5173']]) {
+    const refused = fakeAgentBrowser();
+    const client = fixtureClient();
+    const result = await runCli(['agent-browser', ...argv], { client, execAgentBrowser: refused.exec });
+    assert.equal(result.exitCode, 1, argv.join(' '));
+    assert.deepEqual([refused.calls, client.requests], [[], []], argv.join(' '));
+  }
+  assert.match((await runCli(['agent-browser', '--focus', '--minimize', 'open', ':5173'], { client: fixtureClient(), execAgentBrowser: fakeAgentBrowser().exec })).stderr, /--focus and --minimize are mutually exclusive/);
+});
+
 test('agent-browser resolves --key to a namespaced session and opens a surface', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();

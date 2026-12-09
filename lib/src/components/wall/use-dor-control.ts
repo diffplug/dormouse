@@ -186,7 +186,7 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
 
 /** Outcome of {@link EnsureBrowserSurface}: the fields the caller maps onto
  *  its response, or a failure message. `minimized` is the surface's current
- *  minimized state (the reused surface's; a fresh one is never minimized). */
+ *  minimized state (the reused surface's; a fresh one's is what was asked). */
 type EnsureBrowserSurfaceResult =
   | { ok: true; status: 'created' | 'existing' | 'replaced'; surfaceId: string; minimized: boolean }
   | { ok: false; message: string };
@@ -195,6 +195,8 @@ type EnsureBrowserSurfaceResult =
  *  `dor playwright` command just drove — the surface half of the control plane. */
 type EnsureBrowserSurface = (args: {
   focus: boolean;
+  /** A Surface this creates is born a Door; a reused one stays as it is. */
+  minimized: boolean;
   provider: BrowserAutomationProvider;
   headed?: boolean;
   nativeIdentity: string;
@@ -1016,6 +1018,7 @@ export function useDorControl({
 
   const ensureBrowserSurface = useCallback<EnsureBrowserSurface>(({
     focus,
+    minimized,
     key,
     provider,
     headed,
@@ -1060,7 +1063,7 @@ export function useDorControl({
     const target = reference();
     if (!target.ok) return { ok: false, message: target.message };
     const result = createContentSurface({
-      minimized: false,
+      minimized,
       params: {
         surfaceType: 'browser',
         renderMode: renderModeFor(provider, 'screencast'),
@@ -1081,7 +1084,7 @@ export function useDorControl({
       ok: true,
       status: result.value.status,
       surfaceId: result.value.id,
-      minimized: false,
+      minimized,
     };
   }, [createContentSurface, findBrowserSurface, lath, revealSurface]);
 
@@ -2625,6 +2628,7 @@ export function useDorControl({
       }
       const result = ensureBrowserSurface({
         focus,
+        minimized: booleanParam(params.minimized),
         provider,
         key,
         session,

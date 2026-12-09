@@ -44,14 +44,14 @@ export const agentBrowserCommand: Command = {
   helpPatches: [
     {
       scope: 'root',
-      findReplace: ['agent-browser [--key name] [--session name] [--surface handle]<TO-EOL>', 'agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]\n'],
+      findReplace: ['agent-browser [--key name] [--session name] [--surface handle]<TO-EOL>', 'agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]\n'],
     },
     {
       scope: 'command-usage',
-      findReplace: ['agent-browser [--key name] [--session name] [--surface handle]<TO-EOL>', 'agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]\n'],
+      findReplace: ['agent-browser [--key name] [--session name] [--surface handle]<TO-EOL>', 'agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]\n'],
     },
   ],
-  command: buildCommand<{ key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; from?: string }, [...args: string[]], DorCommandContext>({
+  command: buildCommand<{ key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; minimize?: boolean; from?: string }, [...args: string[]], DorCommandContext>({
     docs: {
       brief: 'Drive a browser surface via your agent-browser install.',
       fullDescription: `Forwards all arguments verbatim to your own agent-browser binary and binds the session to a Dormouse browser surface.
@@ -68,8 +68,8 @@ dor intercepts exactly three mutually exclusive identity flags:
 
 It also intercepts --workspace <ref>, which is not an identity: it says which
 Workspace of this Window the browser Surface is opened in and which one a
-handle resolves against (workspace:<id> or workspace-name:<name>); and --focus,
-which focuses that Surface.
+handle resolves against (workspace:<id> or workspace-name:<name>); --focus,
+which focuses that Surface; and --minimize, which opens it minimized.
 
 --from <handle> is a placement reference: the Surface a new browser pane
 splits from, whose Workspace a --key resolves in. It places only a browser
@@ -94,10 +94,12 @@ Dormouse intercepts dor-embed-size to query or set the pane's browser viewport:
 ${diagnosticsHelp('dor agent-browser')}
 
 After a successful command, dor opens the browser surface bound to the session,
-or reuses the one it already has. A playwright browser (render_mode playwright-*) is
-driven with dor playwright --surface instead.
+or reuses the one it already has. With --minimize, a surface it opens is born
+minimized while the browser loads; a reused one stays shown or minimized. A
+playwright browser (render_mode playwright-*) is driven with
+dor playwright --surface instead.
 
-${focusHelp({ minimize: false })}
+${focusHelp({ minimize: true })}
 
 ${browserExitHelp('agent-browser')}
 
@@ -125,6 +127,7 @@ Examples:
         from: { kind: 'parsed', parse: stringParser, brief: 'Reference Surface for placement and managed-key Workspace.', optional: true, placeholder: 'handle' },
         workspace: workspaceFlag,
         focus: focusFlag,
+        minimize: { kind: 'boolean', brief: 'Create the surface minimized.', optional: true, withNegated: false },
       },
       positional: {
         kind: 'array',
@@ -132,7 +135,7 @@ Examples:
         minimum: 0,
       },
     },
-    func: async function (this: DorCommandContext, _flags: { key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; from?: string }, ..._args: string[]): Promise<void | Error> {
+    func: async function (this: DorCommandContext, _flags: { key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; minimize?: boolean; from?: string }, ..._args: string[]): Promise<void | Error> {
       // runCli intercepts every non-help agent-browser invocation before
       // stricli; reaching this func means that interception regressed.
       return new Error('internal: agent-browser passthrough was not intercepted');
