@@ -7,10 +7,10 @@ import { WorkspaceVisibleContext } from './wall/wall-context';
  *  `shown`: the Workspace is on screen, which drives its expand and fade and
  *  whether it takes pointer input. `place`: its place in the grid, which only
  *  CSS moves, never the DOM. `onPress`: a pointer press anywhere inside it. */
-export function WorkspaceMotion({ id, shown, place = { gridColumn: '1' }, inPlace = false, onPress, children }: {
+export function WorkspaceMotion({ id, shown, place, inPlace, onPress, children }: {
   id: string;
   shown: boolean;
-  place?: CSSProperties;
+  place: CSSProperties;
   /** Enter where it stands rather than from its tab (`createWorkspaceMotion`). */
   inPlace?: boolean;
   onPress?: () => void;
@@ -19,10 +19,8 @@ export function WorkspaceMotion({ id, shown, place = { gridColumn: '1' }, inPlac
   const [visible, setVisible] = useState(shown);
   const element = useRef<HTMLDivElement>(null);
   const motion = useRef<ReturnType<typeof createWorkspaceMotion> | null>(null);
-  const inPlaceRef = useRef(inPlace);
-  inPlaceRef.current = inPlace;
   useLayoutEffect(() => {
-    motion.current = createWorkspaceMotion(element.current!, id, setVisible, () => inPlaceRef.current);
+    motion.current = createWorkspaceMotion(element.current!, id, setVisible);
     return () => { motion.current?.dispose(); motion.current = null; };
   }, [id]);
   useLayoutEffect(() => {
@@ -36,6 +34,7 @@ export function WorkspaceMotion({ id, shown, place = { gridColumn: '1' }, inPlac
       ref={element}
       data-workspace-wall={id}
       data-workspace-shown={shown ? 'true' : 'false'}
+      data-workspace-in-place={inPlace || undefined}
       inert={!shown}
       className={clsx('row-start-1 flex min-h-0 min-w-0 flex-col', shown ? 'z-10' : 'pointer-events-none', !painted && 'invisible')}
       style={place}

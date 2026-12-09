@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties, type ReactNode, type TransitionEvent } from 'react';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { listWallHandles } from './wall/wall-handles';
@@ -106,6 +106,8 @@ export function WorkspaceWindow({
     return installWorkspaceAutoNaming(platform.gitInfo?.bind(platform), home);
   }, []);
 
+  const settle = (e: TransitionEvent) => { if (e.target === e.currentTarget) setSidebarResizing(false); };
+
   return (
     // One grid cell holds every Wall but the sidebar, so each keeps the same box
     // whether or not it is the visible one; the sidebar keeps its width while
@@ -130,8 +132,8 @@ export function WorkspaceWindow({
         } as CSSProperties : { gridTemplateColumns: 'minmax(0, 1fr)' }}
         // A reversal cancels one slide as the next runs.
         onTransitionRun={(e) => { if (e.target === e.currentTarget) setSidebarResizing(true, 2 * LATH_MOTION_MS); }}
-        onTransitionEnd={(e) => { if (e.target === e.currentTarget) setSidebarResizing(false); }}
-        onTransitionCancel={(e) => { if (e.target === e.currentTarget) setSidebarResizing(false); }}
+        onTransitionEnd={settle}
+        onTransitionCancel={settle}
       >
         {mounted.map((workspaceId) => {
           const active = workspaceId === activeId;
@@ -169,7 +171,7 @@ export function WorkspaceWindow({
             </WorkspaceMotion>
           );
         })}
-        {sidebar && !sidebar.collapsed && <SidebarDivider sidebarId={sidebar.id} />}
+        {sidebar && !sidebar.collapsed && <SidebarDivider />}
       </div>
       <PendingKillOverlay />
     </RingHandoffContext.Provider>

@@ -19,7 +19,7 @@ import { leafTree } from '../lib/lath/model';
 import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_WIDTH, WorkspaceWindow } from './WorkspaceWindow';
 import { sidebarResizing } from './SidebarDivider';
 import { TerminalResizeContext } from './wall/wall-context';
-import { paneHeader } from './design';
+import { PANE_GUTTER_PX, paneHeader } from './design';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
@@ -1126,7 +1126,7 @@ describe('a Wall shown but not active', () => {
   async function renderShown(active: boolean): Promise<string> {
     const id = getActiveWorkspaceId();
     await render(
-      <WorkspaceMotion id={id} shown>
+      <WorkspaceMotion id={id} shown place={{ gridColumn: '1' }}>
         <Wall workspaceId={id} shown active={active} initialPaneIds={['surface:a']} dialogHost={<div data-testid="dialog-host" />} />
       </WorkspaceMotion>,
     );
@@ -1150,7 +1150,7 @@ describe('a Wall shown but not active', () => {
     const header = (id: string) => wallFor(id).querySelector<HTMLElement>('[data-pane-header-for="surface:a"]')!;
     const id = getActiveWorkspaceId();
     const renderPassthrough = (active: boolean) => render(
-      <WorkspaceMotion id={id} shown>
+      <WorkspaceMotion id={id} shown place={{ gridColumn: '1' }}>
         <Wall workspaceId={id} shown active={active} initialMode="passthrough" initialPaneIds={['surface:a']} />
       </WorkspaceMotion>,
     );
@@ -1211,6 +1211,8 @@ describe('a sidebar beside the main Workspace', () => {
     // sit a split's gutter apart.
     expect([column(third), column(first), column(second)]).toEqual(['1 / -1', '2', '2']);
     expect(wallFor(third).style.width).toBe(SIDEBAR_WIDTH);
+    // Main's slide uncovers the sidebar, so it enters where it stands.
+    expect([third, first].map((id) => wallFor(id).dataset.workspaceInPlace)).toEqual(['true', undefined]);
     expect(shown().sort()).toEqual([first, third].sort());
     expect(divider()).not.toBeNull();
 
@@ -1267,16 +1269,17 @@ describe('a sidebar beside the main Workspace', () => {
   });
 
   describe('its divider', () => {
-    /** The sidebar Wall's width as CSS shows it: the drag's, else the
-     *  stored, at least 200px and at most 600px, half a 1200px window. */
+    /** The sidebar's column as CSS lays it out: the drag's width, else the
+     *  stored, at least 200px and at most 600px, half a 1200px window, less
+     *  the gutter. */
     function stubShownWidth(): void {
       const real = window.getComputedStyle.bind(window);
       vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
         const style = real(element, pseudo);
-        if ((element as HTMLElement).dataset?.workspaceWall !== 'workspace:3') return style;
+        if (element !== content()) return style;
         const raw = content().style.getPropertyValue('--sidebar-drag-px') || content().style.getPropertyValue('--sidebar-px');
-        const width = `${Math.min(Math.max(200, parseFloat(raw)), 600)}px`;
-        return new Proxy(style, { get: (target, key) => (key === 'width' ? width : Reflect.get(target, key)) });
+        const columns = `${Math.min(Math.max(200, parseFloat(raw)), 600) - PANE_GUTTER_PX}px 600px`;
+        return new Proxy(style, { get: (target, key) => (key === 'gridTemplateColumns' ? columns : Reflect.get(target, key)) });
       });
     }
     const pointer = (type: string, clientX: number, target: EventTarget = window) => act(async () => {

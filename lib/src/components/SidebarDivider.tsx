@@ -43,17 +43,14 @@ export function setSidebarResizing(next: boolean, deadlineMs?: number): void {
  * the grid, so neither the Window nor the strip renders per frame, and lands
  * in the store once, at release, as the width CSS showed.
  */
-export function SidebarDivider({ sidebarId }: { sidebarId: string }) {
+export function SidebarDivider() {
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || resizing) return;
     const grid = e.currentTarget.parentElement!;
-    // Scanned rather than selected: a Workspace id is not escaped for a selector.
-    const wall = [...grid.querySelectorAll<HTMLElement>(':scope > [data-workspace-wall]')].find((el) => el.dataset.workspaceWall === sidebarId);
-    if (!wall) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    // The computed width, not the box: the Wall's presentation transforms.
-    const shown = () => parseFloat(getComputedStyle(wall).width);
+    // The sidebar's column ends one gutter short of its width.
+    const shown = () => parseFloat(getComputedStyle(grid).gridTemplateColumns) + PANE_GUTTER_PX;
     const start = shown();
     const startX = e.clientX;
     const transition = grid.style.transition;
@@ -67,7 +64,7 @@ export function SidebarDivider({ sidebarId }: { sidebarId: string }) {
       unsubscribeCancel();
       releaseShield();
       const width = Math.round(shown());
-      if (commit && Number.isFinite(width)) flushSync(() => setSidebarWidth(width));
+      if (commit) flushSync(() => setSidebarWidth(width));
       grid.style.removeProperty(SIDEBAR_DRAG_VAR);
       // Lay out the released width before the slide's transition returns.
       void getComputedStyle(grid).gridTemplateColumns;

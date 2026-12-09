@@ -35,9 +35,7 @@ export function workspaceInTravel(id: string): boolean {
 
 /** Presentation only: the grid box stays full-size, so terminals never fit to
  * intermediate dimensions. The ring lives outside this transformed subtree. */
-/** `inPlace`: whether the Wall enters where it stands, at full size, rather
- *  than from its tab: the sidebar, which main's edge uncovers as it slides. */
-export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibilityChange: (visible: boolean) => void = () => {}, inPlace = () => false) {
+export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibilityChange: (visible: boolean) => void = () => {}) {
   let progress = 1;
   let alpha = 1;
   let visible = false;
@@ -139,7 +137,9 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
         motion.hide();
         return;
       }
-      if (!visible && raf === null) { progress = inPlace() ? 1 : 0; alpha = 1; }
+      // `data-workspace-in-place`: enter where it stands, at full size, not
+      // from its tab: the sidebar, which main's edge uncovers as it slides.
+      if (!visible && raf === null) { progress = element.dataset.workspaceInPlace ? 1 : 0; alpha = 1; }
       setVisible(true);
       void animate(1);
     },

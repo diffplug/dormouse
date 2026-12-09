@@ -68,8 +68,7 @@ describe('workspace motion', () => {
   });
 
   it('enters in place, with no travel, where it is told to: the sidebar main uncovers', () => {
-    motion.dispose();
-    motion = createWorkspaceMotion(wall, 'ws-a', undefined, () => true);
+    wall.dataset.workspaceInPlace = 'true';
     motion.expand();
     expect(workspaceInTravel('ws-a')).toBe(false);
     expect(wall.style.transform).toBe('');
