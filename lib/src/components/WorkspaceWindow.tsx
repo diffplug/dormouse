@@ -68,6 +68,8 @@ export function WorkspaceWindow({
   const live = new Set([...workspaces.map(workspace => workspace.id), ...held]);
   mountOrder.current = [...mountOrder.current.filter(id => live.has(id)), ...[...live].filter(id => !mountOrder.current.includes(id))];
   const mounted = mountOrder.current;
+  // The command-mode hint sits once, at the Window's far left.
+  const leftmost = sidebar && !sidebar.collapsed ? sidebar.id : mainId;
   const ringHandoff = useRef<RingFrame | null>(null);
   // One shape for both callers, fixed at first render: without per-Workspace
   // plans the single boot record belongs to the Workspace that was active then.
@@ -138,6 +140,7 @@ export function WorkspaceWindow({
                 // wherever the keyboard is.
                 baseboardNotice={workspaceId === mainId ? baseboardNotice : undefined}
                 baseboardControls={!isSidebar}
+                baseboardHint={workspaceId === leftmost}
                 dialogHost={active ? dialogHost : undefined}
                 enableBurrow={enableBurrow}
                 initialMode={initialMode}

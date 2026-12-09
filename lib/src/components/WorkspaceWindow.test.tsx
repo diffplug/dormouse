@@ -1309,6 +1309,34 @@ describe('a sidebar beside the main Workspace', () => {
     expect(wallFor(first).querySelector('[data-testid="notice"]')).not.toBeNull();
     expect(wallFor('workspace:2').querySelector('[data-testid="notice"]')).toBeNull();
   });
+
+  it('shows the command-mode hint once, on the leftmost shown Wall\'s Baseboard', async () => {
+    // Every Baseboard 1000px wide, with no width to its right cluster.
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: HTMLElement) {
+        if (target.classList.contains('h-7')) this.callback([{ target, contentRect: { width: 1000 } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      const first = getActiveWorkspaceId();
+      createWorkspace({ id: 'workspace:2', activate: false });
+      await render(<WorkspaceWindow initialPaneIds={['surface:a']} />);
+      const hinted = () => walls().filter(wall => wall.textContent!.includes('to enter command mode')).map(wall => wall.dataset.workspaceWall);
+      expect(hinted()).toEqual([first]);
+      // Expanded, the sidebar is leftmost, wherever the keyboard is.
+      await act(async () => { workspaceStore.pinSidebar('workspace:2'); workspaceStore.setActiveWorkspace(first); });
+      await flush();
+      expect(hinted()).toEqual(['workspace:2']);
+      await act(async () => { workspaceStore.setSidebarCollapsed(true); });
+      await flush();
+      expect(hinted()).toEqual([first]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('Surface moves between Workspaces', () => {

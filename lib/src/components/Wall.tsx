@@ -254,6 +254,7 @@ export function Wall({
   onEvent,
   baseboardNotice,
   baseboardControls = true,
+  baseboardHint = true,
   dialogHost,
   enableBurrow = false,
   workspaceId,
@@ -266,6 +267,9 @@ export function Wall({
   /** Whether the Baseboard carries the window-level controls beside its Doors;
    *  a sidebar's shows Doors only. */
   baseboardControls?: boolean;
+  /** Whether the Baseboard may show the command-mode hint: in a Window, only
+   *  the leftmost shown Wall's does. */
+  baseboardHint?: boolean;
   /**
    * Host-provided modal host(s) (e.g. the standalone teardown dialog), mounted
    * beside the built-in modal hosts inside the Wall's `DialogKeyboardContext`
@@ -2725,6 +2729,7 @@ export function Wall({
               onReattach={reattachFromDoor}
               notice={baseboardNotice}
               controls={baseboardControls}
+              hint={baseboardHint}
               onDoorDragStart={onDoorDragStart}
             />
 
