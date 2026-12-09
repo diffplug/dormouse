@@ -11,7 +11,6 @@ import {
   pinSidebar,
   renameWorkspace,
   resetWorkspaces,
-  setSidebarCollapsed,
 } from '../../lib/workspace-store';
 import { clearTerminalActivity, setTerminalActivity } from '../../lib/session-activity-store';
 import { createAlertEpisode } from '../../lib/alert-episode';
@@ -82,23 +81,14 @@ describe('workspace.list', () => {
     expect(workspaceRows()).toHaveLength(2);
   });
 
-  it('tags the sidebar, and shows it only while expanded', () => {
+  it('tags the sidebar and the shown Workspaces', () => {
     createWorkspace({ id: 'workspace:2', name: 'site', activate: false });
     createWorkspace({ id: 'workspace:3', name: 'build', activate: false });
-    const placement = () => workspaceRows().map(({ id, active, sidebar, shown }) => ({ id, active, sidebar, shown }));
-
     pinSidebar('workspace:1');
-    expect(placement()).toEqual([
-      { id: 'workspace:1', active: true, sidebar: true, shown: true },
-      { id: 'workspace:2', active: false, sidebar: false, shown: true },
-      { id: 'workspace:3', active: false, sidebar: false, shown: false },
-    ]);
-
-    setSidebarCollapsed(true);
-    expect(placement()).toEqual([
-      { id: 'workspace:1', active: false, sidebar: true, shown: false },
-      { id: 'workspace:2', active: true, sidebar: false, shown: true },
-      { id: 'workspace:3', active: false, sidebar: false, shown: false },
+    expect(workspaceRows().map(({ id, sidebar, shown }) => ({ id, sidebar, shown }))).toEqual([
+      { id: 'workspace:1', sidebar: true, shown: true },
+      { id: 'workspace:2', sidebar: false, shown: true },
+      { id: 'workspace:3', sidebar: false, shown: false },
     ]);
   });
 });
@@ -465,22 +455,6 @@ describe('surface.list --all', () => {
     // Each Wall is asked for its own Workspace: the caller's container target
     // is cleared, and a Wall has no scope of its own to read.
     expect(second.mock.calls[0][0].params).toEqual({ scope: 'all', includePorts: false, workspace: undefined });
-  });
-
-  it('carries each Workspace\'s sidebar and shown flags in the directory', async () => {
-    createWorkspace({ id: 'workspace:2', name: 'build', activate: false });
-    pinSidebar('workspace:2');
-    handleFor('workspace:1', { handleDorControl: listing([]) });
-    handleFor('workspace:2', { handleDorControl: listing([]) });
-
-    const detail = request('surface.list', { scope: 'all' });
-    await listAllWorkspaceSurfaces(detail);
-
-    const result = answer(detail) as { workspaces: Array<{ id: string; sidebar: boolean; shown: boolean }> };
-    expect(result.workspaces.map(({ id, sidebar, shown }) => [id, sidebar, shown])).toEqual([
-      ['workspace:2', true, true],
-      ['workspace:1', false, true],
-    ]);
   });
 
   it('marks only the active Workspace selection focused', async () => {

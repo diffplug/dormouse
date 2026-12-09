@@ -231,7 +231,7 @@ Source of truth: `moveCommand` in `dor/src/commands/move.ts`; `moveSurface` in `
 
 ## dor workspace
 
-**`dor workspace` mutates and `dor list` enumerates**, so the overview has one home; its rows and `--all`'s headers tag `[sidebar]` and `[shown]` (`docs/specs/layout.md` → "Sidebar"). Its verbs are container verbs, answered by the Window rather than by a Wall ([Handle Model](#handle-model)):
+**`dor workspace` mutates and `dor list` enumerates**, so the overview has one home. Its verbs are container verbs, answered by the Window rather than by a Wall ([Handle Model](#handle-model)):
 
 - `new` **creates in the background**, never activating; an unnamed Workspace is auto-named (`docs/specs/layout.md` → "Workspace names").
 - `rename` renames the Workspace only, no Surface title (`docs/specs/layout.md` → "Workspaces"); `dor list --workspaces --json` reports `auto`.

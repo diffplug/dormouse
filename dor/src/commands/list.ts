@@ -79,12 +79,8 @@ Text output:
   workspace:1  agent  [sidebar]  [shown]  [active]
     * surface:1  terminal  -  paned  /Users/me/projects/site  claude
 
-  workspace:2  site  [shown]
-      surface:2  terminal  -  paned  /Users/me/projects/site  pnpm dev
-
   * workspace:1  agent  [sidebar]  [shown]
-    workspace:2  site   [shown]
-    workspace:3  build  [ringing]  [attention 1]`;
+    workspace:2  site   [shown]  [ringing]  [attention 1]`;
 
 const LIST_USAGE = [
   `[--workspace ref|--all] [--window ref] [--kind ${SURFACE_KINDS.join('|')}] [--view paned|zoomed|minimized] [--command text] [--cwd path] [--port number] [--ports] [--json]`,
@@ -287,7 +283,7 @@ function renderListText(
   // Workspace keeps its header**, even one no row survived: the listing says
   // which Workspaces there are, and the JSON payload lists them all either way.
   const groups = response.workspaces.map((workspace) => [
-    `${workspace.id}  ${printable(workspace.name)}${tagTrailer([...placementTags(workspace), ...(workspace.active ? ['[active]'] : [])])}`,
+    `${workspace.id}  ${printable(workspace.name)}${tagTrailer(placementTags(workspace))}${workspace.active ? '  [active]' : ''}`,
     ...response.surfaces.flatMap((surface, index) => (
       surface.workspaceId === workspace.id ? [`  ${rows[index]}`] : []
     )),
