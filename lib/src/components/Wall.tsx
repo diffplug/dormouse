@@ -76,7 +76,7 @@ import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
-import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, isWorkspaceShown, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
 import { closeKind, type CloseKind } from './wall/close-kind';
 import { registerWallHandle, type WallHandle } from './wall/wall-handles';
@@ -132,7 +132,7 @@ import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
 import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForToolRun } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
-import { watchParkedFocus } from './wall/parked-focus';
+import { watchKeyboardFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
 import {
   DialogKeyboardContext,
@@ -2011,6 +2011,7 @@ export function Wall({
 
     surfaceIds: memberSurfaceIds,
     ownsSurface,
+    parksSurface: (id) => lath.store.getSnapshot().parked.has(id),
     surfaceMeta: (id) => lath.getMeta(id),
     iframeSurfaceIds,
     browserSessions,
@@ -2148,18 +2149,16 @@ export function Wall({
     contextWasOpen.current = !!contextSourceId;
   }, [contextSourceId, refocusPassthroughTerminal]);
 
-  // A page in a parked leaf or a hidden Workspace can still focus itself and take
-  // every key; the active Wall takes the keyboard back while either exists, with
-  // no frame's wait, during which typed keys would reach `<body>` and be lost.
+  // A page in a parked leaf or another Workspace can still focus itself; the
+  // active Wall watches where focus lands while either exists, taking back what
+  // the user cannot see with no frame's wait, during which typed keys would
+  // reach `<body>` and be lost.
   const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
-  const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => {
-    const snapshot = getWorkspacesSnapshot();
-    return snapshot.workspaces.some((workspace) => !isWorkspaceShown(workspace.id, snapshot));
-  });
+  const hasOtherWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
   useEffect(() => {
-    if (!active || !(hasParked || hasHiddenWorkspace)) return;
-    return watchParkedFocus((id) => lath.store.getSnapshot().parked.has(id), returnPassthroughFocus);
-  }, [active, hasParked, hasHiddenWorkspace, lath, returnPassthroughFocus]);
+    if (!active || !(hasParked || hasOtherWorkspace)) return;
+    return watchKeyboardFocus(returnPassthroughFocus);
+  }, [active, hasParked, hasOtherWorkspace, returnPassthroughFocus]);
 
   // --- Wall actions (for tab buttons) ---
 

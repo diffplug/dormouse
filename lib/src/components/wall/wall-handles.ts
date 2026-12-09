@@ -47,6 +47,9 @@ export interface WallHandle {
   /** The Wall's member Surfaces: visible panes ∪ Doors. */
   surfaceIds(): string[];
   ownsSurface(id: string): boolean;
+  /** Whether member `id` is a parked leaf (a Door's page, kept mounted out of
+   *  sight), as the store holds it now. */
+  parksSurface(id: string): boolean;
   /** Member `id`'s meta, a Door's included. */
   surfaceMeta(id: string): LeafMeta | undefined;
   /** Member Surfaces rendered as plain iframes, Doored ones included: the page
@@ -153,6 +156,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     serializeReported: () => ({ version: PERSISTED_SESSION_VERSION, panes: [] }),
     surfaceIds: () => [],
     ownsSurface: () => false,
+    parksSurface: () => false,
     surfaceMeta: () => undefined,
     iframeSurfaceIds: () => [],
     browserSessions: () => [],

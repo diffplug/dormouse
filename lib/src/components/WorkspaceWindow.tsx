@@ -4,7 +4,7 @@ import { Wall } from './Wall';
 import { listWallHandles } from './wall/wall-handles';
 import { getWorkspaceBootPlan, resetWorkspaceBootPlans, seedWorkspaceBootPlans } from './wall/workspace-boot-plans';
 import { getPlatform } from '../lib/platform';
-import { getActiveWorkspaceId, getWorkspacesSnapshot, isWorkspaceShown, resetWorkspaces, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspacesSnapshot, isWorkspaceShown, resetWorkspaces, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import type { SessionFlushRequest } from '../lib/platform/types';
 import { installWorkspaceAutoNaming } from '../lib/workspace-autoname-controller';
 import type { WallBootPlans, WallBootProps, WallEvent, WallMode } from './wall/wall-types';
@@ -13,7 +13,6 @@ import { RingHandoffContext } from './wall/wall-context';
 import type { RingFrame } from '../lib/rect-tween';
 import { PendingKillOverlay } from './PendingKillOverlay';
 import { getHeldWorkspaces, subscribeToHeldWorkspaces } from './wall/workspace-lifecycle';
-import { watchFocusMoves } from './wall/parked-focus';
 
 /** The sidebar column's width: a fixed default, never more than half the
  *  content area (`docs/specs/layout.md` → "Sidebar"). */
@@ -97,29 +96,6 @@ export function WorkspaceWindow({
     const home = platform.terminalContext?.({ op: 'home' }).then((info) => info.home);
     return installWorkspaceAutoNaming(platform.gitInfo?.bind(platform), home);
   }, []);
-
-  // With two Walls on screen, DOM focus decides which holds the keyboard: a
-  // page in the other one focusing itself, or a press into its frame, hands it
-  // over. Only a move of focus counts, so a frame that kept focus through a
-  // hand-off the other way never pulls the keyboard back.
-  const twoShown = sidebar !== null && !sidebar.collapsed;
-  useEffect(() => {
-    if (!twoShown) return;
-    let holder = document.activeElement;
-    const check = () => {
-      const next = document.activeElement;
-      if (next === holder) return;
-      holder = next;
-      const id = next?.closest<HTMLElement>('[data-workspace-wall][data-workspace-shown="true"]')?.dataset.workspaceWall;
-      if (id !== undefined && id !== getActiveWorkspaceId()) setActiveWorkspace(id);
-    };
-    document.addEventListener('focusin', check);
-    const stop = watchFocusMoves(check);
-    return () => {
-      document.removeEventListener('focusin', check);
-      stop();
-    };
-  }, [twoShown]);
 
   return (
     // One grid cell holds every Wall but the sidebar, so each keeps the same box

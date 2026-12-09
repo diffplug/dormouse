@@ -1231,12 +1231,32 @@ describe('a sidebar beside the main Workspace', () => {
       wallFor(id).appendChild(target);
       return target;
     };
-    await act(async () => { focusable(third).focus(); });
+    // The watch looks a task after focus moves.
+    const focus = (target: HTMLElement) => act(async () => { target.focus(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    await focus(focusable(third));
     expect(getActiveWorkspaceId()).toBe(third);
-    await act(async () => { focusable(second).focus(); });
+    const hidden = focusable(second);
+    await focus(hidden);
     expect(getActiveWorkspaceId()).toBe(third);
-    await act(async () => { focusable(first).focus(); });
+    expect(document.activeElement).not.toBe(hidden);
+    await focus(focusable(first));
     expect(getActiveWorkspaceId()).toBe(first);
+  });
+
+  it('takes focus back from a page parked in the shown Wall without the keyboard, which stays where it was', async () => {
+    const [first, , third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    expect(getActiveWorkspaceId()).toBe(first);
+    // A Doored page in the sidebar, kept mounted out of sight, focusing itself.
+    const leaf = wallFor(third).appendChild(document.createElement('div'));
+    leaf.dataset.lathLeaf = 'surface:doored';
+    leaf.dataset.lathParked = '';
+    const page = leaf.appendChild(document.createElement('button'));
+    vi.spyOn(getWallHandle(third)!, 'parksSurface').mockImplementation(id => id === 'surface:doored');
+    await act(async () => { page.focus(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(getActiveWorkspaceId()).toBe(first);
+    expect(document.activeElement).not.toBe(page);
   });
 
   it('shows Doors only on the sidebar\'s Baseboard, and the host notice on the main one wherever the keyboard is', async () => {
