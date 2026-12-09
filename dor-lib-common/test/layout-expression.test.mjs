@@ -44,6 +44,8 @@ test('errors say what is wrong and at which column', () => {
   assert.match(failure('a 60% | b 60% | c 60%'), /add up to 180%, not 100%/);
   assert.match(failure('a toString b'), /expected '\|', '\/', or the end; a share is written '40%' at column 3, found 'toString'/);
   assert.match(failure('a 60% | b 40% | c'), /add up to 100%, leaving nothing for its 1 operand\(s\) without a share/);
+  assert.match(failure('a 98% | b | c | d'), /add up to 98%, leaving less than 1% each for its 3 operand\(s\) without a share/);
+  assert.equal(parsed('a 97% | b | c | d').children.at(-1).weight, 0.01);
   assert.match(failure('a 50 | b'), /expected '\|', '\/', or the end; a share is written '40%' at column 3, found '50'/);
   assert.match(failure('a % | b'), /whole percentage before '%' at column 3/);
   assert.match(failure('(a | b'), /expected '\)' \(closing the '\(' at column 1\) at column 7, found the end/);

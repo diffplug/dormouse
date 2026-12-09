@@ -112,8 +112,10 @@ export function parseLayout(text: string): LayoutParseResult {
     if (unshared === 0 && left !== 0) {
       fail(`the shares in this '${operator}' split add up to ${total}%, not 100%; leave one operand without a share and it takes what is left`, terms[0].at);
     }
-    if (unshared > 0 && left <= 0) {
-      fail(`the shares in this '${operator}' split add up to ${total}%, leaving nothing for its ${unshared} operand(s) without a share`, terms[0].at);
+    // An unshared operand gets at least 1%, the least a share can say, so a
+    // printed result never differs from the request.
+    if (unshared > 0 && left < unshared) {
+      fail(`the shares in this '${operator}' split add up to ${total}%, leaving ${left <= 0 ? 'nothing' : 'less than 1% each'} for its ${unshared} operand(s) without a share`, terms[0].at);
     }
     return terms.map((t) => ({ node: t.node, weight: (t.share ?? left / unshared) / 100 }));
   };
