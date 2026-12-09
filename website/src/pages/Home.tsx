@@ -218,6 +218,8 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
 };
 
 const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
+/** The product's account on X, where releases are announced. */
+const DORMOUSE_X_URL = "https://x.com/dormouse_sh";
 
 function FeatureVideo({ src, className }: { src: string; className: string }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -1069,6 +1071,9 @@ export default function Home() {
                       </li>
                     ))}
                   </ol>
+                  <p className="mt-4 border-t border-[var(--color-text)]/10 pt-3 text-lg opacity-70">
+                    Follow <a href={DORMOUSE_X_URL} className={SITE_LINK_CLASS}>@dormouse_sh on X</a> for release notes.
+                  </p>
                 </div>
               )}
             </div>
@@ -1086,6 +1091,7 @@ export default function Home() {
             <a href={sitePath("/terms")} className={FOOTER_LINK_CLASS}>Hosted terms</a>
             <a href={sitePath("/supply-chain")} className={FOOTER_LINK_CLASS}>Supply Chain</a>
             <a href="https://github.com/diffplug/dormouse/issues" className={FOOTER_LINK_CLASS}>Report an issue</a>
+            <a href={DORMOUSE_X_URL} className={FOOTER_LINK_CLASS}>@dormouse_sh on X</a>
             <p>
               Built by{" "}
               <a href="https://nedshed.dev" className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
