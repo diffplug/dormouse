@@ -47,6 +47,7 @@ import {
 import type { WorkspaceId } from '../lib/session-types';
 import { revealWorkspaceTab } from './workspace-tab-elements';
 import { useWorkspaceTabTween } from './workspace-tab-tween';
+import { useMainColumnAlignment } from './workspace-strip-align';
 
 /**
  * The Window's Workspace tabs. Store-driven end to end (Workspaces, membership,
@@ -64,6 +65,7 @@ export function WorkspaceStrip({
   onDragCancelled,
   onMoveToNewWindow,
   afterNew,
+  gapAttributes,
 }: {
   className?: string;
   /** The four cross-Window drag hooks (`StripDragHost`). A composition with no
@@ -77,6 +79,10 @@ export function WorkspaceStrip({
   onMoveToNewWindow?: (id: WorkspaceId) => void;
   /** A host's own control, just after `+` (the website playground's reset). */
   afterNew?: ReactNode;
+  /** The host's attributes for the empty space beside the sidebar's tab — a
+   *  title bar's drag region. That space is the press target there, and no tab
+   *  carries them. */
+  gapAttributes?: Record<`data-${string}`, string | boolean>;
 }) {
   const snapshot = useSyncExternalStore(subscribeToWorkspaces, getWorkspacesSnapshot);
   const { workspaces, activeId, sidebar } = snapshot;
@@ -87,6 +93,7 @@ export function WorkspaceStrip({
 
   const tabElementsRef = useRef(new Map<WorkspaceId, HTMLElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const sidebarSlotRef = useRef<HTMLDivElement | null>(null);
   const moveErrorClose = useRef<HTMLButtonElement>(null);
 
   // The editor, the confirmation, and the tab menu all sit outside every Wall,
@@ -116,6 +123,8 @@ export function WorkspaceStrip({
   }, [activate]);
   const peekNext = useCallback((id: WorkspaceId, kind: NextMemberKind) => getWallHandle(id)?.peekNextMember(kind) ?? null, []);
 
+  // Before the reveal and the tween: both measure where the main tabs begin.
+  useMainColumnAlignment(sidebarSlotRef, sidebar);
   // Activation changes the close button and therefore the intrinsic tab width.
   // Reveal it after layout, including activation through a shortcut or create.
   useLayoutEffect(() => {
@@ -243,15 +252,21 @@ export function WorkspaceStrip({
   const pinned = sidebar ? workspaces.find((workspace) => workspace.id === sidebar.id) : undefined;
 
   // Tabs and `+` scroll and shrink rather than growing past the host's room;
-  // the sidebar's tab leads them and never scrolls. The store keeps it first,
-  // so DOM order is strip order.
+  // the sidebar's tab leads them and never scrolls, its slot reaching over the
+  // sidebar column while expanded. The slot's padding, not a flex gap, spaces
+  // the main tabs from it, so all the space between them is the slot's. The
+  // store keeps the sidebar first, so DOM order is strip order.
   return (
     <div
       ref={stripRef}
       data-workspace-strip
-      className={clsx('flex min-w-0 items-end gap-1.5', className)}
+      className={clsx('flex min-w-0 items-end', className)}
     >
-      {pinned && renderTab(pinned)}
+      {pinned && (
+        <div ref={sidebarSlotRef} {...gapAttributes} data-workspace-strip-sidebar className="flex shrink-0 items-end self-stretch pr-1.5">
+          {renderTab(pinned)}
+        </div>
+      )}
       <div className="flex min-w-0 items-end gap-1.5 overflow-x-auto">
         {workspaces.filter((workspace) => workspace !== pinned).map(renderTab)}
         <button

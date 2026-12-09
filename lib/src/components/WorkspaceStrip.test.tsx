@@ -1271,7 +1271,7 @@ describe('the sidebar tab', () => {
   it('leads the strip outside its scroller, with its toggle where others show `×`, and both shown tabs selected', async () => {
     const first = await pinned();
     expect(tabs().map(tab => tab.dataset.workspaceTab)).toEqual(['workspace:2', first, 'workspace:3']);
-    expect(tabFor('workspace:2').parentElement!.hasAttribute('data-workspace-strip')).toBe(true);
+    expect(tabFor('workspace:2').parentElement!.parentElement!.hasAttribute('data-workspace-strip')).toBe(true);
     expect(tabFor(first).parentElement!.hasAttribute('data-workspace-strip')).toBe(false);
     expect(tabFor('workspace:2').querySelector('[data-workspace-tab-close]')).toBeNull();
     expect(toggle('workspace:2')!.getAttribute('aria-label')).toBe('Collapse sidebar');
@@ -1391,5 +1391,91 @@ describe('the sidebar tab', () => {
     await act(async () => { window.dispatchEvent(pointer('pointermove', { clientX: 5, clientY: 12 })); });
     expect(order()[0]).toBe('workspace:2');
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  });
+
+  // jsdom lays nothing out: these boxes stand in for the bar, the slot after
+  // the traffic lights and the Window's grid at the viewport's left.
+  describe('over the main column', () => {
+    const SLOT_LEFT = 85;
+    let grid: HTMLElement | null = null;
+    const slot = () => container.querySelector<HTMLElement>('[data-workspace-strip-sidebar]')!;
+
+    /** The Window's grid beside the strip, its sidebar column `width` wide. */
+    function windowGrid(width: number): HTMLElement {
+      grid = document.createElement('div');
+      const wall = document.createElement('div');
+      wall.dataset.workspaceWall = 'workspace:2';
+      wall.style.width = `${width}px`;
+      grid.appendChild(wall);
+      document.body.appendChild(grid);
+      return wall;
+    }
+
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const left = this.hasAttribute('data-workspace-strip-sidebar') ? SLOT_LEFT : 0;
+        return { left, right: left + 100, width: 100, top: 0, bottom: 24, height: 24, x: left, y: 0, toJSON: () => ({}) } as DOMRect;
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      grid?.remove();
+      grid = null;
+    });
+
+    it('starts the main tabs at the main column\'s edge plus the pane gutter', async () => {
+      windowGrid(360);
+      await pinned();
+      // The column's edge plus the 7px pane gutter, from where the slot begins.
+      expect(slot().style.minWidth).toBe(`${360 + 7 - SLOT_LEFT}px`);
+      expect(slot().contains(tabFor('workspace:2'))).toBe(true);
+    });
+
+    it('follows the column\'s own width and the window\'s resize, without rendering the strip', async () => {
+      const observed = new Map<Element, () => void>();
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(private readonly callback: () => void) {}
+        observe(element: Element) { observed.set(element, this.callback); }
+        disconnect() { observed.clear(); }
+      });
+      const wall = windowGrid(360);
+      await pinned();
+      wall.style.width = '300px';
+      act(() => { observed.get(wall)!(); });
+      expect(slot().style.minWidth).toBe(`${300 + 7 - SLOT_LEFT}px`);
+      wall.style.width = '320px';
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      expect(slot().style.minWidth).toBe(`${320 + 7 - SLOT_LEFT}px`);
+    });
+
+    it('lets the main tabs follow the sidebar tab while it is collapsed, and realigns on expand', async () => {
+      windowGrid(360);
+      await pinned();
+      await act(async () => { setSidebarCollapsed(true); });
+      expect(slot().style.minWidth).toBe('');
+      await act(async () => { setSidebarCollapsed(false); });
+      expect(slot().style.minWidth).toBe(`${360 + 7 - SLOT_LEFT}px`);
+    });
+
+    it('only floors the slot, so a sidebar tab wider than its column pushes the main tabs after it', async () => {
+      windowGrid(60);
+      await pinned();
+      // The edge lies left of the slot: no negative floor, and never a width.
+      expect(slot().style.minWidth).toBe('0px');
+      expect(slot().style.width).toBe('');
+    });
+
+    it('leaves the tabs following one another with no Window on the page', async () => {
+      await pinned();
+      expect(slot().style.minWidth).toBe('');
+    });
+
+    it('gives the host\'s gap attributes to the empty space beside the sidebar tab alone', async () => {
+      await pinned();
+      await render(<WorkspaceStrip gapAttributes={{ 'data-tauri-drag-region': true }} />);
+      expect(slot().getAttribute('data-tauri-drag-region')).toBe('true');
+      expect(container.querySelectorAll('[data-tauri-drag-region]')).toHaveLength(1);
+    });
   });
 });
