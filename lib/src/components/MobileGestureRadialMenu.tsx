@@ -33,8 +33,8 @@ const SELECT_TICK_INSET = 5;
 const SELECT_TICK_OUTSET = 6;
 const ROOT_DIAGONAL_CORNER_RADIUS = RADIUS_SELECT + SELECT_TICK_OUTSET + GAP_CARDINAL_RING * Math.SQRT1_2;
 const MIN_CIRCLE_SCALE = 0.3;
-// Label offsets are laid out around their anchor.
-const ANCHOR: MobileGesturePoint = { x: 0, y: 0 };
+// Labels are laid out as offsets from the rose's center.
+const ROSE_CENTER: MobileGesturePoint = { x: 0, y: 0 };
 // The rose's one curve. Its tweens move only transform and opacity, and under
 // reduced motion only the fades remain.
 const ROSE_EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
@@ -244,20 +244,13 @@ function OptionChip({
 function rootOptionLayout(
   direction: MobileGestureDirection,
   index: number,
-  center: { x: number; y: number },
 ): { point: MobileGesturePoint; placement: ChipPlacement } {
   const optionIndex = index as MobileGestureOptionIndex;
   const cardinalAnchor = ROOT_CARDINAL_ANCHORS[direction];
   // A cardinal group has one option, its arrow, at the anchor.
-  if (cardinalAnchor) {
-    return { point: { x: center.x + cardinalAnchor.x, y: center.y + cardinalAnchor.y }, placement: 'center' };
-  }
+  if (cardinalAnchor) return { point: cardinalAnchor, placement: 'center' };
   const diagonalLayout = ROOT_DIAGONAL_LAYOUT[direction];
-  const vector = MOBILE_GESTURE_DIRECTION_VECTORS[direction];
-  const corner = {
-    x: center.x + vector.x * ROOT_DIAGONAL_CORNER_RADIUS,
-    y: center.y + vector.y * ROOT_DIAGONAL_CORNER_RADIUS,
-  };
+  const corner = directionPoint(direction, ROSE_CENTER, ROOT_DIAGONAL_CORNER_RADIUS);
   if (!diagonalLayout || optionIndex === 0) {
     return { point: corner, placement: diagonalLayout?.centerPlacement ?? 'center' };
   }
@@ -312,6 +305,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
   const phaseDisplayOrigin = state.phase === 'root' || directRootComplete ? state.displayOrigin : state.displayOptionOrigin;
   const currentDisplayPoint = translatedPoint(phaseDisplayOrigin, phaseOrigin, state.currentPoint);
   const circle = circleTransform(state, phaseDisplayOrigin);
+  const tween = clsx(ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150');
   // Where this phase's options opened, from the rose's center. Overshoot moves
   // them on from there, and they follow it 1:1: only their own moves ease.
   const entryOffset = offsetBy(
@@ -361,7 +355,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
             ),
             placement: 'center' as ChipPlacement,
           }
-        : rootOptionLayout(direction, index, ANCHOR);
+        : rootOptionLayout(direction, index);
       const active = state.phase === 'root'
         ? rootDirection === direction
         : isCompletingRootOption || (isSelectedGroup && state.phase === 'options' && (
@@ -378,7 +372,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
         // replaced by newly spawned ones.
         <div
           key={`${direction}-${index}`}
-          className={clsx('absolute left-0 top-0', ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
+          className={clsx('absolute left-0 top-0', tween)}
           style={chipStyle(
             isSelectedGroup ? offsetBy(phaseDisplayOrigin, entryOffset) : state.displayOrigin,
             layout.point,
@@ -413,10 +407,10 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
       return (
         <div
           key={`${direction}-${option.label}`}
-          className={clsx('absolute left-0 top-0', ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
+          className={clsx('absolute left-0 top-0', tween)}
           style={chipStyle(
             phaseDisplayOrigin,
-            directionPoint(direction, ANCHOR, QUIT_RADIUS),
+            directionPoint(direction, ROSE_CENTER, QUIT_RADIUS),
             isCompletingQuitOption && !reduceMotion ? COMPLETE_SCALE : 1,
             'center',
             state.phase === 'complete' ? 0 : 1,
@@ -449,9 +443,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
         />
         <g
           // The spawn grows the circle from nothing on touch-down; later phases tween.
-          className={state.phase === 'root'
-            ? 'mobile-gesture-circle-spawn'
-            : clsx(ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
+          className={state.phase === 'root' ? 'mobile-gesture-circle-spawn' : tween}
           style={{
             transformBox: 'view-box',
             transformOrigin: `${circle.origin.x}px ${circle.origin.y}px`,
@@ -495,8 +487,6 @@ export function MobileGestureConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const copy = { title: 'Paste?', body: 'Read the clipboard and paste into this pane.', action: 'Paste' };
-
   return (
     // A press outside the panel cancels and does nothing else: the marker keeps
     // the host from also opening a rose under it.
@@ -511,12 +501,12 @@ export function MobileGestureConfirmDialog({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={copy.title}
+        aria-label="Paste?"
         className="pointer-events-auto w-full max-w-64 rounded border border-border bg-surface-raised p-3 font-mono text-foreground shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <div className="text-sm font-semibold">{copy.title}</div>
-        <div className="mt-1 text-xs leading-snug text-muted">{copy.body}</div>
+        <div className="text-sm font-semibold">Paste?</div>
+        <div className="mt-1 text-xs leading-snug text-muted">Read the clipboard and paste into this pane.</div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
           <button
             type="button"
@@ -530,7 +520,7 @@ export function MobileGestureConfirmDialog({
             onClick={onConfirm}
             className="rounded bg-header-active-bg px-2 py-1.5 text-header-active-fg transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring"
           >
-            {copy.action}
+            Paste
           </button>
         </div>
       </div>

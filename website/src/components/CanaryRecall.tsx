@@ -326,20 +326,18 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
           )}
         </svg>
         {/* The second-opinion audit's points; the week's own point below describes both. */}
-        {weeks.flatMap((week, i) =>
-          week.codex
-            ? [
-                <svg
-                  key={`codex-${week.start}`}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 overflow-visible"
-                  style={{ left: `${x(i)}%`, top: `${100 - week.codex.percent}%` }}
-                  viewBox="0 0 10 10"
-                >
-                  <SeriesMarker series="codex" cx={5} cy={5} r={5} />
-                </svg>,
-              ]
-            : [],
+        {weeks.map((week, i) =>
+          week.codex ? (
+            <svg
+              key={`codex-${week.start}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 overflow-visible"
+              style={{ left: `${x(i)}%`, top: `${100 - week.codex.percent}%` }}
+              viewBox="0 0 10 10"
+            >
+              <SeriesMarker series="codex" cx={5} cy={5} r={5} />
+            </svg>
+          ) : null,
         )}
         <ol aria-label="Percent caught per week, oldest first" className="pointer-events-none absolute inset-0">
           {weeks.map((week, i) => {
@@ -404,8 +402,8 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
           onFocus={() => setHovered((week) => week ?? (pointed.length > 0 ? pointed[pointed.length - 1] : null))}
           onBlur={() => setHovered(null)}
           onKeyDown={step}
-          onPointerMove={(event) => pick(event)}
-          onPointerDown={(event) => pick(event)}
+          onPointerMove={pick}
+          onPointerDown={pick}
           onPointerLeave={(event) => {
             if (event.pointerType === "mouse") setHovered(null);
           }}

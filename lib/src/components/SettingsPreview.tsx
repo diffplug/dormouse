@@ -71,7 +71,7 @@ export function SettingsPreview({
     <div
       ref={setMenuEl}
       role="status"
-      className={`${POPUP_SURFACE_CLASS} pointer-events-none overflow-hidden p-4 transition-opacity duration-250 ease-out ${fading ? 'opacity-0' : 'opacity-100'}`}
+      className={`${POPUP_SURFACE_CLASS} pointer-events-none overflow-hidden p-4 transition-opacity duration-250 ${fading ? 'opacity-0' : 'opacity-100'}`}
       style={{ ...menuStyle, maxWidth: `calc(100% - ${OVERLAY_VIEWPORT_MARGIN_PX * 2}px)` }}
     >
       <span className="sr-only">{label} {enabled ? 'enabled' : 'disabled'}</span>
