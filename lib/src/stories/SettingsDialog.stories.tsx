@@ -677,7 +677,7 @@ export const CommandModeTest: Story = {
   },
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    await userEvent.click(body.getByRole('button', { name: 'Test' }));
+    await userEvent.click(body.getByRole('button', { name: 'Click here to test' }));
     const test = await body.findByRole('dialog', { name: 'Test command mode' });
     const { first, second } = getLeaderGesture();
     const tap = (code: string) => fireEvent.keyDown(document.activeElement!, { key: code.replace(/Left|Right/, ''), code });

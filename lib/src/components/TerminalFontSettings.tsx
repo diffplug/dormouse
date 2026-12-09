@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { CaretDownIcon, CheckIcon, MinusIcon, PlusIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import {
@@ -54,18 +54,18 @@ const inFont = (family: string) => ({ fontFamily: fontStack(family, 'monospace')
 /** "Other…" answers a key of its own, so it never moves with the fonts installed. */
 const OTHER_KEY = '0';
 
-/** Settings → General: the terminals' font family and size, showing the
- *  host's editor font until one is chosen. Two label-and-control pairs, as
- *  cells of the grid General lays its rows out on. */
+/** Settings → General: the terminals' font family and size on one row,
+ *  showing the host's editor font until one is chosen. A label cell and a
+ *  control cell of the grid General lays its rows out on. */
 export function TerminalFontSettings() {
   const setting = useSyncExternalStore(subscribeToTerminalFontSetting, getTerminalFontSetting);
   return (
     <>
       <span>Terminal font:</span>
-      <div className="flex min-w-0">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
         <FontFamilyPicker family={setting.family} />
+        <FontSizeField size={setting.size ?? getHostTerminalFont().size} />
       </div>
-      <FontSizeField size={setting.size ?? getHostTerminalFont().size} />
     </>
   );
 }
@@ -242,39 +242,35 @@ function FontSizeField({ size }: { size: number }) {
     setDraft(null);
     updateTerminalFontSetting({ size: size + delta });
   };
-  const id = useId();
   return (
-    <>
-      <label htmlFor={id}>Terminal font size:</label>
-      <div className="flex items-center gap-1.5">
-        <NumericInput
-          id={id}
-          value={draft ?? String(size)}
-          onChange={setDraft}
-          chars={3}
-          onBlur={commit}
-          onKeyDown={commitOnEnter(commit)}
-        />
-        <span className="text-muted">px</span>
-        <button
-          type="button"
-          aria-label="Smaller terminal font"
-          disabled={size <= TERMINAL_FONT_SIZE_MIN}
-          onClick={() => step(-1)}
-          className={STEPPER_BUTTON_CLASS}
-        >
-          <MinusIcon size={12} />
-        </button>
-        <button
-          type="button"
-          aria-label="Larger terminal font"
-          disabled={size >= TERMINAL_FONT_SIZE_MAX}
-          onClick={() => step(1)}
-          className={STEPPER_BUTTON_CLASS}
-        >
-          <PlusIcon size={12} />
-        </button>
-      </div>
-    </>
+    <div className="flex items-center gap-1.5">
+      <NumericInput
+        aria-label="Terminal font size"
+        value={draft ?? String(size)}
+        onChange={setDraft}
+        chars={3}
+        onBlur={commit}
+        onKeyDown={commitOnEnter(commit)}
+      />
+      <span className="text-muted">px</span>
+      <button
+        type="button"
+        aria-label="Smaller terminal font"
+        disabled={size <= TERMINAL_FONT_SIZE_MIN}
+        onClick={() => step(-1)}
+        className={STEPPER_BUTTON_CLASS}
+      >
+        <MinusIcon size={12} />
+      </button>
+      <button
+        type="button"
+        aria-label="Larger terminal font"
+        disabled={size >= TERMINAL_FONT_SIZE_MAX}
+        onClick={() => step(1)}
+        className={STEPPER_BUTTON_CLASS}
+      >
+        <PlusIcon size={12} />
+      </button>
+    </div>
   );
 }
