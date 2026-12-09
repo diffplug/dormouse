@@ -26,7 +26,7 @@ import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/Pocke
 import { DorToolDemo } from "../components/dor-tool-demo/DorToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
 import { sitePath } from "dormouse-lib/site/site-paths";
-import { CARD_BASE_CLASS, siteButton } from "dormouse-lib/site/docs-tokens";
+import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
 
@@ -223,6 +223,8 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
 const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
 /** The product's account on X, where releases are announced. */
 const DORMOUSE_X_URL = "https://x.com/dormouse_sh";
+/** The author's Substack, where the project's essays are published. */
+const NEDSHED_URL = "https://nedshed.dev";
 
 function FeatureVideo({ src, className }: { src: string; className: string }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -314,8 +316,14 @@ const FOLLOW_CARD_ACCENT = {
   "--docs-button-text": "var(--download-accent)",
 } as CSSProperties;
 
+/** The card's lead button: the solid fill of the section's own lead, "Try it in the Playground". */
+const FOLLOW_BUTTON_SOLID =
+  "flex min-h-12 w-full items-center justify-center rounded-md border px-4 py-3 text-center font-display text-base transition-[background-color,border-color] "
+  + "border-[var(--download-accent)] bg-[var(--download-primary)] text-[var(--color-text)] "
+  + "hover:border-[var(--download-accent-strong)] hover:bg-[var(--download-primary-hover)]";
+
 /**
- * The card that closes "Get Dormouse": where releases are announced. It wears
+ * The card that closes "Get Dormouse": where to follow the project. It wears
  * the Hosted page's founding card (`founding-glow` in lib/src/site/site.css,
  * the sparkle, the one filled button the dormice dance for), so it reads as
  * an action and not as a footnote.
@@ -323,21 +331,21 @@ const FOLLOW_CARD_ACCENT = {
 function FollowCard() {
   return (
     <div
-      className={`mt-10 flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between sm:gap-8 ${CARD_BASE_CLASS} founding-glow`}
+      className={`mt-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8 ${CARD_BASE_CLASS} founding-glow`}
       style={FOLLOW_CARD_ACCENT}
     >
-      <div>
-        <h3 className="flex items-center gap-2 font-display text-2xl leading-none text-[var(--color-text)]">
-          Follow along
-          <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" />
-        </h3>
-        <p className="mt-3 text-lg leading-snug opacity-70">
-          Release notes and new Tools are posted to @dormouse_sh as they ship.
-        </p>
+      <h3 className="flex items-center gap-2 font-display text-2xl leading-none text-[var(--color-text)]">
+        Follow along
+        <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" />
+      </h3>
+      <div className="grid gap-3 sm:grid-cols-2 lg:w-[36rem] lg:shrink-0">
+        <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
+          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>Follow @dormouse_sh on X</Peek>
+        </a>
+        <a href={NEDSHED_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
+          <Peek peek="right" button={ACTION_CLASS}>Dev log at nedshed.dev</Peek>
+        </a>
       </div>
-      <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} sm:w-72 sm:shrink-0`}>
-        <Peek peek="dance" button={siteButton({ tone: "primary" })}>Follow @dormouse_sh on X</Peek>
-      </a>
     </div>
   );
 }
@@ -1134,7 +1142,7 @@ export default function Home() {
             <a href={DORMOUSE_X_URL} className={FOOTER_LINK_CLASS}>@dormouse_sh on X</a>
             <p>
               Built by{" "}
-              <a href="https://nedshed.dev" className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
+              <a href={NEDSHED_URL} className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
               <span className="whitespace-nowrap">
                 (the labs division of{" "}
                 <a href="https://diffplug.com" className={FOOTER_LINK_CLASS}>DiffPlug LLC</a>)

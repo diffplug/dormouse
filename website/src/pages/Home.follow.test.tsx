@@ -60,10 +60,14 @@ describe("Home follow links", () => {
     const page = await mount();
     const card = page.querySelector<HTMLElement>("#download .founding-glow")!;
     expect(card.querySelector("h3")?.textContent).toBe("Follow along");
-    const link = card.querySelector<HTMLAnchorElement>("a")!;
-    expect(link.getAttribute("href")).toBe(X_URL);
-    expect(link.target).toBe("_blank");
-    expect(link.rel).toBe("noopener");
-    expect(link.textContent).toBe("Follow @dormouse_sh on X");
+    const links = [...card.querySelectorAll<HTMLAnchorElement>("a")];
+    expect(links.map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
+      [X_URL, "Follow @dormouse_sh on X"],
+      ["https://nedshed.dev", "Dev log at nedshed.dev"],
+    ]);
+    for (const link of links) {
+      expect(link.target).toBe("_blank");
+      expect(link.rel).toBe("noopener");
+    }
   });
 });
