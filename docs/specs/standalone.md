@@ -108,7 +108,7 @@ The AppBar is the draggable titlebar. **Must make the bar's empty space, the str
 
 Source of truth: the `.menu(...)` builder in `standalone/src-tauri/src/lib.rs`; `isAppMenuChord` in `lib/src/components/wall/keyboard/chords.ts`.
 
-The app replaces Tauri's default menu; its Reopen Closed item is `docs/specs/reopen.md` → "Reopen verb". **Must keep the macOS fullscreen item**: it and its Ctrl+Cmd+F are the only exit from native fullscreen when AppKit does not reveal the traffic lights.
+The app replaces Tauri's default menu; its Reopen Closed item is `docs/specs/reopen.md` → "Reopen verb", and its Toggle Sidebar `docs/specs/layout.md` → "Sidebar". **Must keep the macOS fullscreen item**: it and its Ctrl+Cmd+F are the only exit from native fullscreen when AppKit does not reveal the traffic lights.
 
 - **Must keep the Edit submenu on macOS**, Tool iframes' and pane webviews' only clipboard path (rationale).
 - **Must cancel the keydown of any chord the app webview handles**, so the menu item skips it (rationale): `docs/specs/mouse-and-clipboard.md` §3.9, §8.2, §8.9; `docs/specs/dor-browser.md` → "Tabs".

@@ -23,7 +23,7 @@ import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { getWallHandle } from './wall/wall-handles';
 import { useDialogKeyboardOwner } from './wall/wall-context';
-import { enterWorkspace, nameWorkspace, requestWorkspaceClose, requestWorkspaceMenu, requestWorkspaceRename } from './wall/workspace-lifecycle';
+import { enterWorkspace, nameWorkspace, requestWorkspaceClose, requestWorkspaceMenu, requestWorkspaceRename, toggleSidebar } from './wall/workspace-lifecycle';
 import { getActivitySnapshot, subscribeToActivity } from '../lib/terminal-registry';
 import { getWorkspaceSurfacesSnapshot, subscribeToWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { computeWorkspaceUnion, type NextMemberKind, type WorkspaceUnion } from '../lib/workspace-union';
@@ -41,7 +41,6 @@ import {
   isWorkspaceShown,
   moveWorkspace,
   setActiveWorkspace,
-  setSidebarCollapsed,
   subscribeToWorkspaces,
 } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
@@ -570,7 +569,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
           title={toggleLabel}
           onClick={(event) => {
             event.stopPropagation();
-            setSidebarCollapsed(sidebar === 'expanded');
+            toggleSidebar();
           }}
         >
           <SidebarSimpleIcon size={11} weight={sidebar === 'expanded' ? 'fill' : 'regular'} aria-hidden="true" />

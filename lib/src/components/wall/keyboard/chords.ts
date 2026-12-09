@@ -43,8 +43,8 @@ export function letterOf(e: Pick<KeyLike, 'key' | 'code'>): string {
 }
 
 /** The ⌘ chords of the macOS app menu no pane owns: Quit, Hide, Hide Others,
- *  Minimize, Enter Full Screen, Reopen Closed. */
-const APP_MENU_CHORDS = new Set(['q', 'h', '⌥h', 'm', '⌃f', '⇧t']);
+ *  Minimize, Enter Full Screen, Reopen Closed, Toggle Sidebar. */
+const APP_MENU_CHORDS = new Set(['q', 'h', '⌥h', 'm', '⌃f', '⇧t', 'b']);
 
 /** Whether `e` is an {@link APP_MENU_CHORDS} chord, which a pane holding the
  *  keyboard leaves uncancelled so the menu takes it. */

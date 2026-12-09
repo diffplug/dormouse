@@ -7,7 +7,7 @@ const press = (mods: string, key: string, code: string) => ({
 
 describe('isAppMenuChord', () => {
   it.each([
-    ['⌘', 'q', 'KeyQ'], ['⌘', 'h', 'KeyH'], ['⌥⌘', '˙', 'KeyH'], ['⌘', 'm', 'KeyM'], ['⌃⌘', 'f', 'KeyF'], ['⇧⌘', 'T', 'KeyT'],
+    ['⌘', 'q', 'KeyQ'], ['⌘', 'h', 'KeyH'], ['⌥⌘', '˙', 'KeyH'], ['⌘', 'm', 'KeyM'], ['⌃⌘', 'f', 'KeyF'], ['⇧⌘', 'T', 'KeyT'], ['⌘', 'b', 'KeyB'],
     // Russian Е on the T key.
     ['⇧⌘', 'Е', 'KeyT'],
   ])('is macOS %s%s (%s)', (mods, key, code) => {
@@ -16,7 +16,7 @@ describe('isAppMenuChord', () => {
   });
 
   it.each([
-    ['⌘', 't', 'KeyT'], ['⌘', 'w', 'KeyW'], ['⌘', 'c', 'KeyC'], ['⌥⇧⌘', 'T', 'KeyT'], ['⇧⌘', 'Q', 'KeyQ'], ['⌃', 'q', 'KeyQ'], ['⌘', 'f', 'KeyF'],
+    ['⌘', 't', 'KeyT'], ['⌘', 'w', 'KeyW'], ['⌘', 'c', 'KeyC'], ['⌥⇧⌘', 'T', 'KeyT'], ['⇧⌘', 'Q', 'KeyQ'], ['⌃', 'q', 'KeyQ'], ['⌘', 'f', 'KeyF'], ['⌃', 'b', 'KeyB'], ['⇧⌘', 'B', 'KeyB'],
   ])('is not macOS %s%s (%s)', (mods, key, code) => {
     expect(isAppMenuChord(press(mods, key, code), true)).toBe(false);
   });

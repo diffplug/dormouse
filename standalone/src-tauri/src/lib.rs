@@ -4705,6 +4705,13 @@ const QUIT_MENU_ITEM_ID: &str = "dormouse-quit";
 /// Linux `Ctrl+Shift+T` would take a key programs read as `Ctrl+T`.
 const REOPEN_MENU_ITEM_ID: &str = "dormouse-reopen-closed";
 
+/// The View menu's Toggle Sidebar item (docs/specs/layout.md → Sidebar).
+/// macOS only: the page leaves `⌘B` uncancelled, so the item fires in
+/// passthrough as Reopen Closed's does. Windows and Linux claim `Ctrl+B` in
+/// the page (`handleSidebarChord`), and only while a sidebar is pinned, which
+/// an accelerator could not do.
+const TOGGLE_SIDEBAR_MENU_ITEM_ID: &str = "dormouse-toggle-sidebar";
+
 /// A second launch's hand-off: bring the running app forward instead.
 #[cfg(not(target_os = "macos"))]
 fn raise_existing_window(app: &AppHandle) {
@@ -4801,6 +4808,19 @@ pub fn run() {
                     &PredefinedMenuItem::select_all(handle, None)?,
                 ],
             )?));
+            #[cfg(target_os = "macos")]
+            items.push(Box::new(Submenu::with_items(
+                handle,
+                "View",
+                true,
+                &[&MenuItem::with_id(
+                    handle,
+                    TOGGLE_SIDEBAR_MENU_ITEM_ID,
+                    "Toggle Sidebar",
+                    true,
+                    Some("CmdOrCtrl+B"),
+                )?],
+            )?));
             items.push(Box::new(Submenu::with_items(
                 handle,
                 "Window",
@@ -4828,6 +4848,10 @@ pub fn run() {
                 // The focused window reopens: its own stack, or a closed window.
                 if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
                     let _ = app.emit_to(label.as_str(), "dormouse://reopen-closed", ());
+                }
+            } else if event.id() == TOGGLE_SIDEBAR_MENU_ITEM_ID {
+                if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
+                    let _ = app.emit_to(label.as_str(), "dormouse://toggle-sidebar", ());
                 }
             }
         })
