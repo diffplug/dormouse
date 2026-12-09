@@ -168,8 +168,8 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
   };
   const showSettingsAt = useCallback((topic: TopicId) => setSettingsOpen({ dialog: 'application', topic }), []);
 
-  // Only the active Wall shows its dialogs; a hidden one keeps them open for
-  // its return, as it keeps a kill prompt.
+  // Only the active Wall shows its dialogs; an inactive one keeps them open
+  // for its return, as it keeps a kill prompt.
   const workspaceActive = useContext(WorkspaceActiveContext);
   const dialog = workspaceActive ? settingsOpen : null;
   // Suppress command-mode key dispatch while the Settings dialog owns the

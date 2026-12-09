@@ -13,16 +13,16 @@
 export interface SurfaceSightInputs {
   /** The window — in VS Code, the webview — is shown, not backgrounded. */
   windowShown: boolean;
-  /** The Surface's Workspace is the one on screen. */
-  workspaceActive: boolean;
+  /** The Surface's Workspace is on screen. */
+  workspaceShown: boolean;
   /** Its leaf is parked: `Doored` or `Hidden`, its DOM kept, painting nothing. */
   parked: boolean;
   /** Another leaf is zoomed over it. */
   covered: boolean;
 }
 
-export function isSeen({ windowShown, workspaceActive, parked, covered }: SurfaceSightInputs): boolean {
-  return windowShown && workspaceActive && !parked && !covered;
+export function isSeen({ windowShown, workspaceShown, parked, covered }: SurfaceSightInputs): boolean {
+  return windowShown && workspaceShown && !parked && !covered;
 }
 
 /** The inputs as the webview observes them, the window's shown state still

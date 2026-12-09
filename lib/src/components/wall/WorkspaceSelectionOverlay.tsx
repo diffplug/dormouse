@@ -202,6 +202,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
   selectedId: string | null;
   selectedType: WallSelectionKind;
   mode: WallMode;
+  /** Whether this Wall holds the keyboard: only its ring draws and publishes geometry. */
   active?: boolean;
   /** The open context's panel as last painted; LathHost notifies frames after placing it. */
   contextPanel?: () => ContextPanel | null;
@@ -413,8 +414,8 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       const wall = targetEl.closest<HTMLElement>('[data-workspace-wall]');
       opacityRef.current = wall?.style.opacity ?? '';
 
-      // A newly visible Wall continues from the other Wall's painted frame,
-      // never from its own stale selection history. Hidden Walls publish nothing.
+      // A newly active Wall continues from the other Wall's painted frame,
+      // never from its own stale selection history. Inactive Walls publish nothing.
       if (!wasActiveRef.current) {
         if (handoff?.current) {
           displayedFrameRef.current = handoff.current;

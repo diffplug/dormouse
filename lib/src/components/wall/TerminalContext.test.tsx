@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act } from 'react';
 import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ContextAction, ContextChoices, contextTeeth, teethSlots, TerminalContextView, type ContextChoice, type TerminalContextViewProps } from './TerminalContextView';
+import { ContextChoices, contextTeeth, teethSlots, TerminalContextView, type ContextChoice, type TerminalContextViewProps } from './TerminalContextView';
 import { TERMINAL_CONTEXT_TEETH_PX } from '../design';
 import { TerminalPaneHeader } from './TerminalPaneHeader';
 import { TerminalPanel } from './TerminalPanel';
 import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
-import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext } from './wall-context';
+import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext, WorkspaceShownContext } from './wall-context';
 import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN } from './wall-test-utils';
 import { registerAgentBrowserScreen } from './agent-browser-screen';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
@@ -263,15 +263,10 @@ it('shows a list its key opens inside the context, and holds the keys until a ch
 it('numbers list rows by position, a disabled row too, and keys a row by its own letter where it names one', async () => {
   const chosen = vi.fn();
   const choice = (text: string, more: Partial<ContextChoice> = {}): ContextChoice => ({ text, onChoose: () => chosen(text), ...more });
-  function Move() {
-    const [open, setOpen] = useState(false);
-    return <><ContextAction label="Move to workspace" shortcut="w" onClick={() => setOpen(true)}>move</ContextAction>
-      {open && <ContextChoices label="Move to workspace" onClose={() => setOpen(false)} choices={[
-        choice('workspace:2 — refused', { disabled: true, label: 'Refused' }), choice('workspace:3 — notes'), choice('New workspace', { key: 'n' }),
-        ...[4, 5, 6, 7, 8, 9, 10].map(n => choice(`workspace:${n}`)),
-      ]} />}</>;
-  }
-  props.workspaceMove = <Move />;
+  props.workspaceMove = <ContextChoices label="Move to workspace" shortcut="w" choices={[
+    choice('workspace:2 — refused', { disabled: true, label: 'Refused' }), choice('workspace:3 — notes'), choice('New workspace', { key: 'n' }),
+    ...[4, 5, 6, 7, 8, 9, 10].map(n => choice(`workspace:${n}`)),
+  ]}>move</ContextChoices>;
   render();
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
   await press('w');
@@ -326,12 +321,7 @@ it('keeps presses in an aux terminal\'s portaled copy editor out of context dism
   expect(props.onClose).toHaveBeenCalledOnce();
 });
 it('holds the keys in a list whose every row is disabled, Escape closing only the list', async () => {
-  function Move() {
-    const [open, setOpen] = useState(false);
-    return <><ContextAction label="Move to workspace" shortcut="w" onClick={() => setOpen(true)}>move</ContextAction>
-      {open && <ContextChoices label="Move to workspace" onClose={() => setOpen(false)} choices={[{ text: 'New workspace', key: 'n', disabled: true, label: 'Already alone', onChoose: vi.fn() }]} />}</>;
-  }
-  props.workspaceMove = <Move />;
+  props.workspaceMove = <ContextChoices label="Move to workspace" shortcut="w" choices={[{ text: 'New workspace', key: 'n', disabled: true, label: 'Already alone', onChoose: vi.fn() }]}>move</ContextChoices>;
   render();
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
   await press('w');
@@ -821,7 +811,7 @@ it('position buttons preserve input focus and report the destination', async () 
 it('pauses its aux terminal while its Workspace is out of view, and resumes when it returns', async () => {
   const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'hidden-source' });
   const visible = vi.spyOn(auxTerminals, 'setAuxVisible');
-  const show = (active: boolean) => act(async () => root.render(<WorkspaceActiveContext.Provider value={active}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceActiveContext.Provider>));
+  const show = (shown: boolean) => act(async () => root.render(<WorkspaceShownContext.Provider value={shown}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceShownContext.Provider>));
   try {
     await show(true);
     expect(visible.mock.calls.at(-1)).toEqual(['hidden-source', true]);
@@ -839,7 +829,7 @@ it('pauses its aux terminal while its Workspace is out of view, and resumes when
 
 it('hides every pane webview while it shows, but not from a Workspace out of view', async () => {
   const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'hidden-source' });
-  const show = (active: boolean) => act(async () => root.render(<WorkspaceActiveContext.Provider value={active}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceActiveContext.Provider>));
+  const show = (shown: boolean) => act(async () => root.render(<WorkspaceShownContext.Provider value={shown}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceShownContext.Provider>));
   try {
     await show(true);
     expect(paneWebviewsOccluded()).toBe(true);

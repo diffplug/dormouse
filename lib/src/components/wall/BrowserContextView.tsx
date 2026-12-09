@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ArrowsOutSimpleIcon, BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic } from './context-keys';
@@ -122,15 +122,13 @@ function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(action: 
   // The size shown now when no button names it: another preset, or a custom one.
   const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
   const choose = (name: string) => void attempt(() => size.onPreset(name));
-  const [choosing, setChoosing] = useState(false);
   return <div data-context-size className={ROW}>
     <ArrowsOutSimpleIcon size={14} className={MARK} />
     {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
     <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><span><Mnemonic text="resize" k={K.resize} /><span className={WIDE_HINT_CLASS}> with pane</span></span></ContextAction>
-    <ContextAction label="Other sizes" shortcut={K.size} pressed={!!other} onClick={() => setChoosing(true)}>{other ?? 'more'}…</ContextAction>
-    {choosing && <ContextChoices label="Other sizes" onClose={() => setChoosing(false)} choices={[
+    <ContextChoices label="Other sizes" shortcut={K.size} pressed={!!other} choices={[
       ...Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => ({ text: `${name} ${dimensions(viewport)}`, current: !size.resize && size.preset === name, onChoose: () => choose(name) })),
       { text: 'custom…', onChoose: size.onCustom },
-    ]} />}
+    ]}>{other ?? 'more'}…</ContextChoices>
   </div>;
 }

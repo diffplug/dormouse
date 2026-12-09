@@ -13,7 +13,7 @@ import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { CLOSE_TAB_CHORD, closeTab, RELOAD_CHORD, runTabCommand, tabChordsApply, tabPositionChord } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
-import { useActiveHeader, useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
+import { useActiveHeader, useDialogKeyboardOwner, WorkspaceShownContext } from './wall-context';
 
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab and right-click opens its menu; a
@@ -29,9 +29,9 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
   const [dragging, setDragging] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ tabId: string; anchor: HTMLElement } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const workspaceActive = useContext(WorkspaceActiveContext);
+  const workspaceShown = useContext(WorkspaceShownContext);
   // A hidden Workspace keeps the strip mounted, but not its portaled menu.
-  useEffect(() => { if (!workspaceActive) setMenu(null); }, [workspaceActive]);
+  useEffect(() => { if (!workspaceShown) setMenu(null); }, [workspaceShown]);
   const activeHeader = useActiveHeader(surfaceId);
   const [drag] = useState(() => createWorkspaceStripDrag({
     order: () => tabsRef.current.map((tab) => tab.tabId),
@@ -224,7 +224,7 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
   onCancel(): void;
 }) {
   // A hidden Workspace keeps it mounted: occlude only while its Workspace shows.
-  useOccludePaneWebviews(useContext(WorkspaceActiveContext));
+  useOccludePaneWebviews(useContext(WorkspaceShownContext));
   const [focused, setFocused] = useState(true);
   useDialogKeyboardOwner(focused);
   const holdPastClose = useHoldKeysPastClose();
