@@ -31,6 +31,7 @@ function makeNav(overrides: Partial<WallKeyboardCtx['nav']> = {}): WallKeyboardC
     paneParams: () => undefined,
     hasPane: () => false,
     panes: () => [],
+    windowRects: () => new Map(),
     ...overrides,
   };
 }
