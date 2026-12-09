@@ -1210,7 +1210,7 @@ describe('tab context menu', () => {
       expect(tabs().map(tab => tab.dataset.workspaceTab)).toEqual(['workspace:2', first]);
     });
 
-    it('keeps Pin, Move to new window, and Close in place, disabled with their reasons', async () => {
+    it('keeps Pin and Move to new window in place, disabled with their reasons', async () => {
       const tearOut = vi.fn();
       const first = getWorkspacesSnapshot().workspaces[0].id;
       await act(async () => {
@@ -1227,12 +1227,37 @@ describe('tab context menu', () => {
       await dismiss();
 
       await rightClick('workspace:2');
-      for (const row of ['new-window', 'close']) {
-        expect(item(row).getAttribute('aria-disabled')).toBe('true');
-        expect(item(row).title).toContain('unpin it');
-      }
+      expect(item('new-window').getAttribute('aria-disabled')).toBe('true');
+      expect(item('new-window').title).toContain('unpin it');
       await act(async () => { item('new-window').click(); });
       expect(tearOut).not.toHaveBeenCalled();
+    });
+
+    it('ends the sidebar\'s menu with its toggle in Close\'s place, the keyboard following it', async () => {
+      const first = getWorkspacesSnapshot().workspaces[0].id;
+      await act(async () => {
+        createWorkspace({ id: 'workspace:2', name: 'Notes' });
+        pinSidebar('workspace:2');
+      });
+      await render();
+      await rightClick(first);
+      const mainRows = itemKeys();
+      expect(mainRows.at(-1)).toBe('close');
+      await dismiss();
+
+      await rightClick('workspace:2');
+      expect(itemKeys()).toEqual([...mainRows.slice(0, -1), 'collapse']);
+      expect(item('collapse').textContent).toContain('Collapse sidebar');
+      await key(menuEl()!, { key: String(mainRows.length) });
+      expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: true });
+      expect(getActiveWorkspaceId()).toBe(first);
+
+      await rightClick('workspace:2');
+      expect(itemKeys()).toEqual([...mainRows.slice(0, -1), 'collapse']);
+      expect(item('collapse').textContent).toContain('Expand sidebar');
+      await act(async () => { item('collapse').click(); });
+      expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: false });
+      expect(getActiveWorkspaceId()).toBe('workspace:2');
     });
 
     it('refuses while the Workspace transfers, and answers a pending confirmation no when it starts', async () => {
