@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
   type ComponentType,
   type CSSProperties,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { type LathTree, type Rect, leaves } from '../../lib/lath/model';
@@ -290,6 +291,7 @@ export function LathHost({
   externalDrag,
   onExternalDrop,
   workspaceDrag,
+  foreignDropRef,
   componentsOverride,
 }: {
   /** The Wall's engine handle: LathHost reads `lath.store`, drives `lath.animator`,
@@ -315,6 +317,8 @@ export function LathHost({
    *  release over no candidate — the Wall leaves the Door where it is. */
   onExternalDrop?: (target: DropTarget | null) => void;
   workspaceDrag?: SurfaceWorkspaceDrag;
+  /** Filled with this Wall's `hoverForeign`, for a drag from another Wall. */
+  foreignDropRef?: MutableRefObject<DragController['hoverForeign'] | null>;
   componentsOverride?: LathComponentsOverride;
 }) {
   const { mounted: terminalContext, mode: contextMode, focusRequest } = useContext(TerminalContextContext);
@@ -430,6 +434,11 @@ export function LathHost({
   // Unmount teardown (the only lifecycle effect the controller needs — it is otherwise
   // driven imperatively).
   useEffect(() => () => dragController.dispose(), [dragController]);
+  useLayoutEffect(() => {
+    if (!foreignDropRef) return;
+    foreignDropRef.current = dragController.hoverForeign;
+    return () => { foreignDropRef.current = null; };
+  }, [foreignDropRef, dragController]);
 
   useEffect(() => {
     if (!dragging) return;

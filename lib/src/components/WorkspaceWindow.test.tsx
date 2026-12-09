@@ -1418,6 +1418,16 @@ describe('Surface moves between Workspaces', () => {
     expect(getWallHandle('workspace:2')!.surfaceIds()).toHaveLength(3);
   });
 
+  it('places a dropped Surface where the drop put it, else beside the last live pane once that placement has gone stale', async () => {
+    await twoWalls(['surface:a', 'surface:b', 'surface:c']);
+    await act(async () => { await moveSurface('surface:a', { ...request({ workspace: 'workspace:2' }), placement: { kind: 'edge', path: [], edge: 'left' } }); });
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toEqual(['surface:a', 'pane-x']);
+    // A path no longer in the tree places it as a move without one does.
+    await act(async () => { await moveSurface('surface:b', { ...request({ workspace: 'workspace:2' }), placement: { kind: 'edge', path: [7], edge: 'left' } }); });
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toHaveLength(3);
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toContain('surface:b');
+  });
+
   it('removes an emptied source and activates the destination in command mode for a neutral CLI move', async () => {
     const source = await twoWalls(['surface:a']);
     await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' })); });

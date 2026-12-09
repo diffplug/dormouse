@@ -109,6 +109,7 @@ import { usePreviewSlotPin } from './wall/preview-slot';
 import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './wall/browser-url';
 import { WorkspaceSelectionOverlay } from './wall/WorkspaceSelectionOverlay';
 import { surfaceWorkspaceDrag } from './wall/surface-workspace-drag';
+import type { DragController } from './wall/lath-drag-controller';
 import { LathHost } from './wall/LathHost';
 import {
   type LathWallEngine,
@@ -1927,6 +1928,7 @@ export function Wall({
   // Capture before a synchronous commit. Rollback restores the complete Wall,
   // including a Door's held rect, without killing Sessions.
   // It runs only before `finishSurfaceMove`, so no refill has mounted a shell.
+  const foreignDropRef = useRef<DragController['hoverForeign'] | null>(null);
   const captureMoveRollback = () => {
     const snapshot = lath.store.getSnapshot();
     const savedDoors = doorsRef.current;
@@ -1985,17 +1987,20 @@ export function Wall({
         },
       };
     },
-    adoptSurfaceMove: (id, meta) => {
+    adoptSurfaceMove: (id, meta, placement) => {
       if (ownsSurface(id) || closingWorkspaceRef.current) throw new Error('The destination cannot accept this Surface');
       const rollback = captureMoveRollback();
       movingSurfaceRef.current = true;
       const ref = livePaneId();
-      if (!lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
+      // A drop's placement may have gone stale while the move awaited.
+      if (!(placement && lath.store.insertLeaf(id, meta, placement).ok)
+        && !lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
       // A Wall created for the move skips the seed that selects its first pane.
       if (selectedIdRef.current === null) selectPane(id);
       publishMembership();
       return rollback;
     },
+    previewSurfaceDrop: (point) => foreignDropRef.current?.(point) ?? null,
     finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
       // The sidebar is never discarded: it refills as a kill of its last pane does.
@@ -2718,6 +2723,7 @@ export function Wall({
                   externalDrag={doorDrag ? { id: doorDrag.item.id, startX: doorDrag.startX, startY: doorDrag.startY } : null}
                   onExternalDrop={onExternalDrop}
                   workspaceDrag={workspaceId !== undefined ? surfaceWorkspaceDrag : undefined}
+                  foreignDropRef={foreignDropRef}
                 />
                 <WorkspaceSelectionOverlay lathStore={lath.store} subscribeLathFrames={lath.subscribeFrames} selectedId={terminalContext?.id ?? selectedId} selectedType={terminalContext ? 'pane' : selectedType} mode={mode} active={active} contextPanel={lath.contextPanel} />
               </div>

@@ -1,4 +1,5 @@
 import type { LeafMeta } from '../../lib/lath/persistence';
+import type { DropTarget } from '../../lib/lath/ops';
 import { PERSISTED_SESSION_VERSION, type PersistedSession } from '../../lib/session-types';
 import type { SurfaceReopenRecord } from '../../lib/reopen-stack';
 import type { BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
@@ -25,8 +26,12 @@ export interface PreparedSurfaceMove {
 export interface WallHandle {
   canMoveSurfaces: boolean;
   prepareSurfaceMove(id: string): PreparedSurfaceMove;
-  /** Place a moved Surface here. Returns a complete Wall rollback. */
-  adoptSurfaceMove(id: string, meta: LeafMeta): () => void;
+  /** Place a moved Surface here, at `placement` while it still applies, else
+   *  beside the last selected live pane. Returns a complete Wall rollback. */
+  adoptSurfaceMove(id: string, meta: LeafMeta, placement?: DropTarget): () => void;
+  /** A Surface dragged from another Wall is over this one at client `point`:
+   *  preview its drop and answer where it would land, or clear (`null`). */
+  previewSurfaceDrop(point: { x: number; y: number } | null): DropTarget | null;
   /** End a Surface move on this Wall. An emptied tree refills when Doors
    *  remain, or in the sidebar, which stays. */
   finishSurfaceMove(): void;
@@ -148,6 +153,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     prepareSurfaceMove: () => { throw new Error('Surface moves are unavailable'); },
     adoptSurfaceMove: () => { throw new Error('Surface moves are unavailable'); },
     finishSurfaceMove: () => {},
+    previewSurfaceDrop: () => null,
     focusSurface: () => {},
     showNotice: () => {},
     revealRefusal: () => {},
