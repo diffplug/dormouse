@@ -343,7 +343,7 @@ Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-
 
 - **Must always send `focus`**, true only for `--focus`.
 - **Must reject `--focus` with `--minimize` before side effects.** A focused reuse reveals a Door.
-- **Must leave the layout unchanged when a command creates a Surface minimized.**
+- **Must leave the layout unchanged when a command creates a Surface minimized**, unless it replaces a terminal (`docs/specs/dor-browser.md` → "Placement And Lifetime").
 - **Never send `focus` from the webview's own requests** (link clicks, OSC 367 `open`, document navigation), the only requests without it: they create focus-neutrally and focus what they reveal, except a quiet preview slot. An aux terminal is never the caller ([Aux callers and targets](#aux-callers-and-targets)).
 - Workspace creation stays in the background; activation uses `dor workspace switch`.
 
