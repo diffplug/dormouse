@@ -13,7 +13,7 @@ import {
   oppositeEdge,
 } from '../../lib/lath/model';
 import type { EnterFrom } from '../../lib/lath/animator';
-import { type Direction, type LayoutOpts, autoEdge, neighbors, nodeRectAtPath } from '../../lib/lath/layout';
+import { type Direction, type LayoutOpts, autoEdge, layout, neighbors, nodeRectAtPath } from '../../lib/lath/layout';
 import {
   type DropTarget,
   type RestoreToken,
@@ -167,6 +167,9 @@ export type LathWallStore = {
   /** Nearest neighbor of `id` in `direction` under the last reported geometry, or
    *  null (no neighbor, or no geometry yet). */
   neighborOf(id: LeafId, direction: Direction): LeafId | null;
+  /** Each leaf's rect under the last reported geometry, or a zoomed leaf's
+   *  alone filling it: the panes an arrow sees. Empty with no geometry yet. */
+  shownRects(): Map<LeafId, Rect>;
   /** Aspect-ratio split edge for `id` under the last reported geometry (`autoEdge`);
    *  `'right'` when there is no geometry yet or the leaf is absent. */
   autoEdgeFor(id: LeafId): Edge;
@@ -485,6 +488,11 @@ export function createLathWallStore(): LathWallStore {
     neighborOf(id, direction) {
       if (!geometry) return null;
       return neighbors(snapshot.tree, geometry.rect, id, direction, LATH_LAYOUT_OPTS);
+    },
+    shownRects() {
+      if (!geometry) return new Map();
+      const { zoomedId } = snapshot;
+      return zoomedId ? new Map([[zoomedId, geometry.rect]]) : layout(snapshot.tree, geometry.rect, LATH_LAYOUT_OPTS);
     },
     autoEdgeFor(id) {
       if (!geometry) return 'right';

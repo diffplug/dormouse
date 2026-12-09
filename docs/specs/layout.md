@@ -170,7 +170,7 @@ VS Code mounts a bare Wall with no Workspace id, which behaves exactly as a sing
 - **Must preserve mounted leaves across switches**: no re-seed, no re-parent, no leaf unmount, and no `resumeTerminal` / `restoreTerminal`; the only mount work is the terminal reattach below, which replays nothing, so I8 holds by construction.
 - **A hidden Wall's terminals must hold no element and no GL context**: the outgoing fade's completion unmounts every terminal element, as minimize does ([Renderer](#renderer)); activation mounts and fits through the [Animations](#animations) gate, so an unchanged grid sends no PTY resize. Browser Surfaces keep their live documents (rationale).
 - **An inactive Wall must consume no window input**: every listener that dispatches, forwards, or `preventDefault`s window input is gated on `active`. **Never let a page the user cannot see take the keyboard** — in a hidden Workspace, an inert subtree, or a parked leaf of any Wall, the shown one without the keyboard included: focus landing there returns to the active Wall (`docs/specs/tiling-engine.md` → Parked leaves). **Only the active Wall may render the modal hosts and the overlays that trap keys** — the kill confirmation and a terminal's copy editor; a staged prompt survives the switch and is answered only where the user can see it.
-- Exactly one Wall answers a `dor` request (`docs/specs/dor-cli.md` → "Handle Model"). Every Wall registers a handle, a bare one under `DEFAULT_WORKSPACE_ID`.
+- Exactly one Wall answers a `dor` request (`docs/specs/dor-cli.md` → "Handle Model").
 - **Never unmount a Wall before its Surfaces are disposed**, a Surface born during the close included (`docs/specs/glossary.md` → "Invariants" I4). **Must refuse when a kill fade outlasts the engine's exit duration rather than report clean.**
 - **A closing Workspace must take no new Surfaces**: while `closeAll` walks, this Wall answers every Surface-creating `dor` verb with an error, rechecked after any host round trip the verb makes before creating (`CREATING_CONTROL_METHODS` in `lib/src/components/wall/use-dor-control.ts`).
 - **Must reject duplicate Workspace IDs before mutating the model.**
@@ -342,19 +342,19 @@ Source of truth: `resolvePaneElement` in `lib/src/components/wall/resolve-pane-e
 
 ## Spatial navigation
 
-**Must leave Alt-modified arrows unhandled.**
-
 **Must resolve arrow navigation through the engine-neutral `WallNav` seam to Lath's `neighborOf`, never a DOM rect scan.** Neighbor eligibility: `docs/specs/tiling-engine.md` → "Layout".
 
-Back-navigation: a breadcrumb tracks the last navigation direction and origin pane, and **the opposite direction must return to the origin instead of doing a spatial lookup**, so asymmetric layouts navigate reversibly. The breadcrumb holds only while the selection is the pane its move left selected; any other selection change voids it.
+**The opposite arrow must return to the pane a move left** (its breadcrumb), so asymmetric layouts navigate reversibly; any other selection change voids the breadcrumb.
 
-Pane↔door: Down from a pane with no pane below it selects the first door; Up from a door selects the last pane; Left/Right moves between doors. Doors have no spatial query — they are an ordered list.
+Pane↔door: Down from a pane with no pane below it selects the first door; Up from a door selects the last pane; Left/Right moves along the ordered Doors, with no spatial query.
 
-**Must let Up from a top-edge pane highlight the active Workspace tab when a strip is mounted.** Left/Right traverses tabs and `+` in strip order ([Workspace tabs](#workspace-tabs)), stopping at either end; Down returns to the originating live pane, or the first live pane if it disappeared. Clear pane backtracking on entry to either chrome row. Highlighting changes neither the active Workspace nor DOM focus.
+**Must carry `←` / `→` past the facing edges of main and the expanded sidebar into the other, which takes the keyboard in command mode.** A pane lands by the neighbor rule over both Walls' panes in window coordinates, a zoomed pane filling its Wall; the breadcrumb spans the crossing. Main's first Door and the sidebar's last cross likewise, stopping where the other Baseboard has none. Swap chords never cross.
 
-**Must keep Workspace tabs and `+` command-mode-only selection targets.** `Enter` on an inactive tab activates it and retains tab selection in command mode; on the active tab it enters the last live pane in passthrough, falling back to the first. `Enter` on `+` creates a Workspace and enters its terminal after mount. Other pane actions and terminal clipboard operations are inert there. Every passthrough entry selects a live pane.
+**Must let Up from a top-edge pane highlight the active Workspace tab when a strip is mounted.** Left/Right traverses tabs and `+` in strip order ([Workspace tabs](#workspace-tabs)), stopping at either end; Down returns to the originating live pane, else the first. Clear pane backtracking on entry to either chrome row. Highlighting changes neither the active Workspace nor DOM focus.
 
-`Cmd/Ctrl+Arrow` swaps Surface content between two panes, leaving the layout shape unchanged (`docs/specs/glossary.md` → "User verbs"). Selection stays on the moved Surface, so the breadcrumb records the partner (the pane now holding the old slot): the opposite `Cmd+Arrow` swaps back exactly and a plain opposite arrow selects the partner. **Must ignore swap chords while non-pane chrome is selected**, including when a prior pane move left a breadcrumb.
+**Must keep Workspace tabs and `+` command-mode-only selection targets.** `Enter` on an inactive tab activates it and retains tab selection in command mode; on the active tab it enters the last live pane in passthrough, falling back to the first. `Enter` on `+` creates a Workspace ([Workspace tabs](#workspace-tabs)). Other pane actions and terminal clipboard operations are inert there. Every passthrough entry selects a live pane.
+
+`Cmd/Ctrl+Arrow` swaps Surface content with the neighbor, keeping the layout's shape (`docs/specs/glossary.md` → "User verbs"); selection stays on the moved Surface, its breadcrumb naming the partner, so the opposite chord swaps back and a plain opposite arrow selects the partner. **Must ignore swap chords while non-pane chrome is selected**, breadcrumb or not.
 
 Source of truth: `WallNav` in `lib/src/components/wall/keyboard/types.ts`; `handlePaneNavigation` in `lib/src/components/wall/keyboard/handle-pane-navigation.ts`.
 

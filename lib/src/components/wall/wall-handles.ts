@@ -1,5 +1,7 @@
 import type { LeafMeta } from '../../lib/lath/persistence';
 import type { DropTarget } from '../../lib/lath/ops';
+import type { Rect } from '../../lib/lath/model';
+import type { ArrowKey } from './keyboard/types';
 import { PERSISTED_SESSION_VERSION, type PersistedSession } from '../../lib/session-types';
 import type { SurfaceReopenRecord } from '../../lib/reopen-stack';
 import type { BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
@@ -78,6 +80,11 @@ export interface WallHandle {
    *  in passthrough and nothing else has taken it from `<body>`. */
   refocusPassthrough(): void;
   selectWorkspaceTab(): void;
+  /** A ←/→ crossing in from the other shown column: take the keyboard in
+   *  command mode on the pane nearest `from` (the breadcrumb's `origin` first),
+   *  or with `from` null, on the Door at the Baseboard's near end. False,
+   *  changing nothing, with nowhere to land. */
+  arriveByArrow(dir: ArrowKey, from: { id: string; rect: Rect } | null, origin?: string): boolean;
   /** Enter the next member of `kind` (`NextMemberKind`) after the current
    *  selection as a click on it would — passthrough on a pane, a Door
    *  reattached into passthrough, both acknowledging without input —
@@ -172,6 +179,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     enterCommandMode: () => {},
     refocusPassthrough: () => {},
     selectWorkspaceTab: () => {},
+    arriveByArrow: () => false,
     enterNextMember: () => null,
     peekNextMember: () => null,
     flushPersistence: async () => {},

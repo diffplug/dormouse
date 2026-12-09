@@ -122,6 +122,7 @@ import {
   persistableLeafMeta,
 } from './wall/lath-wall-engine';
 import type { LeafMeta } from '../lib/lath/persistence';
+import { nearestInDirection } from '../lib/lath/layout';
 import { useToolServing } from './wall/use-tool-serving';
 import { endToolDesignation, useToolRunEnd } from './wall/use-tool-run-end';
 import { useToolReaper } from './wall/use-tool-reaper';
@@ -477,11 +478,18 @@ export function Wall({
   // The navigation/query seam for the keyboard handlers, backed by the engine + its
   // store. State queries (`neighborOf` / `has` / pre-order `leafIds`) go straight to
   // the store; `paneParams` reads the engine's meta projection.
+  const tilingRef = useRef<HTMLDivElement>(null);
   const nav = useMemo<WallNav>(() => ({
     findInDirection: (id, dir) => lath.store.neighborOf(id, directionForArrow(dir)),
     paneParams: (id) => lath.getMeta(id)?.params,
     hasPane: (id) => lath.store.has(id),
     panes: () => lath.store.leafIds(),
+    shownRects: () => {
+      const rects = lath.store.shownRects();
+      const box = tilingRef.current?.getBoundingClientRect();
+      if (box) for (const [id, r] of rects) rects.set(id, { ...r, x: r.x + box.left, y: r.y + box.top });
+      return rects;
+    },
   }), [lath]);
   const renamingRef = useRef(renamingPaneId);
   renamingRef.current = renamingPaneId;
@@ -2036,6 +2044,25 @@ export function Wall({
     // Called after render, once the callback below is declared.
     refocusPassthrough: () => refocusPassthroughTerminal(),
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
+    // Selects before activating, as `activateWorkspaceTab` does, so the ring
+    // glides from the pane left straight to the one landed on.
+    arriveByArrow: (dir, from, origin) => {
+      if (from) {
+        const rects = nav.shownRects();
+        const id = origin && rects.has(origin) ? origin : nearestInDirection(rects, from.rect, directionForArrow(dir));
+        if (!id) return false;
+        selectPane(id);
+        navHistory.current = { direction: dir, fromId: from.id, at: id };
+      } else {
+        const doors = doorsRef.current;
+        const door = doors[dir === 'ArrowLeft' ? doors.length - 1 : 0];
+        if (!door) return false;
+        selectDoor(door.id);
+      }
+      enterCommandMode();
+      setActiveWorkspace(effectiveWorkspaceId);
+      return true;
+    },
     enterNextMember: (kind) => {
       const next = nextOf(kind);
       // Exactly the gesture a click on it is — a pane body's or a Door's — so
@@ -2595,7 +2622,7 @@ export function Wall({
     updateParams: (id, patch) => lath.store.updateParams(id, patch),
   }), [lath]);
 
-  useWallKeyboard({
+  const navHistory = useWallKeyboard({
     nav,
     activeRef,
     workspaceId,
@@ -2712,7 +2739,7 @@ export function Wall({
             {/* The tiling area — 2px bottom inset keeps rounded panes distinct from the baseboard. */}
             {/* 1.75 = PANE_GUTTER_PX (7px) in design.tsx — keep in sync. */}
             <div className="flex-1 min-h-0 relative px-1.75 pt-1.75 pb-0.5">
-              <div className="absolute inset-x-1.75 top-1.75 bottom-0.5">
+              <div ref={tilingRef} className="absolute inset-x-1.75 top-1.75 bottom-0.5">
                 <LathHost
                   lath={lath}
                   onCommitResize={onCommitResize}

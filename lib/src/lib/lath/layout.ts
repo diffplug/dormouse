@@ -166,10 +166,7 @@ export function nodeRectAtPath(tree: LathTree, rect: Rect, opts: LayoutOpts, pat
   return cur;
 }
 
-/** Nearest leaf in `direction`, computed from the laid-out rects (no DOM). Candidates
- *  must lie beyond or touch the current leaf's edge in that direction; overlapping
- *  candidates on the secondary axis win, then nearest edge-to-edge distance.
- *  Deterministic ties: smaller (y, x), then id.
+/** Nearest leaf of `id` in `direction`, computed from the laid-out rects (no DOM).
  *  Callers pass the same `rect`/`opts` they render with. */
 export function neighbors(
   tree: LathTree,
@@ -180,7 +177,20 @@ export function neighbors(
 ): LeafId | null {
   const rects = layout(tree, rect, opts);
   const c = rects.get(id);
-  if (!c) return null;
+  return c ? nearestInDirection(rects, c, direction, id) : null;
+}
+
+/** The candidate nearest `c` in `direction`, `id` excluded. Candidates must lie
+ *  beyond or touch `c`'s edge in that direction; overlapping candidates on the
+ *  secondary axis win, then nearest edge-to-edge distance. Deterministic ties:
+ *  smaller (y, x), then id. The rects may come from more than one tree laid
+ *  out in one plane. */
+export function nearestInDirection(
+  rects: ReadonlyMap<LeafId, Rect>,
+  c: Rect,
+  direction: Direction,
+  id?: LeafId,
+): LeafId | null {
   const isHorizontal = direction === 'left' || direction === 'right';
 
   type Cand = { id: LeafId; dist: number; overlaps: boolean; r: Rect };

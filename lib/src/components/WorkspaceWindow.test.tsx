@@ -14,7 +14,7 @@ import { adoptSurfaceArrival, moveSurface, requestSurfaceMoveToWindow } from './
 import { MoveWorkspaceAction } from './wall/MoveWorkspaceAction';
 import { setOtherWindowWorkspaces } from '../lib/other-window-workspaces';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
-import { browserLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
+import { browserLeafMeta, terminalLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
 import { leafTree } from '../lib/lath/model';
 import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_WIDTH, WorkspaceWindow } from './WorkspaceWindow';
 import { sidebarResizing } from './SidebarDivider';
@@ -45,6 +45,7 @@ import { getWorkspaceUiSnapshot, requestConfirmation, resetWorkspaceUi, settleCo
 import { resetTodoSpotlight } from '../lib/todo-spotlight';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../lib/reopen-stack';
 import { reopenClosed } from './wall/reopen';
+import type { WallEvent } from './wall/wall-types';
 import { _resetPendingKillsForTesting, finalizePendingKill, finalizePendingKills, getPendingKills, pendingKillKey, restorePendingKill } from '../lib/pending-kills';
 import { _resetLabsSettingsForTesting, setDelayedKillSetting } from '../lib/labs-settings';
 import {
@@ -1540,6 +1541,159 @@ describe('a sidebar beside the main Workspace', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('arrows between the sidebar and main', () => {
+  // Sidebar `workspace:2`: s1 over s2, the top third and the rest. Main: a
+  // two-by-two grid, m1 m2 over m3 m4. Each column's box sits a gutter apart.
+  const SIDEBAR = 'workspace:2';
+  const col = (a: string, b: string, top = 0.5) => ({ kind: 'split', dir: 'col', children: [
+    { node: { kind: 'leaf', id: a }, weight: top }, { node: { kind: 'leaf', id: b }, weight: 1 - top }] });
+  const plan = (root: object, ids: string[], doors: string[]) => ({
+    restoredLathLayout: { version: 1, tree: { root }, leafMeta: Object.fromEntries(ids.map(id => [id, terminalLeafMeta(id)])) },
+    initialDoors: doors.map(id => ({ id, title: id })),
+  });
+  let main: string;
+  /** Each Wall's selection, told apart by its ids' first letter. */
+  let selected: Record<string, string | null>;
+  let modes: string[];
+
+  async function columns({ sidebarDoors = ['sd1', 'sd2'] }: { sidebarDoors?: string[] } = {}): Promise<void> {
+    main = getActiveWorkspaceId();
+    createWorkspace({ id: SIDEBAR, activate: false });
+    workspaceStore.pinSidebar(SIDEBAR);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const inSidebar = this.closest('[data-workspace-wall]')?.getAttribute('data-workspace-wall') === SIDEBAR;
+      const [left, width] = inSidebar ? [0, 300] : [307, 800];
+      return { x: left, y: 40, left, top: 40, width, height: 600, right: left + width, bottom: 640, toJSON() {} } as DOMRect;
+    });
+    selected = {};
+    modes = [];
+    const onEvent = (event: WallEvent) => {
+      if (event.type === 'selectionChange' && event.id) selected[event.id.startsWith('s') ? SIDEBAR : main] = event.id;
+      if (event.type === 'modeChange') modes.push(event.mode);
+    };
+    await render(<WorkspaceWindow onEvent={onEvent} initialPlans={{
+      [main]: plan({ kind: 'split', dir: 'row', children: [
+        { node: col('m1', 'm3'), weight: 0.5 }, { node: col('m2', 'm4'), weight: 0.5 }] }, ['m1', 'm2', 'm3', 'm4'], ['md1', 'md2']),
+      [SIDEBAR]: plan(col('s1', 's2', 0.3), ['s1', 's2'], sidebarDoors),
+    }} />);
+    expect(getActiveWorkspaceId()).toBe(main);
+  }
+
+  /** Where the keyboard is: its Wall and that Wall's selection. */
+  const at = () => [getActiveWorkspaceId(), selected[getActiveWorkspaceId()]];
+  const zoomed = (id: string) => container.querySelector<HTMLElement>(`[data-lath-leaf="${id}"]`)!.style.zIndex === '40';
+
+  it('crosses at either edge to the spatially adjacent pane, the keyboard following in command mode', async () => {
+    await columns();
+    await press('ArrowDown');
+    expect(at()).toEqual([main, 'm3']);
+    // m3 sits beside s2 alone.
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    // Back returns to the origin, where geometry alone would pick m1.
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm3']);
+    await press('ArrowLeft');
+    await press('ArrowUp');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    await press('ArrowDown');
+    // From s2 with no breadcrumb into main: the nearest overlapping pane, top
+    // first on a tie, not the m3 main last had selected.
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm1']);
+    // In-Wall arrows still win short of the edge.
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm2']);
+  });
+
+  it('lands in command mode in a column left in passthrough', async () => {
+    await columns();
+    await act(async () => { setActiveWorkspace(SIDEBAR); });
+    await press('Enter');
+    expect(modes.at(-1)).toBe('passthrough');
+    await act(async () => { setActiveWorkspace(main); });
+    await press('ArrowLeft');
+    expect(modes.at(-1)).toBe('command');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    await press('ArrowDown');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+  });
+
+  it('crosses along the Baseboards between main\'s first Door and the sidebar\'s last', async () => {
+    await columns();
+    await press('ArrowDown');
+    await press('ArrowDown');
+    expect(at()).toEqual([main, 'md1']);
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 'sd2']);
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 'sd1']);
+    await press('ArrowRight');
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'md1']);
+  });
+
+  it('stops at the edge of a Baseboard whose neighbor has no Doors', async () => {
+    await columns({ sidebarDoors: [] });
+    await press('ArrowDown');
+    await press('ArrowDown');
+    await press('ArrowLeft');
+    expect(at()).toEqual([main, 'md1']);
+  });
+
+  it('never crosses into or expands a collapsed sidebar; a zoomed pane then moves within its Wall', async () => {
+    await columns();
+    await act(async () => { workspaceStore.setSidebarCollapsed(true); });
+    await press('ArrowLeft');
+    expect(at()).toEqual([main, 'm1']);
+    expect(getWorkspacesSnapshot().sidebar?.collapsed).toBe(true);
+    await press('ArrowRight');
+    await press('z');
+    await act(async () => { getWallHandle(main)!.enterCommandMode(); });
+    await press('ArrowLeft');
+    expect(at()).toEqual([main, 'm1']);
+    expect(zoomed('m2')).toBe(false);
+  });
+
+  it('crosses from a zoomed pane, which keeps its zoom, and lands on the other column\'s zoomed pane', async () => {
+    await columns();
+    await press('ArrowRight');
+    await press('z');
+    await act(async () => { getWallHandle(main)!.enterCommandMode(); });
+    // m2 has m1 to its left, but zoomed it fills main.
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    expect(zoomed('m2')).toBe(true);
+    await press('ArrowDown');
+    await press('z');
+    await act(async () => { getWallHandle(SIDEBAR)!.enterCommandMode(); });
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm2']);
+    expect(zoomed('m2')).toBe(true);
+    // Into the sidebar from m1's row: its zoomed s2, not the adjacent s1.
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    expect(zoomed('s2')).toBe(true);
+  });
+
+  it('keeps the swap chords inside one Wall', async () => {
+    await columns();
+    const layout = () => [leafIdsIn(SIDEBAR), leafIdsIn(main)];
+    const before = layout();
+    const swap = async (key: string) => {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true, bubbles: true, cancelable: true })); });
+      await flush();
+    };
+    await swap('ArrowLeft');
+    expect(at()).toEqual([main, 'm1']);
+    await press('ArrowLeft');
+    // The breadcrumb names m1, in the other Wall.
+    await swap('ArrowRight');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    expect(layout()).toEqual(before);
   });
 });
 
