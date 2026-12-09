@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { isComposingKey } from '../lib/dom';
 import { MODAL_OVERLAY_INSET, ModalChoiceButton, ModalFrame } from './design';
 
 /** What a close is asking, in the desktop's words (`docs/specs/mobile-terminal-ui.md` -> "Browser"). */
@@ -20,13 +19,6 @@ const TITLE: Record<MobileCloseDialogState['kind'], string> = {
   refused: 'Not closed',
 };
 
-/** What Esc and a tap outside do, then what each key a hardware keyboard types does. */
-const ANSWERS: Record<MobileCloseDialogState['kind'], (state: never) => [() => void, Record<string, () => void>]> = {
-  confirm: (state: { char: string; onConfirm: () => void; onCancel: () => void }) => [state.onCancel, { [state.char]: state.onConfirm }],
-  unsaved: (state: { onSave: () => void; onDiscard: () => void; onCancel: () => void }) => [state.onCancel, { 1: state.onSave, 2: state.onDiscard }],
-  refused: (state: { onDismiss: () => void }) => [state.onDismiss, {}],
-};
-
 /** A tap outside this soon after a question shows is the second tap of a
  *  double-tap on the close that asked it, so it answers nothing. */
 const DOUBLE_TAP_MS = 300;
@@ -35,19 +27,8 @@ export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) 
   const firstButton = useRef<HTMLButtonElement>(null);
   const shownAt = useRef(0);
   useEffect(() => { shownAt.current = Date.now(); }, [state]);
-  const [cancel, keys] = ANSWERS[state.kind](state as never);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || isComposingKey(event)) return;
-      const answer = keys[event.key.toLowerCase()];
-      if (!answer) return;
-      event.preventDefault();
-      answer();
-    };
-    // Capture, ahead of the terminal's own keys.
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [keys]);
+  // What Esc and a tap outside do; `ModalFrame` presses each keyed choice.
+  const cancel = state.kind === 'refused' ? state.onDismiss : state.onCancel;
   return (
     <ModalFrame
       titleId="mobile-close-title"
@@ -74,6 +55,7 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
           <button
             type="button"
             aria-label={`Confirm with ${state.char}`}
+            data-modal-key={state.char}
             onClick={state.onConfirm}
             className="grid size-14 place-items-center rounded border border-border bg-app-bg text-xl font-bold text-error"
           >

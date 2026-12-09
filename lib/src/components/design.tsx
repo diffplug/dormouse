@@ -930,12 +930,13 @@ export function blockRepeatActivation(event: KeyboardEvent): boolean {
   return true;
 }
 
-/** The `data-modal-key` an unrepeated keydown names: its character unmodified, or a
+/** The `data-modal-key` an unrepeated keydown names: its character unmodified, a
+ *  letter in lower case (Caps Lock still answers a typed-letter confirm), or a
  *  chord of one of Ctrl and Cmd with a key (`Control+Enter`, `Meta+C`). Cmd/Ctrl+C
  *  names nothing while text inside `modal` is selected, so that selection keeps its
  *  own copy; one left behind the dialog does not. */
 function modalKeyName(modal: HTMLElement, event: KeyboardEvent): string | undefined {
-  if (!event.ctrlKey && !event.metaKey) return event.key.length === 1 ? event.key : undefined;
+  if (!event.ctrlKey && !event.metaKey) return event.key.length === 1 ? event.key.toLowerCase() : undefined;
   if (event.shiftKey || (event.ctrlKey && event.metaKey)) return undefined;
   const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
   const selection = document.getSelection();

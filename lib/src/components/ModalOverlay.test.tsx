@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COPY_EDITOR_Z_INDEX, MODAL_LAYERS, ModalChoiceButton, ModalFrame, SELECTION_RING_Z_INDEX } from './design';
+import { MobileCloseDialog } from './MobileCloseDialog';
 import { ensureResizeObserver } from './wall/wall-test-utils';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -87,6 +88,19 @@ it('leaves Escape and Tab to the topmost of two stacked modals', () => {
   expect(closeTop).toHaveBeenCalledOnce();
   expect(closeUnder).not.toHaveBeenCalled();
   expect(under.querySelector('button')).not.toBe(document.activeElement);
+});
+
+// Pocket's Save changes? under another critical dialog: one `1` must not answer both.
+it("leaves a choice's key to the topmost modal over Pocket's close dialog", () => {
+  const save = vi.fn();
+  const top = vi.fn();
+  act(() => root.render(<>
+    <MobileCloseDialog state={{ kind: 'unsaved', labels: ['notes.md'], onSave: save, onDiscard() {}, onCancel() {} }} />
+    <ModalFrame titleId="top" layer="critical"><h2 id="top">Top</h2><ModalChoiceButton choiceKey="1" onClick={top}>One</ModalChoiceButton></ModalFrame>
+  </>));
+  for (const type of ['keydown', 'keyup']) act(() => document.body.dispatchEvent(new KeyboardEvent(type, { key: '1', code: 'Digit1', bubbles: true, cancelable: true })));
+  expect(top).toHaveBeenCalledOnce();
+  expect(save).not.toHaveBeenCalled();
 });
 
 // A modal under this one may listen after it and be the top by then: between
