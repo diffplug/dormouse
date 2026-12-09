@@ -12,6 +12,7 @@ vi.mock('@xterm/addon-unicode-graphemes', () => import('./xterm-test-mock'));
 import { setPlatform } from './platform';
 import { FakePtyAdapter } from './platform/fake-adapter';
 import { disposeAllSessions, fitGrid, getOrCreateTerminal } from './terminal-registry';
+import type { TerminalWebglRenderer } from './terminal-webgl';
 import type { Terminal as MockTerminal } from './xterm-test-mock';
 
 function terminal(id: string, cell?: { width: number; height: number }, options: Record<string, unknown> = {}): MockTerminal {
@@ -48,5 +49,16 @@ describe('fitGrid', () => {
     terminal('shown', { width: 10, height: 20 });
     expect(fitGrid('fresh', { width: 414, height: 200 })).toEqual({ cols: 40, rows: 10 });
     expect(fitGrid('missing', { width: 414, height: 200 })).toBeNull();
+  });
+
+  it('takes a GPU terminal\'s cell until its own mount has tried the GPU renderer', () => {
+    terminal('dom', { width: 8, height: 20 });
+    terminal('gpu', { width: 7, height: 20 });
+    const renderer = (state: { gpu: boolean; decided: boolean }) => ({ ...state, unmount() {} }) as unknown as TerminalWebglRenderer;
+    getOrCreateTerminal('gpu').webglRenderer = renderer({ gpu: true, decided: true });
+    // (574 - 14) / 7 = 80, not the 70 its own DOM-measured cell gives.
+    expect(fitGrid('dom', { width: 574, height: 200 })).toEqual({ cols: 80, rows: 10 });
+    getOrCreateTerminal('dom').webglRenderer = renderer({ gpu: false, decided: true });
+    expect(fitGrid('dom', { width: 574, height: 200 })).toEqual({ cols: 70, rows: 10 });
   });
 });

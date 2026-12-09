@@ -502,11 +502,21 @@ function spawnSize(entry: TerminalEntry): TerminalGrid {
 
 /** The grid `id`'s FitAddon would fit to a `width`x`height` CSS-pixel box: its
  *  whole-pixel parent size, less the scrollbar, floored to cells (min 2x1); the
- *  `.xterm` element has no padding. A terminal never rendered borrows another's
- *  cell, as every terminal shares one font. Null with no cell to measure by. */
+ *  `.xterm` element has no padding. Null with no cell to measure by. */
 export function fitGrid(id: string, box: { width: number; height: number }): TerminalGrid | null {
   const entry = registry.get(id);
-  const cell = entry && [entry, ...registry.values()].map((e) => e.terminal.dimensions?.css.cell).find((c) => c && c.width > 0 && c.height > 0);
+  const cellOf = (e: TerminalEntry) => {
+    const c = e.terminal.dimensions?.css.cell;
+    return c && c.width > 0 && c.height > 0 ? c : undefined;
+  };
+  const others = [...registry.values()];
+  // The GPU renderer snaps a cell to device pixels, so a terminal still on the DOM
+  // renderer ahead of its mount's GPU attempt measures a wider cell than it settles
+  // on: it takes a GPU terminal's, as every terminal shares one font.
+  const cell = entry && ((entry.webglRenderer?.decided ? cellOf(entry) : undefined)
+    ?? others.filter((e) => e.webglRenderer?.gpu).map(cellOf).find(Boolean)
+    ?? cellOf(entry)
+    ?? others.map(cellOf).find(Boolean));
   if (!entry || !cell) return null;
   const { scrollback, scrollbar } = entry.terminal.options;
   // 14: xterm's `DEFAULT_SCROLL_BAR_WIDTH`, which the package does not export.

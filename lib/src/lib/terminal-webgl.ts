@@ -12,6 +12,16 @@ export class TerminalWebglRenderer {
     this.markDom();
   }
 
+  /** On the GPU renderer now. */
+  get gpu(): boolean {
+    return this.addon !== undefined;
+  }
+
+  /** This mount has made its one GPU attempt: the renderer in place is the one it keeps. */
+  get decided(): boolean {
+    return this.attempted;
+  }
+
   mount(): void {
     // A failed or evicted renderer stays on DOM until a real unmount/remount;
     // focus and metadata updates must not compete repeatedly for context slots.
