@@ -1083,14 +1083,19 @@ export function Shortcut({
   children,
   className,
   onFill = false,
+  keyboardOnly = false,
 }: {
   children: ReactNode;
   className?: string;
   /** On a filled (primary) control, where muted text loses its contrast: the
    *  control's own colour, dimmed. */
   onFill?: boolean;
+  /** The mobile composition's, before a choice's name: the control's own colour
+   *  dimmed, filled or not, with its trailing space; touch never shows it, nor
+   *  does the accessible name. */
+  keyboardOnly?: boolean;
 }) {
-  return <span className={clsx(onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]</span>;
+  return <span aria-hidden={keyboardOnly || undefined} className={clsx(keyboardOnly ? 'opacity-70 pointer-coarse:hidden' : onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]{keyboardOnly && ' '}</span>;
 }
 
 /** Render a string with any `[...]` segments replaced by <Shortcut>; a
