@@ -266,7 +266,7 @@ export const Anywhere: Story = {
     await canvas.findByText('Your phone, on any network');
     await canvas.findByText(/Your phone can be on any network\./);
     await canvas.findByText('Allowed networks');
-    await canvas.findByText(/^let iframe panes preview their pages\./);
+    await canvas.findByText(/^Iframe panes preview pages on these networks\./);
     await expect(canvas.queryByText('No network is allowed, so no phone can connect.')).toBeNull();
   },
 };
@@ -280,10 +280,10 @@ export const NothingKeepsPaneNetwork: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await canvas.findByText(/^Connects to nothing on its own/);
-    await canvas.findByText(/^let iframe panes preview their pages once networking is on\./);
+    await canvas.findByText(/^Iframe panes preview pages on these networks once networking is on\./);
     await expect(canvas.getByRole('switch', { name: /^Allow Tailscale/ })).toHaveAttribute('aria-checked', 'true');
     await userEvent.click(toggle(canvas, NETWORKING));
-    await canvas.findByText(/^let iframe panes preview their pages\./);
+    await canvas.findByText(/^Iframe panes preview pages on these networks\./);
   },
 };
 
@@ -333,10 +333,10 @@ export const SwitchingLevels: Story = {
     await canvas.findByText('Your phone, on an allowed network');
     await userEvent.click(toggle(canvas, RESTRICT));
     await canvas.findByText(CLOUDFLARE_STUN_HOST);
-    await canvas.findByText(/^let iframe panes preview their pages\./);
+    await canvas.findByText(/^Iframe panes preview pages on these networks\./);
     await userEvent.click(toggle(canvas, NETWORKING));
     await canvas.findByText(/^Connects to nothing on its own/);
-    await canvas.findByText(/^let iframe panes preview their pages once networking is on\./);
+    await canvas.findByText(/^Iframe panes preview pages on these networks once networking is on\./);
     await canvas.findByText('Turn on networking in Settings → Network to connect a phone.');
   },
 };

@@ -90,7 +90,7 @@ export const UnderNothing: Story = {
     },
     primedManagedVoice: { configured: false },
   },
-  play: settled(/Choose Local networks or Anywhere in/),
+  play: settled(/Turn on networking in/),
 };
 
 /** Enrolled, a member: the curated voices and Disconnect. */

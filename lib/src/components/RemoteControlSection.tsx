@@ -92,6 +92,13 @@ const TONE_CLASS = {
   muted: 'text-muted',
 } as const;
 
+/** The status dot before the connection's words: filled when connected or failing, hollow while waiting. */
+const TONE_DOT = {
+  ok: 'bg-success',
+  warn: 'bg-error',
+  muted: 'shadow-[inset_0_0_0_1px_currentColor]',
+} as const;
+
 const SELF_HOST_URL = 'https://dormouse.sh/self-host/';
 
 /**
@@ -516,7 +523,7 @@ function RelayChoices({ status }: { status: BurrowConsoleStatus }) {
   // never enrolled still logs its one-time connections.
   const access = useAccessRecords(status.burrowId);
   return (
-    <div className="mt-1.5 text-sm leading-relaxed">
+    <div className="text-sm leading-relaxed">
       <div className="text-muted">Control this Dormouse from your phone.</div>
 
       <OneTimeConnection relayOrigin={status.relayOrigin} />
@@ -612,7 +619,7 @@ function UnenrolledRelay({
       <button
         type="button"
         aria-expanded={unfolded}
-        className={modalActionButton({ tone: unfolded ? 'secondary' : 'primary' })}
+        className={modalActionButton()}
         onClick={() => setUnfolded((was) => !was)}
       >
         {persistentRelayLabel(status.relayMode)}
@@ -887,7 +894,10 @@ function EnrolledView({
   return (
     <div className="mt-1.5 text-sm leading-relaxed">
       <div className="font-mono break-all text-foreground">{relayOrigin}</div>
-      <div className={`mt-0.5 ${TONE_CLASS[described.tone]}`}>{described.text}</div>
+      <div className={`mt-0.5 flex items-start gap-1.5 ${TONE_CLASS[described.tone]}`}>
+        <span aria-hidden className={`mt-[0.45em] size-2 shrink-0 rounded-full ${TONE_DOT[described.tone]}`} />
+        <span>{described.text}</span>
+      </div>
       <UnsavedRevocationList revocations={access.unsavedRevocations} busy={busy} onRetry={revoke} />
       {access.devices ? <PairedDeviceList devices={access.devices} busy={busy} onRevoke={revoke} /> : null}
       {accountPageUrl ? (

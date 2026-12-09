@@ -44,15 +44,16 @@ export function CommandModeGestureSettings() {
   );
   return (
     <>
-      <div ref={keysRef} className="flex flex-wrap items-center gap-1.5 text-sm text-foreground">
-        <span>Command mode:</span>
+      <span>Command mode:</span>
+      <div ref={keysRef} className="flex flex-wrap items-center gap-1.5">
         <span>Tap</span>
         {keyPicker('first', shown.second)}
         <span>then</span>
         {keyPicker('second', shown.first)}
         <button ref={testRef} type="button" className={modalActionButton({ class: 'ml-1.5' })} onClick={() => setTesting(true)}>Test</button>
       </div>
-      <div className="mt-1 text-sm leading-relaxed text-muted">
+      {/* Under the keys, in General's control column. */}
+      <div className="col-start-2 -mt-1 text-sm leading-relaxed text-muted">
         Leaves the terminal for command mode. The second key must follow within half a second, with no other key between.
         {/* Picking a key leaves the default; only a press here goes back to it,
             and the first key's picker takes the focus from the button it removes. */}

@@ -400,13 +400,13 @@ describe('Settings → Network', () => {
     const kept = { ...nothingPolicy(), allowed: ['100.64.0.0/10'] };
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(kept, 'hosted', INTERFACES) });
     await render();
-    expect(text()).toContain('Allowed networks let iframe panes preview their pages once networking is on.');
+    expect(text()).toContain('Iframe panes preview pages on these networks once networking is on.');
     expect(isOn('Allow Tailscale utun4')).toBe(true);
 
     await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
     expect(text()).toContain('Allowed networks');
-    expect(text()).toContain('Allowed networks let iframe panes preview their pages.');
+    expect(text()).toContain('Iframe panes preview pages on these networks.');
     expect(text()).toContain(ALLOWED_NETWORK_REACH);
     expect(isOn('Allow Tailscale utun4')).toBe(true);
     expect(text()).not.toContain('No network is allowed');
@@ -414,7 +414,7 @@ describe('Settings → Network', () => {
     await act(async () => toggle(RESTRICT)!.click());
     await act(async () => {});
     expect(text()).toContain('Directly, with both ends on an allowed network.');
-    expect(text()).toContain('Allowed networks also let iframe panes preview their pages.');
+    expect(text()).toContain('Phones connect only from these networks, and iframe panes preview pages on them.');
   });
 
   // An interface's name cannot tell a VPN from a LAN, so no switch turns on by itself.
@@ -690,12 +690,13 @@ describe('Settings → Network', () => {
       expect(text()).toContain('Last checked today.');
     });
 
-    it('checks only when asked under Nothing, which offers no switch', async () => {
+    it('checks only when asked under Nothing, its switch greyed', async () => {
       link(hosted({ ...nothingPolicy(), autoUpdate: true }));
       platform.updates = makeStubUpdatesPort(Date.now() - 9 * 86_400_000);
       await render();
       expect(text()).toContain('Networking is off in Settings → Network, so updates are checked only when you ask. Last checked 9 days ago.');
-      expect(toggle(AUTO_CHECK_LABEL)).toBeNull();
+      expect(isOn(AUTO_CHECK_LABEL)).toBe(false);
+      expect(toggle(AUTO_CHECK_LABEL)).toHaveProperty('disabled', true);
       expect(button('Check for updates now')).toBeTruthy();
     });
 

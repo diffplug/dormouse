@@ -435,12 +435,13 @@ function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult
   const range = draft.trim().toLowerCase();
 
   return (
-    // Nested under the switches above, one block under the Network heading.
-    <section className={`${UNDER_SWITCH_INDENT} mt-3`} aria-labelledby="network-allowed-label">
+    <section className="mt-6" aria-labelledby="network-allowed-label">
+      <div id="network-allowed-label" className={LABEL}>Allowed networks</div>
       <div className={HINT}>
-        <span id="network-allowed-label" className={LABEL}>Allowed networks</span>
-        {phones ? ' also let' : ' let'} iframe panes preview their pages{on ? '.' : ' once networking is on.'}{' '}
-        {ALLOWED_NETWORK_REACH}
+        {phones
+          ? 'Phones connect only from these networks, and iframe panes preview pages on them'
+          : 'Iframe panes preview pages on these networks'}
+        {on ? '.' : ' once networking is on.'} {ALLOWED_NETWORK_REACH}
       </div>
       {on && phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
       <div className="mt-2 flex flex-col gap-1.5">
@@ -565,7 +566,7 @@ export function RemoteControlSettings({ onShowNetwork }: { onShowNetwork?: () =>
   if (view.kind !== 'ready') return null;
   const { network, status } = view;
   return (
-    <div className="mt-2">
+    <div>
       {network.policy.level === 'nothing' ? (
         <>
           <div className={HINT}>Turn on networking in <NetworkTopicLink onShow={onShowNetwork} /> to connect a phone.</div>
@@ -613,7 +614,7 @@ export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null
   const off = policy.level === 'nothing';
   return {
     controls: (
-      <div className="flex shrink-0 items-center gap-4">
+      <div className="ml-auto flex shrink-0 items-center gap-3">
         {port && updates ? (
           <button
             type="button"
@@ -621,16 +622,17 @@ export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null
             className={modalActionButton({ tone: 'secondary' })}
             onClick={() => port.checkNow()}
           >
-            {updates.checking ? 'Checking…' : 'Check for updates now'}
+            {/* Short beside the version; whole for search and screen readers. */}
+            {updates.checking ? 'Checking…' : <>Check<span className="sr-only"> for updates</span> now</>}
           </button>
         ) : null}
-        {off ? null : (
-          <SwitchRow
-            label={AUTO_CHECK_LABEL}
-            on={policy.autoUpdate}
-            onChange={(autoUpdate) => void save(({ policy: latest }) => ({ ...latest, autoUpdate }))}
-          />
-        )}
+        {/* Off, it stays where it is, greyed, as Network's restriction does. */}
+        <SwitchRow
+          label={AUTO_CHECK_LABEL}
+          on={policy.autoUpdate && !off}
+          disabled={off}
+          onChange={(autoUpdate) => void save(({ policy: latest }) => ({ ...latest, autoUpdate }))}
+        />
       </div>
     ),
     note: (

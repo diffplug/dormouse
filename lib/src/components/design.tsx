@@ -542,7 +542,8 @@ export function NumericInput({ ref, value, onChange, chars = 4, className, style
       onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ''))}
       style={{ width: `calc(${chars}ch + 0.5rem)`, ...style }}
       className={clsx(
-        'border-0 border-b border-border bg-transparent px-0.5 py-0.5 font-mono text-foreground outline-none focus:border-focus-ring',
+        // Focus doubles the underline with an inset, which moves nothing.
+        'border-0 border-b border-border bg-transparent px-0.5 py-0.5 font-mono text-foreground outline-none focus:border-focus-ring focus:shadow-[inset_0_-1px_0_var(--color-focus-ring)] disabled:cursor-not-allowed disabled:border-dashed disabled:text-muted',
         className,
       )}
       {...props}
@@ -594,9 +595,6 @@ export const SUBTLE_ACTION_COLOR_CLASS = `${SUBTLE_ACTION_REST_COLOR_CLASS} enab
 export const SUBTLE_ACTION_INTERACTION_CLASS = 'enabled:not-aria-disabled:hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring';
 /** A quiet action inside running text, such as a link to another Settings topic. */
 export const INLINE_ACTION_CLASS = `rounded px-0.5 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`;
-
-/** A Settings dialog group below another: a rule, and room on both sides of it. */
-export const SETTINGS_SECTION = 'mt-4 border-t border-border pt-3';
 
 /**
  * The app's boolean control: compact track (off left, on right) and one state

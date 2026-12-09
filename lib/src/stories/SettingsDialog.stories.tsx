@@ -476,8 +476,8 @@ export const SearchDescription: Story = {
   ...Default,
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'walked away' } });
-    await expect(body.getByRole('textbox', { name: /Inactivity timeout:/ })).toBeVisible();
+    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'count as away' } });
+    await expect(body.getByRole('textbox', { name: /Away after:/ })).toBeVisible();
   },
 };
 
@@ -532,7 +532,7 @@ export const ScrollFades: Story = {
     await waitFor(() => expect(edges()).toEqual(['above']));
     content.scrollTo({ top: (content.scrollHeight - content.clientHeight) / 2, behavior: 'instant' });
     await waitFor(() => expect(edges()).toEqual(['above', 'below']));
-    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'walked away' } });
+    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'count as away' } });
     await waitFor(() => expect(edges()).toEqual([]));
     fireEvent.change(body.getByRole('searchbox'), { target: { value: '' } });
     await waitFor(() => expect(edges()).toEqual(['below']));
@@ -717,7 +717,7 @@ export const AboutUpdates: Story = {
   },
 };
 
-/** Networking off and nine days since the last check: no switch, and Check for updates now still works. */
+/** Networking off and nine days since the last check: the switch greyed, and Check for updates now still works. */
 export const AboutCheckDue: Story = {
   args: { initialTopic: 'about' },
   parameters: {
@@ -728,7 +728,8 @@ export const AboutCheckDue: Story = {
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
     await body.findByText(/Last checked 9 days ago\./);
-    await expect(body.queryByRole('switch', { name: /^Check automatically/ })).toBeNull();
+    // Greyed in place, as Network's restriction is.
+    await expect(body.getByRole('switch', { name: /^Check automatically/ })).toBeDisabled();
     await userEvent.click(body.getByRole('button', { name: 'Check for updates now' }));
     await body.findByText(/Last checked today\./);
   },

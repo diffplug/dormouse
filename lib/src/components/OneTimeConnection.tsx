@@ -162,7 +162,7 @@ export function OneTimeConnection({ relayOrigin }: { relayOrigin: string }) {
         <button
           type="button"
           disabled={unavailable !== null || store.kind === 'loading' || pending !== null}
-          className={modalActionButton({ tone: 'primary' })}
+          className={modalActionButton()}
           onClick={open}
         >
           One-time connection

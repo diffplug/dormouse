@@ -108,10 +108,11 @@ export function AboutPanel({ facts, updates }: { facts: AboutFacts; updates?: Up
   ];
 
   return (
-    <div className="mt-2 text-sm leading-relaxed">
-      {/* The update controls stay on the version's row, its text wrapping first. */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0 text-foreground">{versionLine(stamp)}</div>
+    <div className="text-sm leading-relaxed">
+      {/* The update controls share the version's row, and drop under it only
+          when the two cannot fit: the version itself never wraps. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div className="whitespace-nowrap font-semibold text-foreground">{versionLine(stamp)}</div>
         {updates?.controls}
       </div>
       <div className="text-muted">

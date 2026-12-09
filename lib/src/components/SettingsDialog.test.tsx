@@ -233,7 +233,7 @@ describe('SettingsDialog navigation and search', () => {
 
   it('keeps Tab focus out of search-filtered settings', async () => {
     await render();
-    await search('walked away');
+    await search('count as away');
     expect(document.activeElement).toBe(document.querySelector('input[type="search"]'));
     for (let i = 0; i < 8; i++) {
       await key(document.activeElement!, 'Tab');

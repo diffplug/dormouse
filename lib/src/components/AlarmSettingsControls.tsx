@@ -56,7 +56,7 @@ export function SecondsField({
   };
 
   return (
-    <label className="flex items-center gap-1.5 text-sm text-foreground">
+    <label className={clsx('flex items-center gap-1.5 text-sm', disabled ? 'text-muted' : 'text-foreground')}>
       <span>{label}</span>
       <NumericInput
         value={draft ?? String(Math.round(valueMs / 1000))}

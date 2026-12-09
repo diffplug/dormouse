@@ -12,7 +12,6 @@ import {
   ModalCloseButton,
   ModalFrame,
   OVERLAY_MAX_HEIGHT,
-  SETTINGS_SECTION,
   UNDER_SWITCH_INDENT,
 } from './design';
 import { ThemePicker } from './ThemePicker';
@@ -46,7 +45,14 @@ import { motionIsInstant } from '../lib/ui-geometry';
 const TITLE_ID = 'settings-dialog-title';
 
 /** A picker row; `min-w-0` lets the picker's trigger truncate in a narrow dialog. */
-const PICKER_ROW = 'flex items-center gap-1.5 text-sm text-foreground';
+/**
+ * General's rows share one grid, labels in the first column and controls in
+ * the second, so every control starts at the same edge. A row is
+ * `display: contents` (`hidden` still hides it), its label and control the
+ * grid's cells; a hint under a control takes {@link GENERAL_HINT}.
+ */
+const GENERAL_GRID = 'grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-sm text-foreground';
+const PICKER_ROW = 'contents';
 
 /**
  * The "Push will be sent to …" line. Every state names a cause, because a push
@@ -189,9 +195,12 @@ function TopicSection({ id, hidden, children }: {
       data-settings-topic={id}
       aria-labelledby={`settings-heading-${id}`}
       hidden={hidden}
-      className="mb-6"
+      className="mb-10 last:mb-0"
     >
-      {typeof children === 'function' ? children(heading) : <>{heading}{children}</>}
+      {/* No rules inside a topic: groups part by space alone. */}
+      {typeof children === 'function'
+        ? children(heading)
+        : <>{heading}<div className="mt-3 flex flex-col gap-6">{children}</div></>}
     </section>
   );
 }
@@ -380,7 +389,7 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
               takeOverScroll();
               scrollToTopic(null);
             }}
-            className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none"
+            className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
           />
         </label>
         <ModalCloseButton onClick={onClose} />
@@ -388,7 +397,7 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label="Settings topics"
-          className="w-12 shrink-0 overflow-y-auto border-r border-border bg-app-bg px-1 py-3 sm:w-48 sm:px-3"
+          className="w-12 shrink-0 overflow-y-auto border-r border-border bg-app-bg px-1 py-3 sm:w-40 sm:px-2"
         >
           {visibleTopics.map(({ id, label, icon: Icon }, position) => (
             <button
@@ -448,23 +457,27 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
               </div>
             )}
             <TopicSection id="general" hidden={!visible('general')}>
-              <div className="mt-4 flex flex-col gap-2">
+              <div className={GENERAL_GRID}>
                 {showTheme && (
                   <section data-setting="theme" hidden={!matches('theme')} className={PICKER_ROW}>
                     <span>Theme:</span>
-                    <ThemePicker variant="row" offerStore={getPlatform().offersThemeStore === true} />
+                    <div className="flex min-w-0">
+                      <ThemePicker variant="row" offerStore={getPlatform().offersThemeStore === true} />
+                    </div>
                   </section>
                 )}
-                <section data-setting="font" hidden={!matches('font')}>
+                <section data-setting="font" hidden={!matches('font')} className={PICKER_ROW}>
                   <TerminalFontSettings />
                 </section>
                 {showShell && (
                   <section data-setting="shell" hidden={!matches('shell')} className={PICKER_ROW}>
                     <span>Shell:</span>
-                    <ShellPicker onSelect={onClose} />
+                    <div className="flex min-w-0">
+                      <ShellPicker onSelect={onClose} />
+                    </div>
                   </section>
                 )}
-                <section data-setting="commandMode" hidden={!matches('commandMode')}>
+                <section data-setting="commandMode" hidden={!matches('commandMode')} className={PICKER_ROW}>
                   <CommandModeGestureSettings />
                 </section>
               </div>
@@ -476,14 +489,14 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
               <div data-setting="push" hidden={!matches('push')}>
                 <AlarmSettingsSection sink="push" onShowNetwork={showNetwork} />
               </div>
-              <section data-setting="inactivity" hidden={!matches('inactivity')} className={SETTINGS_SECTION}>
+              <section data-setting="inactivity" hidden={!matches('inactivity')}>
                 <SecondsField
-                  label="Inactivity timeout:"
+                  label="Away after:"
                   valueMs={settings.inactivityTimeoutMs}
                   onCommit={(inactivityTimeoutMs) => updateAlertSettings({ inactivityTimeoutMs })}
                 />
                 <div className="mt-1 text-sm leading-relaxed text-muted">
-                  User has walked away after this much inactivity.
+                  With no typing, mouse, or scrolling in Dormouse for this long, you count as away.
                 </div>
               </section>
             </TopicSection>
@@ -502,7 +515,7 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
             </TopicSection>
             {labsAvailable() && (
               <TopicSection id="labs" hidden={!visible('labs')}>
-                <section data-setting="delayedKill" hidden={!matches('delayedKill')} className="mt-4">
+                <section data-setting="delayedKill" hidden={!matches('delayedKill')}>
                   <SwitchRow label="No-confirm delayed kill" on={delayedKill} onChange={setDelayedKillSetting} />
                   <div className={`${UNDER_SWITCH_INDENT} mt-1 text-sm leading-relaxed text-muted`}>
                     Closing something that would ask first closes it at once instead, and keeps
@@ -553,7 +566,6 @@ export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
   return sink === 'speech' ? (
     <>
       <AlarmSinkSection
-        className={preview ? '' : SETTINGS_SECTION}
         switchLabel="Speak out loud if not attended"
         delayLabel="Delay before speaking:"
         preview={preview}
@@ -583,7 +595,6 @@ export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
     </>
   ) : (
     <AlarmSinkSection
-      className={preview ? '' : SETTINGS_SECTION}
       switchLabel="Send push notification if not attended"
       delayLabel="Delay before push:"
       preview={preview}
@@ -618,7 +629,6 @@ function PushTargets({ remoteControlBelow, preview }: { remoteControlBelow: bool
  * and the dimming rule have one implementation rather than two that drift.
  */
 function AlarmSinkSection({
-  className,
   preview,
   switchLabel,
   delayLabel,
@@ -629,7 +639,6 @@ function AlarmSinkSection({
   children,
   action,
 }: {
-  className: string;
   preview?: { onToggle: () => void };
   switchLabel: string;
   delayLabel: string;
@@ -647,11 +656,13 @@ function AlarmSinkSection({
   action?: React.ReactNode;
 }) {
   return (
-    <section className={className}>
+    <section>
       {/* The preview's switch takes a click but never the keyboard, which stays with the terminal. */}
       <SwitchRow label={switchLabel} on={enabled} onChange={preview ? preview.onToggle : onToggle} tabIndex={preview ? -1 : undefined} />
       <div className={UNDER_SWITCH_INDENT} inert={preview !== undefined}>
-        <div className={`mt-2 transition-opacity ${enabled ? '' : 'opacity-50'}`}>
+        {/* Off greys the field alone: the explanation stays readable, since it
+            is what decides whether to turn the switch on. */}
+        <div className="mt-2">
           <SecondsField
             label={delayLabel}
             valueMs={delayMs}

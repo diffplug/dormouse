@@ -146,7 +146,7 @@ export function ManagedVoiceSection({ onShowNetwork }: { onShowNetwork?: () => v
             <button
               type="button"
               disabled={busy || voice === null}
-              className={modalActionButton({ tone: 'primary', className: 'mt-2' })}
+              className={modalActionButton({ className: 'mt-2' })}
               onClick={() => perform(() => port.beginEnrollment())}
             >
               Turn on Natural Voice
