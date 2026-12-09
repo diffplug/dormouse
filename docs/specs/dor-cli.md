@@ -182,7 +182,7 @@ Implemented commands call private `surface.*` control methods, **enumerated once
 
 `surface.list` joins one Workspace's Surfaces — visible panes **plus minimized (doored)** ones, each tagged `view` — with terminal state, activity, and program status (`docs/specs/alert.md` → Program status) snapshots, and reports the answering Workspace's id and Window's `window:<label>`. **Its `scope: 'all'` spans every Workspace of the Window**, tagging each row with its Workspace; **one Workspace that cannot answer fails the whole listing** — including one whose Wall never registers, after the routing retry ([Handle Model](#handle-model)) — since a missing Workspace reads as one holding nothing. **Only the active Workspace's selection is `focused`** in such a listing.
 
-**`surface.list` reports the answering Workspace's panes as `layout`, one layout expression** (`parseLayout` in `dor-lib-common/src/layout-expression.ts`) printed from the live tree and its stored weights; Doors are not in it and zoom does not change it. With `scope: 'all'` each Workspace row carries its own. **Each paned or zoomed row carries a `size`**: a terminal-backed Surface's columns and rows, else its pane in CSS pixels; a Door has none. **A host that omits either must leave the listing working**, with no layout line.
+**`surface.list` reports the answering Workspace's panes as `layout`, one layout expression**, the grammar [dor arrange](#dor-arrange) takes, printed from the live tree and its stored weights; Doors are not in it and zoom does not change it. With `scope: 'all'` each Workspace row carries its own. **Each paned or zoomed row carries a `size`**: a terminal-backed Surface's columns and rows, else its pane in CSS pixels; a Door has none. **A host that omits either must leave the listing working**, with no layout line.
 
 **Port enumeration is opt-in** (`dor list --ports` / `--port`): the host scans each terminal Surface's process tree (`docs/specs/dor-browser.md` → Dev-Server Chip). **One listing costs one scan** (`PlatformAdapter.getOpenPortsMany`), `--all` included. A remote paired session reports none, and any error degrades to an empty list rather than failing the call. Source of truth: `attachSurfacePorts` in `lib/src/components/wall/surface-ports.ts`, `getOpenPortsForPids` in `standalone/sidecar/pty-core.js`.
 
@@ -230,6 +230,18 @@ Source of truth: `dor/src/commands/send.ts`; `dor/src/input-events.ts`; `useDorC
 **Must require exactly one destination: a Workspace reference or `--new-workspace`.** `--workspace` scopes the source. CLI moves preserve focus unless `--focus` follows the pane; if the active source disappears, activate the destination in command mode. **Must refuse iframe moves unless `--dangerously-destroy-iframe-page-state` is explicit**, without a GUI prompt. Single-Workspace hosts refuse `surface.move`.
 
 Source of truth: `moveCommand` in `dor/src/commands/move.ts`; `moveSurface` in `lib/src/components/wall/surface-move.ts`.
+
+## dor arrange
+
+**Must rearrange one Workspace's panes to a layout expression in one store commit**, so one animation plays. The CLI parses first to fail fast; the host parses again and decides.
+
+- **Must resolve every handle against the listed Surfaces, Doors included**, as `dor kill` does, and refuse an unknown, closing, or dying Surface, an aux terminal, and one Surface named twice under any spelling.
+- `rest` stands for the paned Surfaces the expression does not name, kept as they are arranged, as one block; with none, it drops out after the shares are read.
+- **Must refuse to leave a paned Surface unplaced**, naming it, unless `--minimize-others` minimizes every such Surface, so an arrange built from a stale listing fails. **Must refuse `rest` with `--minimize-others`.** The focused Surface follows [Focus intent](#focus-intent).
+- A named Door is restored where the expression puts it. A minimized Surface becomes a Door as a minimize makes one (`docs/specs/tiling-engine.md` → "Parked leaves"), its token captured against the tree before the arrange. Both changes reach the Baseboard in the commit's tick; a new Door is not selected.
+- **Must leave selection, mode, and keyboard focus put**, except that a selected Door's selection follows it onto its pane; zoom clears only when its pane is minimized. **A refused arrange changes nothing.** A Workspace being closed refuses it.
+
+Source of truth: `arrangeCommand` in `dor/src/commands/arrange.ts`; `parseLayout` in `dor-lib-common/src/layout-expression.ts`; `handleDorControl` in `lib/src/components/wall/use-dor-control.ts`.
 
 ## dor workspace
 
@@ -347,6 +359,7 @@ Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-
 - **Must reject `--focus` with `--minimize` before side effects.** A focused reuse reveals a Door.
 - **Never send `focus` from the webview's own requests** (link clicks, OSC 367 `open`, document navigation), the only requests without it: they create focus-neutrally and focus what they reveal, except a quiet preview slot. An aux terminal is never the caller ([Aux callers and targets](#aux-callers-and-targets)).
 - Workspace creation stays in the background; activation uses `dor workspace switch`.
+- **Must refuse a command that would minimize the focused Surface**, naming it.
 
 Source of truth: `handleDorControl` in `lib/src/components/wall/use-dor-control.ts`.
 
@@ -388,3 +401,4 @@ Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `
 - **Cross-Window `--all`.** `dor list --window <ref>` lists one other Window and `--workspace` reaches a sibling's Workspace ([Standalone](#standalone)), but `dor list --all` still lists the answering Window alone; a union would read the registry (`docs/specs/standalone.md` → "Workspace registry").
 - **Cross-Workspace listing in VS Code.** Each Workspace is its own webview there, so `dor list --all` would have to aggregate at the extension host rather than in a per-webview control handler; until it does, VS Code refuses the Workspace-spanning requests ([dor workspace](#dor-workspace)).
 - **Additional `dor list` filters** — activity/state filters are deliberately deferred: `--running` as shorthand for `--activity running`, full `--activity unknown|prompt|editing|running|finished`, and possible alert filters such as `--alert` / `--todo`. Add only once a story needs them, each with snapshot-tested help.
+- **Pending minimize and kill.** A command that would minimize the focused Surface would wait instead of being refused ([Focus intent](#focus-intent)), and `dor kill` of the focused Surface, which acts at once today, would wait the same way: the Surface shows a notice — "Pending kill: takes place when this surface loses focus", with Cancel — and the act runs once focus leaves it.

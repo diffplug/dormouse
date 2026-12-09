@@ -96,7 +96,9 @@ import { directoryOf } from '../../lib/tool-open-requests';
 import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, trustedOpenStands } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
-import { lathLayoutExpression } from './surface-layout';
+import { arrangedTree, lathLayoutExpression } from './surface-layout';
+import { parseLayout, type LayoutNode } from 'dor-lib-common/layout-expression';
+import type { LathTree } from '../../lib/lath/model';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
 import type { WallNav } from './keyboard/types';
 import { toolCommandFromParams } from '../../lib/session-save';
@@ -113,6 +115,9 @@ import type { DooredItem } from './wall-types';
 export type DorControlParams = {
   /** A document link's placement: in place of its source, or `new`. */
   link?: unknown;
+  /** `dor arrange`'s expression and `--minimize-others`. */
+  layout?: unknown;
+  minimizeOthers?: unknown;
   fragment?: unknown;
   history?: unknown;
   destination?: unknown;
@@ -675,6 +680,7 @@ export function useDorControl({
   isClosingWorkspace,
   closeSurface,
   revealSurface,
+  arrangeSurfaces,
   previewSlot,
   answeringWorkspaceId,
   workspaceScope,
@@ -718,6 +724,9 @@ export function useDorControl({
    *  visible; `focusNeutral` leaves selection, mode, and keyboard focus put.
    *  `Wall.tsx` -> `revealSurface`. */
   revealSurface: (id: string, options?: { focusNeutral?: boolean }) => boolean;
+  /** Commit an arranged tree, minimizing `minimize`; null when the store
+   *  rejected it. `Wall.tsx` -> `arrangeSurfaces`. */
+  arrangeSurfaces: (tree: LathTree, minimize: readonly string[]) => { minimized: string[]; restored: string[] } | null;
   /** This Wall's preview slot pinning (`docs/specs/dor-tool.md` -> Preview slot). */
   previewSlot: PreviewSlotPin;
   /** This Wall's Workspace id, reported by `dor list` so a caller learns which
@@ -1153,6 +1162,51 @@ export function useDorControl({
 
     const autoDorDirection = (surface: DorSurface): DorResolvedSplitDirection =>
       nav.hasPane(surface.id) ? dorDirectionForEdge(lath.store.autoEdgeFor(surface.id)) : 'right';
+
+    // `dor arrange` (docs/specs/dor-cli.md -> "dor arrange"): a refusal is
+    // its message, and changes nothing.
+    const arrange = (expression: string, minimizeOthers: boolean) => {
+      if (isClosingWorkspace()) return 'this workspace is closing';
+      const parsed = parseLayout(expression);
+      if (!parsed.ok) return parsed.message;
+      const refs: string[] = [];
+      let rest = false;
+      const walk = (node: LayoutNode): void => {
+        if (node.kind === 'leaf') refs.push(node.ref);
+        else if (node.kind === 'rest') rest = true;
+        else node.children.forEach((child) => walk(child.node));
+      };
+      walk(parsed.node);
+      if (rest && minimizeOthers) return 'rest keeps the Surfaces you did not name and --minimize-others minimizes them: use one';
+      const ids = new Map<string, string>();
+      const spelled = new Map<string, string>();
+      for (const ref of refs) {
+        const target = parseSurfaceTarget(ref);
+        if (target.kind === 'id' && registry.get(target.id)?.aux) return `${ref} is an aux terminal; promote it before arranging it`;
+        const resolved = resolveListedSurface(ref, detail.surfaceId);
+        if (!resolved.ok) return resolved.message;
+        const { id } = resolved.value;
+        if (!isTargetable(id)) return `${id} is closing`;
+        const earlier = spelled.get(id);
+        if (earlier !== undefined) return earlier === ref ? `${id} is named twice` : `${id} is named twice, as '${earlier}' and '${ref}'`;
+        spelled.set(id, ref);
+        ids.set(ref, id);
+      }
+      const paned = lath.store.leafIds();
+      const dying = paned.find((id) => !isTargetable(id));
+      if (dying) return `${dying} is closing; arrange again once it is gone`;
+      const unplaced = paned.filter((id) => !spelled.has(id));
+      if (!rest && unplaced.length > 0 && !minimizeOthers) {
+        return `${unplaced.join(', ')} ${unplaced.length === 1 ? 'is' : 'are'} not placed: name ${unplaced.length === 1 ? 'it' : 'them'}, add rest, or pass --minimize-others`;
+      }
+      const minimize = rest ? [] : unplaced;
+      const focused = buildDorSurfaceList().find((surface) => surface.focused)?.id;
+      if (focused !== undefined && minimize.includes(focused)) return `${focused} is focused and would be minimized; name it in the layout`;
+      const tree = arrangedTree(parsed.node, ids, lath.store.getSnapshot().tree);
+      const done = arrangeSurfaces(tree, minimize);
+      if (!done) return 'the layout could not be applied';
+      return { status: 'arranged' as const, layout: lathLayoutExpression(lath.store.getSnapshot().tree) ?? '', ...done };
+    };
 
     if (detail.method === SURFACE_CONTROL_METHODS.list) {
       const matched = buildDorSurfaceList();
@@ -2264,6 +2318,12 @@ export function useDorControl({
       return;
     }
 
+    if (detail.method === SURFACE_CONTROL_METHODS.arrange) {
+      const result = arrange(stringParam(params.layout) ?? '', booleanParam(params.minimizeOthers));
+      detail.respond(typeof result === 'string' ? { ok: false, error: result } : { ok: true, result });
+      return;
+    }
+
     if (detail.method === SURFACE_CONTROL_METHODS.kill) {
       const confirmation = killConfirmationParam(params.confirmation);
       if (!confirmation) {
@@ -2704,7 +2764,7 @@ export function useDorControl({
     }
 
     detail.respond({ ok: false, error: unsupportedControlMethodMessage(detail.method) });
-  }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
+  }, [arrangeSurfaces, beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
 
   return { findSurfaceByParams, openBrowserPage, handleDorControl };
 }

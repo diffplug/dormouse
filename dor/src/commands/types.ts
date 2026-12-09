@@ -553,6 +553,23 @@ export interface MoveSurfaceResponse {
   workspaceId: string;
 }
 
+/** Rearrange one Workspace's panes to a layout expression
+ *  (`dor-lib-common/layout-expression`). */
+export interface ArrangeSurfacesRequest extends WorkspaceScopedRequest {
+  layout: string;
+  minimizeOthers: boolean;
+}
+
+export interface ArrangeSurfacesResponse {
+  status: 'arranged';
+  /** The resulting layout, as `dor list` prints it. */
+  layout: string;
+  /** Surfaces `--minimize-others` made Doors. */
+  minimized: string[];
+  /** Doors the expression named, now paned. */
+  restored: string[];
+}
+
 /** `surface.iframe`'s, and `surface.webview`'s. */
 export interface IframeSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   minimized: boolean;
@@ -696,6 +713,7 @@ export interface ControlClient {
   readSurface(request: ReadSurfaceRequest): Promise<ReadSurfaceResponse>;
   awaitSurface(request: AwaitSurfaceRequest): Promise<AwaitSurfaceResponse>;
   moveSurface(request: MoveSurfaceRequest): Promise<MoveSurfaceResponse>;
+  arrangeSurfaces(request: ArrangeSurfacesRequest): Promise<ArrangeSurfacesResponse>;
   killSurface(request: KillSurfaceRequest): Promise<KillSurfaceResponse>;
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
   webviewSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;

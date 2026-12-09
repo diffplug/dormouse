@@ -23,6 +23,7 @@ export const SURFACE_CONTROL_METHODS = {
   await: 'surface.await',
   kill: 'surface.kill',
   move: 'surface.move',
+  arrange: 'surface.arrange',
   iframe: 'surface.iframe',
   webview: 'surface.webview',
   browser: 'surface.browser',

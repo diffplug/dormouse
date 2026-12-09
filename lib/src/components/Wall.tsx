@@ -90,7 +90,7 @@ import { isDelayedKillEnabled } from '../lib/labs-settings';
 import { remove as removeFromTree, type DropTarget, type RestoreToken } from '../lib/lath/ops';
 import { pushReopenRecord, type SurfaceReopenRecord } from '../lib/reopen-stack';
 import { reopenPane } from '../lib/session-restore';
-import type { Edge } from '../lib/lath/model';
+import { leaves, type Edge, type LathTree } from '../lib/lath/model';
 import { useDynamicPalette } from '../lib/themes/use-dynamic-palette';
 import {
   resolveRenderMode,
@@ -1381,6 +1381,27 @@ export function Wall({
     return nav.hasPane(id);
   }, [nav, enterPassthrough]);
 
+  /** `dor arrange`'s commit: `tree` in one store commit, each of `minimize`
+   *  doored as a minimize would (unselected), each Door `tree` names restored as
+   *  a focus-neutral reattach would; the Door list follows in the same tick.
+   *  Null when the store rejects it, which changes nothing. */
+  const arrangeSurfaces = useCallback((tree: LathTree, minimize: readonly string[]): { minimized: string[]; restored: string[] } | null => {
+    const placed = new Set(leaves(tree));
+    const restored = doorsRef.current.filter((door) => placed.has(door.id)).map((door) => door.id);
+    const { ok, tokens } = lath.store.arrange(tree, minimize.map((id) => ({ id, park: shouldParkOnMinimize(lath.getMeta(id)!) })));
+    if (!ok) return null;
+    setTerminalContext(current => current && minimize.includes(current.id) ? null : current);
+    const nextDoors = [
+      ...doorsRef.current.filter((door) => !placed.has(door.id)),
+      ...minimize.map((id) => ({ id, token: tokens.get(id)! })),
+    ];
+    doorsRef.current = nextDoors;
+    setDoors(nextDoors);
+    // A selected Door's selection follows it onto its pane.
+    if (selectedTypeRef.current === 'door' && selectedIdRef.current !== null && placed.has(selectedIdRef.current)) selectPane(selectedIdRef.current);
+    return { minimized: [...minimize], restored };
+  }, [lath, selectPane]);
+
   // The Surfaces of the current Workspace. `buildDorSurfaces` is the visible-pane
   // projection used for geometry/placement; `buildDorSurfaceList` additionally
   // includes minimized (doored) Surfaces for `dor list` and direct operations.
@@ -1756,6 +1777,7 @@ export function Wall({
     isClosingSurface,
     closeSurface,
     revealSurface,
+    arrangeSurfaces,
     previewSlot,
     isClosingWorkspace: useCallback(() => closingWorkspaceRef.current, []),
     answeringWorkspaceId: effectiveWorkspaceId,

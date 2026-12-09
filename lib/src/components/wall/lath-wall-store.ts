@@ -11,6 +11,7 @@ import {
   leafTree,
   leaves,
   oppositeEdge,
+  validate,
 } from '../../lib/lath/model';
 import type { EnterFrom } from '../../lib/lath/animator';
 import { type Direction, type LayoutOpts, autoEdge, neighbors, nodeRectAtPath } from '../../lib/lath/layout';
@@ -110,6 +111,13 @@ export type LathWallStore = {
     token: RestoreToken,
     opts?: { fallbackRef?: LeafId },
   ): { ok: boolean; tier: 'exact' | 'neighbor' | 'fallback' | null };
+
+  /** Replace the tree with `tree` in one commit (`dor arrange`): each of
+   *  `doored` leaves as a Door, parked at the rect it held when asked, with a
+   *  token captured against the tree it leaves; a Door `tree` names is admitted.
+   *  Rejects (no commit) a `tree` that fails `validate` or holds an id with no
+   *  meta, or a `doored` id still in it or not in the current tree. */
+  arrange(tree: LathTree, doored: ReadonlyArray<{ id: LeafId; park: boolean }>): { ok: boolean; tokens: Map<LeafId, RestoreToken> };
 
   /** Exchange two leaf identities. Meta stays keyed by id, so each leaf's title /
    *  params follow its id automatically — there is no companion title swap. */
@@ -401,6 +409,22 @@ export function createLathWallStore(): LathWallStore {
       m.set(token.leafId, meta);
       commit({ tree: r.tree, leafMeta: m, ...admit([token.leafId]) });
       return { ok: true, tier: r.tier };
+    },
+
+    arrange(tree, doored) {
+      const placed = leaves(tree);
+      if (validate(tree).length > 0 || placed.some((id) => !snapshot.leafMeta.has(id))) return { ok: false, tokens: new Map() };
+      const tokens = new Map<LeafId, RestoreToken>();
+      for (const { id } of doored) {
+        const token = placed.includes(id) ? null : remove(snapshot.tree, id).token;
+        if (!token) return { ok: false, tokens: new Map() };
+        tokens.set(id, token);
+      }
+      // Rects are read against the tree being left, before the commit.
+      let parked = admit(placed).parked ?? snapshot.parked;
+      for (const { id, park } of doored) if (park) parked = new Map(parked).set(id, leafRect(id));
+      commit({ tree, parked, ...(snapshot.zoomedId !== null && !placed.includes(snapshot.zoomedId) ? { zoomedId: null } : {}) });
+      return { ok: true, tokens };
     },
 
     swapLeaves(a, b) {

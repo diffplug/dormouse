@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * `dor list`'s layout expression and sizes, and `dor arrange`, answered by a
- * mounted Wall (`docs/specs/dor-cli.md` -> "Current Implemented Commands").
+ * mounted Wall (`docs/specs/dor-cli.md` -> "dor arrange").
  */
 import { act } from 'react';
 import { type Root } from 'react-dom/client';
@@ -65,5 +65,90 @@ describe('dor list', () => {
       ['surface:b', 'paned', { cols: 80, rows: 40 }],
       ['surface:d', 'minimized', undefined],
     ]);
+  });
+});
+
+describe('dor arrange', () => {
+  /** a, b, c in a row (a focused, in command mode) and a terminal Door d. */
+  async function mount() {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b', 'surface:c']} initialDoors={[{ id: 'surface:d', title: 'D' }]} initialMode="command" />));
+    await harness.flush();
+    expect((await list()).layout).toBe('surface:a 50% | surface:b 25% | surface:c 25%');
+  }
+  const arrange = (layout: string, minimizeOthers = false) => control(SURFACE_CONTROL_METHODS.arrange, { layout, minimizeOthers });
+  const views = async () => Object.fromEntries((await list()).surfaces.map((surface) => [surface.id, surface.view]));
+  const focusedId = async () => (await list()).surfaces.find((surface) => (surface as { focused?: boolean }).focused)?.id;
+
+  it('restores a named Door into its place, keeping the rest as one block', async () => {
+    await mount();
+    expect(await arrange('rest / surface:d 30%')).toEqual({ ok: true, result: {
+      status: 'arranged', layout: '(surface:a 50% | surface:b 25% | surface:c 25%) 70% / surface:d 30%', minimized: [], restored: ['surface:d'],
+    } });
+    expect(await views()).toEqual({ 'surface:a': 'paned', 'surface:b': 'paned', 'surface:c': 'paned', 'surface:d': 'paned' });
+    expect(await focusedId()).toBe('surface:a');
+  });
+
+  it('reorders and resizes named panes, rest standing for the others and dropping out when there are none', async () => {
+    await mount();
+    expect((await arrange('surface:c | rest')).result?.layout).toBe('surface:c 50% | surface:a 33% | surface:b 17%');
+    // An empty rest drops out after the shares are read: its siblings divide its part.
+    expect((await arrange('surface:b 20% | (surface:a / surface:c) | rest')).result?.layout).toBe('surface:b 33% | (surface:a 50% / surface:c 50%) 67%');
+    expect((await arrange('surface:b 20% | (surface:a / surface:c)')).result?.layout).toBe('surface:b 20% | (surface:a 50% / surface:c 50%) 80%');
+  });
+
+  it('minimizes the panes it does not name with --minimize-others, leaving focus where it was', async () => {
+    await mount();
+    expect(await arrange('surface:a / surface:d', true)).toEqual({ ok: true, result: {
+      status: 'arranged', layout: 'surface:a 50% / surface:d 50%', minimized: ['surface:b', 'surface:c'], restored: ['surface:d'],
+    } });
+    expect(await views()).toEqual({ 'surface:a': 'paned', 'surface:b': 'minimized', 'surface:c': 'minimized', 'surface:d': 'paned' });
+    expect(await focusedId()).toBe('surface:a');
+    // A minimized pane restores where the arrange put it, and back again.
+    expect((await arrange('surface:b | rest')).result).toMatchObject({ layout: 'surface:b 50% | (surface:a 50% / surface:d 50%) 50%', restored: ['surface:b'] });
+  });
+
+  it('parks a browser it minimizes, keeping its DOM, and unparks it when restored', async () => {
+    await act(async () => root.render(<Wall
+      restoredLathLayout={{
+        version: 1,
+        tree: { root: { kind: 'split', dir: 'row', children: [
+          { node: { kind: 'leaf', id: 'surface:a' }, weight: 0.5 },
+          { node: { kind: 'leaf', id: 'surface:web' }, weight: 0.5 },
+        ] } },
+        leafMeta: {
+          'surface:a': { component: 'terminal', tabComponent: 'terminal', title: 'shell' },
+          'surface:web': { component: 'browser', tabComponent: 'surface', title: 'example.com', params: { surfaceType: 'browser', renderMode: 'iframe', url: 'https://example.com' } },
+        },
+      }}
+      initialMode="command"
+    />));
+    await harness.flush();
+    const leaf = () => harness.container.querySelector('[data-lath-leaf="surface:web"]');
+    const mounted = leaf();
+    expect((await arrange('surface:a', true)).result).toMatchObject({ minimized: ['surface:web'] });
+    expect(leaf()).toBe(mounted);
+    expect(leaf()?.hasAttribute('data-lath-parked')).toBe(true);
+    expect((await arrange('rest | surface:web')).result).toMatchObject({ restored: ['surface:web'] });
+    expect(leaf()).toBe(mounted);
+    expect(leaf()?.hasAttribute('data-lath-parked')).toBe(false);
+  });
+
+  it('refuses, changing nothing, an unplaced pane, the focused Surface, a duplicate, an unknown handle, and rest with --minimize-others', async () => {
+    await mount();
+    const before = await list();
+    const refusals: Array<[string, boolean, string]> = [
+      ['surface:a | surface:b', false, 'surface:c is not placed: name it, add rest, or pass --minimize-others'],
+      ['surface:a', false, 'surface:b, surface:c are not placed: name them, add rest, or pass --minimize-others'],
+      ['surface:b | surface:c', true, 'surface:a is focused and would be minimized; name it in the layout'],
+      ['surface:a | surface:focused | rest', false, "surface:a is named twice, as 'surface:a' and 'surface:focused'"],
+      ['surface:a | surface:a | rest', false, 'surface:a is named twice'],
+      ['surface:zz | rest', false, "surface 'surface:zz' was not found"],
+      ['surface:a | rest', true, 'rest keeps the Surfaces you did not name and --minimize-others minimizes them: use one'],
+      ['surface:a | surface:b / rest', false, "layout: cannot mix '|' and '/' at one level; parenthesize one side, e.g. 'a | (b / c)' at column 23, found '/'"],
+    ];
+    for (const [layout, minimizeOthers, error] of refusals) {
+      expect(await arrange(layout, minimizeOthers), layout).toEqual({ ok: false, error });
+    }
+    expect(await list()).toEqual(before);
   });
 });

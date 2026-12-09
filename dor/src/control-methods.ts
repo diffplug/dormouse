@@ -1,6 +1,8 @@
 // Browser-safe: the website playground's dor answers these through the page.
 import type {
   AppRestartResponse,
+  ArrangeSurfacesRequest,
+  ArrangeSurfacesResponse,
   BrowserSurfaceRequest,
   BrowserSurfaceResponse,
   BrowserViewportRequest,
@@ -127,6 +129,10 @@ export abstract class MethodControlClient implements ControlClient {
 
   moveSurface(request: MoveSurfaceRequest): Promise<MoveSurfaceResponse> {
     return this.request<MoveSurfaceResponse>(SURFACE_CONTROL_METHODS.move, request);
+  }
+
+  arrangeSurfaces(request: ArrangeSurfacesRequest): Promise<ArrangeSurfacesResponse> {
+    return this.request<ArrangeSurfacesResponse>(SURFACE_CONTROL_METHODS.arrange, request);
   }
 
   // A terminal's close first asks the host whether its aux terminal runs work, which
