@@ -26,6 +26,7 @@ import * as workspaceMotion from './workspace-motion';
 import * as uiGeometry from '../lib/ui-geometry';
 import { LATH_MOTION_MS } from '../lib/lath/animator';
 import { closeWorkspaceWithSurfaces, requestWorkspaceClose } from './wall/workspace-lifecycle';
+import * as workspaceLifecycle from './wall/workspace-lifecycle';
 import * as terminalRegistry from '../lib/terminal-registry';
 import * as auxTerminal from '../lib/aux-terminal';
 import { setPlatform } from '../lib/platform';
@@ -422,6 +423,20 @@ describe('WorkspaceWindow', () => {
     expect(wallFor(created).querySelector('[data-focused="true"]')).not.toBeNull();
   });
 
+  it.each(['active', 'inactive'])('a digit leaves the %s Workspace in command mode with its tab selected', async target => {
+    const first = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    const [key, id] = target === 'active' ? ['1', first] : ['2', 'workspace:2'];
+    await press(key);
+    expect(getActiveWorkspaceId()).toBe(id);
+    expect(wallFor(id).querySelector('[data-focused="true"]')).toBeNull();
+    expect(container.querySelector('[data-workspace-rename-for]')).toBeNull();
+    // Comma renames only a selected tab.
+    await press(',');
+    expect(getWorkspaceUiSnapshot().renamingId).toBe(id);
+  });
+
   /** docs/specs/layout.md -> "Workspace tabs": the pill is a click on the TODO
    *  member, so keys go there next — from the Workspace the click left too. */
   it('enters a Workspace\'s TODO pane from its tab pill in passthrough, keyboard focus included, hidden or visible', async () => {
@@ -557,7 +572,7 @@ describe('WorkspaceWindow', () => {
 
     createWorkspace({ id: 'workspace:2', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
-    const activate = vi.spyOn(workspaceStore, 'activateWorkspaceAt');
+    const activate = vi.spyOn(workspaceLifecycle, 'activateWorkspaceTab');
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true })); });
     await flush();
     // The newly activated Wall must not dispatch the same key a second time.
@@ -1203,6 +1218,22 @@ describe('a sidebar beside the main Workspace', () => {
     unchanged();
     expect(content().style.gridTemplateColumns).not.toContain(SIDEBAR_WIDTH);
     expect([column(third), column(first), column(second)]).toEqual(['1', '1', '1']);
+  });
+
+  it('1 expands a collapsed sidebar, gives it the keyboard, and selects its tab', async () => {
+    const first = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { workspaceStore.pinSidebar('workspace:2'); workspaceStore.setSidebarCollapsed(true); });
+    await flush();
+    expect(getActiveWorkspaceId()).toBe(first);
+    await press('1');
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: false });
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
+    expect(shown().sort()).toEqual([first, 'workspace:2'].sort());
+    // Comma renames only a selected tab.
+    await press(',');
+    expect(getWorkspaceUiSnapshot().renamingId).toBe('workspace:2');
   });
 
   it('pinning the main Workspace keeps its keyboard and shows its neighbor beside it', async () => {

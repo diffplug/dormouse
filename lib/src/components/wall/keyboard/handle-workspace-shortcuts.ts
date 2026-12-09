@@ -1,4 +1,4 @@
-import { activateWorkspaceAt, createWorkspace, getActiveWorkspaceId } from '../../../lib/workspace-store';
+import { createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot } from '../../../lib/workspace-store';
 import { activateWorkspaceTab, enterWorkspace, requestWorkspaceClose, requestWorkspaceRename } from '../workspace-lifecycle';
 import { commandKey, type WallKeyboardCtx } from './types';
 
@@ -40,6 +40,9 @@ export function handleWorkspaceShortcuts(e: KeyboardEvent, ctx: WallKeyboardCtx)
 
   e.preventDefault();
   e.stopPropagation();
-  activateWorkspaceAt(Number(e.key) - 1);
+  // The nth Workspace in strip order, the sidebar first, with its tab selected;
+  // out of range does nothing.
+  const target = getWorkspacesSnapshot().workspaces[Number(e.key) - 1];
+  if (target) void activateWorkspaceTab(target.id);
   return true;
 }
