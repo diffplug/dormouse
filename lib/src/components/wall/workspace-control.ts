@@ -15,6 +15,7 @@ import {
   currentWindowRef,
   getWorkspacesSnapshot,
   isWindowRef,
+  isWorkspaceShown,
   moveWorkspace,
   resolveWorkspaceRef,
   setActiveWorkspace,
@@ -52,7 +53,7 @@ export type WindowControlParams = DorControlParams & {
 
 /** This Window's Workspaces in strip order, each with its union status. */
 export function workspaceRows(): WorkspaceRow[] {
-  const { workspaces, activeId } = getWorkspacesSnapshot();
+  const { workspaces, activeId, sidebar } = getWorkspacesSnapshot();
   const membership = getWorkspaceSurfacesSnapshot();
   const activity = getActivitySnapshot();
   return workspaces.map((workspace) => {
@@ -62,6 +63,8 @@ export function workspaceRows(): WorkspaceRow[] {
       name: workspace.name,
       auto: workspace.nameIsAuto,
       active: workspace.id === activeId,
+      sidebar: workspace.id === sidebar?.id,
+      shown: isWorkspaceShown(workspace.id),
       ringing: union.ringing,
       todo: union.todo,
       count: union.count,

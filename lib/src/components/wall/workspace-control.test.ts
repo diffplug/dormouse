@@ -74,11 +74,22 @@ describe('workspace.list', () => {
     expect(answer(detail)).toEqual({
       windowRef: 'window:1',
       workspaces: [
-        { id: first, name: 'Workspace 1', auto: true, active: true, ringing: false, todo: false, count: 0 },
-        { id: 'workspace:2', name: 'build', auto: false, active: false, ringing: true, todo: true, count: 2 },
+        { id: first, name: 'Workspace 1', auto: true, active: true, sidebar: false, shown: true, ringing: false, todo: false, count: 0 },
+        { id: 'workspace:2', name: 'build', auto: false, active: false, sidebar: false, shown: false, ringing: true, todo: true, count: 2 },
       ],
     });
     expect(workspaceRows()).toHaveLength(2);
+  });
+
+  it('tags the sidebar and the shown Workspaces', () => {
+    createWorkspace({ id: 'workspace:2', name: 'site', activate: false });
+    createWorkspace({ id: 'workspace:3', name: 'build', activate: false });
+    pinSidebar('workspace:1');
+    expect(workspaceRows().map(({ id, sidebar, shown }) => ({ id, sidebar, shown }))).toEqual([
+      { id: 'workspace:1', sidebar: true, shown: true },
+      { id: 'workspace:2', sidebar: false, shown: true },
+      { id: 'workspace:3', sidebar: false, shown: false },
+    ]);
   });
 });
 

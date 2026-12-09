@@ -103,10 +103,11 @@ const fixtureSurfaces = [
 ];
 
 // The Window's Workspaces, as the host projects them for `--workspaces` and for
-// the `--all` group headers.
+// the `--all` group headers: `workspace:1` is the expanded sidebar beside the
+// main `workspace:2`.
 const fixtureWorkspaces = [
-  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, ringing: false, todo: false, count: 0 },
-  { id: 'workspace:2', name: 'build', auto: false, active: false, ringing: true, todo: true, count: 2 },
+  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, sidebar: true, shown: true, ringing: false, todo: false, count: 0 },
+  { id: 'workspace:2', name: 'build', auto: false, active: false, sidebar: false, shown: true, ringing: true, todo: true, count: 2 },
 ];
 
 // Listening ports the host would attach to a terminal Surface for `--ports`.
@@ -1965,7 +1966,7 @@ test('list --all keeps the header of a Workspace its filters emptied', async () 
   // The text listing says which Workspaces there are, exactly as the JSON
   // payload's `workspaces` array does — a filtered-out group is a header with
   // no rows under it, not a Workspace that vanished.
-  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[active\]\n\nworkspace:2 {2}build\n {4}/);
+  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[sidebar\] {2}\[shown\] {2}\[active\]\n\nworkspace:2 {2}build {2}\[shown\]\n {4}/);
 });
 
 test('list --workspace asks the host for another Workspace', async () => {

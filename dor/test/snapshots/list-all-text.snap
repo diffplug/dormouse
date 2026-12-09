@@ -1,9 +1,9 @@
 exitCode: 0
 stdout:
-workspace:1  Workspace 1  [active]
+workspace:1  Workspace 1  [sidebar]  [shown]  [active]
   * surface:1  terminal  -                         paned      /Users/me/projects/site  pnpm dev  [working 75%]
 
-workspace:2  build
+workspace:2  build  [shown]
     surface:3  browser   agent-browser-screencast  paned      http://localhost:5173/   Dormouse
     surface:4  terminal  -                         minimized  /Users/me/api            <idle> server.js  [ringing]  [blocked: permission]
 
