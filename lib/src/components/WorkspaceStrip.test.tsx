@@ -11,7 +11,7 @@ import { chromeKeyboardHeld, resetChromeKeyboardLeases } from './wall/chrome-key
 import { registerWallHandle, resetWallHandles, stubWallHandle, type WallHandle } from './wall/wall-handles';
 import { ensureResizeObserver } from './wall/wall-test-utils';
 import { installFakeFrames } from './motion-test-utils';
-import { pinWorkspaceAsSidebar, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
+import { requestWorkspaceClose, toggleSidebarPin, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { clearTerminalActivity, getActivitySnapshot, setTerminalActivity } from '../lib/terminal-registry';
 import { PRESS_SHRINK_CLASS } from './design';
@@ -868,7 +868,6 @@ describe('WorkspaceStrip', () => {
   });
 });
 
-
 it('keeps a move refusal visible and releases the keyboard when dismissed', async () => {
   await render();
   await act(async () => setWorkspaceMoveError({ id: 'workspace:1', reason: 'Wait for the Tool browser to connect before moving this Workspace' }));
@@ -1187,6 +1186,67 @@ describe('tab context menu', () => {
       expect(order()).toEqual([first, 'workspace:2']);
     }
   });
+
+  describe('the tab menu\'s sidebar row', () => {
+    const dismiss = () => act(async () => { document.body.dispatchEvent(pointer('pointerdown', { button: 0 })); });
+
+    it('pins from its row after Use automatic name, then offers Unpin sidebar', async () => {
+      const first = getWorkspacesSnapshot().workspaces[0].id;
+      await act(async () => { createWorkspace({ id: 'workspace:2', name: 'Notes' }); });
+      await render();
+      await rightClick('workspace:2');
+      expect(item('sidebar').textContent).toContain('Pin as sidebar');
+      await act(async () => { item('sidebar').click(); });
+      expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: false });
+      // The main area showed its neighbor; the keyboard stayed in the pinned one.
+      expect(getWorkspacesSnapshot().mainId).toBe(first);
+      expect(getActiveWorkspaceId()).toBe('workspace:2');
+      await rightClick('workspace:2');
+      expect(item('sidebar').textContent).toContain('Unpin sidebar');
+      await act(async () => { item('sidebar').click(); });
+      expect(getWorkspacesSnapshot().sidebar).toBeNull();
+      expect(getWorkspacesSnapshot().mainId).toBe('workspace:2');
+      // Its menu was open beside it; the tab it leaves behind is the one tab.
+      expect(tabs().map(tab => tab.dataset.workspaceTab)).toEqual(['workspace:2', first]);
+    });
+
+    it('keeps Pin, Move to new window, and Close in place, disabled with their reasons', async () => {
+      const tearOut = vi.fn();
+      const first = getWorkspacesSnapshot().workspaces[0].id;
+      await act(async () => {
+        createWorkspace({ id: 'workspace:2', name: 'Notes' });
+        createWorkspace({ id: 'workspace:3' });
+        pinSidebar('workspace:2');
+      });
+      await render(<WorkspaceStrip onMoveToNewWindow={tearOut} />);
+      await rightClick(first);
+      expect(item('sidebar').getAttribute('aria-disabled')).toBe('true');
+      expect(item('sidebar').title).toBe('Notes is the sidebar');
+      await act(async () => { item('sidebar').click(); });
+      expect(getWorkspacesSnapshot().sidebar?.id).toBe('workspace:2');
+      await dismiss();
+
+      await rightClick('workspace:2');
+      for (const row of ['new-window', 'close']) {
+        expect(item(row).getAttribute('aria-disabled')).toBe('true');
+        expect(item(row).title).toContain('unpin it');
+      }
+      await act(async () => { item('new-window').click(); });
+      expect(tearOut).not.toHaveBeenCalled();
+    });
+
+    it('refuses while the Workspace transfers, and answers a pending confirmation no when it starts', async () => {
+      await act(async () => { createWorkspace({ id: 'workspace:2' }); });
+      await render();
+      const answer = vi.fn();
+      await act(async () => { requestConfirmation({ id: 'workspace:2', char: 'q', answer }); });
+      setWorkspaceTransferPending('workspace:2', true);
+      await act(async () => { expect(toggleSidebarPin('workspace:2')).toBe('Workspace is transferring'); });
+      expect(answer).toHaveBeenCalledExactlyOnceWith(false);
+      expect(getWorkspacesSnapshot().sidebar).toBeNull();
+      setWorkspaceTransferPending('workspace:2', false);
+    });
+  });
 });
 
 describe('the sidebar tab', () => {
@@ -1333,71 +1393,3 @@ describe('the sidebar tab', () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   });
 });
-
-describe('the tab menu\'s sidebar row', () => {
-  const item = (key: string) => document.querySelector<HTMLButtonElement>(`[data-workspace-menu-item="${key}"]`)!;
-  const rightClick = async (id: string) => {
-    await act(async () => {
-      tabFor(id).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
-    });
-  };
-  const dismiss = () => act(async () => { document.body.dispatchEvent(pointer('pointerdown', { button: 0 })); });
-
-  it('pins from its row after Use automatic name, then offers Unpin sidebar', async () => {
-    const first = getWorkspacesSnapshot().workspaces[0].id;
-    await act(async () => { createWorkspace({ id: 'workspace:2', name: 'Notes' }); });
-    await render();
-    await rightClick('workspace:2');
-    expect(item('sidebar').textContent).toContain('Pin as sidebar');
-    await act(async () => { item('sidebar').click(); });
-    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: false });
-    // The main area showed its neighbor; the keyboard stayed in the pinned one.
-    expect(getWorkspacesSnapshot().mainId).toBe(first);
-    expect(getActiveWorkspaceId()).toBe('workspace:2');
-    await rightClick('workspace:2');
-    expect(item('sidebar').textContent).toContain('Unpin sidebar');
-    await act(async () => { item('sidebar').click(); });
-    expect(getWorkspacesSnapshot().sidebar).toBeNull();
-    expect(getWorkspacesSnapshot().mainId).toBe('workspace:2');
-    // Its menu was open beside it; the tab it leaves behind is the one tab.
-    expect(tabs().map(tab => tab.dataset.workspaceTab)).toEqual(['workspace:2', first]);
-  });
-
-  it('keeps Pin, Move to new window, and Close in place, disabled with their reasons', async () => {
-    const tearOut = vi.fn();
-    const first = getWorkspacesSnapshot().workspaces[0].id;
-    await act(async () => {
-      createWorkspace({ id: 'workspace:2', name: 'Notes' });
-      createWorkspace({ id: 'workspace:3' });
-      pinSidebar('workspace:2');
-    });
-    await render(<WorkspaceStrip onMoveToNewWindow={tearOut} />);
-    await rightClick(first);
-    expect(item('sidebar').getAttribute('aria-disabled')).toBe('true');
-    expect(item('sidebar').title).toBe('Notes is the sidebar');
-    await act(async () => { item('sidebar').click(); });
-    expect(getWorkspacesSnapshot().sidebar?.id).toBe('workspace:2');
-    await dismiss();
-
-    await rightClick('workspace:2');
-    for (const row of ['new-window', 'close']) {
-      expect(item(row).getAttribute('aria-disabled')).toBe('true');
-      expect(item(row).title).toContain('unpin it');
-    }
-    await act(async () => { item('new-window').click(); });
-    expect(tearOut).not.toHaveBeenCalled();
-  });
-
-  it('refuses while the Workspace transfers, and answers a pending confirmation no when it starts', async () => {
-    await act(async () => { createWorkspace({ id: 'workspace:2' }); });
-    await render();
-    const answer = vi.fn();
-    await act(async () => { requestConfirmation({ id: 'workspace:2', char: 'q', answer }); });
-    setWorkspaceTransferPending('workspace:2', true);
-    await act(async () => { expect(pinWorkspaceAsSidebar('workspace:2', true)).toBe('Workspace is transferring'); });
-    expect(answer).toHaveBeenCalledExactlyOnceWith(false);
-    expect(getWorkspacesSnapshot().sidebar).toBeNull();
-    setWorkspaceTransferPending('workspace:2', false);
-  });
-});
-

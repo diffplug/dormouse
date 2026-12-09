@@ -59,7 +59,7 @@ const TRANSFERRING_REFUSAL = 'Workspace is transferring';
  *  (`docs/specs/layout.md` → "Sidebar"). */
 const SIDEBAR_CLOSE_REFUSAL = 'Workspace is the sidebar; unpin it to close it';
 const SIDEBAR_MOVE_REFUSAL = 'Workspace is the sidebar; unpin it to move it';
-const ONLY_WORKSPACE_REFUSAL = 'The only Workspace in this window';
+export const ONLY_WORKSPACE_REFUSAL = 'The only Workspace in this window';
 
 /** Serialize closure and successor selection across the Window. */
 let closeInFlight = false;
@@ -67,7 +67,11 @@ let closeInFlight = false;
 /** Why this Workspace cannot start closing now, or null: every close verb and
  *  the tab menu's Close ask this one question. */
 export function workspaceCloseRefusal(id: WorkspaceId): string | null {
-  if (isSidebarWorkspace(id)) return SIDEBAR_CLOSE_REFUSAL;
+  return isSidebarWorkspace(id) ? SIDEBAR_CLOSE_REFUSAL : workspaceBusyRefusal(id);
+}
+
+/** Why the Workspace is busy: in flight to another Window, or a close runs. */
+function workspaceBusyRefusal(id: WorkspaceId): string | null {
   if (isWorkspaceTransferPending(id)) return TRANSFERRING_REFUSAL;
   if (closeInFlight) return CLOSE_IN_FLIGHT_REFUSAL;
   return null;
@@ -78,12 +82,11 @@ export function workspaceMoveRefusal(id: WorkspaceId): string | null {
   return isSidebarWorkspace(id) ? SIDEBAR_MOVE_REFUSAL : null;
 }
 
-/** Why the Workspace cannot be pinned as the sidebar (`pin`) or unpinned now,
- *  or null. */
-export function workspaceSidebarRefusal(id: WorkspaceId, pin: boolean): string | null {
-  if (isWorkspaceTransferPending(id)) return TRANSFERRING_REFUSAL;
-  if (closeInFlight) return CLOSE_IN_FLIGHT_REFUSAL;
-  if (!pin) return null;
+/** Why the Workspace cannot be pinned as the sidebar, or unpinned if it is
+ *  the sidebar, now, or null. */
+export function workspaceSidebarRefusal(id: WorkspaceId): string | null {
+  const busy = workspaceBusyRefusal(id);
+  if (busy || isSidebarWorkspace(id)) return busy;
   const { sidebar, workspaces } = getWorkspacesSnapshot();
   if (sidebar && sidebar.id !== id) return `${getWorkspace(sidebar.id)?.name ?? sidebar.id} is the sidebar`;
   if (workspaces.length < 2) return ONLY_WORKSPACE_REFUSAL;
@@ -91,16 +94,16 @@ export function workspaceSidebarRefusal(id: WorkspaceId, pin: boolean): string |
 }
 
 /**
- * Pin a Workspace as the Window's sidebar, or unpin it: the tab menu's row.
- * Resolves the refusal's message, else null.
+ * Pin a Workspace as the Window's sidebar, or unpin the sidebar: the tab
+ * menu's row. Resolves the refusal's message, else null.
  */
-export function pinWorkspaceAsSidebar(id: WorkspaceId, pin: boolean): string | null {
+export function toggleSidebarPin(id: WorkspaceId): string | null {
   // Supersedes a close's question or preparation, as a close or move does.
   cancelPendingConfirmation();
-  const refused = workspaceSidebarRefusal(id, pin);
+  const refused = workspaceSidebarRefusal(id);
   if (refused) return refused;
-  if (pin) pinSidebar(id);
-  else if (isSidebarWorkspace(id)) unpinSidebar();
+  if (isSidebarWorkspace(id)) unpinSidebar();
+  else pinSidebar(id);
   return null;
 }
 

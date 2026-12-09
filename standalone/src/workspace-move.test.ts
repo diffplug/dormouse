@@ -641,6 +641,18 @@ describe("the source half", () => {
     });
   });
 
+  it.each([true, false])("never moves the sidebar out, whatever asks (existing window: %s)", async (existing) => {
+    const prepare = vi.fn(async () => prepared());
+    createWorkspace({ id: WORKSPACE_ID });
+    setWorkspaces({ ...getWorkspacesSnapshot(), sidebar: { id: WORKSPACE_ID, collapsed: false } });
+    registerWallHandle(stubWallHandle(WORKSPACE_ID, { prepareWorkspaceTransfer: prepare }));
+    const moving = existing ? transferWorkspaceTo(WORKSPACE_ID, "ws-2")
+      : tearOutWorkspace(WORKSPACE_ID, { x: 90, y: 12 });
+    await expect(moving).resolves.toMatchObject({ moved: false, reason: expect.stringContaining("unpin it") });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
   it("does nothing when the Workspace has no mounted Wall", async () => {
     await expect(transferWorkspaceTo("gone", "ws-2", { x: 0, y: 0 })).resolves.toMatchObject({ moved: false });
     expect(mocks.invoke).not.toHaveBeenCalled();

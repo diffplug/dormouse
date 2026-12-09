@@ -49,25 +49,35 @@ export function watchParkedFocus(isParked: (leafId: string) => boolean, refocus:
     refocus();
   };
 
-  // A frame taking focus blurs this window, but reclaimed inside that handler
-  // `activeElement` already reads as the refocused element while the frame keeps
-  // receiving every key: the move into the frame is still settling. One task
-  // later it has settled.
+  const stop = watchFocusMoves(reclaim);
+  return () => {
+    stop();
+    sink.remove();
+  };
+}
+
+/**
+ * Call `look` wherever DOM focus may have moved without an event here: one task
+ * after a window blur, and on every poll tick. Returns the teardown.
+ */
+export function watchFocusMoves(look: () => void): () => void {
+  // A frame taking focus blurs this window, but inside that handler
+  // `activeElement` can still read as what held it while the frame receives
+  // every key: the move into the frame is still settling. One task later it
+  // has settled.
   let pending: ReturnType<typeof setTimeout> | null = null;
   const onWindowBlur = () => {
     if (pending !== null) return;
     pending = setTimeout(() => {
       pending = null;
-      reclaim();
+      look();
     }, 0);
   };
   window.addEventListener('blur', onWindowBlur);
-  const poll = setInterval(reclaim, PARKED_FOCUS_POLL_MS);
-
+  const poll = setInterval(look, PARKED_FOCUS_POLL_MS);
   return () => {
     window.removeEventListener('blur', onWindowBlur);
     clearInterval(poll);
     if (pending !== null) clearTimeout(pending);
-    sink.remove();
   };
 }

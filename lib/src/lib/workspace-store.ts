@@ -1,7 +1,7 @@
 import { getPendingKills } from './pending-kills';
 import { normalizeAlertDeliveryOverrides, sameAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert-delivery-model';
 import { parseWorkspaceRef, workspaceIdFor } from 'dor/protocol';
-import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, type WorkspaceId } from './session-types';
+import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, type PersistedSidebar, type WorkspaceId } from './session-types';
 import { createIdPool } from './id-pool';
 
 /**
@@ -20,11 +20,9 @@ export interface WorkspaceMeta {
   nameIsAuto: boolean;
 }
 
-/** The Window's one pinned sidebar (`docs/specs/layout.md` → "Sidebar"). */
-export interface WorkspaceSidebar {
-  id: WorkspaceId;
-  collapsed: boolean;
-}
+/** The Window's one pinned sidebar (`docs/specs/layout.md` → "Sidebar"),
+ *  persisted as it is. */
+export type WorkspaceSidebar = PersistedSidebar;
 
 /**
  * Invariants every mutation keeps:

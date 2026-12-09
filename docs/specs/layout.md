@@ -200,7 +200,7 @@ A Window may pin one Workspace as its **sidebar**, in a left column beside its *
 - **A pointer press or focus in the shown Wall not holding the keyboard must give it the keyboard.** Until then it presents as in an unfocused window.
 - **Its Baseboard must show Doors only**: the right-hand controls and the host's notice stay on main's ([Baseboard](#baseboard)).
 
-Source of truth: `pinSidebar` in `lib/src/lib/workspace-store.ts`; `WorkspaceWindow` in `lib/src/components/WorkspaceWindow.tsx`; `pinWorkspaceAsSidebar` in `lib/src/components/wall/workspace-lifecycle.ts`.
+Source of truth: `pinSidebar` in `lib/src/lib/workspace-store.ts`; `WorkspaceWindow` in `lib/src/components/WorkspaceWindow.tsx`; `toggleSidebarPin` in `lib/src/components/wall/workspace-lifecycle.ts`.
 
 ## Modes
 

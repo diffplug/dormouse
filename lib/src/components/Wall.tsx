@@ -76,7 +76,7 @@ import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
-import { getWorkspace, getWorkspacesSnapshot, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, isWorkspaceShown, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
 import { closeKind, type CloseKind } from './wall/close-kind';
 import { registerWallHandle, type WallHandle } from './wall/wall-handles';
@@ -1992,9 +1992,10 @@ export function Wall({
       publishMembership();
       return rollback;
     },
-    finishSurfaceMove: (options) => {
+    finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
-      if (memberSurfaceIds().length || options?.keepEmpty) refillEmptyTree();
+      // The sidebar is never discarded: it refills as a kill of its last pane does.
+      if (memberSurfaceIds().length || isSidebarWorkspace(effectiveWorkspaceId)) refillEmptyTree();
     },
     focusSurface: (id, acknowledge) => {
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
@@ -2151,7 +2152,10 @@ export function Wall({
   // every key; the active Wall takes the keyboard back while either exists, with
   // no frame's wait, during which typed keys would reach `<body>` and be lost.
   const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
-  const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
+  const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => {
+    const snapshot = getWorkspacesSnapshot();
+    return snapshot.workspaces.some((workspace) => !isWorkspaceShown(workspace.id, snapshot));
+  });
   useEffect(() => {
     if (!active || !(hasParked || hasHiddenWorkspace)) return;
     return watchParkedFocus((id) => lath.store.getSnapshot().parked.has(id), returnPassthroughFocus);

@@ -13,7 +13,7 @@ import { RingHandoffContext } from './wall/wall-context';
 import type { RingFrame } from '../lib/rect-tween';
 import { PendingKillOverlay } from './PendingKillOverlay';
 import { getHeldWorkspaces, subscribeToHeldWorkspaces } from './wall/workspace-lifecycle';
-import { PARKED_FOCUS_POLL_MS } from './wall/parked-focus';
+import { watchFocusMoves } from './wall/parked-focus';
 
 /** The sidebar column's width: a fixed default, never more than half the
  *  content area (`docs/specs/layout.md` → "Sidebar"). */
@@ -113,18 +113,11 @@ export function WorkspaceWindow({
       const id = next?.closest<HTMLElement>('[data-workspace-wall][data-workspace-shown="true"]')?.dataset.workspaceWall;
       if (id !== undefined && id !== getActiveWorkspaceId()) setActiveWorkspace(id);
     };
-    // Focus moving from one frame into another fires nothing in this document;
-    // a frame taking it from this document blurs the window, settled a task later.
-    let pending: ReturnType<typeof setTimeout> | undefined;
-    const onBlur = () => { clearTimeout(pending); pending = setTimeout(check, 0); };
     document.addEventListener('focusin', check);
-    window.addEventListener('blur', onBlur);
-    const poll = setInterval(check, PARKED_FOCUS_POLL_MS);
+    const stop = watchFocusMoves(check);
     return () => {
       document.removeEventListener('focusin', check);
-      window.removeEventListener('blur', onBlur);
-      clearInterval(poll);
-      clearTimeout(pending);
+      stop();
     };
   }, [twoShown]);
 
@@ -153,7 +146,6 @@ export function WorkspaceWindow({
               id={workspaceId}
               shown={shown}
               column={isSidebar || !sidebar ? '1' : sidebar.collapsed ? '1 / -1' : '2'}
-              // A press in the shown Wall without the keyboard hands it over.
               onPress={shown && !active ? () => setActiveWorkspace(workspaceId) : undefined}
             >
               <Wall

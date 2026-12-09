@@ -309,6 +309,8 @@ const TAB_NAME_PADDING_PX = 20;
 
 /** The `×`'s box, which the rename editor keeps as slack. */
 const TAB_CLOSE_SLOT_CLASS = 'flex h-full shrink-0 items-center pl-0.5 pr-2';
+/** The button in that slot: the `×`, or the sidebar's toggle. */
+const TAB_END_BUTTON_CLASS = clsx(TAB_CLOSE_SLOT_CLASS, 'rounded hover:bg-current/10');
 
 /** A tab's TODO pill or blocked mark: its name, tooltip, and click. Where it
  *  lands depends on the Wall's selection, which renders nothing here, so the
@@ -400,8 +402,8 @@ const WorkspaceTab = memo(function WorkspaceTab({
   // The TODO pill shows whichever Workspace is visible, as a pane's does. The
   // alarm inset is a hidden Workspace's summons: a shown one's panes ring.
   const showAlarmInset = !shown && union.ringing;
-  // The `×`'s slot: the sidebar's toggle always, else a shown tab's `×`.
   const endSlot = sidebar !== null || shown;
+  const toggleLabel = sidebar === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar';
   const showTodoPill = todoPill.visible;
   const burst = useAlertRingBurst(
     showAlarmInset ? 'ringing' : null,
@@ -547,10 +549,10 @@ const WorkspaceTab = memo(function WorkspaceTab({
         <button
           type="button"
           data-workspace-sidebar-toggle={id}
-          className={clsx(TAB_CLOSE_SLOT_CLASS, 'rounded hover:bg-current/10')}
-          aria-label={sidebar === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar'}
+          className={TAB_END_BUTTON_CLASS}
+          aria-label={toggleLabel}
           aria-pressed={sidebar === 'expanded'}
-          title={sidebar === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar'}
+          title={toggleLabel}
           onClick={(event) => {
             event.stopPropagation();
             setSidebarCollapsed(sidebar === 'expanded');
@@ -563,7 +565,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
         <button
           type="button"
           data-workspace-tab-close={id}
-          className={clsx(TAB_CLOSE_SLOT_CLASS, 'rounded hover:bg-current/10')}
+          className={TAB_END_BUTTON_CLASS}
           aria-label={`Close ${name}`}
           title={`Close ${name}`}
           onClick={(event) => {

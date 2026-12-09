@@ -1,6 +1,6 @@
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { workspaceTabElement } from './workspace-tab-elements';
-import { nameWorkspace, pinWorkspaceAsSidebar, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
+import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
 import { isSidebarWorkspace, type WorkspaceMeta } from '../lib/workspace-store';
@@ -44,15 +44,15 @@ export function WorkspaceTabMenu({
     {
       key: 'sidebar',
       label: isSidebar ? 'Unpin sidebar' : 'Pin as sidebar',
-      disabledReason: workspaceSidebarRefusal(id, !isSidebar) ?? undefined,
-      run: () => { pinWorkspaceAsSidebar(id, !isSidebar); },
+      disabledReason: workspaceSidebarRefusal(id) ?? undefined,
+      run: () => { toggleSidebarPin(id); },
     },
     { key: 'copy-id', label: 'Copy id', hint: id, run: () => { void writeTextToClipboard(id); } },
     ...(onMoveToNewWindow
       ? [{
           key: 'new-window',
           label: 'Move to new window',
-          disabledReason: onlyWorkspace ? 'The only Workspace in this window' : workspaceMoveRefusal(id) ?? undefined,
+          disabledReason: onlyWorkspace ? ONLY_WORKSPACE_REFUSAL : workspaceMoveRefusal(id) ?? undefined,
           run: () => onMoveToNewWindow(id),
         }]
       : []),

@@ -59,11 +59,11 @@ export async function withFreshWindowIds(saved: PersistedWindow): Promise<Persis
     fresh.set(workspace.id, id);
     return workspaceRecord({ ...workspace, id }, sessions[i]);
   });
-  const sidebarId = saved.sidebar && fresh.get(saved.sidebar.workspaceId);
+  const sidebarId = saved.sidebar && fresh.get(saved.sidebar.id);
   const mainId = saved.mainWorkspaceId && fresh.get(saved.mainWorkspaceId);
   return {
     version: PERSISTED_WINDOW_VERSION, workspaces, activeWorkspaceId: fresh.get(saved.activeWorkspaceId) ?? workspaces[0].id,
-    ...(sidebarId ? { sidebar: { workspaceId: sidebarId, collapsed: saved.sidebar!.collapsed } } : {}),
+    ...(saved.sidebar && sidebarId ? { sidebar: { id: sidebarId, collapsed: saved.sidebar.collapsed } } : {}),
     ...(mainId ? { mainWorkspaceId: mainId } : {}),
   };
 }

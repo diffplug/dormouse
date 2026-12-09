@@ -77,11 +77,11 @@ describe('window session aggregator', () => {
     pinSidebar(third);
     setActiveWorkspace(third);
     expect(getWindowSnapshot()).toMatchObject({
-      activeWorkspaceId: third, mainWorkspaceId: first, sidebar: { workspaceId: third, collapsed: false },
+      activeWorkspaceId: third, mainWorkspaceId: first, sidebar: { id: third, collapsed: false },
       workspaces: [{ id: third }, { id: first }, { id: second }],
     });
     setSidebarCollapsed(true);
-    expect(getWindowSnapshot()).toMatchObject({ activeWorkspaceId: first, sidebar: { workspaceId: third, collapsed: true } });
+    expect(getWindowSnapshot()).toMatchObject({ activeWorkspaceId: first, sidebar: { id: third, collapsed: true } });
 
     // A sidebar the blob leaves out is none in it.
     markWorkspaceTransferring(third);

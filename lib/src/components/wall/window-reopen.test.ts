@@ -119,13 +119,13 @@ describe('a closed window\'s sidebar', () => {
     }
     pinSidebar('ws-2');
     const snapshot = windowReopenSnapshot()!;
-    expect(snapshot).toMatchObject({ sidebar: { workspaceId: 'ws-2', collapsed: false }, mainWorkspaceId: first });
+    expect(snapshot).toMatchObject({ sidebar: { id: 'ws-2', collapsed: false }, mainWorkspaceId: first });
 
     await installSurfaceIdPool(async count => Array.from({ length: count }, (_, i) => `surface:${500 + i}`), 0);
     await installWorkspaceIdPool(async count => Array.from({ length: count }, (_, i) => `workspace:${90 + i}`));
     const fresh = await withFreshWindowIds(snapshot);
     const [sidebarId, mainId] = fresh.workspaces.map(workspace => workspace.id);
-    expect(fresh).toMatchObject({ sidebar: { workspaceId: sidebarId, collapsed: false }, mainWorkspaceId: mainId });
+    expect(fresh).toMatchObject({ sidebar: { id: sidebarId, collapsed: false }, mainWorkspaceId: mainId });
     expect([sidebarId, mainId]).not.toContain('ws-2');
   });
 });

@@ -184,7 +184,7 @@ describe("restoreWindowOrFresh", () => {
         { id: "ws-b", name: "B", nameIsAuto: false, session: sessionOver("b1") },
       ],
       activeWorkspaceId: "ws-s",
-      sidebar: { workspaceId: "ws-s", collapsed: false },
+      sidebar: { id: "ws-s", collapsed: false },
       mainWorkspaceId: "ws-b",
     };
     const { platform } = fakePlatform(["s1", "a1", "b1"].map((id) => ({ id, alive: true })), saved);
