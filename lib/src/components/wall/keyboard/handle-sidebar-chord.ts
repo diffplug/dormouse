@@ -1,7 +1,6 @@
 import { IS_MAC } from '../../../lib/platform';
-import { onIframeRequest } from '../../../lib/iframe-request';
 import { isSidebarChord, type SidebarChordModifier } from '../../../lib/sidebar-chord';
-import { getWorkspacesSnapshot, subscribeToWorkspaces } from '../../../lib/workspace-store';
+import { getWorkspacesSnapshot } from '../../../lib/workspace-store';
 import { toggleSidebar } from '../workspace-lifecycle';
 
 let menuChord = false;
@@ -26,29 +25,4 @@ export function handleSidebarChord(e: KeyboardEvent, mac = IS_MAC): boolean {
   e.stopPropagation();
   toggleSidebar();
   return true;
-}
-
-/** Keep a proxied frame's shim on {@link sidebarChordModifier}: sent now, on
- *  each change, and whenever a document in it asks at load. */
-export function connectIframeSidebarChord(frame: HTMLIFrameElement, origin: string): () => void {
-  let sent: SidebarChordModifier | null = null;
-  const send = () => {
-    sent = sidebarChordModifier();
-    frame.contentWindow?.postMessage({ __dormouse: 'sidebar-chord', modifier: sent }, origin);
-  };
-  const stopAnswering = onIframeRequest(frame, origin, 'sidebar-chord-request', send);
-  const unsubscribe = subscribeToWorkspaces(() => {
-    if (sidebarChordModifier() !== sent) send();
-  });
-  send();
-  return () => {
-    stopAnswering();
-    unsubscribe();
-  };
-}
-
-/** A frame's `sidebar-toggle`, which its page can post unbidden: toggles only
- *  while the app takes the chord, so it never shows the how-to-pin notice. */
-export function toggleSidebarFromFrame(): void {
-  if (sidebarChordModifier()) toggleSidebar();
 }

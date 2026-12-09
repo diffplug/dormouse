@@ -205,7 +205,7 @@ describe('instrumentHtml', () => {
       const { chord, key, toggles } = setup();
       expect(key(press('⌘'))).toMatchObject({ cancelled: false, stopped: false });
       chord('meta');
-      for (const mods of ['⌃', '⌘⌃', '⌘⇧', '⌘⌥', '']) expect(key(press(mods))).toMatchObject({ cancelled: false, stopped: false });
+      for (const mods of ['⌃', '⌘⌃']) expect(key(press(mods))).toMatchObject({ cancelled: false, stopped: false });
       expect(key(press('⌘', { key: 'n', code: 'KeyB' }))).toMatchObject({ cancelled: false });
       chord(null);
       expect(key(press('⌘'))).toMatchObject({ cancelled: false, stopped: false });

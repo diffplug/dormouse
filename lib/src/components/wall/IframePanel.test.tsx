@@ -20,6 +20,7 @@ import type { BurrowLink } from '../../lib/platform/types';
 import { networkPolicyResult, type NetworkPolicy, type NetworkPolicyResult } from '../../remote/network-policy';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
 import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
+import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../../lib/command-mode-gesture';
 import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -512,6 +513,19 @@ describe('IframePanel', () => {
 
     await send(frame.contentWindow);
     expect(acted).toHaveBeenCalledOnce();
+  });
+
+  it("keeps its shim on the app's command-mode gesture", async () => {
+    proxyPlatform({ ok: true, url: `${PROXY}/app` });
+    const frame = await renderPanel(stubActions(), paneProps('iframe-gesture'));
+    const told = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const custom = { first: 'ShiftLeft', second: 'ShiftRight' } as const;
+    try {
+      setCommandModeGestureSetting({ useDefault: false, custom });
+      expect(told).toHaveBeenCalledWith({ __dormouse: 'leader-gesture', gesture: custom }, PROXY);
+    } finally {
+      _resetCommandModeGestureForTesting();
+    }
   });
 
   it('toggles a pinned sidebar on sidebar-toggle only from its own frame while it holds focus, and ignores it with none pinned', async () => {

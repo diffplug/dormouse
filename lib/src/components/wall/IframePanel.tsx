@@ -23,8 +23,11 @@ import { useTabSwapGate } from './TabStrip';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
-import { connectIframeLeaderGesture } from '../../lib/iframe-leader-gesture';
-import { connectIframeSidebarChord, toggleSidebarFromFrame } from './keyboard/handle-sidebar-chord';
+import { connectIframeValue } from '../../lib/iframe-request';
+import { getLeaderGesture, subscribeToCommandModeGesture } from '../../lib/command-mode-gesture';
+import { subscribeToWorkspaces } from '../../lib/workspace-store';
+import { sidebarChordModifier } from './keyboard/handle-sidebar-chord';
+import { toggleSidebar } from './workspace-lifecycle';
 import { withToolEditorConsent } from '../../lib/tool-editor';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, offeredRenderModes, surfaceProvider } from './browser-automation';
 import { preferredBrowserProvider } from './BrowserProviderSwitch';
@@ -329,12 +332,12 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   }, [isTool, resolution]);
   useEffect(() => {
     if (resolution.kind !== 'proxied' || !iframeRef.current) return;
-    const stopGesture = connectIframeLeaderGesture(iframeRef.current, resolution.origin);
-    const stopChord = connectIframeSidebarChord(iframeRef.current, resolution.origin);
-    return () => {
-      stopGesture();
-      stopChord();
-    };
+    const frame = iframeRef.current, origin = resolution.origin;
+    const stops = [
+      connectIframeValue(frame, origin, 'leader-gesture-request', getLeaderGesture, (gesture) => ({ __dormouse: 'leader-gesture', gesture }), subscribeToCommandModeGesture),
+      connectIframeValue(frame, origin, 'sidebar-chord-request', sidebarChordModifier, (modifier) => ({ __dormouse: 'sidebar-chord', modifier }), subscribeToWorkspaces),
+    ];
+    return () => stops.forEach((stop) => stop());
   }, [resolution]);
   useEffect(() => {
     if (!sourceUrl) {
@@ -485,7 +488,9 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       if (data?.__dormouse === 'pointerdown' || data?.__dormouse === 'leader' || data?.__dormouse === 'sidebar-toggle') {
         if (!fromFocusedFrame(e)) return;
         if (data.__dormouse === 'leader') actions.onFrameLeader();
-        else if (data.__dormouse === 'sidebar-toggle') toggleSidebarFromFrame();
+        // Only while the app takes the chord, so a page's unbidden post never
+        // shows the how-to-pin notice.
+        else if (data.__dormouse === 'sidebar-toggle') { if (sidebarChordModifier()) toggleSidebar(); }
         else actions.onClickPanel(id);
         return;
       }
