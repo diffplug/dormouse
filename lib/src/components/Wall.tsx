@@ -133,7 +133,7 @@ import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
 import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForToolRun } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
-import { watchKeyboardFocus } from './wall/parked-focus';
+import { keyboardFocusLost, watchKeyboardFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
 import {
   DialogKeyboardContext,
@@ -2170,10 +2170,8 @@ export function Wall({
    *  selected pane's terminal takes it back, unless something else already
    *  holds focus or a dialog holds the keyboard. */
   const returnPassthroughFocus = useCallback(() => {
-    const active = document.activeElement;
     if (modeRef.current !== 'passthrough' || !activeRef.current || dialogKeyboardActiveRef.current) return;
-    // Focus left inside an inert subtree, as a closing context, is focus lost.
-    if (active && active !== document.body && !active.closest('[inert]')) return;
+    if (!keyboardFocusLost()) return;
     focusSelected(true);
   }, [focusSelected]);
 
