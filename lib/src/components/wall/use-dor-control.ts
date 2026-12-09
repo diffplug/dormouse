@@ -17,10 +17,12 @@ import type {
   ResolvedSplitDirection as DorResolvedSplitDirection,
   ParseResult,
   EnsureSurfaceResponse,
+  SetSurfaceRequest,
+  SetSurfaceResponse,
   ToolOrigin,
   ToolSurfaceResponse,
 } from 'dor/commands/types';
-import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
+import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR, setSurfaceRefusal, SURFACE_VIEWS } from 'dor/commands/types';
 import { MAX_AWAIT_TIMEOUT_MS } from '../../lib/alert-manager';
 import { isPendingKillSession, pendingSurfaceRefusal } from '../../lib/pending-kills';
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
@@ -38,6 +40,8 @@ import {
   markSessionTouched,
   respawnTerminal,
   subscribeToTerminalPaneState,
+  setSessionAttention,
+  userTitleRefusal,
   waitForTerminalState,
   type WaitOutcome,
 } from '../../lib/terminal-registry';
@@ -49,6 +53,7 @@ import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { auxParentOf, getAux, killAux } from '../../lib/aux-terminal';
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { stringParam } from './dor-control-shared';
+import { describeRenameRejection } from './IllegalRenameWarning';
 import { getAgentBrowserSurfaceController, handOverBrowserStream } from './agent-browser-surface-controller';
 import {
   callerStillPlaceable,
@@ -160,6 +165,12 @@ export type DorControlParams = {
   setting?: unknown;
   initialViewport?: unknown;
   preview?: unknown;
+  /** `surface.set`'s targets and properties. */
+  surfaces?: unknown;
+  view?: unknown;
+  title?: unknown;
+  todo?: unknown;
+  ringing?: unknown;
 };
 
 // The webview view of a control request: the shared wire payload, but with
@@ -193,7 +204,7 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
 
 /** Outcome of {@link EnsureBrowserSurface}: the fields the caller maps onto
  *  its response, or a failure message. `minimized` is the surface's current
- *  minimized state (the reused surface's; a fresh one is never minimized). */
+ *  minimized state (the reused surface's; a fresh one's is what was asked). */
 type EnsureBrowserSurfaceResult =
   | { ok: true; status: 'created' | 'existing' | 'replaced'; surfaceId: string; minimized: boolean }
   | { ok: false; message: string };
@@ -202,6 +213,8 @@ type EnsureBrowserSurfaceResult =
  *  `dor playwright` command just drove — the surface half of the control plane. */
 type EnsureBrowserSurface = (args: {
   focus: boolean;
+  /** A Surface this creates is born a Door; a reused one stays as it is. */
+  minimized: boolean;
   provider: BrowserAutomationProvider;
   headed?: boolean;
   nativeIdentity: string;
@@ -602,6 +615,17 @@ function killConfirmationParam(value: unknown): { mode: 'if-read'; text: string 
   return null;
 }
 
+/** `surface.set`'s params typed, or null when one has the wrong type. */
+function setSurfaceParams(params: DorControlParams): SetSurfaceRequest | null {
+  const { view, title, todo, ringing, preview } = params;
+  const surfaces = stringArrayParam(params.surfaces);
+  if (!surfaces?.length) return null;
+  const surfaceView = SURFACE_VIEWS.find((candidate) => candidate === view);
+  if ((view !== undefined && !surfaceView) || (title !== undefined && typeof title !== 'string') || (todo !== undefined && typeof todo !== 'boolean')
+    || (ringing !== undefined && ringing !== false) || (preview !== undefined && preview !== false)) return null;
+  return { surfaces, focus: booleanParam(params.focus), view: surfaceView, title, todo, ringing, preview };
+}
+
 function parseDorSplitDirection(value: unknown): DorSplitDirection | null {
   if (value === undefined || value === null) return 'auto';
   if (value === 'left' || value === 'right' || value === 'up' || value === 'down' || value === 'auto') return value;
@@ -682,6 +706,8 @@ export function useDorControl({
   closeSurface,
   revealSurface,
   arrangeSurfaces,
+  minimizePane,
+  renameSurface,
   previewSlot,
   answeringWorkspaceId,
   workspaceScope,
@@ -728,6 +754,11 @@ export function useDorControl({
   /** Commit an arranged tree, minimizing `minimize`; false when the store
    *  rejected it. `Wall.tsx` -> `arrangeSurfaces`. */
   arrangeSurfaces: (tree: LathTree, minimize: readonly string[]) => boolean;
+  /** Turn a pane into a Door; `select: false` leaves mode and selection put.
+   *  `Wall.tsx` -> `minimizePane`. */
+  minimizePane: (id: string, options?: { select?: boolean }) => void;
+  /** The inline rename's title change, for a title `userTitleRefusal` passes. */
+  renameSurface: (id: string, title: string) => unknown;
   /** This Wall's preview slot pinning (`docs/specs/dor-tool.md` -> Preview slot). */
   previewSlot: PreviewSlotPin;
   /** This Wall's Workspace id, reported by `dor list` so a caller learns which
@@ -1027,6 +1058,7 @@ export function useDorControl({
 
   const ensureBrowserSurface = useCallback<EnsureBrowserSurface>(({
     focus,
+    minimized,
     key,
     provider,
     headed,
@@ -1071,7 +1103,7 @@ export function useDorControl({
     const target = reference();
     if (!target.ok) return { ok: false, message: target.message };
     const result = createContentSurface({
-      minimized: false,
+      minimized,
       params: {
         surfaceType: 'browser',
         renderMode: renderModeFor(provider, 'screencast'),
@@ -1092,7 +1124,7 @@ export function useDorControl({
       ok: true,
       status: result.value.status,
       surfaceId: result.value.id,
-      minimized: false,
+      minimized,
     };
   }, [createContentSurface, findBrowserSurface, lath, revealSurface]);
 
@@ -2368,6 +2400,42 @@ export function useDorControl({
       return;
     }
 
+    // `dor set`: every Surface and property is checked before any is applied.
+    // Showing or hiding a Surface never acknowledges its Session: an agent
+    // doing so is not the human answering it.
+    if (detail.method === SURFACE_CONTROL_METHODS.set) {
+      const request = setSurfaceParams(params);
+      const refuse = (error: string) => detail.respond({ ok: false, error });
+      if (!request) return refuse('invalid set request');
+      const shapeRefused = setSurfaceRefusal(request);
+      if (shapeRefused) return refuse(shapeRefused);
+      if (isClosingWorkspace()) return refuse('this workspace is closing');
+      const titleRefused = request.title === undefined ? null : userTitleRefusal(request.title);
+      if (titleRefused) return refuse(describeRenameRejection(titleRefused, request.title ?? ''));
+      const targets = new Map<string, DorSurface>();
+      for (const handle of request.surfaces) {
+        const surface = requireListedSurface(handle, detail);
+        if (!surface) return;
+        const { id, kind, focused } = surface;
+        if (!isTargetable(id)) return refuse(`surface '${id}' is closing`);
+        if (request.view === 'minimized' && focused) return refuse(`surface '${id}' is the focused Surface and cannot be minimized`);
+        if (request.title !== undefined && !hasTerminal(kind)) return refuse(`surface '${id}' has no title to set (kind: ${kind})`);
+        targets.set(id, surface);
+      }
+      for (const { id, view } of targets.values()) {
+        if (request.focus) revealSurface(id);
+        else if (request.view === 'paned' && view === 'minimized') revealSurface(id, { focusNeutral: true });
+        if (request.view === 'zoomed') lath.store.setZoomed(id);
+        else if (request.view === 'paned' && view === 'zoomed') lath.store.setZoomed(null);
+        else if (request.view === 'minimized' && view !== 'minimized') minimizePane(id, { select: false });
+        if (request.title !== undefined) renameSurface(id, request.title);
+        setSessionAttention(id, request);
+        if (request.preview === false) previewSlot.pin(id);
+      }
+      const result: SetSurfaceResponse = { status: 'set', surfaceIds: [...targets.keys()] };
+      return detail.respond({ ok: true, result });
+    }
+
     // `dor iframe` and `dor webview`: one URL in a browser pane, each refused
     // before any pane opens where its renderer cannot show the page.
     if (detail.method === SURFACE_CONTROL_METHODS.iframe || detail.method === SURFACE_CONTROL_METHODS.webview) {
@@ -2685,6 +2753,7 @@ export function useDorControl({
       }
       const result = ensureBrowserSurface({
         focus,
+        minimized: booleanParam(params.minimized),
         provider,
         key,
         session,
@@ -2762,7 +2831,7 @@ export function useDorControl({
     }
 
     detail.respond({ ok: false, error: unsupportedControlMethodMessage(detail.method) });
-  }, [arrangeSurfaces, beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
+  }, [arrangeSurfaces, beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, minimizePane, renameSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
 
   return { findSurfaceByParams, openBrowserPage, handleDorControl };
 }

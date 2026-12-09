@@ -23,12 +23,13 @@ import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { getWallHandle } from './wall/wall-handles';
 import { useDialogKeyboardOwner } from './wall/wall-context';
-import { enterWorkspace, nameWorkspace, requestWorkspaceClose, requestWorkspaceMenu, requestWorkspaceRename } from './wall/workspace-lifecycle';
+import { enterWorkspace, nameWorkspace, requestWorkspaceClose, requestWorkspaceMenu, requestWorkspaceRename, toggleSidebar } from './wall/workspace-lifecycle';
 import { getActivitySnapshot, subscribeToActivity } from '../lib/terminal-registry';
 import { getWorkspaceSurfacesSnapshot, subscribeToWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { computeWorkspaceUnion, type NextMemberKind, type WorkspaceUnion } from '../lib/workspace-union';
 import { spotlightTodo } from '../lib/todo-spotlight';
 import {
+  closeWorkspaceMenu,
   getWorkspaceUiSnapshot,
   settleConfirmation,
   setWorkspaceMoveError,
@@ -41,7 +42,6 @@ import {
   isWorkspaceShown,
   moveWorkspace,
   setActiveWorkspace,
-  setSidebarCollapsed,
   subscribeToWorkspaces,
 } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
@@ -125,6 +125,9 @@ export function WorkspaceStrip({
 
   // Before the reveal and the tween: both measure where the main tabs begin.
   useMainColumnAlignment(sidebarSlotRef, sidebar);
+  // A tab menu holds the anchor it opened at, so the tabs moving under it close it.
+  const expanded = sidebar !== null && !sidebar.collapsed;
+  useLayoutEffect(() => closeWorkspaceMenu, [expanded]);
   // Activation changes the close button and therefore the intrinsic tab width.
   // Reveal it after layout, including activation through a shortcut or create.
   useLayoutEffect(() => {
@@ -570,7 +573,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
           title={toggleLabel}
           onClick={(event) => {
             event.stopPropagation();
-            setSidebarCollapsed(sidebar === 'expanded');
+            toggleSidebar();
           }}
         >
           <SidebarSimpleIcon size={11} weight={sidebar === 'expanded' ? 'fill' : 'regular'} aria-hidden="true" />

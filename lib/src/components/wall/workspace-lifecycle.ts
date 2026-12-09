@@ -4,7 +4,7 @@ import { awaitWallHandle, mountingRefusal } from './dor-control-shared';
 import { getWallHandle } from './wall-handles';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
-import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, unpinSidebar } from '../../lib/workspace-store';
+import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, setSidebarCollapsed, unpinSidebar } from '../../lib/workspace-store';
 import { addPendingKill } from '../../lib/pending-kills';
 import { getAux, auxHasWork } from '../../lib/aux-terminal';
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
@@ -105,6 +105,14 @@ export function toggleSidebarPin(id: WorkspaceId): string | null {
   if (isSidebarWorkspace(id)) unpinSidebar();
   else pinSidebar(id);
   return null;
+}
+
+/** Collapse or expand the sidebar, the keyboard going with it: its tab's
+ *  toggle and the sidebar chord. With none pinned, says how to pin one. */
+export function toggleSidebar(): void {
+  const { sidebar } = getWorkspacesSnapshot();
+  if (sidebar) setSidebarCollapsed(!sidebar.collapsed);
+  else getWallHandle(getActiveWorkspaceId())?.showNotice('Pin a Workspace as the sidebar from its tab menu');
 }
 
 /** Why a Workspace's name cannot change now, or null: one in flight to

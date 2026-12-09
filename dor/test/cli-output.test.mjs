@@ -106,10 +106,11 @@ const fixtureSurfaces = [
 ];
 
 // The Window's Workspaces, as the host projects them for `--workspaces` and for
-// the `--all` group headers.
+// the `--all` group headers: `workspace:1` is the expanded sidebar beside the
+// main `workspace:2`.
 const fixtureWorkspaces = [
-  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, ringing: false, todo: false, count: 0 },
-  { id: 'workspace:2', name: 'build', auto: false, active: false, ringing: true, todo: true, count: 2 },
+  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, sidebar: true, shown: true, ringing: false, todo: false, count: 0 },
+  { id: 'workspace:2', name: 'build', auto: false, active: false, sidebar: false, shown: true, ringing: true, todo: true, count: 2 },
 ];
 
 // Listening ports the host would attach to a terminal Surface for `--ports`.
@@ -1345,6 +1346,34 @@ test('browser --focus belongs to dor anywhere before --, and is not forwarded to
   }
 });
 
+test('browser --minimize belongs to dor anywhere before --, rides the bind only when given, and refuses --focus before the provider runs', async () => {
+  for (const [argv, minimized] of [
+    [['open', ':5173'], false],
+    [['--minimize', 'open', ':5173'], true],
+    [['open', ':5173', '--minimize=true'], true],
+    [['open', '--minimize=false', ':5173'], false],
+    [['open', ':5173', '--minimize', '--focus=false'], true],
+  ]) {
+    const ab = fakeAgentBrowser();
+    const client = fixtureClient();
+    const result = await runCli(['agent-browser', ...argv], { client, execAgentBrowser: ab.exec });
+    assert.equal(result.exitCode, 0, argv.join(' '));
+    assert.equal(client.requests.find(r => r.method === 'browserSurface').request.minimized, minimized, argv.join(' '));
+    assert.equal(ab.calls.some(args => args.some(arg => arg.startsWith('--minimize'))), false, argv.join(' '));
+  }
+  const ab = fakeAgentBrowser();
+  await runCli(['agent-browser', 'fill', '#q', '--', '--minimize'], { client: fixtureClient(), execAgentBrowser: ab.exec });
+  assert.equal(ab.calls.some(args => args.includes('--minimize')), true);
+  for (const argv of [['--focus', 'open', ':5173', '--minimize'], ['--minimize=no', 'open', ':5173'], ['--minimize', '--minimize', 'open', ':5173']]) {
+    const refused = fakeAgentBrowser();
+    const client = fixtureClient();
+    const result = await runCli(['agent-browser', ...argv], { client, execAgentBrowser: refused.exec });
+    assert.equal(result.exitCode, 1, argv.join(' '));
+    assert.deepEqual([refused.calls, client.requests], [[], []], argv.join(' '));
+  }
+  assert.match((await runCli(['agent-browser', '--focus', '--minimize', 'open', ':5173'], { client: fixtureClient(), execAgentBrowser: fakeAgentBrowser().exec })).stderr, /--focus and --minimize are mutually exclusive/);
+});
+
 test('agent-browser resolves --key to a namespaced session and opens a surface', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
@@ -1359,7 +1388,7 @@ test('agent-browser resolves --key to a namespaced session and opens a surface',
     // The host names the session, because only the Workspace that will hold the
     // browser can namespace a key.
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'storybook', proposed: proposedHere } },
-    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse_1_storybook', cwd: process.cwd(), wsPort: 61141 } },
+    { method: 'browserSurface', request: { focus: false, minimized: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse_1_storybook', cwd: process.cwd(), wsPort: 61141 } },
   ]);
 });
 
@@ -1378,7 +1407,7 @@ test('agent-browser --key in another Workspace drives that Workspace own session
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'default', proposed: proposedHere, workspace: 'workspace-name:build' } },
     {
       method: 'browserSurface',
-      request: { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_workspace-2_default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
+      request: { focus: false, minimized: false, provider: 'agent-browser', key: 'default', session: 'dormouse_workspace-2_default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
     },
   ]);
 });
@@ -1388,7 +1417,7 @@ test('agent-browser defaults to --key default', async () => {
   const client = fixtureClient();
   await runCli(['agent-browser', 'open', 'http://localhost:5173'], { client, execAgentBrowser: ab.exec });
   assert.equal(ab.calls[0][2], 'dormouse_1_default');
-  assert.deepEqual(client.requests[1].request, { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_1_default', cwd: process.cwd(), wsPort: 61141 });
+  assert.deepEqual(client.requests[1].request, { focus: false, minimized: false, provider: 'agent-browser', key: 'default', session: 'dormouse_1_default', cwd: process.cwd(), wsPort: 61141 });
 });
 
 test('agent-browser raw --session skips key namespacing', async () => {
@@ -1399,7 +1428,7 @@ test('agent-browser raw --session skips key namespacing', async () => {
   // A raw session is already the session: nothing is asked of the host but the
   // surface it binds to.
   assert.deepEqual(client.requests, [
-    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: undefined, session: 'mine', cwd: process.cwd(), wsPort: 61141 } },
+    { method: 'browserSurface', request: { focus: false, minimized: false, provider: 'agent-browser', key: undefined, session: 'mine', cwd: process.cwd(), wsPort: 61141 } },
   ]);
 });
 
@@ -1548,7 +1577,7 @@ test('agent-browser --surface drives the session the host says the surface is bo
   // No `key`: a surface-addressed session is not necessarily a managed one.
   assert.deepEqual(client.requests[1], {
     method: 'browserSurface',
-    request: { focus: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse_1_gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
+    request: { focus: false, minimized: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse_1_gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
   });
 });
 
@@ -1941,7 +1970,7 @@ test('list --all keeps the header of a Workspace its filters emptied', async () 
   // The text listing says which Workspaces there are, exactly as the JSON
   // payload's `workspaces` array does — a filtered-out group is a header with
   // no rows under it, not a Workspace that vanished.
-  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[active\]\n {2}layout {2}surface:1\n\nworkspace:2 {2}build\n {2}layout {2}surface:3\n {4}/);
+  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[sidebar\] {2}\[shown\] {2}\[active\]\n {2}layout {2}surface:1\n\nworkspace:2 {2}build {2}\[shown\]\n {2}layout {2}surface:3\n {4}/);
 });
 
 test('list --workspace asks the host for another Workspace', async () => {

@@ -4,7 +4,7 @@ Invocation: `dor agent-browser --help`
 
 ```text
 USAGE
-  dor agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]
+  dor agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]
   dor agent-browser --help
 
 Forwards all arguments verbatim to your own agent-browser binary and binds the session to a Dormouse browser surface.
@@ -21,8 +21,8 @@ dor intercepts exactly three mutually exclusive identity flags:
 
 It also intercepts --workspace <ref>, which is not an identity: it says which
 Workspace of this Window the browser Surface is opened in and which one a
-handle resolves against (workspace:<id> or workspace-name:<name>); and --focus,
-which focuses that Surface.
+handle resolves against (workspace:<id> or workspace-name:<name>); --focus,
+which focuses that Surface; and --minimize, which opens it minimized.
 
 --from <handle> is a placement reference: the Surface a new browser pane
 splits from, whose Workspace a --key resolves in. It places only a browser
@@ -49,10 +49,12 @@ its stream — for a pane that froze, or never showed its page:
   dor agent-browser --surface surface:3 dor-diagnostics
 
 After a successful command, dor opens the browser surface bound to the session,
-or reuses the one it already has. A playwright browser (render_mode playwright-*) is
-driven with dor playwright --surface instead.
+or reuses the one it already has. With --minimize, a surface it opens is born
+minimized while the browser loads; a reused one stays shown or minimized. A
+playwright browser (render_mode playwright-*) is driven with
+dor playwright --surface instead.
 
-Focuses the created or reused Surface only with --focus; otherwise focus stays where it is.
+Focuses the created or reused Surface only with --focus; otherwise focus stays where it is. --focus with --minimize is an error.
 
 The exit status is agent-browser's own; 1 when dor refuses the command or fails
 before running it; or 4 when agent-browser succeeded but dor could not open
@@ -82,6 +84,7 @@ FLAGS
      [--from]       Reference Surface for placement and managed-key Workspace.
      [--workspace]  Workspace id or exact workspace-name: reference.
      [--focus]      Focus the created or reused Surface.
+     [--minimize]   Create the surface minimized.
   -h  --help        Print help information and exit
       --            All subsequent inputs should be interpreted as arguments
 

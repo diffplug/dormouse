@@ -47,7 +47,7 @@ The selected Tool receives the canonical absolute path as one argument. Configur
 
 Placement follows dor tool: typed alone at a prompt in a visible, integrated plain terminal in the requested directory, opening takes over that pane, preserving its terminal and scrollback. Agent/script invocations, compound lines, a pane with an aux terminal, --minimize, --from, or --cwd elsewhere split instead. Once the command exits the pane is a plain terminal again; opening from its prompt takes it over afresh. A matching Tool elsewhere is reused. The command prints the Surface handle; --json prints structured output.
 
-${focusHelp({ minimize: true })}
+${focusHelp}
 
 ${commandStateHelp(OPEN_COMMAND_STATES)}
 

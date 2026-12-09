@@ -4705,6 +4705,11 @@ const QUIT_MENU_ITEM_ID: &str = "dormouse-quit";
 /// Linux `Ctrl+Shift+T` would take a key programs read as `Ctrl+T`.
 const REOPEN_MENU_ITEM_ID: &str = "dormouse-reopen-closed";
 
+/// The View menu's Toggle Sidebar item (docs/specs/layout.md → Sidebar).
+/// macOS only: the page leaves `⌘B` uncancelled, so it fires in passthrough
+/// as Reopen Closed does.
+const TOGGLE_SIDEBAR_MENU_ITEM_ID: &str = "dormouse-toggle-sidebar";
+
 /// A second launch's hand-off: bring the running app forward instead.
 #[cfg(not(target_os = "macos"))]
 fn raise_existing_window(app: &AppHandle) {
@@ -4801,6 +4806,19 @@ pub fn run() {
                     &PredefinedMenuItem::select_all(handle, None)?,
                 ],
             )?));
+            #[cfg(target_os = "macos")]
+            items.push(Box::new(Submenu::with_items(
+                handle,
+                "View",
+                true,
+                &[&MenuItem::with_id(
+                    handle,
+                    TOGGLE_SIDEBAR_MENU_ITEM_ID,
+                    "Toggle Sidebar",
+                    true,
+                    Some("CmdOrCtrl+B"),
+                )?],
+            )?));
             items.push(Box::new(Submenu::with_items(
                 handle,
                 "Window",
@@ -4822,13 +4840,18 @@ pub fn run() {
             Menu::with_items(handle, &refs)
         })
         .on_menu_event(|app, event| {
-            if event.id() == QUIT_MENU_ITEM_ID {
-                request_quit(app, QuitIntent::default());
-            } else if event.id() == REOPEN_MENU_ITEM_ID {
-                // The focused window reopens: its own stack, or a closed window.
-                if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
-                    let _ = app.emit_to(label.as_str(), "dormouse://reopen-closed", ());
+            // The focused window acts; Reopen takes its own stack, or a closed window.
+            let name = match event.id().as_ref() {
+                QUIT_MENU_ITEM_ID => {
+                    request_quit(app, QuitIntent::default());
+                    return;
                 }
+                REOPEN_MENU_ITEM_ID => "dormouse://reopen-closed",
+                TOGGLE_SIDEBAR_MENU_ITEM_ID => "dormouse://toggle-sidebar",
+                _ => return,
+            };
+            if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
+                let _ = app.emit_to(label.as_str(), name, ());
             }
         })
         // A page that starts loading is not the one that armed: its successor

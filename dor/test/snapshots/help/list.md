@@ -22,21 +22,21 @@ JSON output (--json) gives each row its id, has_terminal (a PTY), and has_browse
 
 --workspace <ref> lists another Workspace instead, in this window or another: its id workspace:<id> or workspace-name:<name>, which resolves only when exactly one Workspace carries that name. Bare references are refused. --window <ref> lists another window's Surfaces or Workspaces (window:main, window:ws-2).
 
---all lists every Workspace of this Window, grouped under a Workspace header and its layout line — every Workspace keeps both, including one holding nothing and one the filters emptied. Ids are unique across the groups, and a row from another Workspace is targeted by its id as it stands. Only the active Workspace's selection carries the focus marker; each JSON row adds workspace_id, and the payload adds a workspaces array, each with its layout, plus caller_workspace_id/focused_workspace_id.
+--all lists every Workspace of this Window, grouped under a Workspace header tagged [sidebar] for the Window's pinned sidebar and [shown] while on screen, then its layout line — every Workspace keeps both, including one holding nothing and one the filters emptied. Ids are unique across the groups, and a row from another Workspace is targeted by its id as it stands. Only the active Workspace's selection carries the focus marker; each JSON row adds workspace_id, and the payload adds a workspaces array, each with its layout, plus caller_workspace_id/focused_workspace_id.
 
---workspaces prints the Workspace overview instead of any Surface: one row per Workspace with the active marker, its name, [ringing]/[todo] when any member Surface is, and [attention N] for the number owing it. It takes --json and --window, and no other flag.
+--workspaces prints the Workspace overview instead of any Surface: one row per Workspace with the active marker, its name, [sidebar] for the Window's pinned sidebar, [shown] while on screen, [ringing]/[todo] when any member Surface is, and [attention N] for the number owing it. It takes --json and --window, and no other flag.
 
 Text output:
   layout  surface:1 50% | surface:2 50%
   * surface:1  terminal  -              paned 118x52     /Users/me/projects/site  pnpm dev  :5173
     surface:2  browser   agent-browser  paned 640x480px  http://localhost:5173    Vite App
 
-  workspace:1  Workspace 1  [active]
+  workspace:1  agent  [sidebar]  [shown]  [active]
     layout  surface:1
-    * surface:1  terminal  -  paned 118x52  /Users/me/projects/site  pnpm dev
+    * surface:1  terminal  -  paned 118x52  /Users/me/projects/site  claude
 
-  * workspace:1  Workspace 1
-    workspace:2  build        [ringing]  [attention 1]
+  * workspace:1  agent  [sidebar]  [shown]
+    workspace:2  site   [shown]  [ringing]  [attention 1]
 
 FLAGS
      [--all]         List every Workspace, grouped by a Workspace header.
