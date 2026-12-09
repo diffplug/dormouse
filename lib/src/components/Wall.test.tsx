@@ -1902,6 +1902,9 @@ describe('Wall on the Lath engine', () => {
       });
       await flush();
       expect(container.querySelector(`[data-lath-leaf="${browserId}"]`)?.hasAttribute('data-lath-parked')).toBe(true);
+      // What the focus watch of whichever Wall holds the keyboard asks.
+      expect(getWallHandle(DEFAULT_WORKSPACE_ID)!.parksSurface(browserId)).toBe(true);
+      expect(getWallHandle(DEFAULT_WORKSPACE_ID)!.parksSurface('surface:a')).toBe(false);
 
       // Until the boot names it, `dor agent-browser --surface` has nothing to drive.
       expect(await dispatchResolveBrowser(browserId)).toEqual({

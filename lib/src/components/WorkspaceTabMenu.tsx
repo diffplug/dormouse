@@ -1,9 +1,9 @@
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { workspaceTabElement } from './workspace-tab-elements';
-import { nameWorkspace, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal } from './wall/workspace-lifecycle';
+import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
-import { type WorkspaceMeta } from '../lib/workspace-store';
+import { getWorkspacesSnapshot, setSidebarCollapsed, type WorkspaceMeta } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
@@ -12,7 +12,8 @@ const MENU_WIDTH_PX = 224;
 /**
  * A Workspace tab's context menu (`docs/specs/layout.md` → "Workspace tabs").
  * Every row runs an existing Workspace verb, so a gesture here and the matching
- * `dor workspace` command take one path. Opened from the store
+ * `dor workspace` command take one path; pinning the sidebar has none. Opened
+ * from the store
  * (`openWorkspaceMenu`), which also dismisses it whenever a rename,
  * confirmation, close, or move starts.
  */
@@ -31,6 +32,8 @@ export function WorkspaceTabMenu({
   onlyWorkspace: boolean;
 }) {
   const { id } = workspace;
+  const sidebar = getWorkspacesSnapshot().sidebar;
+  const isSidebar = sidebar?.id === id;
   const items: RowMenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },
     {
@@ -39,21 +42,27 @@ export function WorkspaceTabMenu({
       disabledReason: workspace.nameIsAuto ? 'The name is already automatic' : undefined,
       run: () => { nameWorkspace(id, null); },
     },
+    {
+      key: 'sidebar',
+      label: isSidebar ? 'Unpin sidebar' : 'Pin as sidebar',
+      disabledReason: workspaceSidebarRefusal(id) ?? undefined,
+      run: () => { toggleSidebarPin(id); },
+    },
     { key: 'copy-id', label: 'Copy id', hint: id, run: () => { void writeTextToClipboard(id); } },
     ...(onMoveToNewWindow
       ? [{
           key: 'new-window',
           label: 'Move to new window',
-          disabledReason: onlyWorkspace ? 'The only Workspace in this window' : undefined,
+          disabledReason: onlyWorkspace ? ONLY_WORKSPACE_REFUSAL : workspaceMoveRefusal(id) ?? undefined,
           run: () => onMoveToNewWindow(id),
         }]
       : []),
     {
-      key: 'close',
-      label: 'Close',
       separatorBefore: true,
-      disabledReason: workspaceCloseRefusal(id) ?? undefined,
-      run: () => requestWorkspaceClose(id),
+      // The sidebar never closes, so its last row is its tab's toggle.
+      ...(isSidebar
+        ? { key: 'collapse', label: sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar', run: () => { setSidebarCollapsed(!sidebar.collapsed); } }
+        : { key: 'close', label: 'Close', disabledReason: workspaceCloseRefusal(id) ?? undefined, run: () => requestWorkspaceClose(id) }),
     },
   ];
 

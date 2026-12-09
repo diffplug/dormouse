@@ -20,9 +20,11 @@ import type { PersistedSession, PersistedWindow } from './session-types';
 import {
   createWorkspace,
   moveWorkspace,
+  pinSidebar,
   renameWorkspace,
   resetWorkspaces,
   setActiveWorkspace,
+  setSidebarCollapsed,
   getWorkspacesSnapshot,
 } from './workspace-store';
 
@@ -62,6 +64,29 @@ describe('window session aggregator', () => {
     expect(getWindowSnapshot().workspaces.map((ws) => ws.id)).toEqual([second, first]);
     setActiveWorkspace(first);
     expect(getWindowSnapshot().activeWorkspaceId).toBe(first);
+  });
+
+  it('writes the sidebar and the main area only while there is one, and only for Workspaces it writes', () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    const second = createWorkspace({ name: 'Second', activate: false }).id;
+    const third = createWorkspace({ name: 'Third', activate: false }).id;
+    for (const [id, pane] of [[first, 'a'], [second, 'b'], [third, 'c']]) publishWorkspaceSession(id, session(pane));
+    expect(getWindowSnapshot()).not.toHaveProperty('sidebar');
+    expect(getWindowSnapshot()).not.toHaveProperty('mainWorkspaceId');
+
+    pinSidebar(third);
+    setActiveWorkspace(third);
+    expect(getWindowSnapshot()).toMatchObject({
+      activeWorkspaceId: third, mainWorkspaceId: first, sidebar: { id: third, collapsed: false },
+      workspaces: [{ id: third }, { id: first }, { id: second }],
+    });
+    setSidebarCollapsed(true);
+    expect(getWindowSnapshot()).toMatchObject({ activeWorkspaceId: first, sidebar: { id: third, collapsed: true } });
+
+    // A sidebar the blob leaves out is none in it.
+    markWorkspaceTransferring(third);
+    expect(getWindowSnapshot()).not.toHaveProperty('sidebar');
+    clearWorkspaceTransferring(third);
   });
 
   it('drops a Workspace with no record at all', () => {

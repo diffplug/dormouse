@@ -84,7 +84,7 @@ import {
   getWorkspaceBootPlan,
   resetWorkspaceBootPlans,
 } from "dormouse-lib/components/wall/workspace-boot-plans";
-import { createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot, resetWorkspaces } from "dormouse-lib/lib/workspace-store";
+import { createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot, resetWorkspaces, setWorkspaces } from "dormouse-lib/lib/workspace-store";
 import { getOtherWindowWorkspaces } from "dormouse-lib/lib/other-window-workspaces";
 import {
   getWindowSnapshot,
@@ -641,6 +641,18 @@ describe("the source half", () => {
     });
   });
 
+  it.each([true, false])("never moves the sidebar out, whatever asks (existing window: %s)", async (existing) => {
+    const prepare = vi.fn(async () => prepared());
+    createWorkspace({ id: WORKSPACE_ID });
+    setWorkspaces({ ...getWorkspacesSnapshot(), sidebar: { id: WORKSPACE_ID, collapsed: false } });
+    registerWallHandle(stubWallHandle(WORKSPACE_ID, { prepareWorkspaceTransfer: prepare }));
+    const moving = existing ? transferWorkspaceTo(WORKSPACE_ID, "ws-2")
+      : tearOutWorkspace(WORKSPACE_ID, { x: 90, y: 12 });
+    await expect(moving).resolves.toMatchObject({ moved: false, reason: expect.stringContaining("unpin it") });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
   it("does nothing when the Workspace has no mounted Wall", async () => {
     await expect(transferWorkspaceTo("gone", "ws-2", { x: 0, y: 0 })).resolves.toMatchObject({ moved: false });
     expect(mocks.invoke).not.toHaveBeenCalled();
@@ -1034,6 +1046,19 @@ describe("workspaceDropTarget", () => {
     expect(workspaceDropTarget(900).rect?.right).toBe(300);
     strip(0);
     expect(workspaceDropTarget(10)).toEqual({ index: undefined, rect: null });
+  });
+
+  it("never lands an arrival before this window's sidebar", () => {
+    strip(3);
+    setWorkspaces({
+      workspaces: ["w0", "w1", "w2"].map((id) => ({ id, name: id, nameIsAuto: false })),
+      activeId: "w1",
+      sidebar: { id: "w0", collapsed: false },
+    });
+    // Left of the sidebar's center: just after it, the caret at tab 1's left.
+    expect(workspaceDropTarget(10)).toEqual({ index: 1, rect: expect.objectContaining({ left: 100 }) });
+    expect(workspaceDropTarget(160).index).toBe(2);
+    resetWorkspaces();
   });
 
   it("finds one Workspace's own tab, and answers null for one not rendered", () => {

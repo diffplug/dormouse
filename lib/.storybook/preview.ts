@@ -39,7 +39,7 @@ import { cfg } from '../src/cfg';
 import type { DormouseTheme } from '../src/lib/themes';
 import { clearPersistedShellSelection, seedShellStore } from '../src/lib/shell-store';
 import type { ShellEntry } from '../src/lib/shell-defaults';
-import { getWorkspacesSnapshot, resetWorkspaces, setWorkspaces, type WorkspaceMeta } from '../src/lib/workspace-store';
+import { getWorkspacesSnapshot, resetWorkspaces, setWorkspaces, type WorkspaceMeta, type WorkspaceSidebar } from '../src/lib/workspace-store';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../src/lib/workspace-surfaces';
 import { resetWorkspaceUi } from '../src/lib/workspace-ui-store';
 import { resetSurfaceIdPool } from '../src/lib/surface-ids';
@@ -50,6 +50,9 @@ interface PrimedWorkspaces {
   workspaces: WorkspaceMeta[];
   /** Defaults to the first. */
   activeId?: string;
+  /** A pinned sidebar, and the main Workspace beside it (`docs/specs/layout.md` → "Sidebar"). */
+  sidebar?: WorkspaceSidebar;
+  mainId?: string;
   /** Member Surface ids per Workspace id, for the union indicators. */
   membership?: Record<string, string[]>;
 }
@@ -63,10 +66,11 @@ function applyPrimedWorkspaces(primed: PrimedWorkspaces | undefined): void {
   const current = getWorkspacesSnapshot();
   const activeId = primed.activeId ?? primed.workspaces[0]?.id;
   const same = current.activeId === activeId
+    && current.sidebar?.id === primed.sidebar?.id && current.sidebar?.collapsed === primed.sidebar?.collapsed
     && current.workspaces.length === primed.workspaces.length
     && current.workspaces.every((ws, i) => ws.id === primed.workspaces[i].id && ws.name === primed.workspaces[i].name);
   if (same) return;
-  setWorkspaces({ workspaces: primed.workspaces, activeId });
+  setWorkspaces({ workspaces: primed.workspaces, activeId, mainId: primed.mainId, sidebar: primed.sidebar ?? null });
   resetWorkspaceSurfaces();
   for (const [id, surfaceIds] of Object.entries(primed.membership ?? {})) {
     setWorkspaceSurfaces(id, surfaceIds);

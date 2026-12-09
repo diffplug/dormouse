@@ -1,4 +1,5 @@
 import type { LeafMeta } from '../../lib/lath/persistence';
+import type { DropTarget } from '../../lib/lath/ops';
 import { PERSISTED_SESSION_VERSION, type PersistedSession } from '../../lib/session-types';
 import type { SurfaceReopenRecord } from '../../lib/reopen-stack';
 import type { BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
@@ -25,10 +26,14 @@ export interface PreparedSurfaceMove {
 export interface WallHandle {
   canMoveSurfaces: boolean;
   prepareSurfaceMove(id: string): PreparedSurfaceMove;
-  /** Place a moved Surface here. Returns a complete Wall rollback. */
-  adoptSurfaceMove(id: string, meta: LeafMeta): () => void;
+  /** Place a moved Surface here, at `placement` while it still applies, else
+   *  beside the last selected live pane. Returns a complete Wall rollback. */
+  adoptSurfaceMove(id: string, meta: LeafMeta, placement?: DropTarget): () => void;
+  /** A Surface dragged from another Wall is over this one at client `point`:
+   *  preview its drop and answer where it would land, or clear (`null`). */
+  previewSurfaceDrop(point: { x: number; y: number } | null): DropTarget | null;
   /** End a Surface move on this Wall. An emptied tree refills when Doors
-   *  remain. */
+   *  remain, or in the sidebar, which stays. */
   finishSurfaceMove(): void;
   focusSurface(id: string, acknowledge: boolean): void;
   /** A brief notice on pane `id`, else the pane the user is on: the Window's
@@ -47,6 +52,9 @@ export interface WallHandle {
   /** The Wall's member Surfaces: visible panes ∪ Doors. */
   surfaceIds(): string[];
   ownsSurface(id: string): boolean;
+  /** Whether member `id` is a parked leaf (a Door's page, kept mounted out of
+   *  sight), as the store holds it now. */
+  parksSurface(id: string): boolean;
   /** Member `id`'s meta, a Door's included. */
   surfaceMeta(id: string): LeafMeta | undefined;
   /** Member Surfaces rendered as plain iframes, Doored ones included: the page
@@ -145,6 +153,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     prepareSurfaceMove: () => { throw new Error('Surface moves are unavailable'); },
     adoptSurfaceMove: () => { throw new Error('Surface moves are unavailable'); },
     finishSurfaceMove: () => {},
+    previewSurfaceDrop: () => null,
     focusSurface: () => {},
     showNotice: () => {},
     revealRefusal: () => {},
@@ -153,6 +162,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     serializeReported: () => ({ version: PERSISTED_SESSION_VERSION, panes: [] }),
     surfaceIds: () => [],
     ownsSurface: () => false,
+    parksSurface: () => false,
     surfaceMeta: () => undefined,
     iframeSurfaceIds: () => [],
     browserSessions: () => [],

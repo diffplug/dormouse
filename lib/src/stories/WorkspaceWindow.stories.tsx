@@ -88,3 +88,26 @@ async function selectWorkspaceChrome(next: number) {
 
 export const WorkspaceSelected: Story = { play: () => selectWorkspaceChrome(1) };
 export const NewWorkspaceSelected: Story = { play: () => selectWorkspaceChrome(WORKSPACES.length) };
+
+const SIDEBAR = { id: 'story-window-notes', name: 'Notes' };
+
+/** A pinned sidebar beside the main Workspace: two columns of the one grid,
+ *  their panes a pane gutter apart, the join band broken across that gutter,
+ *  the sidebar holding the keyboard, its Baseboard showing Doors only and the
+ *  Window's one command-mode hint. */
+export const SidebarBesideMain: Story = {
+  parameters: {
+    primedWorkspaces: {
+      workspaces: [SIDEBAR, ...WORKSPACES],
+      activeId: SIDEBAR.id,
+      mainId: WORKSPACES[0].id,
+      sidebar: { id: SIDEBAR.id, collapsed: false },
+    },
+  },
+  play: async () => {
+    await requireElement(`[data-workspace-wall="${SIDEBAR.id}"][data-workspace-shown="true"]`, 'shown sidebar');
+    await settlePaneHeader(WORKSPACES[0].id);
+    await settlePaneHeader(SIDEBAR.id);
+  },
+};
+
