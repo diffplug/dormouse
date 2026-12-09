@@ -17,7 +17,7 @@ import {
   HIDDEN_PARK_DELAY_MS,
 } from './agent-browser-surface-controller';
 import type { RenderMode } from './agent-browser-screen';
-import { ModeContext, PaneWriteContext, SelectedIdContext, WallActionsContext, WorkspaceActiveContext, ZoomedIdContext, type PaneWriteActions } from './wall-context';
+import { ModeContext, PaneWriteContext, SelectedIdContext, WallActionsContext, WorkspaceActiveContext, WorkspaceShownContext, ZoomedIdContext, type PaneWriteActions } from './wall-context';
 import { setHostShown } from '../../lib/host-shown';
 import { installBrowserHost, stubWallActions as stubActions } from './wall-test-utils';
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
@@ -674,14 +674,14 @@ describe('AgentBrowserPanel visibility parking', () => {
   ): Promise<{
     setVisible: (visible: boolean) => void;
     setParked: (parked: boolean) => void;
-    setWorkspaceActive: (active: boolean) => void;
+    setWorkspaceShown: (shown: boolean) => void;
     setZoomed: (zoomedId: string | null) => void;
   }> {
     setDocumentHidden(false); // mount on-screen
-    const render = (parked: boolean, workspaceActive = true, zoomedId: string | null = null) => {
+    const render = (parked: boolean, workspaceShown = true, zoomedId: string | null = null) => {
       root.render(
         <StrictMode>
-          <WorkspaceActiveContext.Provider value={workspaceActive}>
+          <WorkspaceShownContext.Provider value={workspaceShown}>
             <ZoomedIdContext.Provider value={zoomedId}>
               <PaneWriteContext.Provider value={paneWriteFor(() => {})}>
                 <WallActionsContext.Provider value={stubActions()}>
@@ -689,7 +689,7 @@ describe('AgentBrowserPanel visibility parking', () => {
                 </WallActionsContext.Provider>
               </PaneWriteContext.Provider>
             </ZoomedIdContext.Provider>
-          </WorkspaceActiveContext.Provider>
+          </WorkspaceShownContext.Provider>
         </StrictMode>,
       );
     };
@@ -701,7 +701,7 @@ describe('AgentBrowserPanel visibility parking', () => {
         document.dispatchEvent(new Event('visibilitychange'));
       },
       setParked: (parked) => { render(parked); },
-      setWorkspaceActive: (active) => { render(false, active); },
+      setWorkspaceShown: (shown) => { render(false, shown); },
     };
   }
 
@@ -756,7 +756,7 @@ describe('AgentBrowserPanel visibility parking', () => {
   });
 
   it('idles a screencast whose Workspace is hidden, and resumes it on return', async () => {
-    const { setWorkspaceActive } = await renderVisibilityPanel({
+    const { setWorkspaceShown } = await renderVisibilityPanel({
       surfaceType: 'browser', session: 'browser-session', stream: 4321,
     });
 
@@ -765,12 +765,12 @@ describe('AgentBrowserPanel visibility parking', () => {
     const before = streamSockets(4321).length;
 
     // The Wall stays mounted and live; only its visibility changed.
-    await act(async () => { setWorkspaceActive(false); });
+    await act(async () => { setWorkspaceShown(false); });
     await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_PARK_DELAY_MS + 50); });
     expect(socket?.readyState).toBe(3);
     expect(streamSockets(4321).length).toBe(before);
 
-    await act(async () => { setWorkspaceActive(true); });
+    await act(async () => { setWorkspaceShown(true); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(streamSockets(4321).length).toBeGreaterThan(before);
     expect(liveStreamSocket(4321)?.readyState).toBe(1);

@@ -7,7 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useWallKeyboard } from './use-wall-keyboard';
 import type { WallKeyboardCtx } from './keyboard/types';
 import { getLeaderGesture } from '../../lib/command-mode-gesture';
-import { createDialogKeyboardCoordinator, DialogKeyboardContext, WorkspaceActiveContext } from './wall-context';
+import { createDialogKeyboardCoordinator, DialogKeyboardContext, WorkspaceShownContext } from './wall-context';
 import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
 import { useTabSwapGate } from './TabStrip';
 import { ModalChoiceButton, ModalFrame } from '../design';
@@ -249,7 +249,7 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     }
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
-    await act(async () => root.render(createElement(WorkspaceActiveContext.Provider, { value: !inert },
+    await act(async () => root.render(createElement(WorkspaceShownContext.Provider, { value: !inert },
       createElement(DialogKeyboardContext.Provider, { value: acquire }, createElement(Gate)))));
     act(() => gate('iframe', swapped));
     const press = (target: Element, key: string) => {

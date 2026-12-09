@@ -11,7 +11,7 @@ import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
-import { useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
+import { useDialogKeyboardOwner, WorkspaceShownContext } from './wall-context';
 
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab; a double-click on the strip's own
@@ -147,7 +147,7 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
   onCancel(): void;
 }) {
   // A hidden Workspace keeps it mounted: occlude only while its Workspace shows.
-  useOccludePaneWebviews(useContext(WorkspaceActiveContext));
+  useOccludePaneWebviews(useContext(WorkspaceShownContext));
   const [focused, setFocused] = useState(true);
   useDialogKeyboardOwner(focused);
   const holdPastClose = useHoldKeysPastClose();

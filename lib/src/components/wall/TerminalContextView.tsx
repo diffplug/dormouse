@@ -15,7 +15,7 @@ import type { RenderMode } from './agent-browser-screen';
 import { usePhoneUrls } from './push-to-phone';
 import type { PhoneUrl } from '../../host/remote/service-protocol';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
-import { WindowFocusedContext, WorkspaceActiveContext, type ContextMode } from './wall-context';
+import { WindowFocusedContext, WorkspaceActiveContext, WorkspaceShownContext, type ContextMode } from './wall-context';
 import { markKeyConsumed } from './use-wall-keyboard';
 import { motionIsInstant } from '../../lib/ui-geometry';
 import { oppositeEdge } from '../../lib/lath/model';
@@ -551,9 +551,9 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
   ownsKeys?(target: HTMLElement): boolean;
   children(api: ContextShellApi): ReactNode;
 }) {
-  // A hidden Workspace keeps its context open, drawing nothing and answering no key.
+  // A hidden Workspace keeps its context open, drawing nothing; an inactive one answers no key.
   const workspaceActive = useContext(WorkspaceActiveContext);
-  useOccludePaneWebviews(workspaceActive);
+  useOccludePaneWebviews(useContext(WorkspaceShownContext));
   const motionClass = motionIsInstant() ? '' : closing ? 'terminal-context-exit' : 'terminal-context-enter';
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { coveredByZoom, isSeen, type SurfaceSightInputs } from './surface-sight';
 
-const seen: SurfaceSightInputs = { windowShown: true, workspaceActive: true, parked: false, covered: false };
+const seen: SurfaceSightInputs = { windowShown: true, workspaceShown: true, parked: false, covered: false };
 
 describe('surface sight', () => {
   it('is seen only with every input on screen', () => {
     expect(isSeen(seen)).toBe(true);
     expect(isSeen({ ...seen, windowShown: false })).toBe(false);
-    expect(isSeen({ ...seen, workspaceActive: false })).toBe(false);
+    expect(isSeen({ ...seen, workspaceShown: false })).toBe(false);
     expect(isSeen({ ...seen, parked: true })).toBe(false);
     expect(isSeen({ ...seen, covered: true })).toBe(false);
   });

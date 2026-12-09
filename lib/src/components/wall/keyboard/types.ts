@@ -21,8 +21,8 @@ export interface WallNav {
  *  signatures on each handler. */
 export interface WallKeyboardCtx {
   nav: WallNav;
-  /** Whether this Wall's Workspace is the visible one. Listeners stay per Wall;
-   *  only dispatch is gated, so a hidden Workspace sees no window input. */
+  /** Whether this Wall holds the keyboard. Listeners stay per Wall; only
+   *  dispatch is gated, so an inactive Wall sees no window input. */
   activeRef: RefObject<boolean>;
   /** This Wall's Workspace. Absent on a bare Wall, which leaves the Workspace
    *  keys unbound. */

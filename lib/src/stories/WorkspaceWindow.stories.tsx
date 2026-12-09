@@ -49,7 +49,7 @@ export const TwoWorkspaces: Story = {
       'second workspace tab',
     );
     second.click();
-    const activeHeader = `[data-workspace-wall="${WORKSPACES[1].id}"][data-workspace-active="true"] [data-pane-header-for]`;
+    const activeHeader = `[data-workspace-wall="${WORKSPACES[1].id}"][data-workspace-shown="true"] [data-pane-header-for]`;
     const header = await requireElement(activeHeader, 'active Deploys pane header');
     await settleTerminals();
     // The terminal can finish painting before the header observes its width.
