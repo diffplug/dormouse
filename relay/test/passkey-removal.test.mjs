@@ -194,3 +194,31 @@ test('a passkey registered and removed between two sweeps is still told', async 
   assert.equal(await sweepRemovedPasskeys(), 1);
   assert.deepEqual(socket.sent, [NUDGE]);
 });
+
+test('a row a hand edit left half-deleted reads as removed rather than failing the question', async () => {
+  // `account.json` is hand-edited to revoke: a `publicKey` line deleted instead
+  // of its whole object, or a row left `null`, still answers, and the half-gone
+  // row is gone.
+  const { hub, stateDir, burrow, asks, sweepRemovedPasskeys } = await enrolled();
+  const socket = recordingSocket();
+  hub.registerBurrow(burrow.burrowId, socket);
+  await accountFile(stateDir, 'kept', 'half');
+  await sweepRemovedPasskeys();
+  socket.sent.length = 0;
+
+  await writeFile(
+    join(stateDir, 'account.json'),
+    JSON.stringify({
+      accountId: 'owner',
+      createdAt: 1,
+      passkeys: [
+        { credentialId: 'kept', publicKey: keyOf('kept'), label: 'Phone', createdAt: 1 },
+        { credentialId: 'half', label: 'Phone', createdAt: 1 },
+        null,
+      ],
+    }),
+  );
+  assert.deepEqual(await asks(['kept', 'half']), { status: 200, body: { removed: ['half'] } });
+  assert.equal(await sweepRemovedPasskeys(), 1);
+  assert.deepEqual(socket.sent, [NUDGE]);
+});

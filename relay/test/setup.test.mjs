@@ -118,6 +118,22 @@ test('setup/begin names the credentials the account already holds', async () => 
   ]);
 });
 
+test('a row a hand edit left malformed neither lists nor blocks registering', async () => {
+  const { app, stateDir } = await freshApp();
+  const kept = await newAuthenticator();
+  assert.equal((await register(app, kept)).status, 200);
+  const account = await readAccount(stateDir);
+  account.passkeys.push(null, { credentialId: 'half', label: 'Phone', createdAt: 1 });
+  await writeFile(join(stateDir, 'account.json'), JSON.stringify(account));
+
+  const { token } = await mintSetupToken(app);
+  const listed = await post(app, API_ROUTES.setupBegin, { setupToken: token });
+  assert.deepEqual((await listed.json()).existingCredentialIds, [kept.credentialId]);
+
+  const added = await newAuthenticator();
+  assert.equal((await register(app, added)).status, 200);
+});
+
 test('the setup password no longer registers anything', async () => {
   // The whole of what 4c deleted: a caller holding the password can enroll a
   // Burrow, and reaches `/api/setup/*` no further than an unauthenticated one.
