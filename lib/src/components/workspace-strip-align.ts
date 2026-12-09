@@ -1,4 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
+import { PANE_GUTTER_PX } from './design';
 import type { WorkspaceSidebar } from '../lib/workspace-store';
 
 /**
@@ -9,7 +10,10 @@ import type { WorkspaceSidebar } from '../lib/workspace-store';
  * starts a gutter inside the sidebar's (`WorkspaceWindow`), so the sidebar's
  * box ends where main's panes begin.
  *
- * Writes a style, never React state: a resize re-lays out the bar without
+ * The same edge breaks the host's join band (`TabWallJoin`) across the gutter
+ * between the columns, so each column reads as seated against its own tab.
+ *
+ * Writes styles, never React state: a resize re-lays out the bar without
  * rendering the strip.
  */
 export function useMainColumnAlignment(slotRef: RefObject<HTMLElement | null>, sidebar: WorkspaceSidebar | null): void {
@@ -21,10 +25,15 @@ export function useMainColumnAlignment(slotRef: RefObject<HTMLElement | null>, s
       : [...document.querySelectorAll<HTMLElement>('[data-workspace-wall]')].find((element) => element.dataset.workspaceWall === expanded);
     const grid = wall?.parentElement;
     if (!slot || !wall || !grid) return;
+    const band = document.querySelector<HTMLElement>('[data-tab-wall-join]');
     const align = () => {
       // The computed width, not the box: the Wall's presentation transforms.
       const edge = grid.getBoundingClientRect().left + parseFloat(getComputedStyle(wall).width);
       slot.style.minWidth = `${Math.max(0, edge - slot.getBoundingClientRect().left)}px`;
+      if (!band) return;
+      const end = edge - band.getBoundingClientRect().left;
+      const start = end - PANE_GUTTER_PX;
+      band.style.maskImage = `linear-gradient(to right, #000 ${start}px, transparent ${start}px, transparent ${end}px, #000 ${end}px)`;
     };
     align();
     // The column's own width changes as the window does past its cap; the
@@ -36,6 +45,7 @@ export function useMainColumnAlignment(slotRef: RefObject<HTMLElement | null>, s
       observer.disconnect();
       window.removeEventListener('resize', align);
       slot.style.minWidth = '';
+      if (band) band.style.maskImage = '';
     };
   }, [slotRef, expanded]);
 }

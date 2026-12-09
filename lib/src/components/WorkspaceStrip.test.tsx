@@ -37,6 +37,7 @@ import {
   setAutoWorkspaceName,
   setSidebarCollapsed,
   setWorkspaceAlertDelivery,
+  unpinSidebar,
 } from '../lib/workspace-store';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -1467,6 +1468,27 @@ describe('the sidebar tab', () => {
       wall.style.width = '320px';
       act(() => { window.dispatchEvent(new Event('resize')); });
       expect(slot().style.minWidth).toBe(`${320 - SLOT_LEFT}px`);
+    });
+
+    it('breaks the host\'s join band across the gutter between the columns while the sidebar is expanded', async () => {
+      const resize = stubResizeObserver(360);
+      const wall = windowGrid(360);
+      const band = document.createElement('div');
+      band.setAttribute('data-tab-wall-join', '');
+      grid!.appendChild(band);
+      const gap = (start: number) => `linear-gradient(to right, rgb(0, 0, 0) ${start}px, transparent ${start}px, transparent ${start + 7}px, rgb(0, 0, 0) ${start + 7}px)`;
+      await pinned();
+      // From the sidebar's last pane to main's first, in the band's own box.
+      expect(band.style.maskImage).toBe(gap(360 - 7));
+      wall.style.width = '300px';
+      act(() => resize(300));
+      expect(band.style.maskImage).toBe(gap(300 - 7));
+      await act(async () => { setSidebarCollapsed(true); });
+      expect(band.style.maskImage).toBe('');
+      await act(async () => { setSidebarCollapsed(false); });
+      expect(band.style.maskImage).toBe(gap(300 - 7));
+      await act(async () => { unpinSidebar(); });
+      expect(band.style.maskImage).toBe('');
     });
 
     it('lets the main tabs follow the sidebar tab while it is collapsed, and realigns on expand', async () => {
