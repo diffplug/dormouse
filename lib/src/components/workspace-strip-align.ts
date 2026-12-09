@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { PANE_GUTTER_PX } from './design';
+import { PANE_GUTTER_PX, tabWallJoinBackground } from './design';
 import type { WorkspaceSidebar } from '../lib/workspace-store';
 
 /**
@@ -31,10 +31,7 @@ export function useMainColumnAlignment(slotRef: RefObject<HTMLElement | null>, s
       const bandLeft = band?.getBoundingClientRect().left ?? 0;
       // Every read before either write, so neither forces a second layout.
       slot.style.minWidth = `${Math.max(0, edge - slotLeft)}px`;
-      if (!band) return;
-      const end = edge - bandLeft;
-      const start = end - PANE_GUTTER_PX;
-      band.style.maskImage = `linear-gradient(to right, #000 ${start}px, transparent ${start}px, transparent ${end}px, #000 ${end}px)`;
+      if (band) Object.assign(band.style, tabWallJoinBackground(edge - bandLeft - PANE_GUTTER_PX));
     };
     align();
     // The column's own width changes as the window does past its cap; the
@@ -46,7 +43,7 @@ export function useMainColumnAlignment(slotRef: RefObject<HTMLElement | null>, s
       observer.disconnect();
       window.removeEventListener('resize', align);
       slot.style.minWidth = '';
-      if (band) band.style.maskImage = '';
+      if (band) Object.assign(band.style, tabWallJoinBackground(null));
     };
   }, [slotRef, expanded]);
 }
