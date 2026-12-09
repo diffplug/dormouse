@@ -1,6 +1,6 @@
 import { flushSync } from 'react-dom';
 import type { MoveSurfaceRequest, MoveSurfaceResponse } from 'dor/commands/types';
-import { closeWorkspace, createWorkspace, generateWorkspaceId, getActiveWorkspaceId, hasWorkspace, resolveWorkspaceRef, setActiveWorkspace } from '../../lib/workspace-store';
+import { closeWorkspace, createWorkspace, generateWorkspaceId, getActiveWorkspaceId, hasWorkspace, isSidebarWorkspace, resolveWorkspaceRef, setActiveWorkspace } from '../../lib/workspace-store';
 import { forgetWorkspaceSession, invalidateWorkspaceSaves, isWorkspaceTransferPending, moveRetainedSurfaceRecord, publishWorkspaceSessions, setWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, requestConfirmation, setWorkspaceMoveError } from '../../lib/workspace-ui-store';
 import type { WorkspaceId } from '../../lib/session-types';
@@ -137,13 +137,16 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
     invalidateWorkspaceSaves(source.workspaceId);
     invalidateWorkspaceSaves(targetId);
     const receiver = target!;
+    // Read after the last await: the sidebar is never discarded, it refills
+    // as a kill of its last pane does.
+    const keepSource = isSidebarWorkspace(source.workspaceId);
     flushSync(() => {
       undoDeparture = prepared.depart();
       try {
         undoAdoption = receiver.adoptSurfaceMove(id, prepared.meta);
       } catch (error) { undoDeparture(); undoDeparture = undefined; throw error; }
       receiver.finishSurfaceMove();
-      source.finishSurfaceMove();
+      source.finishSurfaceMove({ keepEmpty: keepSource });
     });
     // React effects and store subscribers can collect saves synchronously
     // during the commit, before the retained cwd/alert migrates. Their promise
@@ -155,7 +158,7 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
     committed = true;
     moveRetainedSurfaceRecord(id, source.workspaceId, targetId);
     publishWorkspaceSessions([[source.workspaceId, source.serializeNow()], [targetId, receiver.serializeNow()]]);
-    const sourceEmpty = source.surfaceIds().length === 0;
+    const sourceEmpty = source.surfaceIds().length === 0 && !keepSource;
     flushSync(() => {
       if (sourceEmpty) discardWorkspace(source.workspaceId);
       if ((gui && !hop) || request.focus) {

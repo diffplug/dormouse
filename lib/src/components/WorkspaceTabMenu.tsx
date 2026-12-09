@@ -1,9 +1,9 @@
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { workspaceTabElement } from './workspace-tab-elements';
-import { nameWorkspace, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal } from './wall/workspace-lifecycle';
+import { nameWorkspace, pinWorkspaceAsSidebar, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
-import { type WorkspaceMeta } from '../lib/workspace-store';
+import { isSidebarWorkspace, type WorkspaceMeta } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
@@ -12,7 +12,8 @@ const MENU_WIDTH_PX = 224;
 /**
  * A Workspace tab's context menu (`docs/specs/layout.md` → "Workspace tabs").
  * Every row runs an existing Workspace verb, so a gesture here and the matching
- * `dor workspace` command take one path. Opened from the store
+ * `dor workspace` command take one path; pinning the sidebar has none. Opened
+ * from the store
  * (`openWorkspaceMenu`), which also dismisses it whenever a rename,
  * confirmation, close, or move starts.
  */
@@ -31,6 +32,7 @@ export function WorkspaceTabMenu({
   onlyWorkspace: boolean;
 }) {
   const { id } = workspace;
+  const isSidebar = isSidebarWorkspace(id);
   const items: RowMenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },
     {
@@ -39,12 +41,18 @@ export function WorkspaceTabMenu({
       disabledReason: workspace.nameIsAuto ? 'The name is already automatic' : undefined,
       run: () => { nameWorkspace(id, null); },
     },
+    {
+      key: 'sidebar',
+      label: isSidebar ? 'Unpin sidebar' : 'Pin as sidebar',
+      disabledReason: workspaceSidebarRefusal(id, !isSidebar) ?? undefined,
+      run: () => { pinWorkspaceAsSidebar(id, !isSidebar); },
+    },
     { key: 'copy-id', label: 'Copy id', hint: id, run: () => { void writeTextToClipboard(id); } },
     ...(onMoveToNewWindow
       ? [{
           key: 'new-window',
           label: 'Move to new window',
-          disabledReason: onlyWorkspace ? 'The only Workspace in this window' : undefined,
+          disabledReason: onlyWorkspace ? 'The only Workspace in this window' : workspaceMoveRefusal(id) ?? undefined,
           run: () => onMoveToNewWindow(id),
         }]
       : []),

@@ -1411,6 +1411,20 @@ describe('Surface moves between Workspaces', () => {
     expect(previousWorkspaceSession('workspace:2')?.panes.map(p => p.id)).toContain('surface:a');
   });
 
+  it('refills the sidebar its last Surface leaves, rather than closing it', async () => {
+    const source = await twoWalls(['surface:a']);
+    await act(async () => { workspaceStore.pinSidebar(source); });
+    await flush();
+    await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' }, true)); });
+    await flush();
+    expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([source, 'workspace:2']);
+    expect(getWorkspacesSnapshot().sidebar?.id).toBe(source);
+    const refilled = getWallHandle(source)!.surfaceIds();
+    expect(refilled).toHaveLength(1);
+    expect(refilled).not.toContain('surface:a');
+    expect(getWallHandle('workspace:2')!.ownsSurface('surface:a')).toBe(true);
+  });
+
   it('refuses same-Workspace moves before inspecting dirty Tool state', async () => {
     await twoWalls();
     await act(async () => { await expect(moveSurface('surface:a', request({ workspace: 'workspace:1' }))).rejects.toThrow('already in that Workspace'); });
@@ -1856,6 +1870,22 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     await act(async () => { await vi.waitFor(() => expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only])); });
     // Its going is no close of the user's, so Reopen has nothing to bring back.
     expect(_reopenRecordsForTesting()).toHaveLength(0);
+  });
+
+  it('takes back the unused replacement for a pended last Workspace beside the sidebar', async () => {
+    const only = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { workspaceStore.pinSidebar('workspace:2'); });
+    await flush();
+    vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation(id => !leafIdsIn(only).includes(id));
+    await act(async () => { requestWorkspaceClose(only); });
+    await flush();
+    const ids = () => getWorkspacesSnapshot().workspaces.map(ws => ws.id);
+    expect(ids()).toHaveLength(2);
+    expect(ids()).not.toContain(only);
+    await act(async () => { restorePendingKill(pendingKillKey('workspace', only)); });
+    await act(async () => { await vi.waitFor(() => expect(ids()).toEqual(['workspace:2', only])); });
   });
 
   it.each([false, true])('a running finalizer restores a refused Workspace only outside teardown (%s)', async (teardown) => {

@@ -84,7 +84,7 @@ import {
   getWorkspaceBootPlan,
   resetWorkspaceBootPlans,
 } from "dormouse-lib/components/wall/workspace-boot-plans";
-import { createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot, resetWorkspaces } from "dormouse-lib/lib/workspace-store";
+import { createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot, resetWorkspaces, setWorkspaces } from "dormouse-lib/lib/workspace-store";
 import { getOtherWindowWorkspaces } from "dormouse-lib/lib/other-window-workspaces";
 import {
   getWindowSnapshot,
@@ -1034,6 +1034,19 @@ describe("workspaceDropTarget", () => {
     expect(workspaceDropTarget(900).rect?.right).toBe(300);
     strip(0);
     expect(workspaceDropTarget(10)).toEqual({ index: undefined, rect: null });
+  });
+
+  it("never lands an arrival before this window's sidebar", () => {
+    strip(3);
+    setWorkspaces({
+      workspaces: ["w0", "w1", "w2"].map((id) => ({ id, name: id, nameIsAuto: false })),
+      activeId: "w1",
+      sidebar: { id: "w0", collapsed: false },
+    });
+    // Left of the sidebar's center: just after it, the caret at tab 1's left.
+    expect(workspaceDropTarget(10)).toEqual({ index: 1, rect: expect.objectContaining({ left: 100 }) });
+    expect(workspaceDropTarget(160).index).toBe(2);
+    resetWorkspaces();
   });
 
   it("finds one Workspace's own tab, and answers null for one not rendered", () => {

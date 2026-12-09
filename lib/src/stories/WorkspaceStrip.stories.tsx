@@ -161,7 +161,7 @@ export const ProgramStatus: Story = {
 export const Renaming: Story = {
   parameters: { primedWorkspaces: primed(['Workspace 1', 'Deploys'], 1) },
   play: async () => {
-    const tab = await requireElement<HTMLElement>('[data-workspace-tab-active="true"] button', 'active workspace tab');
+    const tab = await requireElement<HTMLElement>('[data-workspace-tab-shown="true"] button', 'active workspace tab');
     tab.click();
     await requireElement('[data-workspace-rename-for]', 'rename editor');
   },
@@ -230,7 +230,7 @@ export const CloseConfirm: Story = {
   parameters: { primedWorkspaces: primed(['Workspace 1', 'Deploys'], 1) },
   play: async () => {
     const close = await requireElement<HTMLButtonElement>(
-      '[data-workspace-tab-active="true"] [data-workspace-tab-close]',
+      '[data-workspace-tab-shown="true"] [data-workspace-tab-close]',
       'close button',
     );
     close.click();
