@@ -183,7 +183,7 @@ export function setWorkspaces(next: WorkspacesInput): void {
     return;
   }
   const sidebar = next.sidebar && ids.has(next.sidebar.id) && ids.size > 1
-    ? { id: next.sidebar.id, collapsed: next.sidebar.collapsed } : null;
+    ? { ...next.sidebar } : null;
   const workspaces = sidebar
     ? [...next.workspaces.filter((ws) => ws.id === sidebar.id), ...next.workspaces.filter((ws) => ws.id !== sidebar.id)]
     : [...next.workspaces];
@@ -203,7 +203,7 @@ export function setActiveWorkspace(id: WorkspaceId): void {
   if (!state.workspaces.some((ws) => ws.id === id)) return;
   if (state.sidebar?.id === id) {
     if (id === state.activeId && !state.sidebar.collapsed) return;
-    emit({ ...state, activeId: id, sidebar: { id, collapsed: false } });
+    emit({ ...state, activeId: id, sidebar: { ...state.sidebar, collapsed: false } });
     return;
   }
   if (id === state.activeId && id === state.mainId) return;
@@ -336,7 +336,16 @@ export function unpinSidebar(): boolean {
 export function setSidebarCollapsed(collapsed: boolean): boolean {
   const { sidebar } = state;
   if (!sidebar || sidebar.collapsed === collapsed) return false;
-  emit({ ...state, activeId: collapsed ? state.mainId : sidebar.id, sidebar: { id: sidebar.id, collapsed } });
+  emit({ ...state, activeId: collapsed ? state.mainId : sidebar.id, sidebar: { ...sidebar, collapsed } });
+  return true;
+}
+
+/** Store the sidebar's width in CSS pixels, as shown at the end of a drag of
+ *  its divider. Returns whether it changed. */
+export function setSidebarWidth(width: number): boolean {
+  const { sidebar } = state;
+  if (!sidebar || sidebar.width === width) return false;
+  emit({ ...state, sidebar: { ...sidebar, width } });
   return true;
 }
 

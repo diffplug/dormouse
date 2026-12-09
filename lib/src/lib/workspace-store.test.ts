@@ -20,6 +20,7 @@ import {
   isWorkspaceShown,
   pinSidebar,
   setSidebarCollapsed,
+  setSidebarWidth,
   unpinSidebar,
 } from './workspace-store';
 import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME } from './session-types';
@@ -354,6 +355,22 @@ describe('the sidebar', () => {
     expect(view()).toEqual({ activeId: 'ws-1', mainId: 'ws-1', sidebar: { id: 'ws-3', collapsed: false } });
   });
 
+  it('stores a width that collapse, expand, and activation keep', () => {
+    pinSidebar('ws-3');
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: false });
+    expect(setSidebarWidth(420)).toBe(true);
+    expect(setSidebarWidth(420)).toBe(false);
+    setSidebarCollapsed(true);
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: true, width: 420 });
+    setActiveWorkspace('ws-3');
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: false, width: 420 });
+    setSidebarCollapsed(true);
+    setSidebarCollapsed(false);
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: false, width: 420 });
+    unpinSidebar();
+    expect(setSidebarWidth(300)).toBe(false);
+  });
+
   it('refuses a second sidebar and the only Workspace', () => {
     pinSidebar('ws-2');
     expect(pinSidebar('ws-3')).toBe(false);
@@ -463,6 +480,11 @@ describe('the sidebar', () => {
     expect(ids()).toEqual(['c', 'a', 'b']);
     expect(view()).toEqual({ activeId: 'c', mainId: 'a', sidebar: { id: 'c', collapsed: false } });
     expect(getMainWorkspaceId()).toBe('a');
+    setWorkspaces({
+      workspaces: [{ id: 'a', name: 'A', nameIsAuto: false }, { id: 'c', name: 'C', nameIsAuto: false }],
+      activeId: 'a', sidebar: { id: 'c', collapsed: true, width: 280 },
+    });
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'c', collapsed: true, width: 280 });
   });
 
   it('repairs a restored sidebar rather than rejecting it', () => {

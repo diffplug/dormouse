@@ -230,7 +230,7 @@ Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone);
 
 - **A Workspace with neither a published nor a boot-seeded session is dropped rather than written empty**, so a mid-boot snapshot cannot blank a restored Workspace.
 - **A Workspace's save compares against its own previous record** — seeded from disk until its Wall publishes — never the Window's active one, or a dead PTY's retained cwd and alert would come from the wrong Workspace.
-- **Reordering, renaming, switching the active Workspace, or pinning, collapsing, or changing main beside a sidebar writes too.** **Always write `nameIsAuto`**. A Window with a sidebar writes its optional `sidebar` and `mainWorkspaceId` (`docs/specs/layout.md` → "Sidebar"), with no version change; one without writes neither.
+- **Reordering, renaming, switching the active Workspace, or pinning, collapsing, resizing, or changing main beside a sidebar writes too.** **Always write `nameIsAuto`**. A Window with a sidebar writes its optional `sidebar` and `mainWorkspaceId` (`docs/specs/layout.md` → "Sidebar"), with no version change; one without writes neither.
 - **Must publish both Workspace records with a Surface move's ownership change, behind one Window write** (`pagehide` included), never overwritten by a save collected before or during the change, and retaining a departed Session's previous cwd/alert in the destination.
 - **VS Code does not use the collector** — each webview persists one bare `PersistedSession`, its single Workspace, through its own per-surface state API (`docs/specs/vscode.md`).
 
@@ -240,7 +240,7 @@ Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone);
 
 **`PersistedSession.version` is 4 and `PersistedWindow.version` 2; a reader must discard any other version as a fresh start, never migrate it.** Every writer stamps both, pinned by `standalone/scripts/persisted-format.json`; the standalone Rust host's discard: `docs/specs/standalone.md` → Persistence.
 
-**A corrupt save must never block startup.** Every read goes through `readPersistedSession()` / `readPersistedWindow()`, which accept the canonical parsed object *or* a JSON-stringified blob and log-and-discard anything present but unreadable. `readPersistedWindow` also drops unreadable Workspace records and repairs a dangling `activeWorkspaceId` to the first Workspace; restoring repairs a dangling `sidebar` or `mainWorkspaceId` (`setWorkspaces` in `lib/src/lib/workspace-store.ts`).
+**A corrupt save must never block startup.** Every read goes through `readPersistedSession()` / `readPersistedWindow()`, which accept the canonical parsed object *or* a JSON-stringified blob and log-and-discard anything present but unreadable. `readPersistedWindow` also drops unreadable Workspace records and any `sidebar.width` but a positive finite number, restoring the default, and repairs a dangling `activeWorkspaceId` to the first Workspace; restoring repairs a dangling `sidebar` or `mainWorkspaceId` (`setWorkspaces` in `lib/src/lib/workspace-store.ts`).
 
 **Must keep recovery commands outside `PersistedPane`.** Capture, records, and execution follow `docs/compatible-agents.md`.
 

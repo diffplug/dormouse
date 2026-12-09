@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties, type ReactNode, type TransitionEvent } from 'react';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { listWallHandles } from './wall/wall-handles';
@@ -14,10 +14,16 @@ import type { RingFrame } from '../lib/rect-tween';
 import { PendingKillOverlay } from './PendingKillOverlay';
 import { getHeldWorkspaces, subscribeToHeldWorkspaces } from './wall/workspace-lifecycle';
 import { PANE_GUTTER_PX } from './design';
+import { SIDEBAR_DRAG_VAR, SidebarDivider, setSidebarResizing } from './SidebarDivider';
+import { LATH_MOTION_MS } from '../lib/lath/animator';
+import { motionIsInstant } from '../lib/ui-geometry';
 
-/** The sidebar column's width: a fixed default, never more than half the
- *  content area (`docs/specs/layout.md` → "Sidebar"). */
-export const SIDEBAR_WIDTH = 'min(360px, 50%)';
+/** The sidebar's width where none is stored. */
+export const SIDEBAR_DEFAULT_WIDTH_PX = 360;
+/** The sidebar's width as shown: a live drag's, else the stored width, at
+ *  least 200px and never more than half the content area, which wins. The
+ *  one conversion from the stored width (`docs/specs/layout.md` → "Sidebar"). */
+export const SIDEBAR_WIDTH = `min(max(200px, var(${SIDEBAR_DRAG_VAR}, var(--sidebar-px))), 50%)`;
 
 /** Back to one fresh Workspace with no parked boot plans, for a page that mounts
  *  a `WorkspaceWindow` again in the same document (the website playground on a
@@ -100,13 +106,15 @@ export function WorkspaceWindow({
     return installWorkspaceAutoNaming(platform.gitInfo?.bind(platform), home);
   }, []);
 
+  const settle = (e: TransitionEvent) => { if (e.target === e.currentTarget) setSidebarResizing(false); };
+
   return (
     // One grid cell holds every Wall but the sidebar, so each keeps the same box
-    // whether or not it is the visible one; the sidebar's column keeps its width
-    // while collapsed, the main column then spanning both, so expanding it
-    // resizes no terminal of its own. Main's box starts one pane gutter inside
-    // the sidebar's, so their panes sit a split's gutter apart; the ring in
-    // that gutter is drawn outside both (`RingHandoffContext`).
+    // whether or not it is the visible one; the sidebar keeps its width while
+    // collapsed, the first column then closing, so expanding it resizes no
+    // terminal of its own. Main's box starts one pane gutter inside the
+    // sidebar's, so their panes sit a split's gutter apart; the ring in that
+    // gutter is drawn outside both (`RingHandoffContext`).
     //
     // The strip anchors its close confirmation here, not on its tab:
     // ModalOverlay centers in its target's box without clamping to the
@@ -115,7 +123,17 @@ export function WorkspaceWindow({
       <div
         data-workspace-content
         className="grid min-h-0 flex-1 grid-rows-1 overflow-hidden bg-app-bg"
-        style={{ gridTemplateColumns: sidebar ? `calc(${SIDEBAR_WIDTH} - ${PANE_GUTTER_PX}px) ${PANE_GUTTER_PX}px minmax(0, 1fr)` : 'minmax(0, 1fr)' }}
+        style={sidebar ? {
+          '--sidebar-px': `${sidebar.width ?? SIDEBAR_DEFAULT_WIDTH_PX}px`,
+          // Collapse and expand slide main's edge, its terminals fitting once
+          // the slide stops. A divider drag turns the transition off.
+          gridTemplateColumns: `${sidebar.collapsed ? '0px' : `calc(${SIDEBAR_WIDTH} - ${PANE_GUTTER_PX}px)`} minmax(0, 1fr)`,
+          transition: motionIsInstant() ? undefined : `grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`,
+        } as CSSProperties : { gridTemplateColumns: 'minmax(0, 1fr)' }}
+        // A reversal cancels one slide as the next runs.
+        onTransitionRun={(e) => { if (e.target === e.currentTarget) setSidebarResizing(true, 2 * LATH_MOTION_MS); }}
+        onTransitionEnd={settle}
+        onTransitionCancel={settle}
       >
         {mounted.map((workspaceId) => {
           const active = workspaceId === activeId;
@@ -127,7 +145,12 @@ export function WorkspaceWindow({
               key={workspaceId}
               id={workspaceId}
               shown={shown}
-              column={!sidebar ? '1' : isSidebar ? '1 / 3' : sidebar.collapsed ? '1 / -1' : '2 / -1'}
+              // The sidebar keeps its own width over every column, under main,
+              // so main slides across it and collapsing resizes none of it.
+              place={!sidebar ? { gridColumn: '1' }
+                : isSidebar ? { gridColumn: '1 / -1', justifySelf: 'start', width: SIDEBAR_WIDTH, zIndex: 5 }
+                  : { gridColumn: '2' }}
+              inPlace={isSidebar}
               onPress={shown && !active ? () => setActiveWorkspace(workspaceId) : undefined}
             >
               <Wall
@@ -148,6 +171,7 @@ export function WorkspaceWindow({
             </WorkspaceMotion>
           );
         })}
+        {sidebar && !sidebar.collapsed && <SidebarDivider key={sidebar.id} />}
       </div>
       <PendingKillOverlay />
     </RingHandoffContext.Provider>
