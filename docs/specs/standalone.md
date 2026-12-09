@@ -490,7 +490,7 @@ Source of truth: `standalone/package.json`, `standalone/src-tauri/tauri.conf.jso
 
 - **Must bind OS-assigned ports for Vite and the HTTP bridge by default**, and **derive the default browser key from the canonical worktree path**, so parallel worktrees are isolated. `DORMOUSE_BROWSER_DEV_VITE_PORT` / `DORMOUSE_BROWSER_DEV_HOST_PORT` and `DORMOUSE_BROWSER_DEV_AB_SESSION` may pin them, at the caller's own isolation risk; an occupied pinned port fails startup.
 - **Must open through `dor agent-browser` when `DORMOUSE_SURFACE_ID` is set**, otherwise `agent-browser`, and print the app URL, the bridge token, the browser identity, and the command to drive it. **Must print a `--key` as a key, never as a session** (`docs/specs/dor-browser.md` → "Managed identity"). **Must leave the browser to the Tool when its own terminal is a Tool** and no session is pinned, printing the Tool's handle.
-- **Must give its sidecar a private `AGENT_BROWSER_SOCKET_DIR`**, since the inner app names managed sessions as the installed app does; the harness's own browser keeps the caller's.
+- **Must give its sidecar a private `AGENT_BROWSER_SOCKET_DIR`**, since the inner app names managed sessions as the installed app does; the harness's own browser keeps the caller's. **Must stop the daemons and browsers that directory names before removing it on exit**: nothing can reach them once it is gone.
 
 The bridge is a transport shim over the same sidecar protocol, not a second PTY implementation, and mirrors the page's console output to the harness's terminal. The Burrow rides it too, against a per-run temp state directory.
 
