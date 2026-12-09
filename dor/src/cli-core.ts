@@ -16,11 +16,13 @@ import { isBrowserProvider } from 'dor-lib-common/browser-providers';
 import { builtinHandler, VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import { agentBrowserCommand } from './commands/agent-browser.js';
 import { appCommand } from './commands/app.js';
+import { arrangeCommand } from './commands/arrange.js';
 import { awaitCommand } from './commands/await.js';
 import { ensureCommand } from './commands/ensure.js';
 import { iframeCommand, webviewCommand } from './commands/iframe.js';
 import { moveCommand } from './commands/move.js';
 import { killCommand } from './commands/kill.js';
+import { setCommand } from './commands/set.js';
 import { listCommand } from './commands/list.js';
 import { readCommand } from './commands/read.js';
 import { reopenCommand } from './commands/reopen.js';
@@ -56,6 +58,8 @@ const COMMANDS = [
   killCommand,
   reopenCommand,
   moveCommand,
+  arrangeCommand,
+  setCommand,
   iframeCommand,
   webviewCommand,
   agentBrowserCommand,

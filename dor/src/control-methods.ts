@@ -1,6 +1,8 @@
 // Browser-safe: the website playground's dor answers these through the page.
 import type {
   AppRestartResponse,
+  ArrangeSurfacesRequest,
+  ArrangeSurfacesResponse,
   BrowserSurfaceRequest,
   BrowserSurfaceResponse,
   BrowserViewportRequest,
@@ -16,6 +18,8 @@ import type {
   IframeSurfaceResponse,
   MoveSurfaceRequest,
   MoveSurfaceResponse,
+  SetSurfaceRequest,
+  SetSurfaceResponse,
   KillSurfaceRequest,
   KillSurfaceResponse,
   ListSurfacesRequest,
@@ -128,6 +132,10 @@ export abstract class MethodControlClient implements ControlClient {
     return this.request<MoveSurfaceResponse>(SURFACE_CONTROL_METHODS.move, request);
   }
 
+  arrangeSurfaces(request: ArrangeSurfacesRequest): Promise<ArrangeSurfacesResponse> {
+    return this.request<ArrangeSurfacesResponse>(SURFACE_CONTROL_METHODS.arrange, request);
+  }
+
   // A terminal's close first asks the host whether its aux terminal runs work, which
   // inspects the process tree: the webview waits that child's bound plus a hop.
   killSurface(request: KillSurfaceRequest): Promise<KillSurfaceResponse> {
@@ -136,6 +144,10 @@ export abstract class MethodControlClient implements ControlClient {
       request,
       { timeoutMs: TERMINAL_CONTEXT_CHILD_TIMEOUT_MS + 5_000 },
     );
+  }
+
+  setSurface(request: SetSurfaceRequest): Promise<SetSurfaceResponse> {
+    return this.request<SetSurfaceResponse>(SURFACE_CONTROL_METHODS.set, request);
   }
 
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse> {

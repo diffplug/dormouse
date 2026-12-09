@@ -307,9 +307,11 @@ test('explicit playwright DPR is measured on a blank page before destination nav
     },
     execPlaywright: async (_binary, args, _cwd, env) => { if (!args.includes('--version')) calls.push(['exec', args, env]); return { exitCode: 0, stdout: 'native\n', stderr: '' }; },
   };
-  const result = await runCli(['playwright', 'open', 'http://localhost:5173'], options);
+  const result = await runCli(['playwright', 'open', 'http://localhost:5173', '--minimize'], options);
   assert.equal(result.exitCode, 0);
   assert.deepEqual(calls.map(c => c[0]), ['exec', 'surface', 'measure', 'exec']);
+  // The bind before navigation creates the pane, so it carries --minimize.
+  assert.equal(calls[1][1].minimized, true);
   assert.deepEqual(calls[0][1].slice(1), ['open', 'about:blank']);
   assert.deepEqual(calls[3][1].slice(1), ['goto', 'http://localhost:5173']);
   options.client.browserViewport = async () => ({ actual: { width: 1440, height: 900, dpr: 1 } });

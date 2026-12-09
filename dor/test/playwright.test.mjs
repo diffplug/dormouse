@@ -116,6 +116,15 @@ test('viewer failure preserves native output but exits 4', async () => {
   assert.equal(result.stdout, 'native output\n');
   assert.match(result.stderr, /Chromium only/);
 });
+test('--minimize rides the bind and never reaches playwright; with --focus nothing runs', async () => {
+  const { calls, options } = fixture();
+  assert.equal((await runCli(['playwright', '--key', 'app', 'open', ':5173', '--minimize'], options)).exitCode, 0);
+  assert.deepEqual(calls.find(c => c[0] === 'exec')[2], ['--session=dormouse_1_app', 'open', 'http://localhost:5173/']);
+  assert.equal(calls.at(-1)[1].minimized, true);
+  const refused = fixture();
+  assert.equal((await runCli(['playwright', '--minimize', '--focus', 'open', ':5173'], refused.options)).exitCode, 1);
+  assert.deepEqual(refused.calls, []);
+});
 test('identity flags are mutually exclusive', async () => {
   const { calls, options } = fixture();
   assert.equal((await runCli(['playwright', '--key', 'app', '-s', 'raw', 'snapshot'], options)).exitCode, 1);

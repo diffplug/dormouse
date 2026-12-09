@@ -101,7 +101,7 @@ The new terminal starts in the directory where you invoke dor split. --from and 
 
 Use -- followed by a command to run an initial command in the new terminal surface. Only split's own options come before --.
 
-${focusHelp({ minimize: true })}
+${focusHelp}
 
 --minimize creates the surface and immediately sends it to the minimized area.
 

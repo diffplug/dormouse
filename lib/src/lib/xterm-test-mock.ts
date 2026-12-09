@@ -16,6 +16,8 @@ export class Terminal {
   cols = 80;
   rows = 24;
   options: Record<string, unknown> = {};
+  /** What a renderer measured; none until a test sets it. */
+  dimensions: { css: { cell: { width: number; height: number } } } | undefined;
   /** Everything written to the screen, in order. */
   writes: string[] = [];
   addons: unknown[] = [];

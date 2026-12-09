@@ -4,8 +4,8 @@
 import { act, StrictMode, useContext, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
-import { LathHost, LATH_ZOOM_MARGIN, LATH_ZOOM_SHADOW } from './LathHost';
-import { createLathWallStore, type LathWallStore, type LeafMeta, LATH_LAYOUT_OPTS } from './lath-wall-store';
+import { LathHost, LATH_ZOOM_SHADOW } from './LathHost';
+import { createLathWallStore, type LathWallStore, type LeafMeta, LATH_LAYOUT_OPTS, LATH_ZOOM_MARGIN } from './lath-wall-store';
 import { type ContextPanel, createLathWallEngine } from './lath-wall-engine';
 import { layout } from '../../lib/lath/layout';
 import { LATH_EASING, LATH_MOVE_EASING } from '../../lib/lath/animator';

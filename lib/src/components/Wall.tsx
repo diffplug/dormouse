@@ -89,7 +89,7 @@ import { isDelayedKillEnabled } from '../lib/labs-settings';
 import { remove as removeFromTree, type DropTarget, type RestoreToken } from '../lib/lath/ops';
 import { pushReopenRecord, type SurfaceReopenRecord } from '../lib/reopen-stack';
 import { reopenPane } from '../lib/session-restore';
-import type { Edge } from '../lib/lath/model';
+import { leaves, type Edge, type LathTree } from '../lib/lath/model';
 import { useDynamicPalette } from '../lib/themes/use-dynamic-palette';
 import {
   resolveRenderMode,
@@ -965,6 +965,19 @@ export function Wall({
     insertDoorAt(doorsRef.current.length, { id, token }, opts?.select !== false);
   }, [insertDoorAt, lath]);
 
+  /** Place a new Surface beside a visible `refId`: split there, or with `minimized`
+   *  a Door that leaves the tree as it is. False if it could not be placed. */
+  const placeBeside = useCallback((id: string, meta: LeafMeta, refId: string, edge: Edge, minimized: boolean, focusNeutral: boolean): boolean => {
+    if (minimized) {
+      const { token } = lath.store.addDoorBeside(id, meta, { refId, edge }, { park: shouldParkOnMinimize(meta) });
+      if (token) insertDoorAt(doorsRef.current.length, { id, token }, !focusNeutral);
+      return token !== null;
+    }
+    if (!lath.store.addLeaf(id, meta, { refId, edge }).ok) return false;
+    settleAddSelection(focusNeutral, false, id);
+    return true;
+  }, [insertDoorAt, settleAddSelection, lath]);
+
   const enterCommandMode = useCallback(() => {
     // Command-mode selection stays on the pane, so its zoom stays too.
     releaseZoomExcept(selectedTypeRef.current === 'pane' ? selectedIdRef.current : null);
@@ -1406,6 +1419,22 @@ export function Wall({
     return nav.hasPane(id);
   }, [nav, enterPassthrough]);
 
+  /** `dor arrange`'s commit: `tree` in one store commit, each of `minimize`
+   *  doored as a minimize would (unselected), each Door `tree` names restored as
+   *  a focus-neutral reattach would; the Door list follows in the same tick.
+   *  False when the store rejects it, which changes nothing. */
+  const arrangeSurfaces = useCallback((tree: LathTree, minimize: readonly string[]): boolean => {
+    const { ok, tokens } = lath.store.arrange(tree, minimize.map((id) => ({ id, park: shouldParkOnMinimize(lath.getMeta(id)!) })));
+    if (!ok) return false;
+    setTerminalContext(current => current && minimize.includes(current.id) ? null : current);
+    const placed = new Set(leaves(tree));
+    for (const door of [...doorsRef.current]) if (placed.has(door.id)) removeDoor(door.id);
+    for (const id of minimize) insertDoorAt(doorsRef.current.length, { id, token: tokens.get(id)! }, false);
+    // A selected Door's selection follows it onto its pane.
+    if (selectedTypeRef.current === 'door' && selectedIdRef.current !== null && placed.has(selectedIdRef.current)) selectPane(selectedIdRef.current);
+    return true;
+  }, [lath, removeDoor, insertDoorAt, selectPane]);
+
   // The Surfaces of the current Workspace. `buildDorSurfaces` is the visible-pane
   // projection used for geometry/placement; `buildDorSurfaceList` additionally
   // includes minimized (doored) Surfaces for `dor list` and direct operations.
@@ -1599,17 +1628,16 @@ export function Wall({
       return { ok: true, value: { id: newId, minimized: true } };
     }
 
+    // A Door never mounts the pane that would consume the staged shell opts.
+    if (minimized && !deferTerminal) getOrCreateTerminal(newId);
     // The caller supplies focus intent independently of the initial command.
     // In passthrough mode selection also carries DOM focus.
-    lath.store.addLeaf(newId, leafMeta ?? terminalLeafMeta(), { refId: referenceId, edge });
-    const selectedNew = settleAddSelection(!!focusNeutral, false, newId);
-    splitEvent();
-    if (minimized) {
-      if (!deferTerminal) getOrCreateTerminal(newId);
-      minimizePane(newId, { select: selectedNew });
+    if (!placeBeside(newId, leafMeta ?? terminalLeafMeta(), referenceId, edge, minimized, !!focusNeutral)) {
+      return { ok: false, message: 'Could not split the source pane' };
     }
+    splitEvent();
     return { ok: true, value: { id: newId, minimized } };
-  }, [insertDoorAt, minimizePane, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
+  }, [insertDoorAt, placeBeside, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
 
   /**
    * Create a non-terminal content surface (iframe, agent-browser) next to a
@@ -1673,17 +1701,14 @@ export function Wall({
     // direction derives from it.
     const lathEdge = lath.store.autoEdgeFor(reference.id);
     const horizontal = lathEdge === 'right';
-    const placed = lath.store.addLeaf(newId, browserMeta, { refId: reference.id, edge: lathEdge });
-    if (!placed.ok) return { ok: false, message: 'Could not split the source pane' };
-    const selectedNew = settleAddSelection(!!focusNeutral, false, newId);
+    if (!placeBeside(newId, browserMeta, reference.id, lathEdge, minimized, !!focusNeutral)) return { ok: false, message: 'Could not split the source pane' };
     onEventRef.current?.({
       type: 'split',
       direction: horizontal ? 'horizontal' : 'vertical',
       source: 'dor',
     });
-    if (minimized) minimizePane(newId, { select: selectedNew });
     return { ok: true, value: { id: newId, status: 'created' } };
-  }, [minimizePane, lath, settleAddSelection, nav, transferRefusal]);
+  }, [minimizePane, placeBeside, lath, settleAddSelection, nav, transferRefusal]);
 
   /**
    * Swap a browser Surface's renderer in place, keeping its id, slot, and
@@ -1769,6 +1794,12 @@ export function Wall({
   useToolReaper({ lath, doors, doorsRef, shown, paused: toolsPaused });
 
   const previewSlot = usePreviewSlotPin(lath);
+  /** A user title, for the inline rename and `dor set --title` alike. */
+  const renameSurface = useCallback((id: string, title: string) => {
+    const result = setTerminalUserTitle(id, title);
+    if (result.accepted) lath.store.setTitle(id, title.trim());
+    return result;
+  }, [lath]);
   const { findSurfaceByParams, openBrowserPage, handleDorControl } = useDorControl({
     lath,
     nav,
@@ -1780,6 +1811,9 @@ export function Wall({
     isClosingSurface,
     closeSurface,
     revealSurface,
+    arrangeSurfaces,
+    minimizePane,
+    renameSurface,
     previewSlot,
     isClosingWorkspace: useCallback(() => closingWorkspaceRef.current, []),
     answeringWorkspaceId: effectiveWorkspaceId,
@@ -1898,7 +1932,7 @@ export function Wall({
         if (pending.minimized) {
           // Minimizing detaches the leaf before it can mount, so the PTY that
           // consumes the staged opts has to be created here — the same reason
-          // `createSplitSurface` spawns before `addDoor` / `minimizePane`.
+          // `createSplitSurface` spawns before `addDoor` / `placeBeside`.
           getOrCreateTerminal(id);
           minimizePane(id);
         }
@@ -2261,16 +2295,7 @@ export function Wall({
       setRenamingPaneId(id);
     },
     onFinishRename: (id: string, value: string) => {
-      const trimmed = value.trim();
-      if (!trimmed) {
-        setRenamingPaneId(null);
-        refocusPassthroughTerminal();
-        return { accepted: false, reason: 'empty' as const };
-      }
-      const result = setTerminalUserTitle(id, trimmed);
-      if (result.accepted) {
-        lath.store.setTitle(id, trimmed);
-      }
+      const result = renameSurface(id, value);
       setRenamingPaneId(null);
       refocusPassthroughTerminal();
       return result;
@@ -2428,7 +2453,7 @@ export function Wall({
       void resolveToolApproval(id, choice);
     },
     onPinPreview: previewSlot.pin,
-  }), [previewSlot, openBrowserPage, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
+  }), [previewSlot, openBrowserPage, renameSurface, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
   const openContextPort = useCallback(async (id: string, entry: PortUrlEntry, mode: PortMode): Promise<void> => {
     const opening = terminalContextRef.current;
     // Success dismisses only the context that asked; a failed or cancelled

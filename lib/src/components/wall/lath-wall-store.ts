@@ -11,6 +11,7 @@ import {
   leafTree,
   leaves,
   oppositeEdge,
+  validate,
 } from '../../lib/lath/model';
 import type { EnterFrom } from '../../lib/lath/animator';
 import { type Direction, type LayoutOpts, autoEdge, layout, neighbors, nodeRectAtPath } from '../../lib/lath/layout';
@@ -27,7 +28,7 @@ import {
   swap,
 } from '../../lib/lath/ops';
 import type { LeafMeta } from '../../lib/lath/persistence';
-import { PANE_GUTTER_PX } from '../design';
+import { PANE_GUTTER_PX, PANE_HEADER_HEIGHT_PX } from '../design';
 
 // Re-exported for the wall modules that read/write the store's meta map — the type
 // itself lives with the persisted-layout wire format it serializes into.
@@ -35,6 +36,22 @@ export type { LeafMeta };
 
 /** Shared by LathHost rendering and the store's geometry-dependent queries. */
 export const LATH_LAYOUT_OPTS: LayoutOpts = { gap: PANE_GUTTER_PX, minLeaf: { width: 100, height: 60 } };
+
+/** Reveal half a pane header of tiled layout around an elevated zoomed pane: the thin
+ *  perimeter plus the shadow read as "floating above the wall", not replacing it, so
+ *  the user trusts unzoom to put everything back. */
+export const LATH_ZOOM_MARGIN = PANE_HEADER_HEIGHT_PX / 2;
+
+/** Where the zoomed leaf rests inside the wall's `rect`. */
+export function zoomRect(rect: Rect): Rect {
+  const inset = Math.min(LATH_ZOOM_MARGIN, rect.width / 2, rect.height / 2);
+  return {
+    x: rect.x + inset,
+    y: rect.y + inset,
+    width: Math.max(0, rect.width - inset * 2),
+    height: Math.max(0, rect.height - inset * 2),
+  };
+}
 
 /** An immutable view of the store. `getSnapshot` returns the same object identity
  *  until the next commit, as `useSyncExternalStore` requires. */
@@ -92,6 +109,19 @@ export type LathWallStore = {
    *  leaf in the tree. No-op if `id` is already a leaf or a Door. */
   addDoor(id: LeafId, meta: LeafMeta): void;
 
+  /** Register a leaf born minimized beside a visible `position.refId` — meta,
+   *  plus with `opts.park` the parked entry at the rect the split would give it —
+   *  in one commit that leaves the tree untouched. The split and the remove run
+   *  only against the snapshot, for the restore token they yield: committing them
+   *  would leave the siblings reweighted. Rejects (`ok: false`, no commit) if `id`
+   *  is already known or the split fails. */
+  addDoorBeside(
+    id: LeafId,
+    meta: LeafMeta,
+    position: { refId: LeafId; edge: Edge },
+    opts?: { park?: boolean },
+  ): { ok: boolean; token: RestoreToken | null };
+
   /** Destroy a Door: drop its retained meta and unmount it if parked. The counterpart
    *  to `doorLeaf`/`addDoor`, called when a minimized Surface is killed rather than
    *  reattached. No-op if `id` is not a Door. */
@@ -110,6 +140,13 @@ export type LathWallStore = {
     token: RestoreToken,
     opts?: { fallbackRef?: LeafId },
   ): { ok: boolean; tier: 'exact' | 'neighbor' | 'fallback' | null };
+
+  /** Replace the tree with `tree` in one commit (`dor arrange`): each of
+   *  `doored` leaves as a Door, parked at the rect it held when asked, with a
+   *  token captured against the tree it leaves; a Door `tree` names is admitted.
+   *  Rejects (no commit) a `tree` that fails `validate` or holds an id with no
+   *  meta, or a `doored` id still in it or not in the current tree. */
+  arrange(tree: LathTree, doored: ReadonlyArray<{ id: LeafId; park: boolean }>): { ok: boolean; tokens: Map<LeafId, RestoreToken> };
 
   /** Exchange two leaf identities. Meta stays keyed by id, so each leaf's title /
    *  params follow its id automatically — there is no companion title swap. */
@@ -173,6 +210,10 @@ export type LathWallStore = {
   /** Aspect-ratio split edge for `id` under the last reported geometry (`autoEdge`);
    *  `'right'` when there is no geometry yet or the leaf is absent. */
   autoEdgeFor(id: LeafId): Edge;
+  /** Where `id` rests under the last reported geometry once motion settles: the
+   *  zoom rect for the zoomed leaf, else its tiled rect; null with no geometry or
+   *  outside the tree. */
+  settledRect(id: LeafId): Rect | null;
 };
 
 const EMPTY_TREE: LathTree = { root: null };
@@ -268,10 +309,10 @@ export function createLathWallStore(): LathWallStore {
   /** Where `id` sits under the last reported geometry, or null if it has none yet.
    *  Walks the root→leaf path only, rather than laying out the whole tree to keep
    *  one rect. Peer of `neighborOf` / `autoEdgeFor`. */
-  function leafRect(id: LeafId): Rect | null {
+  function leafRect(id: LeafId, tree = snapshot.tree): Rect | null {
     if (!geometry) return null;
-    const path = findLeafPath(snapshot.tree, id);
-    return path ? nodeRectAtPath(snapshot.tree, geometry.rect, LATH_LAYOUT_OPTS, path) : null;
+    const path = findLeafPath(tree, id);
+    return path ? nodeRectAtPath(tree, geometry.rect, LATH_LAYOUT_OPTS, path) : null;
   }
 
   /** The shared body of `removeLeaf` / `doorLeaf`: one core `remove`, differing only
@@ -361,6 +402,18 @@ export function createLathWallStore(): LathWallStore {
       commit({ leafMeta: new Map(snapshot.leafMeta).set(id, meta) });
     },
 
+    addDoorBeside(id, meta, position, opts) {
+      if (snapshot.leafMeta.has(id)) return { ok: false, token: null };
+      const placed = split(snapshot.tree, position.refId, position.edge, id);
+      const removed = placed.ok ? remove(placed.tree, id) : null;
+      if (!removed?.token) return { ok: false, token: null };
+      commit({
+        leafMeta: new Map(snapshot.leafMeta).set(id, meta),
+        ...(opts?.park ? { parked: new Map(snapshot.parked).set(id, leafRect(id, placed.tree)) } : {}),
+      });
+      return { ok: true, token: removed.token };
+    },
+
     forgetLeaf(id) {
       if (findLeafPath(snapshot.tree, id) !== null) return; // in the tree — not a Door
       const leafMeta = withoutKey(snapshot.leafMeta, id);
@@ -401,6 +454,22 @@ export function createLathWallStore(): LathWallStore {
       m.set(token.leafId, meta);
       commit({ tree: r.tree, leafMeta: m, ...admit([token.leafId]) });
       return { ok: true, tier: r.tier };
+    },
+
+    arrange(tree, doored) {
+      const placed = new Set(leaves(tree));
+      if (validate(tree).length > 0 || [...placed].some((id) => !snapshot.leafMeta.has(id))) return { ok: false, tokens: new Map() };
+      const tokens = new Map<LeafId, RestoreToken>();
+      for (const { id } of doored) {
+        const token = placed.has(id) ? null : remove(snapshot.tree, id).token;
+        if (!token) return { ok: false, tokens: new Map() };
+        tokens.set(id, token);
+      }
+      // Rects are read against the tree being left, before the commit.
+      const parked = new Map(admit(placed).parked ?? snapshot.parked);
+      for (const { id, park } of doored) if (park) parked.set(id, leafRect(id));
+      commit({ tree, parked, ...(snapshot.zoomedId !== null && !placed.has(snapshot.zoomedId) ? { zoomedId: null } : {}) });
+      return { ok: true, tokens };
     },
 
     swapLeaves(a, b) {
@@ -498,5 +567,6 @@ export function createLathWallStore(): LathWallStore {
       if (!geometry) return 'right';
       return autoEdge(snapshot.tree, geometry.rect, id, LATH_LAYOUT_OPTS);
     },
+    settledRect: (id) => (geometry && snapshot.zoomedId === id ? zoomRect(geometry.rect) : leafRect(id)),
   };
 }

@@ -28,7 +28,7 @@ import type {
   ControlClient,
   ParseResult,
 } from './types.js';
-import { BROWSER_UNBOUND_EXIT, callerWorkingDirectory, errorMessage, fail, requireControlClient, workspaceParam, workspaceRefParser } from './shared.js';
+import { BROWSER_UNBOUND_EXIT, callerWorkingDirectory, errorMessage, fail, focusMinimizeConflict, requireControlClient, workspaceParam, workspaceRefParser } from './shared.js';
 import { inferredUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
 import { callerWslDistro, linuxPathText, windowsPathArgs, type PathArgs } from './wsl-paths.js';
 
@@ -49,7 +49,7 @@ type InterceptedFlag = (typeof INTERCEPTED_FLAGS)[number];
  *  resolves — exactly one of the three, by construction. `key` rides along only
  *  when it named the session: a raw or surface-addressed session may be
  *  GUI-minted, which no key names. */
-export type ResolvedSessionFlags = { rest: string[]; workspace?: string; focus?: boolean; from?: string } & (
+export type ResolvedSessionFlags = { rest: string[]; workspace?: string; focus?: boolean; minimize?: boolean; from?: string } & (
   | { session: string; key?: undefined; surface?: undefined }
   | { key: string; session?: undefined; surface?: undefined }
   | { surface: string; session?: undefined; key?: undefined }
@@ -61,7 +61,7 @@ export function extractSessionFlags(
 ): ParseResult<ResolvedSessionFlags> {
   const values = new Map<InterceptedFlag, string>();
   const rest: string[] = [];
-  let focus: boolean | undefined;
+  const booleans = new Map<'--focus' | '--minimize', boolean>();
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? '';
@@ -71,15 +71,16 @@ export function extractSessionFlags(
       rest.push(...args.slice(index));
       break;
     }
-    // The one boolean: `--focus`, or `--focus=true|false`, never a separate value.
-    if (arg === '--focus' || arg.startsWith('--focus=')) {
-      const value = arg === '--focus' ? 'true' : arg.slice('--focus='.length);
-      if (value !== 'true' && value !== 'false') return { ok: false, message: `--focus takes true or false, not '${value}'` };
-      if (focus !== undefined) return { ok: false, message: '--focus may be given only once' };
-      focus = value === 'true';
+    const spells = (name: string) => arg === name || arg.startsWith(`${name}=`);
+    // The booleans, `--focus` and `--minimize`: bare or `=true|false`, never a separate value.
+    const boolean = (['--focus', '--minimize'] as const).find(spells);
+    if (boolean) {
+      const value = arg === boolean ? 'true' : arg.slice(boolean.length + 1);
+      if (value !== 'true' && value !== 'false') return { ok: false, message: `${boolean} takes true or false, not '${value}'` };
+      if (booleans.has(boolean)) return { ok: false, message: `${boolean} may be given only once` };
+      booleans.set(boolean, value === 'true');
       continue;
     }
-    const spells = (name: string) => arg === name || arg.startsWith(`${name}=`);
     const flag = INTERCEPTED_FLAGS.find(spells) ?? (sessionAliases.some(spells) ? '--session' : undefined);
     if (!flag) {
       rest.push(arg);
@@ -116,12 +117,17 @@ export function extractSessionFlags(
     return { ok: false, message: `--key must match ${KEY_PATTERN} (it becomes part of ${sessionNoun})` };
   }
 
+  const focus = booleans.get('--focus');
+  const minimize = booleans.get('--minimize');
+  const conflict = focusMinimizeConflict({ focus, minimize });
+  if (conflict) return { ok: false, message: conflict.message };
+
   const workspaceValue = values.get('--workspace');
   if (workspaceValue !== undefined) {
     try { workspaceRefParser(workspaceValue); }
     catch (error) { return { ok: false, message: errorMessage(error) }; }
   }
-  const workspace = { ...workspaceParam(values.get('--workspace')), ...(values.has('--from') ? { from: values.get('--from')! } : {}), ...(focus === undefined ? {} : { focus }) };
+  const workspace = { ...workspaceParam(values.get('--workspace')), ...(values.has('--from') ? { from: values.get('--from')! } : {}), ...(focus === undefined ? {} : { focus }), ...(minimize ? { minimize } : {}) };
 
   const surface = values.get('--surface');
   if (surface !== undefined && values.has('--from')) return { ok: false, message: '--from and --surface are mutually exclusive' };
@@ -572,6 +578,7 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
       const preparedSurface = await client.browserSurface({
         ...(flags.from !== undefined ? { from: flags.from } : {}),
         focus: flags.focus === true,
+        minimized: flags.minimize === true,
         provider: d.provider, key: flags.key, ...surfaceParam(flags.surface), session: binding.session, cwd: cwd ?? callerCwd,
         ...(binaryPath ? { binaryPath } : {}), ...(fresh && initialViewport ? { initialViewport } : {}),
         ...workspaceParam(flags.workspace),
@@ -622,6 +629,7 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
       await client.browserSurface({
         ...(flags.from !== undefined ? { from: flags.from } : {}),
         focus: flags.focus === true,
+        minimized: flags.minimize === true,
         provider: d.provider,
         key: flags.key,
         ...surfaceParam(flags.surface),

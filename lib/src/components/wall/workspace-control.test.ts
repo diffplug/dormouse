@@ -74,11 +74,22 @@ describe('workspace.list', () => {
     expect(answer(detail)).toEqual({
       windowRef: 'window:1',
       workspaces: [
-        { id: first, name: 'Workspace 1', auto: true, active: true, ringing: false, todo: false, count: 0 },
-        { id: 'workspace:2', name: 'build', auto: false, active: false, ringing: true, todo: true, count: 2 },
+        { id: first, name: 'Workspace 1', auto: true, active: true, sidebar: false, shown: true, ringing: false, todo: false, count: 0 },
+        { id: 'workspace:2', name: 'build', auto: false, active: false, sidebar: false, shown: false, ringing: true, todo: true, count: 2 },
       ],
     });
     expect(workspaceRows()).toHaveLength(2);
+  });
+
+  it('tags the sidebar and the shown Workspaces', () => {
+    createWorkspace({ id: 'workspace:2', name: 'site', activate: false });
+    createWorkspace({ id: 'workspace:3', name: 'build', activate: false });
+    pinSidebar('workspace:1');
+    expect(workspaceRows().map(({ id, sidebar, shown }) => ({ id, sidebar, shown }))).toEqual([
+      { id: 'workspace:1', sidebar: true, shown: true },
+      { id: 'workspace:2', sidebar: false, shown: true },
+      { id: 'workspace:3', sidebar: false, shown: false },
+    ]);
   });
 });
 
@@ -374,7 +385,7 @@ function listing(surfaces: Array<Record<string, unknown>>) {
   return vi.fn((detail: DorControlRequest) => {
     detail.respond({
       ok: true,
-      result: { surfaces, windowRef: 'window:1' },
+      result: { surfaces, windowRef: 'window:1', layout: surfaces.map((surface) => surface.id).join(' | ') },
     });
   });
 }
@@ -424,7 +435,7 @@ it('cancels pending consent even when a cross-Window move names an invalid Works
 });
 
 describe('surface.list --all', () => {
-  it('tags every row with its Workspace and carries the directory', async () => {
+  it('tags every row with its Workspace and carries the directory, each Workspace with its layout', async () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     createWorkspace({ id: 'workspace:2', name: 'build', activate: false });
     handleFor(first, { handleDorControl: listing(terminalRows([1])) });
@@ -434,13 +445,13 @@ describe('surface.list --all', () => {
     const detail = request('surface.list', { scope: 'all' });
     await listAllWorkspaceSurfaces(detail);
 
-    const result = answer(detail) as { surfaces: Array<{ id: string; workspaceId: string }>; workspaces: unknown[] };
+    const result = answer(detail) as { surfaces: Array<{ id: string; workspaceId: string }>; workspaces: Array<{ layout?: string }> };
     expect(result.surfaces.map((surface) => [surface.workspaceId, surface.id])).toEqual([
       ['workspace:1', 'surface:1'],
       ['workspace:2', 'surface:2'],
       ['workspace:2', 'surface:3'],
     ]);
-    expect(result.workspaces).toHaveLength(2);
+    expect(result.workspaces.map((row) => row.layout)).toEqual(['surface:1', 'surface:2 | surface:3']);
     // Each Wall is asked for its own Workspace: the caller's container target
     // is cleared, and a Wall has no scope of its own to read.
     expect(second.mock.calls[0][0].params).toEqual({ scope: 'all', includePorts: false, workspace: undefined });

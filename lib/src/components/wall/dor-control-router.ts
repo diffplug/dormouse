@@ -81,7 +81,8 @@ function resolveRoute(detail: DorControlRequest): DorControlRoute {
   if (isWindowControlMethod(detail.method)) return { kind: 'reopen' };
   const params: WindowControlParams = detail.params ?? {};
   if (params.from !== undefined && params.surface !== undefined) return { kind: 'error', message: '--from and --surface are mutually exclusive' };
-  const reference = params.surface ?? params.from;
+  // `dor set`'s first Surface chooses the Workspace answering for all of them.
+  const reference = params.surface ?? params.from ?? (Array.isArray(params.surfaces) ? params.surfaces[0] : undefined);
   const target = typeof reference === 'string' ? parseSurfaceTarget(reference) : null;
   if (reference !== undefined && typeof reference !== 'string') return { kind: 'error', message: 'Surface reference must be a string' };
   // A malformed handle names nothing anywhere, so no Wall need answer it.
