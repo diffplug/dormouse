@@ -457,10 +457,10 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
                     <ShellPicker onSelect={onClose} />
                   </section>
                 )}
+                <section data-setting="commandMode" hidden={!matches('commandMode')}>
+                  <CommandModeGestureSettings />
+                </section>
               </div>
-              <section data-setting="commandMode" hidden={!matches('commandMode')} className={SETTINGS_SECTION}>
-                <CommandModeGestureSettings />
-              </section>
             </TopicSection>
             <TopicSection id="notifications" hidden={!visible('notifications')}>
               <div data-setting="speech" hidden={!matches('speech')}>

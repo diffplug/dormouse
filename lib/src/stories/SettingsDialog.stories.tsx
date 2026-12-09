@@ -659,9 +659,9 @@ export const CommandModeCustom: Story = {
     const body = dialog(canvasElement);
     const useDefault = body.getByRole('button', { name: /^Use the default/ });
     await expect(useDefault).toBeVisible();
-    // On the heading's line.
-    await expect(body.getByRole('heading', { name: 'Command mode' }).parentElement).toContainElement(useDefault);
     const first = body.getByRole('button', { name: /^First key:/ });
+    // At the end of the hint under the keys.
+    await expect(body.getByText(/^Leaves the terminal for command mode/)).toContainElement(useDefault);
     await expect(first).toHaveAccessibleName('First key: Left Ctrl');
     await userEvent.click(first);
     // The other key's row stays, numbered and disabled.
