@@ -76,8 +76,8 @@ JSON output (--json) gives each row its id, has_terminal (a PTY), and has_browse
 
 Text output:
   layout  surface:1 50% | surface:2 50%
-  * surface:1  terminal  -              paned 118x52     /Users/me/projects/site  pnpm dev  :5173
-    surface:2  browser   agent-browser  paned 640x480px  http://localhost:5173    Vite App
+  * surface:1  terminal  -                         paned 118x52     /Users/me/projects/site  pnpm dev  :5173
+    surface:2  browser   agent-browser-screencast  paned 640x480px  http://localhost:5173    Vite App
 
   workspace:1  agent  [sidebar]  [shown]  [active]
     layout  surface:1

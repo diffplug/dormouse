@@ -225,17 +225,17 @@ The user watches the Workspace, not your transcript, so its layout is part of yo
 - **Show what matters now.** Give the room to what the user asked for: the page under test, the failing output.
 - **Minimize what runs unwatched.** A dev server or a watcher keeps running as a Door on the Baseboard, one click from view.
 - **Kill what is finished.** A one-off command whose output you have read, a browser whose check is done.
-- **Touch only what you created.** Never kill, minimize, or reorder a pane the user or another agent made unless the user asks; keep those with `rest`.
+- **Touch only what you created.** Never kill, minimize, or reorder a pane the user or another agent made unless the user asks: keep it with `rest`, or name it where it already is.
 - **Keep your own terminal readable.** The user answers you there.
 
 **Read the layout from `dor list`.** Its first line is one expression:
 
 ```
 layout  surface:1 40% | (surface:3 60% / surface:4 40%) 60%
-* surface:1  terminal  -              paned 94x52      /Users/me/site        claude  (you)
-  surface:3  browser   agent-browser  paned 846x380px  http://localhost:5173/  Vite App
-  surface:4  terminal  -              paned 141x20     /Users/me/site        pnpm test
-  surface:5  terminal  -              minimized        /Users/me/site        pnpm dev
+* surface:1  terminal  -                         paned 94x52      /Users/me/site          claude  (you)
+  surface:3  browser   agent-browser-screencast  paned 846x380px  http://localhost:5173/  Vite App
+  surface:4  terminal  -                         paned 141x20     /Users/me/site          pnpm test
+  surface:5  terminal  -                         minimized        /Users/me/site          pnpm dev
 ```
 
 `a | b` is side by side, left to right; `a / b` is stacked, top to bottom; a percentage is that operand's share. Here your terminal is the left 40%, and on the right the browser sits above the tests. Minimized surfaces are not in the layout.
@@ -246,10 +246,11 @@ layout  surface:1 40% | (surface:3 60% / surface:4 40%) 60%
 dor arrange 'surface:1 40% | (surface:3 / surface:4)'    # exactly this
 dor arrange 'rest | surface:5'                           # everything as it is, plus surface:5 on the right half
 dor arrange 'rest 70% / surface:5 30%'                   # ... or as a strip along the bottom
-dor arrange 'surface:1 40% | surface:5' --minimize-others   # just these two; the rest minimized
+dor arrange 'surface:1 40% | surface:5' --minimize-others   # just these two; every other pane minimized
 ```
 
 - Every paned surface must be placed: name it, include `rest` (every pane you did not name, kept as arranged now, as one block), or pass `--minimize-others`. An arrange built from a stale listing fails instead of dropping a pane.
+- `--minimize-others` minimizes every pane the expression does not name, whoever made it, and is refused together with `rest`. When panes you did not create are on screen, copy the `layout` line, keep each of them named where it is, and leave out only your own pane that is going away. To take one pane of yours off screen and change nothing else, `dor set <it> --view minimized` is enough.
 - Naming a minimized surface restores it into that place. Operands without a percentage share what is left equally; percentages on every operand must add up to 100.
 - Focus stays where it is, and the surface the user is focused on is never minimized: name it, or use `rest`.
 - To swap two panes, reorder them; to resize, change the percentages; to replace one, put the new handle where the old one was.
@@ -267,7 +268,7 @@ dor set surface:5 --title "api logs"          # rename a terminal or Tool
 
 1. Create each new surface with `--minimize` (`split`, `ensure`, `tool`, `open`, `iframe`, `webview`, `agent-browser`, `playwright`). It starts as a Door and the layout does not move.
 2. Get it ready while it is hidden: wait for the server's port, load the page and check it. A minimized browser loads and is driven like any other.
-3. Run one `dor arrange` that places everything, with `--minimize-others` for what leaves the screen.
+3. Run one `dor arrange` that places everything. To take your old panes off screen in the same move, name every pane that stays, the user's included, and pass `--minimize-others`.
 4. Kill what is finished. It is a Door by now, so nothing moves.
 
 **Keep one shape.** Start from the expression `dor list` printed and change as little of it as the job needs: a new page takes the old page's place, a second terminal goes under the first. Panes that stay where they were are panes the user does not have to find again.
@@ -307,7 +308,7 @@ $ dor list
 layout  surface:1 40% | surface:4 60%
 $ dor agent-browser --key docs --minimize open https://example.com/docs
 $ dor list --kind browser                   # the new browser's id: surface:6
-$ dor arrange 'surface:1 40% | surface:6 60%' --minimize-others
+$ dor arrange 'surface:1 40% | surface:6 60%' --minimize-others   # every pane but the old browser is named
 $ dor kill surface:4 --confirm-dangerously  # only if it is yours and finished
 ```
 
@@ -362,7 +363,7 @@ dor kill surface:N --confirm-if-read "npm run dev"
 
 - **Your commands leave the user's focus where it is.** Pass `--focus` only when the user asks to be taken to the result.
 - **Change the layout once.** Create with `--minimize`, get it ready, then one `dor arrange`; kill afterwards.
-- **Arrange only what you created.** Keep every other pane with `rest`.
+- **Arrange only what you created.** Keep every other pane where it is: with `rest`, or named in place when you pass `--minimize-others`.
 - **Never pre-quote command tails.** Everything after `--` is forwarded as a raw argv array; Dormouse quotes it correctly for whatever shell the target surface runs (POSIX, cmd, PowerShell). Pass `-- npm test -- --watch`, not `-- "npm test -- --watch"`.
 - **Take ids from responses.** Capture the id that `split`/`ensure`/`tool`/`open` print rather than re-listing and guessing.
 - **`--command` is exact.** Match the command string you launched with, including its flags.
