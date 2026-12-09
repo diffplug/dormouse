@@ -5,10 +5,10 @@ import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, type WorkspaceId } from '
 import { createIdPool } from './id-pool';
 
 /**
- * In-memory model of the Window's Workspaces: the ordered list, which one is
- * active, and the container verbs (`docs/specs/glossary.md`). `WorkspaceWindow`
- * mounts one Wall per entry and the standalone strip renders it; both subscribe
- * through `useSyncExternalStore`.
+ * In-memory model of the Window's Workspaces: the ordered list, the main area's
+ * Workspace, the sidebar, which one holds the keyboard, and the container verbs
+ * (`docs/specs/glossary.md`). `WorkspaceWindow` mounts one Wall per entry and
+ * the standalone strip renders it; both subscribe through `useSyncExternalStore`.
  */
 
 export interface WorkspaceMeta {
@@ -20,15 +20,33 @@ export interface WorkspaceMeta {
   nameIsAuto: boolean;
 }
 
+/** The Window's one pinned sidebar (`docs/specs/layout.md` → "Sidebar"). */
+export interface WorkspaceSidebar {
+  id: WorkspaceId;
+  collapsed: boolean;
+}
+
+/**
+ * Invariants every mutation keeps:
+ * - `mainId` names a Workspace, never the sidebar's.
+ * - A sidebar is `workspaces[0]`, and never the Window's only Workspace.
+ * - `activeId` is `mainId`, or the sidebar's while it is expanded.
+ */
 export interface WorkspacesState {
   workspaces: WorkspaceMeta[];
+  /** The Workspace holding the keyboard: the one the user is in. */
   activeId: WorkspaceId;
+  /** The Workspace in the main area. */
+  mainId: WorkspaceId;
+  sidebar: WorkspaceSidebar | null;
 }
 
 function defaultState(): WorkspacesState {
   return {
     workspaces: [{ id: DEFAULT_WORKSPACE_ID, name: DEFAULT_WORKSPACE_NAME, nameIsAuto: true }],
     activeId: DEFAULT_WORKSPACE_ID,
+    mainId: DEFAULT_WORKSPACE_ID,
+    sidebar: null,
   };
 }
 
@@ -54,6 +72,20 @@ export function getWorkspacesSnapshot(): WorkspacesState {
 
 export function getActiveWorkspaceId(): WorkspaceId {
   return state.activeId;
+}
+
+export function getMainWorkspaceId(): WorkspaceId {
+  return state.mainId;
+}
+
+/** Whether `id` is the Window's sidebar, collapsed or not. */
+export function isSidebarWorkspace(id: WorkspaceId): boolean {
+  return state.sidebar?.id === id;
+}
+
+/** Whether the Workspace is on screen: the main one, or an expanded sidebar. */
+export function isWorkspaceShown(id: WorkspaceId, snapshot: WorkspacesState = state): boolean {
+  return id === snapshot.mainId || (snapshot.sidebar?.id === id && !snapshot.sidebar.collapsed);
 }
 
 /** Whether this Window still holds the Workspace. A Wall unmounting after its
@@ -134,8 +166,17 @@ function nextDefaultName(workspaces: readonly WorkspaceMeta[] = state.workspaces
   return `Workspace ${max + 1}`;
 }
 
-/** Replace the whole model (used on restore to load the persisted Window). */
-export function setWorkspaces(next: WorkspacesState): void {
+/** What `setWorkspaces` loads: a Window saved without a sidebar names neither
+ *  `mainId` nor `sidebar`. */
+export type WorkspacesInput = Pick<WorkspacesState, 'workspaces' | 'activeId'> & Partial<Pick<WorkspacesState, 'mainId' | 'sidebar'>>;
+
+/**
+ * Replace the whole model (used on restore to load the persisted Window),
+ * repairing rather than rejecting what names a Workspace that is not there: no
+ * sidebar, and a main area falling to the active Workspace, else the first
+ * that is not the sidebar.
+ */
+export function setWorkspaces(next: WorkspacesInput): void {
   // Reject duplicate identities before notifying listeners.
   const ids = new Set(next.workspaces.map((workspace) => workspace.id));
   if (ids.size !== next.workspaces.length) throw new Error('Duplicate Workspace id');
@@ -143,16 +184,32 @@ export function setWorkspaces(next: WorkspacesState): void {
     emit(defaultState());
     return;
   }
-  const activeId = next.workspaces.some((ws) => ws.id === next.activeId)
-    ? next.activeId
-    : next.workspaces[0].id;
-  emit({ workspaces: [...next.workspaces], activeId });
+  const sidebar = next.sidebar && ids.has(next.sidebar.id) && ids.size > 1
+    ? { id: next.sidebar.id, collapsed: next.sidebar.collapsed } : null;
+  const workspaces = sidebar
+    ? [...next.workspaces.filter((ws) => ws.id === sidebar.id), ...next.workspaces.filter((ws) => ws.id !== sidebar.id)]
+    : [...next.workspaces];
+  const mainCandidate = (id: WorkspaceId | undefined) => id !== undefined && ids.has(id) && id !== sidebar?.id;
+  const mainId = mainCandidate(next.mainId) ? next.mainId!
+    : mainCandidate(next.activeId) ? next.activeId
+      : workspaces[sidebar ? 1 : 0].id;
+  const activeId = sidebar && !sidebar.collapsed && next.activeId === sidebar.id ? sidebar.id : mainId;
+  emit({ workspaces, activeId, mainId, sidebar });
 }
 
+/**
+ * Give the Workspace the keyboard: the sidebar expands if collapsed, and any
+ * other Workspace takes the main area.
+ */
 export function setActiveWorkspace(id: WorkspaceId): void {
-  if (id === state.activeId) return;
   if (!state.workspaces.some((ws) => ws.id === id)) return;
-  emit({ ...state, activeId: id });
+  if (state.sidebar?.id === id) {
+    if (id === state.activeId && !state.sidebar.collapsed) return;
+    emit({ ...state, activeId: id, sidebar: { id, collapsed: false } });
+    return;
+  }
+  if (id === state.activeId && id === state.mainId) return;
+  emit({ ...state, activeId: id, mainId: id });
 }
 
 /** Activate the nth Workspace in strip order (0-based); out of range does nothing. */
@@ -173,8 +230,8 @@ export function createWorkspace(opts?: { id?: WorkspaceId; name?: string; nameIs
     nameIsAuto: opts?.name === undefined || opts.nameIsAuto === true,
     ...(opts?.alertDelivery ? { alertDelivery: normalizeAlertDeliveryOverrides(opts.alertDelivery) } : {}),
   };
-  const activeId = opts?.activate === false ? state.activeId : meta.id;
-  emit({ workspaces: [...state.workspaces, meta], activeId });
+  const workspaces = [...state.workspaces, meta];
+  emit(opts?.activate === false ? { ...state, workspaces } : { ...state, workspaces, activeId: meta.id, mainId: meta.id });
   return meta;
 }
 
@@ -203,35 +260,91 @@ function replaceWorkspace(id: WorkspaceId, next: WorkspaceMeta): void {
   emit({ ...state, workspaces: state.workspaces.map((ws) => (ws.id === id ? next : ws)) });
 }
 
+/** The Workspace that takes the main area when `id` leaves it: its next
+ *  neighbor among those that are not the sidebar, previous at the end. */
+function mainSuccessor(rest: readonly WorkspaceMeta[], id: WorkspaceId): WorkspaceId {
+  const candidates = state.workspaces.filter((ws) => ws.id !== state.sidebar?.id);
+  const index = candidates.findIndex((ws) => ws.id === id);
+  const remaining = rest.filter((ws) => ws.id !== state.sidebar?.id && ws.id !== id);
+  return remaining[Math.min(Math.max(index, 0), remaining.length - 1)].id;
+}
+
 /**
- * Remove a Workspace, atomically replacing the last one with a fresh Workspace.
- * Closing the active one activates its next neighbor (previous at the end).
- * Returns whether one was removed.
+ * Remove a Workspace. The last one besides the sidebar is atomically replaced
+ * with a fresh Workspace, so a Window never shows a sidebar alone. Closing the
+ * main one shows its next neighbor (previous at the end), which takes the
+ * keyboard if the closed one held it. Returns whether one was removed.
  */
 export function closeWorkspace(id: WorkspaceId): boolean {
-  const index = state.workspaces.findIndex((ws) => ws.id === id);
-  if (index === -1) return false;
+  if (!state.workspaces.some((ws) => ws.id === id)) return false;
+  if (state.sidebar?.id === id) {
+    // Only a Window going away takes its sidebar; what is left is ordinary.
+    emit({ ...state, workspaces: state.workspaces.filter((ws) => ws.id !== id), activeId: state.mainId, sidebar: null });
+    return true;
+  }
   const workspaces = state.workspaces.filter((ws) => ws.id !== id);
-  if (workspaces.length === 0) workspaces.push({ id: generateWorkspaceId(), name: nextDefaultName(workspaces), nameIsAuto: true });
-  const activeId = state.activeId === id ? workspaces[Math.min(index, workspaces.length - 1)].id : state.activeId;
-  emit({ workspaces, activeId });
+  if (!workspaces.some((ws) => ws.id !== state.sidebar?.id)) {
+    workspaces.push({ id: generateWorkspaceId(), name: nextDefaultName(workspaces), nameIsAuto: true });
+  }
+  const mainId = state.mainId === id ? mainSuccessor(workspaces, id) : state.mainId;
+  const activeId = state.activeId === id ? mainId : state.activeId;
+  emit({ ...state, workspaces, activeId, mainId });
   return true;
 }
 
 /**
- * Move a Workspace to `toIndex`, clamped into the list, keeping every other
- * Workspace's relative order. Returns whether the list changed. Refs are
- * stable, so a reorder renames nothing (`docs/specs/dor-cli.md` → "Handle Model").
+ * Move a Workspace to `toIndex`, clamped into the list behind the sidebar,
+ * keeping every other Workspace's relative order; the sidebar itself never
+ * moves. Returns whether the list changed. Refs are stable, so a reorder
+ * renames nothing (`docs/specs/dor-cli.md` → "Handle Model").
  */
 export function moveWorkspace(id: WorkspaceId, toIndex: number): boolean {
   const from = state.workspaces.findIndex((ws) => ws.id === id);
-  if (from === -1) return false;
-  const to = Math.max(0, Math.min(state.workspaces.length - 1, Math.trunc(toIndex)));
+  if (from === -1 || state.sidebar?.id === id) return false;
+  const to = Math.max(state.sidebar ? 1 : 0, Math.min(state.workspaces.length - 1, Math.trunc(toIndex)));
   if (from === to) return false;
   const workspaces = [...state.workspaces];
   const [moved] = workspaces.splice(from, 1);
   workspaces.splice(to, 0, moved);
   emit({ ...state, workspaces });
+  return true;
+}
+
+/**
+ * Pin a Workspace as the Window's sidebar: first in the list, expanded. The
+ * main area's Workspace hands the main area to its neighbor and keeps the
+ * keyboard as the sidebar. Returns whether it changed: never with a sidebar
+ * already pinned, nor for the Window's only Workspace.
+ */
+export function pinSidebar(id: WorkspaceId): boolean {
+  const pinned = getWorkspace(id);
+  if (!pinned || state.sidebar || state.workspaces.length < 2) return false;
+  const workspaces = [pinned, ...state.workspaces.filter((ws) => ws.id !== id)];
+  const mainId = state.mainId === id ? mainSuccessor(workspaces, id) : state.mainId;
+  emit({ ...state, workspaces, mainId, sidebar: { id, collapsed: false } });
+  return true;
+}
+
+/**
+ * Make the sidebar an ordinary tab where it stands. One holding the keyboard
+ * takes the main area; otherwise the main area is unchanged. Returns whether
+ * there was a sidebar.
+ */
+export function unpinSidebar(): boolean {
+  if (!state.sidebar) return false;
+  emit({ ...state, mainId: state.activeId, sidebar: null });
+  return true;
+}
+
+/**
+ * Collapse or expand the sidebar. Collapsing one that holds the keyboard gives
+ * it to the main Workspace; expanding gives it to the sidebar. Returns whether
+ * it changed.
+ */
+export function setSidebarCollapsed(collapsed: boolean): boolean {
+  const { sidebar } = state;
+  if (!sidebar || sidebar.collapsed === collapsed) return false;
+  emit({ ...state, activeId: collapsed ? state.mainId : sidebar.id, sidebar: { id: sidebar.id, collapsed } });
   return true;
 }
 
