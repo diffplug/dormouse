@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../../lib/workspace-store';
-import { handleSidebarChord } from './handle-sidebar-chord';
+import { handleSidebarChord, sidebarChordModifier } from './handle-sidebar-chord';
 
 const press = (mods: string) => new KeyboardEvent('keydown', {
   key: 'b', code: 'KeyB', cancelable: true,
@@ -46,3 +46,12 @@ describe('handleSidebarChord', () => {
   );
 });
 
+describe('sidebarChordModifier', () => {
+  it('names the chord the app toggles on: Ctrl off macOS, ⌘ only behind the menu item, none with no sidebar', () => {
+    expect(sidebarChordModifier(false, true)).toBeNull();
+    pinSidebar(first);
+    expect(sidebarChordModifier(false, false)).toBe('ctrl');
+    expect(sidebarChordModifier(true, false)).toBeNull();
+    expect(sidebarChordModifier(true, true)).toBe('meta');
+  });
+});

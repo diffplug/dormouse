@@ -18,6 +18,10 @@ import { decideEditorClose } from '../../lib/tool-editor';
 import { resetToolDirty } from '../../lib/tool-dirty-store';
 import type { BurrowLink } from '../../lib/platform/types';
 import { networkPolicyResult, type NetworkPolicy, type NetworkPolicyResult } from '../../remote/network-policy';
+import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
+import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
+import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../../lib/command-mode-gesture';
+import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -551,6 +555,55 @@ describe('IframePanel', () => {
 
     await send(frame.contentWindow);
     expect(acted).toHaveBeenCalledOnce();
+  });
+
+  it("keeps its shim on the app's command-mode gesture", async () => {
+    proxyPlatform({ ok: true, url: `${PROXY}/app` });
+    const frame = await renderPanel(stubActions(), paneProps('iframe-gesture'));
+    const told = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const custom = { first: 'ShiftLeft', second: 'ShiftRight' } as const;
+    try {
+      setCommandModeGestureSetting({ useDefault: false, custom });
+      expect(told).toHaveBeenCalledWith({ __dormouse: 'leader-gesture', gesture: custom }, PROXY);
+    } finally {
+      _resetCommandModeGestureForTesting();
+    }
+  });
+
+  it('toggles a pinned sidebar on sidebar-toggle only from its own frame while it holds focus, and ignores it with none pinned', async () => {
+    declareSidebarMenuChord();
+    resetWorkspaces();
+    const sidebar = getWorkspacesSnapshot().workspaces[0].id;
+    createWorkspace({ id: 'workspace:2', name: 'docs', activate: false });
+    const showNotice = vi.fn();
+    registerWallHandle(stubWallHandle(sidebar, { showNotice }));
+    proxyPlatform({ ok: true, url: `${PROXY}/app` });
+    const frame = await renderPanel(stubActions(), paneProps('iframe-sidebar'));
+    const send = (source: Window | null) => act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, source, data: { __dormouse: 'sidebar-toggle' } }));
+    });
+    try {
+      frame.focus();
+      await send(frame.contentWindow);
+      expect(showNotice).not.toHaveBeenCalled();
+      // The frame's shim learns the chord it now claims.
+      const told = vi.spyOn(frame.contentWindow!, 'postMessage');
+      pinSidebar(sidebar);
+      expect(told).toHaveBeenCalledWith({ __dormouse: 'sidebar-chord', modifier: expect.stringMatching(/^(meta|ctrl)$/) }, PROXY);
+      const other = document.createElement('iframe');
+      document.body.appendChild(other);
+      other.focus();
+      await send(frame.contentWindow); // Another frame holds focus.
+      frame.focus();
+      await send(other.contentWindow); // This frame holds it, but another sent.
+      other.remove();
+      expect(getWorkspacesSnapshot().sidebar?.collapsed).toBe(false);
+      await send(frame.contentWindow);
+      expect(getWorkspacesSnapshot().sidebar?.collapsed).toBe(true);
+    } finally {
+      resetWallHandles();
+      resetWorkspaces();
+    }
   });
 
   it('re-resolves the proxy on Back after an observed in-frame navigation', async () => {

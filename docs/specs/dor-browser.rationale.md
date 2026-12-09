@@ -260,7 +260,7 @@ The built-in local-file viewer supplies its own content boundary and permits the
 
 **Why the shim focuses its own frame for a press.** Measured 2026-11 on Chromium 156 and a macOS 27 WKWebView: a real press focuses the frame on its own, unless the page cancels `mousedown` or `pointerdown`, when focus stays where it was. The panel cannot make up for that, because the page can post `pointerdown` with no press. Calling `window.focus()` from the frame covers the cancelled press on both engines, and is no more than the page could call itself. Focus also reached the embedding document ahead of the message on every press: 200 of 200 each in out-of-process Chromium, one level and at VS Code's depth, and 40 of 40 in WKWebView, with the press cancelled or not.
 
-**Why each shim hop has two explicit targets.** An injected document cannot tell whether its parent is the app or another document on the grant's proxy origin. It posts to both known origins; the browser delivers only the matching one. A same-origin parent reconstructs and relays only the three pane-level shapes upward; location is document-level, so only the outer document reports it. No wildcard or foreign origin enters the path.
+**Why each shim hop has two explicit targets.** An injected document cannot tell whether its parent is the app or another document on the grant's proxy origin. It posts to both known origins; the browser delivers only the matching one. A same-origin parent reconstructs and relays only the pane-level shapes upward; location is document-level, so only the outer document reports it. No wildcard or foreign origin enters the path.
 
 ## Iframe Focus And Rendering Notes
 
