@@ -172,17 +172,19 @@ export const FOCUS_MOTION_MS = MOTION_MS.fast;
 // stays under reduced motion while the ring snaps.
 export const HEADER_PALETTE_TRANSITION_CLASS = 'transition-colors';
 
-/** A Pane header's root: the drag handle in the header palette. The
- *  active/inactive swap crossfades in step with the focus ring's travel;
- *  children inherit via `text-inherit`. */
+/** The header palette, active or inactive, crossfading in step with the focus
+ *  ring's travel: a Pane header's, and what wears it beside one (a Workspace
+ *  tab, a browser's selected tab). */
+export const HEADER_PALETTE = {
+  active: `bg-header-active-bg text-header-active-fg ${HEADER_PALETTE_TRANSITION_CLASS}`,
+  inactive: `bg-header-inactive-bg text-header-inactive-fg ${HEADER_PALETTE_TRANSITION_CLASS}`,
+} as const;
+
+/** A Pane header's root: the drag handle in the `HEADER_PALETTE`; children
+ *  inherit via `text-inherit`. */
 export const paneHeader = tv({
-  base: `flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 ${TERMINAL_TOP_RADIUS_CLASS} pl-2 pr-[5px] text-sm leading-tight font-mono select-none active:cursor-grabbing ${HEADER_PALETTE_TRANSITION_CLASS}`,
-  variants: {
-    state: {
-      active: 'bg-header-active-bg text-header-active-fg',
-      inactive: 'bg-header-inactive-bg text-header-inactive-fg',
-    },
-  },
+  base: `flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 ${TERMINAL_TOP_RADIUS_CLASS} pl-2 pr-[5px] text-sm leading-tight font-mono select-none active:cursor-grabbing`,
+  variants: { state: HEADER_PALETTE },
 });
 
 // Letter-spacing for the small semibold TODO pill — wider tracking keeps the
@@ -1089,10 +1091,11 @@ export function Shortcut({
   return <span className={clsx(onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]</span>;
 }
 
-/** Render a string with any `[...]` segments replaced by <Shortcut>. */
+/** Render a string with any `[...]` segments replaced by <Shortcut>; a
+ *  segment may end in `]`, as `[⌘]]` does. */
 export function renderShortcuts(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
-  const regex = /\[([^\]]+)\]/g;
+  const regex = /\[([^\]]+\]?)\]/g;
   let lastIndex = 0;
   let idx = 0;
   let match: RegExpExecArray | null;

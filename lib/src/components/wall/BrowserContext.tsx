@@ -59,7 +59,6 @@ export function BrowserContext({ id, closing, origin, title, params, placement }
     current={current} offered={screen?.renderModes ?? []} iframeRefusal={current === 'iframe' ? null : iframeRefusal(url)} size={size}
     agentCommand={provider ? `${BROWSER_PROVIDER_GUI[provider].cli} ${key ? `--key ${key}` : `--surface ${id}`}` : undefined}
     onClose={context.close} onTodo={() => toggleSessionTodo(id)}
-    onBack={() => screen?.chromeActions.back()} onForward={() => screen?.chromeActions.forward()} onReload={() => screen?.chromeActions.reload()}
     onCopy={writeTextOrThrow}
     onDisplay={async mode => {
       if (mode !== 'system') {

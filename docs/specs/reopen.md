@@ -56,7 +56,7 @@ Source of truth: `closeWorkspaceWithSurfaces` in `lib/src/components/wall/worksp
 
 ## Browser tabs
 
-- **Must record a tab the user closes from its pane** (its strip, a tab chord, or one its host reports) as its Surface and http(s) URL. A blank tab, a Tool page's tab, and one its provider's CLI or own page closes record nothing (rationale).
+- **Must record a tab the user closes from its pane** (its strip or tab menu, a tab chord, or one its host reports) as its Surface and http(s) URL. A blank tab, a Tool page's tab, and one its provider's CLI or own page closes record nothing (rationale).
 - **Must reopen it as a new active tab at the end of its Surface's strip**; a gesture brings the pane into view as a click does.
 - **Must drop a tab record Reopen reaches once its Surface opens no tab in this Window** (closed, moved, swapped to `iframe`), going on to the next candidate; that Surface's own record holds its tabs.
 

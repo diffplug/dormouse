@@ -1,7 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { clsx } from 'clsx';
-import { menuRowKey, MenuRowKey, OVERLAY_MAX_HEIGHT, POPUP_MENU_ITEM_CLASS, PopupButtonRow, portalToBody } from './design';
-import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
+import { RowMenu, type RowMenuItem } from './RowMenu';
 import { workspaceTabElement } from './workspace-tab-elements';
 import { nameWorkspace, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
@@ -11,19 +8,6 @@ import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
 const MENU_WIDTH_PX = 224;
-
-interface MenuItem {
-  key: string;
-  label: string;
-  /** Shown muted at the row's end. */
-  hint?: string;
-  /** Why the row does nothing, which also makes it inert. */
-  disabledReason?: string;
-  separatorBefore?: boolean;
-  /** False when the action puts focus somewhere itself (the rename editor). */
-  restoresFocus?: boolean;
-  run: () => void;
-}
 
 /**
  * A Workspace tab's context menu (`docs/specs/layout.md` → "Workspace tabs").
@@ -47,27 +31,7 @@ export function WorkspaceTabMenu({
   onlyWorkspace: boolean;
 }) {
   const { id } = workspace;
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  // What a mouse-opened menu hands focus back to: whatever held it before.
-  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
-  const anchorRef = useRef<HTMLElement | null>(workspaceTabElement(id));
-  // A keyboard-opened menu hands focus back to the tab's activation button.
-  const restoreFocus = () => (menu.keyboard ? anchorRef.current?.querySelector<HTMLElement>('button') : opener)?.focus({ preventScroll: true });
-  // Under the tab, left edges aligned, or right edges where the menu would run
-  // off the window's right.
-  const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(true, MENU_WIDTH_PX, {
-    align: 'auto',
-    onClose: () => {
-      closeWorkspaceMenu();
-      restoreFocus();
-    },
-  });
-  useLayoutEffect(() => setTriggerEl(anchorRef.current), [setTriggerEl]);
-  useCloseOnOutsideAndEscape(true, menuRef, closeWorkspaceMenu, { anchor: anchorRef });
-
-  // Every row is always there, so its number never moves; one that does not
-  // apply says why (`docs/specs/layout.md` → "Workspace tabs").
-  const items: MenuItem[] = [
+  const items: RowMenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },
     {
       key: 'auto-name',
@@ -93,47 +57,17 @@ export function WorkspaceTabMenu({
     },
   ];
 
-  const activate = (item: MenuItem) => {
-    if (item.disabledReason) return;
-    closeWorkspaceMenu();
-    item.run();
-    if (item.restoresFocus !== false) restoreFocus();
-  };
-
-  return portalToBody(
-    <PopupButtonRow
-      ref={(element: HTMLDivElement | null) => { menuRef.current = element; setMenuEl(element); }}
-      role="menu"
-      aria-label={`${workspace.name} actions`}
+  return (
+    <RowMenu
+      anchor={workspaceTabElement(id)}
+      widthPx={MENU_WIDTH_PX}
+      items={items}
+      onClose={closeWorkspaceMenu}
+      // A keyboard-opened menu hands focus back to the tab's activation button.
+      focusReturn={menu.keyboard ? () => workspaceTabElement(id)?.querySelector<HTMLElement>('button') ?? null : undefined}
+      rowAttribute="data-workspace-menu-item"
+      label={`${workspace.name} actions`}
       data-workspace-menu-for={id}
-      className={clsx('flex-col py-1', OVERLAY_MAX_HEIGHT.popover)}
-      style={menuStyle}
-      onKeyDown={onMenuKeyDown}
-      // A keyboard-opened menu takes focus before the browser's own context
-      // menu event lands on it.
-      onContextMenu={(event) => event.preventDefault()}
-    >
-      {items.map((item, index) => (
-        <div key={item.key} className="contents">
-          {item.separatorBefore && <div role="separator" className="my-1 border-t border-border" />}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            data-workspace-menu-item={item.key}
-            aria-keyshortcuts={menuRowKey(index)}
-            aria-disabled={item.disabledReason ? true : undefined}
-            aria-description={item.disabledReason}
-            title={item.disabledReason}
-            className={POPUP_MENU_ITEM_CLASS}
-            onClick={() => activate(item)}
-          >
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.hint && <span className="min-w-0 shrink truncate pl-4 text-muted">{item.hint}</span>}
-            <MenuRowKey k={menuRowKey(index)} />
-          </button>
-        </div>
-      ))}
-    </PopupButtonRow>,
+    />
   );
 }

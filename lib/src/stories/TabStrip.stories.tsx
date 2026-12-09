@@ -7,8 +7,9 @@ import type { AgentBrowserTab } from '../lib/agent-browser-tab';
 /**
  * The tab strip every tabbed browser renderer draws under its header
  * (docs/specs/dor-browser.md → "Tabs"): absent below two tabs, × on hover and
- * always on the active tab, middle-click to close, double-click its own space
- * for a new tab — the stand-in screen here opens a blank one.
+ * always on the active tab, middle-click to close, right-click for its menu,
+ * double-click its own space for a new tab — the stand-in screen here opens a
+ * blank one.
  */
 const PAGES: AgentBrowserTab[] = [
   { tabId: 't1', title: 'Vite + React', url: 'http://localhost:5173/', active: false },
@@ -32,9 +33,10 @@ function TabStripFrame({ count = 3, active = 1, width = 620 }: { count?: number;
         snapshot: () => current,
         select: (tabId) => set(current.map((tab) => ({ ...tab, active: tab.tabId === tabId }))),
         close: (tabId) => set(current.filter((tab) => tab.tabId !== tabId)),
-        open: () => set([
+        reload() {},
+        open: (url = 'about:blank') => set([
           ...current.map((tab) => ({ ...tab, active: false })),
-          { tabId: `n${current.length + 1}`, title: null, url: 'about:blank', active: true },
+          { tabId: `n${current.length + 1}`, title: null, url, active: true },
         ]),
       },
       hostCapable: false,

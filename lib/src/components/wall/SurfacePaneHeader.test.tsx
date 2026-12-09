@@ -15,6 +15,7 @@ import {
   type ScreenSnapshot,
 } from './agent-browser-screen';
 import { setDevServerResolution } from './agent-browser-ports';
+import { NAV_CHORD_HINTS } from './browser-tabs';
 import { removeTerminalPaneState, setTerminalUserTitle } from '../../lib/terminal-state-store';
 import * as terminalState from '../../lib/terminal-state';
 import {
@@ -461,6 +462,23 @@ describe('SurfacePaneHeader — browser chrome', () => {
     expect(container.querySelector('[aria-label="Forward"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Reload"]')).not.toBeNull();
     reg.dispose();
+  });
+
+  it('names each page chord in its button\'s tooltip, where the chord runs', () => {
+    const tooltips = (id: string) => {
+      renderHeader(headerProps(id, 'x'), stubActions());
+      return ['Back', 'Forward', 'Reload'].map(label => {
+        act(() => container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.focus());
+        return document.querySelector('[role="tooltip"]')?.textContent;
+      });
+    };
+    const tabbed = registerStubScreen('pane-hints', { tabs: stubBrowserTabs(1) });
+    expect(tooltips('pane-hints')).toEqual([`Back ${NAV_CHORD_HINTS.back}`, `Forward ${NAV_CHORD_HINTS.forward}`, `Reload ${NAV_CHORD_HINTS.reload}`]);
+    // An iframe, whose page keeps its keys.
+    const iframe = registerStubScreen('pane-hints-iframe');
+    expect(tooltips('pane-hints-iframe')).toEqual(['Back', 'Forward', 'Reload']);
+    tabbed.dispose();
+    iframe.dispose();
   });
 
   it('runs a tab chord typed in its URL editor, unless a pane listener already took it', () => {

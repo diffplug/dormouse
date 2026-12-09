@@ -88,7 +88,7 @@ function BrowserContextStory({ initialScenario = 'webviewDev', wallWidth = 1100,
         <BrowserContextView key={scenario} surfaceId="surface:12" {...f} todo={todo[scenario] ?? f.todo}
           placement={{ side: placement.side, available: placement.available, onChange: setSide }}
           onClose={() => setOpen(false)} onTodo={() => setTodo(current => ({ ...current, [scenario]: !(current[scenario] ?? f.todo) }))}
-          onBack={() => {}} onForward={() => {}} onReload={() => {}} onCopy={async () => {}} onDisplay={() => {}} />
+          onCopy={async () => {}} onDisplay={() => {}} />
       </div>}
     </div>
   </main>;
