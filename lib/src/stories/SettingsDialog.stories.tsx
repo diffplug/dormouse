@@ -608,7 +608,8 @@ export const AboutOfficialVsCode: Story = {
 /** A local build — `pnpm dogfood:standalone`, `dev:standalone` — carries the commits past its tag. */
 export const AboutDevelopment: Story = {
   parameters: aboutParameters(DEVELOPMENT_STAMP),
-  play: aboutShows(/Dormouse version 1\.2\.0\+14Development build/),
+  // The update controls sit between the version and the build line.
+  play: aboutShows(/Dormouse version 1\.2\.0\+14\D.*Development build/),
 };
 
 export const AboutDevelopmentDirty: Story = {

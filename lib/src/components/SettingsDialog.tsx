@@ -171,7 +171,17 @@ function useSettingsSearch(content: React.RefObject<HTMLDivElement | null>) {
   return index;
 }
 
-function TopicSection({ id, hidden, children }: { id: TopicId; hidden: boolean; children: React.ReactNode }) {
+/** A topic and its heading; `children` given as a function places the heading itself. */
+function TopicSection({ id, hidden, children }: {
+  id: TopicId;
+  hidden: boolean;
+  children: React.ReactNode | ((heading: React.ReactNode) => React.ReactNode);
+}) {
+  const heading = (
+    <h3 id={`settings-heading-${id}`} className="text-sm font-semibold text-foreground">
+      {TOPICS.find((topic) => topic.id === id)!.label}
+    </h3>
+  );
   return (
     <section
       id={`settings-topic-${id}`}
@@ -181,10 +191,7 @@ function TopicSection({ id, hidden, children }: { id: TopicId; hidden: boolean; 
       hidden={hidden}
       className="mb-6"
     >
-      <h3 id={`settings-heading-${id}`} className="text-sm font-semibold text-foreground">
-        {TOPICS.find((topic) => topic.id === id)!.label}
-      </h3>
-      {children}
+      {typeof children === 'function' ? children(heading) : <>{heading}{children}</>}
     </section>
   );
 }
@@ -481,9 +488,11 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
               </section>
             </TopicSection>
             <TopicSection id="network" hidden={!visible('network')}>
-              <div data-setting="network" hidden={!matches('network')}>
-                <NetworkSettings />
-              </div>
+              {(heading) => (
+                <div data-setting="network" hidden={!matches('network')}>
+                  <NetworkSettings heading={heading} />
+                </div>
+              )}
             </TopicSection>
             {/* Remote control stays below push, whose `no-burrow` and refusal copy say "below". */}
             <TopicSection id="remote" hidden={!visible('remote')}>

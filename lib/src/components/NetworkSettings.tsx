@@ -117,9 +117,13 @@ const setNetworking = (on: boolean, last: { current: NetworkLevel | null }): Net
     last.current = policy.level;
     return { ...policy, level: 'nothing' };
   }
-  const level = last.current && levels.includes(last.current) ? last.current : networkingOnLevel(levels);
-  return { ...policy, level };
+  return { ...policy, level: levelWhenOn(levels, last.current) };
 };
+
+/** The level the networking switch turns on at: `last`, where still offered. */
+function levelWhenOn(levels: readonly NetworkLevel[], last: NetworkLevel | null): NetworkLevel {
+  return last && levels.includes(last) ? last : networkingOnLevel(levels);
+}
 
 /** The change the phone restriction makes, under networking on alone. */
 const setRestricted = (restricted: boolean): NetworkChange => ({ policy, levels }) => {
@@ -256,8 +260,12 @@ const LABEL = 'text-sm text-foreground';
 const HINT = 'mt-1 text-sm leading-relaxed text-muted';
 const ERROR = 'mt-2 text-sm leading-relaxed text-error';
 
-/** The choice, what it connects to, and the allowed networks. */
-export function NetworkSettings() {
+/**
+ * The choice, what it connects to, and the allowed networks. The networking
+ * switch sits on `heading`'s line; with networking off, the restriction shows
+ * the level turning it on restores, and the allowed networks stay editable.
+ */
+export function NetworkSettings({ heading }: { heading?: ReactNode }) {
   const view = useNetworkView();
   const { error, save } = useSave();
   const managedVoice = useManagedVoiceConfigured();
@@ -266,36 +274,51 @@ export function NetworkSettings() {
   // what re-reads the interfaces and recovers a first read that failed.
   useEffect(() => void refreshNetworkPolicy(), []);
 
+  // Nothing, heading included: a topic shows only once its group renders text.
   if (view.kind === 'unsupported') return null;
-  if (view.kind === 'loading') return <div className={`mt-4 ${HINT}`}>Checking…</div>;
-  if (view.kind === 'error') return <div className={`mt-4 ${HINT}`}>{view.message}</div>;
+  if (view.kind !== 'ready') {
+    return (
+      <>
+        {heading}
+        <div className={`mt-4 ${HINT}`}>{view.kind === 'loading' ? 'Checking…' : view.message}</div>
+      </>
+    );
+  }
   const { network, status } = view;
   const { policy } = network;
   const rows = connectionsFor({ policy, status, managedVoice, updater: updatesItself(status) });
   const on = policy.level !== 'nothing';
+  const restricted = holdsToAllowedNetworks(on ? policy.level : levelWhenOn(network.levels, lastOnLevel.current));
   return (
-    <div className="mt-4">
-      <SwitchRow label={NETWORKING_LABEL} on={on} onChange={(next) => void save(setNetworking(next, lastOnLevel))} />
-      <div className={UNDER_SWITCH_INDENT}>
-        {error ? <div className={ERROR}>{error}</div> : null}
-        <ConnectionSummary rows={rows} on={on} />
+    <>
+      <div className="flex items-center gap-3">
+        {heading}
+        <OnOffSwitch
+          on={on}
+          label={NETWORKING_LABEL}
+          onEnable={() => void save(setNetworking(true, lastOnLevel))}
+          onDisable={() => void save(setNetworking(false, lastOnLevel))}
+        />
       </div>
-      {on && network.levels.includes('local') ? (
+      {error ? <div className={ERROR}>{error}</div> : null}
+      <ConnectionSummary rows={rows} on={on} />
+      {network.levels.includes('local') ? (
         <div className="mt-3">
           <SwitchRow
             label={RESTRICT_LABEL}
-            on={holdsToAllowedNetworks(policy.level)}
+            on={restricted}
+            disabled={!on}
             onChange={(next) => void save(setRestricted(next))}
           />
           <div className={`${UNDER_SWITCH_INDENT} ${HINT}`}>
-            {holdsToAllowedNetworks(policy.level)
+            {restricted
               ? 'Directly, with both ends on an allowed network.'
               : 'From any network, relayed through Hosted when needed.'}
           </div>
         </div>
       ) : null}
-      {on ? <AllowedNetworks network={network} /> : null}
-    </div>
+      <AllowedNetworks network={network} on={on} phones={restricted} />
+    </>
   );
 }
 
@@ -386,7 +409,11 @@ function allOn(item: NetworkInterfaceInfo, allowed: readonly string[]): boolean 
   return item.prefixes.every((cidr) => allowed.includes(cidr));
 }
 
-function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
+/**
+ * `phones`: the allowed networks also hold phones, now or once networking is
+ * on; `on`: networking is on, so the list is in force.
+ */
+function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult; on: boolean; phones: boolean }) {
   const [draft, setDraft] = useState('');
   const [adding, setAdding] = useState(false);
   const { error, save } = useSave();
@@ -406,20 +433,16 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
   const switchOff = (item: NetworkInterfaceInfo) =>
     change((now) => now.filter((cidr) => !item.prefixes.includes(cidr)));
   const range = draft.trim().toLowerCase();
-  // Iframe panes read the list whenever networking is on; phones only under Local networks.
-  const phones = holdsToAllowedNetworks(network.policy.level);
 
   return (
     // Nested under the switches above, one block under the Network heading.
     <section className={`${UNDER_SWITCH_INDENT} mt-3`} aria-labelledby="network-allowed-label">
       <div className={HINT}>
         <span id="network-allowed-label" className={LABEL}>Allowed networks</span>
-        {phones
-          ? ' also let iframe panes preview their pages.'
-          : ' let iframe panes preview their pages.'}{' '}
+        {phones ? ' also let' : ' let'} iframe panes preview their pages{on ? '.' : ' once networking is on.'}{' '}
         {ALLOWED_NETWORK_REACH}
       </div>
-      {phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
+      {on && phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
       <div className="mt-2 flex flex-col gap-1.5">
         {interfaces.map((item) => (
           <NetworkRow
@@ -456,7 +479,7 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
           );
         })}
       </div>
-      {phones && allowed.length === 0 ? (
+      {on && phones && allowed.length === 0 ? (
         <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>
           No network is allowed, so no phone can connect.
         </div>

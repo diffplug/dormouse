@@ -34,7 +34,7 @@ function NetworkStory() {
   return (
     <div className="flex justify-center p-6">
       <ModalSurface padding="spacious" className="w-full max-w-[36rem]">
-        <NetworkSettings />
+        <NetworkSettings heading={<h3 className="text-sm font-semibold text-foreground">Network</h3>} />
         <RemoteControlSettings />
       </ModalSurface>
     </div>
@@ -104,7 +104,8 @@ export const Nothing: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'false');
-    await expect(canvas.queryByRole('switch', { name: /^Phones connect only/ })).toBeNull();
+    // Shown as turning networking on would leave it, and not switchable until then.
+    await expect(toggle(canvas, RESTRICT)).toBeDisabled();
     await canvas.findByText(/^Connects to nothing on its own/);
     await (await details(canvas)).findByText(/^Nothing\. Terminals, browser panes, and agents/);
   },
@@ -271,18 +272,18 @@ export const Anywhere: Story = {
 };
 
 /**
- * Networking off, with a network an iframe pane allowed: the list is kept for
- * when networking is on, and hidden meanwhile, since no preview reads it.
+ * Networking off, with a network an iframe pane allowed: the list is kept,
+ * shown, and editable, for when networking is on.
  */
 export const NothingKeepsPaneNetwork: Story = {
   parameters: { primedBurrow: hosted({ ...nothingPolicy(), allowed: TAILSCALE.prefixes }) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await canvas.findByText(/^Connects to nothing on its own/);
-    await expect(canvas.queryByText('Allowed networks')).toBeNull();
+    await canvas.findByText(/^let iframe panes preview their pages once networking is on\./);
+    await expect(canvas.getByRole('switch', { name: /^Allow Tailscale/ })).toHaveAttribute('aria-checked', 'true');
     await userEvent.click(toggle(canvas, NETWORKING));
-    await waitFor(() =>
-      expect(canvas.getByRole('switch', { name: /^Allow Tailscale/ })).toHaveAttribute('aria-checked', 'true'));
+    await canvas.findByText(/^let iframe panes preview their pages\./);
   },
 };
 
@@ -335,7 +336,7 @@ export const SwitchingLevels: Story = {
     await canvas.findByText(/^let iframe panes preview their pages\./);
     await userEvent.click(toggle(canvas, NETWORKING));
     await canvas.findByText(/^Connects to nothing on its own/);
-    await waitFor(() => expect(canvas.queryByText('Allowed networks')).toBeNull());
+    await canvas.findByText(/^let iframe panes preview their pages once networking is on\./);
     await canvas.findByText('Turn on networking in Settings → Network to connect a phone.');
   },
 };

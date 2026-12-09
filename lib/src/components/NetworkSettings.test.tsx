@@ -372,11 +372,12 @@ describe('Settings → Network', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('offers the phone restriction only with networking on, and a self-host build the networking switch alone', async () => {
+  it('shows the phone restriction disabled with networking off, and a self-host build the networking switch alone', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
     await render();
     expect(isOn(NETWORKING)).toBe(false);
-    expect(toggle(RESTRICT)).toBeNull();
+    expect(isOn(RESTRICT)).toBe(false);
+    expect(toggle(RESTRICT)).toHaveProperty('disabled', true);
     expect(text()).toContain('Connects to nothing on its own, so phones can’t reach this computer.');
 
     await act(async () => root.unmount());
@@ -395,11 +396,12 @@ describe('Settings → Network', () => {
     expect(toggle(RESTRICT)).toBeNull();
   });
 
-  it('shows the allowed networks only with networking on, for phones only while they are restricted', async () => {
+  it('shows the allowed networks with networking off too, for phones only while they are restricted', async () => {
     const kept = { ...nothingPolicy(), allowed: ['100.64.0.0/10'] };
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(kept, 'hosted', INTERFACES) });
     await render();
-    expect(text()).not.toContain('Allowed networks');
+    expect(text()).toContain('Allowed networks let iframe panes preview their pages once networking is on.');
+    expect(isOn('Allow Tailscale utun4')).toBe(true);
 
     await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
@@ -440,7 +442,9 @@ describe('Settings → Network', () => {
     await render();
     await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
-    expect(toggle(RESTRICT)).toBeNull();
+    // Off, the restriction reads as turning networking on will restore it.
+    expect(isOn(RESTRICT)).toBe(true);
+    expect(toggle(RESTRICT)).toHaveProperty('disabled', true);
     await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
     expect(sentPolicies().map((policy) => policy.level)).toEqual(['nothing', 'local']);

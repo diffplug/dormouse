@@ -609,6 +609,7 @@ export function OnOffSwitch({
   onDisable,
   label,
   tabIndex,
+  disabled,
 }: {
   on: boolean;
   onEnable: () => void;
@@ -616,11 +617,13 @@ export function OnOffSwitch({
   /** Describes what is being switched; announced with the current position. */
   label: string;
   tabIndex?: number;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       tabIndex={tabIndex}
+      disabled={disabled}
       role="switch"
       aria-checked={on}
       aria-label={`${label} ${on ? 'on' : 'off'}`}
