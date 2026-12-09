@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import YAML from 'yaml';
 import { BODY_LIMIT } from './clamp-issue-body.mjs';
 import { DETERMINISTIC, OPEN_FINDINGS, SENTINEL, domains, failKey, fragmentManifest, ledgerKey, manifestLines, ledgerMeta, owedIds as owedRuleIds, partlyNote, ruleIndex, streamManifest, workStreams as promptWorkStreams } from './security-audit-report.mjs';
-import { DISCLOSURE_LABEL, disclosureReason, parseLedger, planDisclosures, statusBody } from './security-audit-public-body.mjs';
+import { DISCLOSURE_LABEL, disclosureReason, parseArchive, parseLedger, planDisclosures, statusBody } from './security-audit-public-body.mjs';
 import { FRAGMENT } from './github-state-check.mjs';
 import { decide } from './security-audit-plan.mjs';
 import { codexPreamble, DELEGATION_SECTIONS, streamPrompt, streams as workStreamNames } from './security-audit-codex.mjs';
@@ -1203,7 +1203,7 @@ test('the ledger read keeps metadata, citations, and maintainer summaries, never
       maintainer(`## Public summary\nfrom a stranger ${EXPLOIT}`, 'NONE'),
       maintainer('Fixed in #99', 'CONTRIBUTOR'),
       maintainer(`Reopened: Fixed in #55 was incomplete ${EXPLOIT}`)] }),
-    ledgerIssue(8, { key: 'manual-hand-filed', severity: 'FAIL' }),
+    ledgerIssue(8, { key: 'manual-hand-filed', severity: 'INFO' }),
     { ...ledgerIssue(9, { key: 'bbbbbbbbbbbb' }), title: '[security-audit] FAIL on 2026-10-08 at abcdef0' },
   ]);
   assert.equal(result.status, 0, result.stderr);
@@ -1217,7 +1217,7 @@ test('the ledger read keeps metadata, citations, and maintainer summaries, never
   assert.equal(fixed.summary, 'A paste could submit a command.');
   assert.deepEqual([fixed.state, fixed.stateReason], ['CLOSED', 'COMPLETED']);
   // No metadata line, no citation, no summary: key, severity, and dates alone.
-  assert.deepEqual([manual.title, manual.meta, manual.fixed, manual.summary], [{ key: 'manual-hand-filed', severity: 'FAIL' }, null, [], null]);
+  assert.deepEqual([manual.title, manual.meta, manual.fixed, manual.summary], [{ key: 'manual-hand-filed', severity: 'INFO' }, null, [], null]);
   assert.deepEqual(parseLedger(text).map((e) => e.key), ['aaaaaaaaaaaa', 'manual-hand-filed']);
 });
 
@@ -1418,6 +1418,18 @@ test('a finding that recurs after its fix is disclosed again, as its own issue',
   const body = statusBody({ status: 'PASS', fileStatus: 'PASS', date: '2026-10-13T00:00Z', runUrl: 'https://github.com/fixture/repo/actions/runs/1',
     commit: COMMIT, repo: 'fixture/repo', fragments: {}, embargoResult: 'filed', ledger: [recurred, fixed], archive, now: new Date('2026-10-13T00:00:00Z'), root: repo });
   assert.ok(body.includes('| `aaaaaaaaaaaa` | WARNING | finding | 2026-10-12 | 2026-10-19 |'), body);
+});
+
+// The audit never files an INFO, but a maintainer may: it is disclosed like
+// any other, and once only.
+test('a hand-filed INFO is disclosed once', () => {
+  const now = new Date('2026-10-20T00:00:00Z');
+  const ledger = [{ number: 4, state: 'CLOSED', stateReason: 'COMPLETED', createdAt: '2026-10-19T00:00:00Z', closedAt: null,
+    key: 'manual-wording', severity: 'INFO', meta: null, fixed: [], summary: null }];
+  const [action] = planDisclosures({ ledger, archive: new Map(), now, repo: 'fixture/repo', verify: () => false });
+  assert.deepEqual([action.type, action.title], ['create', '[audit-disclosure manual-wording/4] INFO finding']);
+  const archive = parseArchive([{ number: 40, title: action.title, state: 'CLOSED', createdAt: '2026-10-20T00:00:00Z' }]);
+  assert.deepEqual(planDisclosures({ ledger, archive, now, repo: 'fixture/repo', verify: () => false }), []);
 });
 
 // The builders' contract, apart from the steps: a hand-filed key is withheld

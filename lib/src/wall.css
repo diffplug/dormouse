@@ -230,7 +230,7 @@
 }
 
 .terminal-context-enter .terminal-context-content {
-  animation: terminal-context-content 100ms var(--motion-ease-out) 80ms backwards;
+  animation: fade-in 100ms var(--motion-ease-out) 80ms backwards;
 }
 
 @keyframes terminal-context-enter {
@@ -238,9 +238,8 @@
   to { clip-path: var(--context-full-clip); opacity: 1; }
 }
 
-@keyframes terminal-context-content {
+@keyframes fade-in {
   from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 /* Accelerates into the pinhole: an ease-out collapse is gone before the eye sees it. */
@@ -299,16 +298,11 @@
 
 /* PREVIEW_REVEAL_MS waits this out. */
 .preview-reveal {
-  animation: preview-reveal var(--motion-fast) var(--motion-ease-out) both;
+  animation: fade-in var(--motion-fast) var(--motion-ease-out) both;
 }
 
 @keyframes preview-ghost-blur {
   from { opacity: 0.35; }
-}
-
-@keyframes preview-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 /* TODO dismiss flourish. Sequence across 400ms (FLOURISH_MS in TodoPillBody.tsx):

@@ -41,7 +41,7 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 |-----|--------|-------------|
 | `1`–`9` | Select by position | The nth Workspace in strip order; out of range is a consumed no-op. |
 | `,` | Rename selected item | Edit the highlighted Workspace tab, without activating it. |
-| `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation (pinned: `docs/specs/layout.md` → Workspace tabs). |
+| `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation. |
 | `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
 | `Enter` (`+`) | New Workspace | Creates and focuses its terminal in passthrough after mount. |
 | `?` (Workspace tab) | Tab menu | Opens the highlighted tab's menu (`docs/specs/layout.md` → Workspace tabs). |
@@ -83,6 +83,8 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌘W` (macOS) / `Ctrl+W`, `Ctrl+F4` (others) | Close tab | |
 | `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
 | `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
+| `⌘[` / `⌘]` (macOS); `Alt+←` / `Alt+→` (others) | Back / Forward | |
+| `⌘R` (macOS); `Ctrl+R`, `F5` (others) | Reload | |
 | `⌘⇧T` (macOS) | Reopen | [reopen.md](reopen.md#reopen-verb) |
 
 ## Terminal context properties
@@ -113,7 +115,6 @@ Live as the terminal context's are.
 |-----|--------|
 | `s` / `c` / `u` | Copy the Surface id / the title / the URL |
 | `w` | Move to workspace |
-| `[` / `]` / `r` | Back / Forward / Reload |
 | `o` | Focus the origin terminal |
 | `i` | List where the page can show |
 | `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |

@@ -122,7 +122,8 @@ it('a context choice stays down while its digit does, and chooses on the release
   document.body.append(container);
   const root = createRoot(container);
   const onChoose = vi.fn();
-  act(() => root.render(<ContextChoices label="Choose" onClose={() => {}} choices={[{ text: 'One', onChoose() {} }, { text: 'Two', onChoose }]} />));
+  act(() => root.render(<ContextChoices label="Choose" choices={[{ text: 'One', onChoose() {} }, { text: 'Two', onChoose }]}>choose</ContextChoices>));
+  act(() => container.querySelector('button')!.click());
   const two = container.querySelector('[data-choice-key="2"]')!;
   const focused = document.activeElement!;
   act(() => { focused.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true, cancelable: true })); });

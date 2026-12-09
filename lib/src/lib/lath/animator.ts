@@ -187,8 +187,7 @@ function framesClose(a: Frame, b: Frame): boolean {
   return rectsClose(a.rect, b.rect, 0.01) && Math.abs(a.opacity - b.opacity) < 0.01 && a.layer === b.layer;
 }
 
-export function createAnimator(opts: { durationMs: number | (() => number) }): LathAnimator {
-  const { durationMs } = opts;
+export function createAnimator({ durationMs }: { durationMs: number | (() => number) }): LathAnimator {
   const currentDuration = typeof durationMs === 'number' ? () => durationMs : durationMs;
 
   // Live (tiled/entering) segments and exiting (dying) segments. A leaf is in at most

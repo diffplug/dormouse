@@ -93,7 +93,7 @@ export function CopyEditor({ terminalId }: { terminalId: string }) {
   const copyEditor = useSyncExternalStore(subscribeToMouseSelection, () => getMouseSelectionState(terminalId).copyEditor);
   const copyOutcome = useSyncExternalStore(subscribeToMouseSelection, () => getMouseSelectionState(terminalId).copyOutcome);
   const programCopy = useSyncExternalStore(subscribeToMouseSelection, () => getMouseSelectionState(terminalId).programCopy);
-  // A hidden Workspace consumes no window input (docs/specs/layout.md →
+  // Only the active Wall hosts a key-trapping overlay (docs/specs/layout.md →
   // "Workspaces"); the selection stays in the store for the way back.
   const workspaceActive = useContext(WorkspaceActiveContext);
   if (!workspaceActive || !copyEditor || !selection) return null;

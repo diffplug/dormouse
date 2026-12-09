@@ -98,10 +98,10 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     if (hasFrame) requestAnimationFrame(() => onReadyRef.current?.());
   }, [hasFrame]);
 
-  // Gated on the same Workspace-aware visibility the streaming body reads, so a
-  // Workspace left in passthrough on a browser pane stops forwarding (and
-  // preventDefault-ing) window keystrokes the moment it is hidden. `parked` is
-  // deliberately not part of it: a parked leaf is never the selected pane.
+  // Gated on the Wall holding the keyboard, so a Workspace left in passthrough
+  // on a browser pane stops forwarding (and preventDefault-ing) window
+  // keystrokes the moment it goes inactive. `parked` is deliberately not part
+  // of it: a parked leaf is never the selected pane.
   const workspaceActive = useContext(WorkspaceActiveContext);
   const interactive = workspaceActive && mode === 'passthrough' && selectedId === id;
   const interactiveRef = useRef(interactive);

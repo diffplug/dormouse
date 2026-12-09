@@ -72,7 +72,7 @@ JSON output (--json) gives each row its id, has_terminal (a PTY), and has_browse
 
 --all lists every Workspace of this Window, grouped under a Workspace header and its layout line — every Workspace keeps both, including one holding nothing and one the filters emptied. Ids are unique across the groups, and a row from another Workspace is targeted by its id as it stands. Only the active Workspace's selection carries the focus marker; each JSON row adds workspace_id, and the payload adds a workspaces array, each with its layout, plus caller_workspace_id/focused_workspace_id.
 
---workspaces prints the Workspace overview instead of any Surface: one row per Workspace with the active marker, its name, [pinned] when it is pinned (dor workspace pin), [ringing]/[todo] when any member Surface is, and [attention N] for the number owing it. It takes --json and --window, and no other flag.
+--workspaces prints the Workspace overview instead of any Surface: one row per Workspace with the active marker, its name, [ringing]/[todo] when any member Surface is, and [attention N] for the number owing it. It takes --json and --window, and no other flag.
 
 Text output:
   layout  surface:1 50% | surface:2 50%
@@ -290,7 +290,7 @@ function renderListText(
   // Workspace keeps its header**, even one no row survived: the listing says
   // which Workspaces there are, and the JSON payload lists them all either way.
   const groups = response.workspaces.map((workspace) => [
-    `${workspace.id}  ${printable(workspace.name)}${workspace.active ? '  [active]' : ''}${workspace.pinned ? '  [pinned]' : ''}`,
+    `${workspace.id}  ${printable(workspace.name)}${workspace.active ? '  [active]' : ''}`,
     ...layoutLine(workspace.layout).map((line) => `  ${line}`),
     ...response.surfaces.flatMap((surface, index) => (
       surface.workspaceId === workspace.id ? [`  ${rows[index]}`] : []
@@ -384,7 +384,6 @@ function renderWorkspacesText(response: ListWorkspacesResponse): string {
   const nameWidth = Math.max(...names.map((name) => name.length));
   const lines = rows.map((row, index) => {
     const tags = [
-      ...(row.pinned ? ['[pinned]'] : []),
       ...attentionTags(row),
       ...(row.count > 0 ? [`[attention ${row.count}]`] : []),
     ];
@@ -405,7 +404,6 @@ function renderWorkspaceJson(row: WorkspaceRow): Record<string, unknown> {
     id: row.id,
     name: row.name,
     auto: row.auto,
-    pinned: row.pinned,
     active: row.active,
     ringing: row.ringing,
     todo: row.todo,

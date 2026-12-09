@@ -132,8 +132,8 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
       if (departing && !restore) return;
       departing = false;
       // A refused background close must not reveal the Wall or leave a
-      // cancelled outgoing fade visible. Its next activation owns the expand.
-      if (restore && element.dataset.workspaceActive !== 'true') {
+      // cancelled outgoing fade visible. Showing it again owns the expand.
+      if (restore && element.dataset.workspaceShown !== 'true') {
         motion.hide();
         return;
       }
@@ -143,7 +143,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     },
     collapse() {
       departing = true;
-      if (element.dataset.workspaceActive !== 'true') {
+      if (element.dataset.workspaceShown !== 'true') {
         cancel();
         progress = 0;
         paint();

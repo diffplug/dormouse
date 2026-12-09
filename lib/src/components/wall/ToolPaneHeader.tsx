@@ -15,11 +15,9 @@ import { toolSemanticName } from './tool-name';
 import { useHeaderTier } from './use-header-tier';
 import { usePaneRename } from './use-pane-rename';
 import {
-  ModeContext,
-  SelectedIdContext,
   TerminalContextContext,
   WallActionsContext,
-  WindowFocusedContext,
+  useActiveHeader,
   ZoomedIdContext,
 } from './wall-context';
 import type { PaneProps } from './pane-props';
@@ -53,13 +51,10 @@ const toolHeaderTier = (width: number): ToolHeaderTier => {
 function ToolBrowserHeader({ id, title, params, switching }: PaneProps & { switching: boolean }) {
   const dirty = useToolDirty(id, params);
   const preview = isPreviewSlotParams(params);
-  const mode = useContext(ModeContext);
-  const selectedId = useContext(SelectedIdContext);
-  const windowFocused = useContext(WindowFocusedContext);
   const zoomed = useContext(ZoomedIdContext) === id;
   const actions = useContext(WallActionsContext);
   const context = useContext(TerminalContextContext);
-  const isActiveHeader = mode === 'passthrough' && selectedId === id && windowFocused;
+  const isActiveHeader = useActiveHeader(id);
   // The Tool's Session rings and keeps TODOs while its browser shows, so the
   // pill rides this face too (`docs/specs/dor-tool.md` -> The tool capability set).
   const activity = useSyncExternalStore(subscribeToActivity, getActivitySnapshot).get(id) ?? DEFAULT_ACTIVITY_STATE;

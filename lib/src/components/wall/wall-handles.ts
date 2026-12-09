@@ -28,8 +28,8 @@ export interface WallHandle {
   /** Place a moved Surface here. Returns a complete Wall rollback. */
   adoptSurfaceMove(id: string, meta: LeafMeta): () => void;
   /** End a Surface move on this Wall. An emptied tree refills when Doors
-   *  remain, or when `keepEmpty` says the Workspace stays (a pinned source). */
-  finishSurfaceMove(options?: { keepEmpty?: boolean }): void;
+   *  remain. */
+  finishSurfaceMove(): void;
   focusSurface(id: string, acknowledge: boolean): void;
   /** A brief notice on pane `id`, else the pane the user is on: the Window's
    *  answer to a verb with nothing to act on, or one it refused. */

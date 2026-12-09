@@ -17,6 +17,8 @@ import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { browserLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
 import { leafTree } from '../lib/lath/model';
 import { WorkspaceWindow } from './WorkspaceWindow';
+import { WorkspaceMotion } from './WorkspaceMotion';
+import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
 import * as workspaceStore from '../lib/workspace-store';
 import * as workspaceMotion from './workspace-motion';
@@ -88,6 +90,14 @@ afterEach(() => {
 const flush = (): Promise<void> => harness.flush();
 const flushFrame = (): Promise<void> => harness.flushFrame();
 
+/** A window keydown, as the user types it, then a settle. */
+async function press(key: string): Promise<void> {
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await flush();
+}
+
 function walls(): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>('[data-workspace-wall]')];
 }
@@ -158,10 +168,6 @@ describe('WorkspaceWindow', () => {
     createWorkspace({ id: 'workspace:2', activate: false });
     createWorkspace({ id: 'workspace:3', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
-    const press = async (key: string) => {
-      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
-      await flush();
-    };
     const close = async () => {
       await press(killKey);
     };
@@ -291,6 +297,7 @@ describe('WorkspaceWindow', () => {
 
   it('hands keyboard focus back to the passthrough terminal after a tab menu row', async () => {
     const first = getActiveWorkspaceId();
+    workspaceStore.renameWorkspace(first, 'Build');
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
     await act(async () => { getWallHandle(first)!.enterSelectedPane(); });
     await flush();
@@ -300,7 +307,7 @@ describe('WorkspaceWindow', () => {
         .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
     });
     const focus = vi.spyOn(terminalRegistry, 'focusSession');
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-workspace-menu-item="pin"]')!.click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-workspace-menu-item="auto-name"]')!.click(); });
     await flush();
     await flushFrame();
     expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -574,7 +581,7 @@ describe('WorkspaceWindow', () => {
     const second = await act(async () => createWorkspace({ id: 'workspace:2' }).id);
     await flush();
 
-    expect(walls().map((wall) => wall.dataset.workspaceActive)).toEqual(['false', 'true']);
+    expect(walls().map((wall) => wall.dataset.workspaceShown)).toEqual(['false', 'true']);
     expect(getActiveWorkspaceId()).toBe(second);
     // A Workspace created later gets no boot record: Lath's fresh branch spawns
     // exactly one pane, and the boot Workspace is untouched.
@@ -897,12 +904,6 @@ describe('WorkspaceWindow', () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     await flush();
 
-    const press = async (key: string) => {
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-      });
-      await flush();
-    };
 
     // Stage the confirmation in ws-2 while it is the visible Workspace.
     await press('x');
@@ -923,12 +924,6 @@ describe('WorkspaceWindow', () => {
   it('binds the command-mode Workspace keys through the active Wall only', async () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     await render();
-    const press = async (key: string) => {
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-      });
-      await flush();
-    };
 
     // A bare `c` never creates a Workspace; that is the strip's `+`. It, like
     // every unbound key, raises the stray-key prompt that Escape takes down.
@@ -1068,6 +1063,46 @@ it('lists every Workspace with ids unique across them, and no second spelling', 
   for (const row of rows) expect(row).not.toHaveProperty('ref');
 });
 
+// WorkspaceWindow shows only the active Wall, so this composes the pair itself.
+describe('a Wall shown but not active', () => {
+  async function renderShown(active: boolean): Promise<string> {
+    const id = getActiveWorkspaceId();
+    await render(
+      <WorkspaceMotion id={id} shown>
+        <Wall workspaceId={id} shown active={active} initialPaneIds={['surface:a']} dialogHost={<div data-testid="dialog-host" />} />
+      </WorkspaceMotion>,
+    );
+    return id;
+  }
+
+  it('takes pointer input', async () => {
+    const id = await renderShown(false);
+    expect(wallFor(id).hasAttribute('inert')).toBe(false);
+    expect(wallFor(id).className).not.toContain('pointer-events-none');
+    expect(wallFor(id).className).not.toContain('invisible');
+  });
+
+  it('answers no window key', async () => {
+    const id = await renderShown(false);
+    await press('|');
+    expect(leafIdsIn(id)).toEqual(['surface:a']);
+  });
+
+  it('renders no modal host or kill confirmation, keeping the one it staged while active', async () => {
+    vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    const dialogHost = () => container.querySelector('[data-testid="dialog-host"]');
+    await renderShown(true);
+    await press('x');
+    expect(killConfirms()).toHaveLength(1);
+    expect(dialogHost()).not.toBeNull();
+    await renderShown(false);
+    expect(killConfirms()).toHaveLength(0);
+    expect(dialogHost()).toBeNull();
+    await renderShown(true);
+    expect(killConfirms()).toHaveLength(1);
+  });
+});
+
 describe('Surface moves between Workspaces', () => {
   const request = (destination: { workspace: string } | { new: true }, focus = false) => ({ destination, focus, dangerouslyDestroyIframePageState: false });
   async function twoWalls(sourcePanes = ['surface:a', 'surface:b']) {
@@ -1154,19 +1189,6 @@ describe('Surface moves between Workspaces', () => {
     expect(getWallHandle(source)).toBeNull();
     expect(getActiveWorkspaceId()).toBe('workspace:2');
     expect(wallFor('workspace:2').querySelector('[data-focused="true"]')).toBeNull();
-  });
-
-  it('refills a pinned source the move empties instead of removing it', async () => {
-    const source = await twoWalls(['surface:a']);
-    workspaceStore.setWorkspacePinned(source, true);
-    await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' })); });
-    expect(workspaceStore.getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual(['workspace:2', source]);
-    const refilled = getWallHandle(source)!.surfaceIds();
-    expect(refilled).toHaveLength(1);
-    expect(refilled).not.toContain('surface:a');
-    expect(getWallHandle('workspace:2')!.surfaceIds()).toEqual(['pane-x', 'surface:a']);
-    // The source survived, so a neutral CLI move leaves the user where they were.
-    expect(getActiveWorkspaceId()).toBe(source);
   });
 
   it('creates a receiving Workspace with only the moved Surface and follows a GUI move into passthrough', async () => {
