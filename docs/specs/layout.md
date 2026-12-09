@@ -189,16 +189,16 @@ Source of truth: `WorkspaceWindow` in `lib/src/components/WorkspaceWindow.tsx`; 
 
 ### Sidebar
 
-A Window may pin one Workspace as its **sidebar**, in a left column beside its **main** Workspace. The sidebar is never the main Workspace, and a sole Workspace is never the sidebar. A Workspace is **shown** while it is main or the expanded sidebar, else hidden; the active Workspace, holding the keyboard, is one of those shown.
+A Window may pin one Workspace as its **sidebar**, in a left column beside its **main** Workspace. The sidebar is never the main Workspace. A Workspace is **shown** while it is main or the expanded sidebar, else hidden; the active Workspace, holding the keyboard, is one of those shown.
 
-- **Must pin and unpin only from the tab menu**, with no key binding. Pin stays disabled with its reason while another Workspace is the sidebar or for a sole Workspace; both refuse while that Workspace transfers or any close is in flight, and starting either answers a pending confirmation no.
+- **Must pin and unpin only from the tab menu**, with no key binding. Pin stays disabled while another Workspace is the sidebar or for a sole Workspace; both refuse while that Workspace transfers or any close is in flight, and starting either answers a pending confirmation no.
 - **Pinning the main Workspace must show its next neighbor (previous at the end) as main, leaving the keyboard in the sidebar.** Unpinning a sidebar holding the keyboard makes it main.
 - **The sidebar must lead the list and never move**: reorders and arrivals from another Window land behind it, and its tab stays outside the strip's scroll and never drags or tears out.
-- **Never close or move the sidebar until unpinned**: it has no `×`, middle-click and `x` / `k` do nothing, Move to new window stays disabled, and the close verb, `dor workspace close`, and `dor workspace move` refuse, saying to unpin it first. A Surface move that empties it refills it. Closing or transferring the last other Workspace replaces it with a fresh main Workspace.
-- **Activating the sidebar must expand it and give it the keyboard; activating any other Workspace makes it main.** Its tab's toggle, in the `×` slot, collapses it, handing main the keyboard, and expands it, taking the keyboard.
-- **Must place the sidebar and main Walls as two columns of one grid by CSS alone, never moving or remounting a Wall** on pin, collapse, expand, or unpin; hidden Walls share the main column. A collapsed sidebar is hidden like any other and takes no width, but keeps its expanded box, so expanding sends no PTY resize.
+- **Never close or move the sidebar until unpinned**: it has no `×`, middle-click and `x` / `k` do nothing, Move to new window stays disabled, and the close verb, `dor workspace close`, and `dor workspace move` refuse. A Surface move that empties it refills it. Closing or transferring the last other Workspace replaces it with a fresh main Workspace.
+- **Activating the sidebar must expand it and give it the keyboard; activating any other Workspace makes it main.** Its tab's toggle, in the `×` slot, and `⌘B` / `Ctrl+B` in either mode collapse it, handing main the keyboard, and expand it, taking it. **Must bind `⌘B` as a macOS menu item.** **Never claim `Ctrl+B` with none pinned.**
+- **Must place the sidebar and main Walls as two columns of one grid by CSS alone, never moving or remounting a Wall** on pin, collapse, expand, or unpin; hidden Walls share the main column. A collapsed sidebar is hidden and takes no width, but keeps its expanded box, so expanding sends no PTY resize.
 - **A pointer press, or focus the user can see, in the shown Wall not holding the keyboard must give it the keyboard** ([Workspace lifecycle](#workspace-lifecycle) for focus they cannot see). Until then it presents as in an unfocused window.
-- **Its Baseboard must show Doors only**, the right-hand controls and notice staying on main's ([Baseboard](#baseboard)). **Only the leftmost shown Baseboard may show the command-mode hint.**
+- **Its Baseboard must show Doors only**, the controls and notice staying on main's ([Baseboard](#baseboard)). **Only the leftmost shown Baseboard may show the command-mode hint.**
 
 Source of truth: `pinSidebar` in `lib/src/lib/workspace-store.ts`; `WorkspaceWindow` in `lib/src/components/WorkspaceWindow.tsx`; `toggleSidebarPin` in `lib/src/components/wall/workspace-lifecycle.ts`.
 

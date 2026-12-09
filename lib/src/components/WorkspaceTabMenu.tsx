@@ -1,9 +1,9 @@
 import { RowMenu, type RowMenuItem } from './RowMenu';
 import { workspaceTabElement } from './workspace-tab-elements';
-import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
+import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebar, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
-import { getWorkspacesSnapshot, setSidebarCollapsed, type WorkspaceMeta } from '../lib/workspace-store';
+import { getWorkspacesSnapshot, type WorkspaceMeta } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
@@ -61,7 +61,7 @@ export function WorkspaceTabMenu({
       separatorBefore: true,
       // The sidebar never closes, so its last row is its tab's toggle.
       ...(isSidebar
-        ? { key: 'collapse', label: sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar', run: () => { setSidebarCollapsed(!sidebar.collapsed); } }
+        ? { key: 'collapse', label: sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar', run: toggleSidebar }
         : { key: 'close', label: 'Close', disabledReason: workspaceCloseRefusal(id) ?? undefined, run: () => requestWorkspaceClose(id) }),
     },
   ];

@@ -13,6 +13,7 @@ import { useTabSwapGate } from './TabStrip';
 import { ModalChoiceButton, ModalFrame } from '../design';
 import { useDialogKeyboardOwner } from './wall-context';
 import { ensureResizeObserver } from './wall-test-utils';
+import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
 
 vi.mock('./keyboard/handle-editable-clipboard', () => ({ handleEditableClipboard: () => false }));
 
@@ -106,6 +107,20 @@ describe('useWallKeyboard keyup', () => {
     press('keydown', 'x', 'KeyX');
     expect(press('keyup', 'x', 'KeyX')).toBe(true);
     expect(released).toEqual([first, 'KeyX']);
+  });
+
+  // Off macOS, while a sidebar is pinned; the passthrough gate comes later.
+  it('keeps the sidebar chord and its release from a passthrough terminal', () => {
+    createWorkspace({ id: 'workspace:2', name: 'docs', activate: false });
+    pinSidebar('workspace:2');
+    try {
+      press('keydown', 'b', 'KeyB', true);
+      press('keyup', 'b', 'KeyB', true);
+      expect(getWorkspacesSnapshot().sidebar?.collapsed).toBe(true);
+      expect([received, released]).toEqual([[], []]);
+    } finally {
+      resetWorkspaces();
+    }
   });
 });
 

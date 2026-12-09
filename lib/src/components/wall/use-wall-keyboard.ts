@@ -10,6 +10,7 @@ import { cancelUiSelectAll } from './keyboard/cancel-ui-select-all';
 import { handlePaneShortcuts } from './keyboard/handle-pane-shortcuts';
 import { handlePaneNavigation } from './keyboard/handle-pane-navigation';
 import { handleWorkspaceShortcuts } from './keyboard/handle-workspace-shortcuts';
+import { handleSidebarChord } from './keyboard/handle-sidebar-chord';
 import { handleStrayKey, handleStrayKeyPrompt } from './keyboard/handle-stray-key';
 import { dualTap, newDualTapState } from '../../lib/dual-tap';
 import { getLeaderGesture } from '../../lib/command-mode-gesture';
@@ -84,6 +85,8 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
       // Before the context branch, so its keys cancel a pending tap too.
       const gesture = getLeaderGesture();
       const leader = dualTap(gesture, taps, e);
+      // Before every branch: the sidebar chord works in both modes and contexts.
+      if (handleSidebarChord(e)) return;
       const context = (e.target as HTMLElement | null)?.closest?.('[data-terminal-context]');
       if (context) {
         // Only the completing press: other bare modifiers inside a context are its own.
