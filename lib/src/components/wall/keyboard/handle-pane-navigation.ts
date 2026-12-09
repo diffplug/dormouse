@@ -69,10 +69,10 @@ export function handlePaneNavigation(
   // continue the plane; an origin there is the breadcrumb a crossing left.
   const across = wallAcross(ctx.workspaceId, dir);
   if (across) {
-    const rects = ctx.nav.shownRects();
+    const rects = ctx.nav.windowRects();
     const from = rects.get(sid);
     if (from && !nearestInDirection(rects, from, directionForArrow(dir), sid)
-      && across.arriveByArrow(dir, { id: sid, rect: from }, origin)) return true;
+      && across.arriveByArrow(dir, { id: sid, rect: from, origin })) return true;
   }
 
   if (origin && ctx.nav.hasPane(origin)) {

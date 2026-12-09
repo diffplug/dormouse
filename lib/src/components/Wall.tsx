@@ -484,7 +484,7 @@ export function Wall({
     paneParams: (id) => lath.getMeta(id)?.params,
     hasPane: (id) => lath.store.has(id),
     panes: () => lath.store.leafIds(),
-    shownRects: () => {
+    windowRects: () => {
       const rects = lath.store.shownRects();
       const box = tilingRef.current?.getBoundingClientRect();
       if (box) for (const [id, r] of rects) rects.set(id, { ...r, x: r.x + box.left, y: r.y + box.top });
@@ -2046,10 +2046,10 @@ export function Wall({
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
     // Selects before activating, as `activateWorkspaceTab` does, so the ring
     // glides from the pane left straight to the one landed on.
-    arriveByArrow: (dir, from, origin) => {
+    arriveByArrow: (dir, from) => {
       if (from) {
-        const rects = nav.shownRects();
-        const id = origin && rects.has(origin) ? origin : nearestInDirection(rects, from.rect, directionForArrow(dir));
+        const rects = nav.windowRects();
+        const id = from.origin && rects.has(from.origin) ? from.origin : nearestInDirection(rects, from.rect, directionForArrow(dir));
         if (!id) return false;
         selectPane(id);
         navHistory.current = { direction: dir, fromId: from.id, at: id };

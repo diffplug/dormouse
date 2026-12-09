@@ -16,9 +16,9 @@ export interface WallNav {
   hasPane(id: string): boolean;
   /** Visible pane ids in order (Lath: pre-order leaves). */
   panes(): string[];
-  /** Each pane's laid-out rect in window coordinates, or a zoomed pane's alone
-   *  filling the Wall: the plane an arrow crosses between Walls on. */
-  shownRects(): Map<string, Rect>;
+  /** The store's `shownRects` in window coordinates: the plane an arrow
+   *  crosses between Walls on. */
+  windowRects(): Map<string, Rect>;
 }
 
 /** Refs + callbacks shared by every keyboard branch. Bundled to avoid 25-arg

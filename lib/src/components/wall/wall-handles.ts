@@ -84,7 +84,7 @@ export interface WallHandle {
    *  command mode on the pane nearest `from` (the breadcrumb's `origin` first),
    *  or with `from` null, on the Door at the Baseboard's near end. False,
    *  changing nothing, with nowhere to land. */
-  arriveByArrow(dir: ArrowKey, from: { id: string; rect: Rect } | null, origin?: string): boolean;
+  arriveByArrow(dir: ArrowKey, from: { id: string; rect: Rect; origin?: string } | null): boolean;
   /** Enter the next member of `kind` (`NextMemberKind`) after the current
    *  selection as a click on it would — passthrough on a pane, a Door
    *  reattached into passthrough, both acknowledging without input —
