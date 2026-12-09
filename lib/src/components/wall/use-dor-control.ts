@@ -21,7 +21,7 @@ import type {
   ToolOrigin,
   ToolSurfaceResponse,
 } from 'dor/commands/types';
-import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR, setSurfaceRefusal } from 'dor/commands/types';
+import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR, setSurfaceRefusal, SURFACE_VIEWS } from 'dor/commands/types';
 import { MAX_AWAIT_TIMEOUT_MS } from '../../lib/alert-manager';
 import { isPendingKillSession, pendingSurfaceRefusal } from '../../lib/pending-kills';
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
@@ -33,15 +33,13 @@ import {
   getTerminalInstance,
   getTerminalPaneState,
   getTerminalShellKind,
-  clearSessionTodo,
-  dismissSessionAlert,
   hasLaunchPrompt,
   isPaneOscDriven,
   launchAtPrompt,
   markSessionTouched,
   respawnTerminal,
   subscribeToTerminalPaneState,
-  toggleSessionTodo,
+  setSessionAttention,
   userTitleRefusal,
   waitForTerminalState,
   type WaitOutcome,
@@ -54,6 +52,7 @@ import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { auxParentOf, getAux, killAux } from '../../lib/aux-terminal';
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { stringParam } from './dor-control-shared';
+import { describeRenameRejection } from './IllegalRenameWarning';
 import { getAgentBrowserSurfaceController, handOverBrowserStream } from './agent-browser-surface-controller';
 import {
   callerStillPlaceable,
@@ -609,13 +608,13 @@ function killConfirmationParam(value: unknown): { mode: 'if-read'; text: string 
 
 /** `surface.set`'s params typed, or null when one has the wrong type. */
 function setSurfaceParams(params: DorControlParams): SetSurfaceRequest | null {
-  const { surfaces, view, title, todo, ringing, preview } = params;
-  if (!Array.isArray(surfaces) || surfaces.length === 0 || !surfaces.every((item) => typeof item === 'string')) return null;
-  if (view !== undefined && view !== 'paned' && view !== 'minimized' && view !== 'zoomed') return null;
-  if ((title !== undefined && typeof title !== 'string') || (todo !== undefined && typeof todo !== 'boolean')
+  const { view, title, todo, ringing, preview } = params;
+  const surfaces = stringArrayParam(params.surfaces);
+  if (!surfaces?.length) return null;
+  const surfaceView = SURFACE_VIEWS.find((candidate) => candidate === view);
+  if ((view !== undefined && !surfaceView) || (title !== undefined && typeof title !== 'string') || (todo !== undefined && typeof todo !== 'boolean')
     || (ringing !== undefined && ringing !== false) || (preview !== undefined && preview !== false)) return null;
-  const properties = Object.fromEntries(Object.entries({ view, title, todo, ringing, preview }).filter(([, value]) => value !== undefined));
-  return { surfaces, focus: booleanParam(params.focus), ...properties };
+  return { surfaces, focus: booleanParam(params.focus), view: surfaceView, title, todo, ringing, preview };
 }
 
 function parseDorSplitDirection(value: unknown): DorSplitDirection | null {
@@ -697,7 +696,7 @@ export function useDorControl({
   isClosingWorkspace,
   closeSurface,
   revealSurface,
-  minimizeSurface,
+  minimizePane,
   renameSurface,
   previewSlot,
   answeringWorkspaceId,
@@ -742,10 +741,11 @@ export function useDorControl({
    *  visible; `focusNeutral` leaves selection, mode, and keyboard focus put.
    *  `Wall.tsx` -> `revealSurface`. */
   revealSurface: (id: string, options?: { focusNeutral?: boolean }) => boolean;
-  /** Turn a pane into a Door, leaving mode and selection put. */
-  minimizeSurface: (id: string) => void;
+  /** Turn a pane into a Door; `select: false` leaves mode and selection put.
+   *  `Wall.tsx` -> `minimizePane`. */
+  minimizePane: (id: string, options?: { select?: boolean }) => void;
   /** The inline rename's title change, for a title `userTitleRefusal` passes. */
-  renameSurface: (id: string, title: string) => void;
+  renameSurface: (id: string, title: string) => unknown;
   /** This Wall's preview slot pinning (`docs/specs/dor-tool.md` -> Preview slot). */
   previewSlot: PreviewSlotPin;
   /** This Wall's Workspace id, reported by `dor list` so a caller learns which
@@ -2343,53 +2343,34 @@ export function useDorControl({
     if (detail.method === SURFACE_CONTROL_METHODS.set) {
       const request = setSurfaceParams(params);
       const refuse = (error: string) => detail.respond({ ok: false, error });
-      if (!request) { refuse('invalid set request'); return; }
+      if (!request) return refuse('invalid set request');
       const shapeRefused = setSurfaceRefusal(request);
-      if (shapeRefused) { refuse(shapeRefused); return; }
-      if (isClosingWorkspace()) { refuse('this workspace is closing'); return; }
+      if (shapeRefused) return refuse(shapeRefused);
+      if (isClosingWorkspace()) return refuse('this workspace is closing');
       const titleRefused = request.title === undefined ? null : userTitleRefusal(request.title);
-      if (titleRefused) { refuse(titleRefused === 'empty' ? 'title must not be empty' : `title ${JSON.stringify(request.title)} is reserved`); return; }
+      if (titleRefused) return refuse(describeRenameRejection(titleRefused, request.title ?? ''));
       const targets = new Map<string, DorSurface>();
       for (const handle of request.surfaces) {
-        const resolved = resolveListedSurface(handle, detail.surfaceId);
-        if (!resolved.ok) { refuse(resolved.message); return; }
-        const { id, kind, focused } = resolved.value;
-        const error = !isTargetable(id) ? `surface '${id}' is closing`
-          : request.view === 'minimized' && focused ? `surface '${id}' is the focused Surface and cannot be minimized`
-          : request.title !== undefined && !hasTerminal(kind) ? `surface '${id}' has no title to set (kind: ${kind})`
-          : null;
-        if (error) { refuse(error); return; }
-        targets.set(id, resolved.value);
+        const surface = requireListedSurface(handle, detail);
+        if (!surface) return;
+        const { id, kind, focused } = surface;
+        if (!isTargetable(id)) return refuse(`surface '${id}' is closing`);
+        if (request.view === 'minimized' && focused) return refuse(`surface '${id}' is the focused Surface and cannot be minimized`);
+        if (request.title !== undefined && !hasTerminal(kind)) return refuse(`surface '${id}' has no title to set (kind: ${kind})`);
+        targets.set(id, surface);
       }
-      const { focus: _focus, surfaces: _surfaces, workspace: _workspace, ...properties } = request;
-      for (const surface of targets.values()) {
-        const { id, view } = surface;
+      for (const { id, view } of targets.values()) {
         if (request.focus) revealSurface(id);
         else if (request.view === 'paned' && view === 'minimized') revealSurface(id, { focusNeutral: true });
         if (request.view === 'zoomed') lath.store.setZoomed(id);
         else if (request.view === 'paned' && view === 'zoomed') lath.store.setZoomed(null);
-        else if (request.view === 'minimized' && view !== 'minimized') minimizeSurface(id);
+        else if (request.view === 'minimized' && view !== 'minimized') minimizePane(id, { select: false });
         if (request.title !== undefined) renameSurface(id, request.title);
-        // One alert verb each: toggling or clearing the TODO clears the ring
-        // too, and a dismissal turns the ring into a TODO (`docs/specs/alert.md`
-        // → Clearing And TODO).
-        const dismiss = request.ringing === false && surface.ringing;
-        if (request.todo === true && !surface.todo) toggleSessionTodo(id);
-        else if (request.todo === false && (surface.todo || dismiss)) clearSessionTodo(id);
-        else if (dismiss) dismissSessionAlert(id);
+        setSessionAttention(id, request);
         if (request.preview === false) previewSlot.pin(id);
       }
-      const result: SetSurfaceResponse = {
-        status: 'set',
-        surfaces: [...targets.keys()].map((id) => ({
-          surfaceId: id,
-          ...properties,
-          ...(properties.title === undefined ? {} : { title: properties.title.trim() }),
-          ...(request.focus ? { focused: true as const } : {}),
-        })),
-      };
-      detail.respond({ ok: true, result });
-      return;
+      const result: SetSurfaceResponse = { status: 'set', surfaceIds: [...targets.keys()] };
+      return detail.respond({ ok: true, result });
     }
 
     // `dor iframe` and `dor webview`: one URL in a browser pane, each refused
@@ -2786,7 +2767,7 @@ export function useDorControl({
     }
 
     detail.respond({ ok: false, error: unsupportedControlMethodMessage(detail.method) });
-  }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, minimizeSurface, renameSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
+  }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, minimizePane, renameSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
 
   return { findSurfaceByParams, openBrowserPage, handleDorControl };
 }

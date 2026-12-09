@@ -23,6 +23,7 @@ export {
   setTerminalActivity,
   restoreBrowserSurfaceTodo,
   subscribeToActivity,
+  setSessionAttention,
   toggleSessionTodo,
 } from './session-activity-store';
 

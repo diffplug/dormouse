@@ -20,7 +20,7 @@ USAGE
   dor kill <surface> [--confirm-if-read text|--confirm-dangerously] [--json] [--workspace ref]
   dor reopen [--json]
   dor move <surface> <workspace>|--new-workspace [--workspace source] [--focus] [--dangerously-destroy-iframe-page-state] [--json]
-  dor set <surface>... [--view paned|minimized|zoomed] [--focus] [--title text] [--todo on|off] [--ringing off] [--preview off] [--workspace ref] [--json]
+  dor set <surface>... [--view paned|zoomed|minimized] [--focus] [--title text] [--todo on|off] [--ringing off] [--preview off] [--workspace ref] [--json]
   dor iframe [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
   dor webview [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
   dor agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]

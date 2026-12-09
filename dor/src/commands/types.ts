@@ -46,7 +46,8 @@ export function hasBrowser(kind: SurfaceKind): boolean {
 /** Where a Surface renders. Minimized Surfaces (baseboard doors) are listed too.
  *  A Surface in an inactive Workspace is not a state here — it stays `paned` or
  *  `minimized` (docs/specs/glossary.md → "View"). */
-export type SurfaceView = 'paned' | 'zoomed' | 'minimized';
+export const SURFACE_VIEWS = ['paned', 'zoomed', 'minimized'] as const;
+export type SurfaceView = (typeof SURFACE_VIEWS)[number];
 
 /** Shell activity of a terminal Surface (`docs/specs/terminal-state.md`). */
 export type SurfaceActivity = 'unknown' | 'prompt' | 'editing' | 'running' | 'finished';
@@ -552,12 +553,10 @@ export interface SetSurfaceRequest extends WorkspaceScopedRequest {
   preview?: false;
 }
 
-export type SetSurfaceProperties = Pick<SetSurfaceRequest, 'view' | 'title' | 'todo' | 'ringing' | 'preview'>;
-
 export interface SetSurfaceResponse {
   status: 'set';
-  /** Each Surface with the asked properties as they now stand. */
-  surfaces: Array<SetSurfaceProperties & { surfaceId: string; focused?: true }>;
+  /** Each Surface set, now in the asked state. */
+  surfaceIds: string[];
 }
 
 /** Why a `dor set` request's shape is refused, else null; the CLI checks it

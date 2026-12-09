@@ -4,7 +4,7 @@ Invocation: `dor set --help`
 
 ```text
 USAGE
-  dor set <surface>... [--view paned|minimized|zoomed] [--focus] [--title text] [--todo on|off] [--ringing off] [--preview off] [--workspace ref] [--json]
+  dor set <surface>... [--view paned|zoomed|minimized] [--focus] [--title text] [--todo on|off] [--ringing off] [--preview off] [--workspace ref] [--json]
   dor set --help
 
 Sets properties of existing Surfaces. Property names and values are the ones dor list prints: view, title, todo, ringing, and preview.
@@ -33,7 +33,7 @@ JSON output:
   }
 
 FLAGS
-     [--view]       Show the Surface as a pane, a Door, or zoomed.           [paned|minimized|zoomed]
+     [--view]       Show the Surface as a pane, a Door, or zoomed.           [paned|zoomed|minimized]
      [--focus]      Reveal the Surface and enter it.
      [--title]      Rename a terminal or Tool Surface.
      [--todo]       Set or clear the TODO.                                   [on|off]

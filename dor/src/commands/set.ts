@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { commandError } from './errors.js';
-import { setSurfaceRefusal } from './types.js';
+import { setSurfaceRefusal, SURFACE_VIEWS } from './types.js';
 import type { Command, DorCommandContext, SetSurfaceRequest, SetSurfaceResponse, SurfaceView, WorkspaceScopedFlags } from './types.js';
 import { printable, renderPrintableJson, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
 
@@ -14,12 +14,12 @@ interface SetFlags extends WorkspaceScopedFlags {
   readonly json?: boolean;
 }
 
-const SET_USAGE = '<surface>... [--view paned|minimized|zoomed] [--focus] [--title text] [--todo on|off] [--ringing off] [--preview off] [--workspace ref] [--json]';
+const SET_USAGE = '<surface>... [--view paned|zoomed|minimized] [--focus] [--title text] [--todo on|off] [--ringing off] [--preview off] [--workspace ref] [--json]';
 
 export const setCommand: Command = {
   name: 'set',
   helpPatches: [
-    { scope: 'root', findReplace: ['  dor set [--view paned|minimized|zoomed]<TO-EOL>', `  dor set ${SET_USAGE}\n`] },
+    { scope: 'root', findReplace: ['  dor set [--view paned|zoomed|minimized]<TO-EOL>', `  dor set ${SET_USAGE}\n`] },
   ],
   command: buildCommand<SetFlags, string[], DorCommandContext>({
     docs: {
@@ -52,7 +52,7 @@ JSON output:
     },
     parameters: {
       flags: {
-        view: { kind: 'enum', values: ['paned', 'minimized', 'zoomed'], brief: 'Show the Surface as a pane, a Door, or zoomed.', optional: true },
+        view: { kind: 'enum', values: SURFACE_VIEWS, brief: 'Show the Surface as a pane, a Door, or zoomed.', optional: true },
         focus: { kind: 'boolean', brief: 'Reveal the Surface and enter it.', optional: true, withNegated: false },
         title: { kind: 'parsed', parse: stringParser, brief: 'Rename a terminal or Tool Surface.', optional: true, placeholder: 'text' },
         todo: { kind: 'enum', values: ['on', 'off'], brief: 'Set or clear the TODO.', optional: true },
@@ -79,7 +79,7 @@ JSON output:
       const client = requireControlClient(this.options);
       if (client instanceof Error) return client;
       try {
-        writeStdout(this, renderSetResponse(await client.setSurface(request), flags.json === true));
+        writeStdout(this, renderSetResponse(request, await client.setSurface(request), flags.json === true));
       } catch (error) { return commandError(error); }
     },
   }),
@@ -87,20 +87,24 @@ JSON output:
 
 const onOff = (value: boolean): string => (value ? 'on' : 'off');
 
-function renderSetResponse(result: SetSurfaceResponse, json: boolean): string {
+/** Each Surface the host set, with the properties asked of it. */
+function renderSetResponse(request: SetSurfaceRequest, result: SetSurfaceResponse, json: boolean): string {
+  const { view, todo, ringing, preview } = request;
+  const title = request.title?.trim();
+  const focused = request.focus ? true : undefined;
   if (json) {
     return renderPrintableJson({
       status: result.status,
-      surfaces: result.surfaces.map(({ surfaceId, ...properties }) => ({ surface_id: surfaceId, ...properties })),
+      surfaces: result.surfaceIds.map((id) => ({ surface_id: id, view, focused, title, todo, ringing, preview })),
     });
   }
-  return result.surfaces.map(({ surfaceId, view, focused, title, todo, ringing, preview }) => [
-    `${result.status} ${surfaceId}`,
+  const properties = [
     ...(view === undefined ? [] : [`view=${view}`]),
     ...(focused ? ['focused'] : []),
     ...(todo === undefined ? [] : [`todo=${onOff(todo)}`]),
     ...(ringing === undefined ? [] : [`ringing=${onOff(ringing)}`]),
     ...(preview === undefined ? [] : [`preview=${onOff(preview)}`]),
     ...(title === undefined ? [] : [`title=${printable(JSON.stringify(title))}`]),
-  ].join('  ') + '\n').join('');
+  ];
+  return result.surfaceIds.map((id) => [`${result.status} ${id}`, ...properties].join('  ') + '\n').join('');
 }

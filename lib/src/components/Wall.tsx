@@ -1760,7 +1760,7 @@ export function Wall({
     isClosingSurface,
     closeSurface,
     revealSurface,
-    minimizeSurface: useCallback((id: string) => minimizePane(id, { select: false }), [minimizePane]),
+    minimizePane,
     renameSurface,
     previewSlot,
     isClosingWorkspace: useCallback(() => closingWorkspaceRef.current, []),
@@ -2217,13 +2217,7 @@ export function Wall({
       setRenamingPaneId(id);
     },
     onFinishRename: (id: string, value: string) => {
-      const trimmed = value.trim();
-      if (!trimmed) {
-        setRenamingPaneId(null);
-        refocusPassthroughTerminal();
-        return { accepted: false, reason: 'empty' as const };
-      }
-      const result = renameSurface(id, trimmed);
+      const result = renameSurface(id, value);
       setRenamingPaneId(null);
       refocusPassthroughTerminal();
       return result;

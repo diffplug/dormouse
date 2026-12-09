@@ -6739,9 +6739,7 @@ describe('dor set', () => {
     onEvent.mockClear();
     const moved = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange' || event.type === 'selectionChange');
 
-    expect(await set(['surface:b', 'surface:door-a'], { view: 'minimized' })).toEqual({ ok: true, result: { status: 'set', surfaces: [
-      { surfaceId: 'surface:b', view: 'minimized' }, { surfaceId: 'surface:door-a', view: 'minimized' },
-    ] } });
+    expect(await set(['surface:b', 'surface:door-a'], { view: 'minimized' })).toEqual({ ok: true, result: { status: 'set', surfaceIds: ['surface:b', 'surface:door-a'] } });
     expect(await views()).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'minimized', 'surface:door-a': 'minimized' });
 
     expect(await set(['surface:b', 'surface:door-a', 'surface:a'], { view: 'paned' })).toMatchObject({ ok: true });
@@ -6754,7 +6752,7 @@ describe('dor set', () => {
     expect(await set(['surface:b', 'surface:a'], { view: 'minimized' })).toEqual({ ok: false, error: "surface 'surface:a' is the focused Surface and cannot be minimized" });
     expect(await set(['surface:b', 'surface:nope'], { view: 'minimized' })).toMatchObject({ ok: false, error: expect.stringContaining('surface:nope') });
     expect(await set(['surface:b', 'surface:slot'], { view: 'minimized', todo: true, title: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining('exactly one surface') });
-    expect(await set(['surface:b'], { title: '  ' })).toEqual({ ok: false, error: 'title must not be empty' });
+    expect(await set(['surface:b'], { title: '  ' })).toEqual({ ok: false, error: 'Pane names cannot be blank.' });
     expect(await set([], { view: 'minimized' })).toEqual({ ok: false, error: 'invalid set request' });
     expect(await set(['surface:b'], {})).toMatchObject({ ok: false, error: expect.stringContaining('requires --focus or a property') });
     const after = await rows();
@@ -6765,9 +6763,7 @@ describe('dor set', () => {
   it('zooms only with --focus, entering the pane, and --view paned unzooms it', async () => {
     const acknowledge = vi.spyOn(fake, 'alertAcknowledge');
     expect(await set(['surface:door-a'], { view: 'zoomed' })).toMatchObject({ ok: false, error: expect.stringContaining('requires --focus') });
-    expect(await set(['surface:door-a'], { view: 'zoomed', focus: true })).toEqual({ ok: true, result: { status: 'set', surfaces: [
-      { surfaceId: 'surface:door-a', view: 'zoomed', focused: true },
-    ] } });
+    expect(await set(['surface:door-a'], { view: 'zoomed', focus: true })).toEqual({ ok: true, result: { status: 'set', surfaceIds: ['surface:door-a'] } });
     expect(await views()).toMatchObject({ 'surface:a': 'paned', 'surface:door-a': 'zoomed*' });
     expect(mode()).toBe('passthrough');
     expect(await set(['surface:door-a'], { view: 'paned' })).toMatchObject({ ok: true });
@@ -6778,42 +6774,45 @@ describe('dor set', () => {
 
   it('focuses a Door by reattaching it into passthrough, without acknowledging', async () => {
     const acknowledge = vi.spyOn(fake, 'alertAcknowledge');
-    expect(await set(['surface:door-a'], { focus: true })).toMatchObject({ ok: true, result: { surfaces: [{ surfaceId: 'surface:door-a', focused: true }] } });
+    expect(await set(['surface:door-a'], { focus: true })).toEqual({ ok: true, result: { status: 'set', surfaceIds: ['surface:door-a'] } });
     expect(await views()).toMatchObject({ 'surface:a': 'paned', 'surface:door-a': 'paned*' });
     expect(mode()).toBe('passthrough');
     expect(acknowledge).not.toHaveBeenCalled();
   });
 
   it('renames a terminal as the inline rename does, and refuses a browser Surface', async () => {
-    expect(await set(['surface:b'], { title: ' deploy ' })).toEqual({ ok: true, result: { status: 'set', surfaces: [{ surfaceId: 'surface:b', title: 'deploy' }] } });
+    expect(await set(['surface:b'], { title: ' deploy ' })).toEqual({ ok: true, result: { status: 'set', surfaceIds: ['surface:b'] } });
     expect((await rows())['surface:b'].title).toBe('deploy');
     expect(await set(['surface:web'], { title: 'x' })).toEqual({ ok: false, error: "surface 'surface:web' has no title to set (kind: browser)" });
   });
 
   it('sets the TODO, dismisses a ring, and pins the preview slot, each a no-op when already so', async () => {
-    const toggle = vi.spyOn(terminalRegistry, 'toggleSessionTodo');
-    const clear = vi.spyOn(terminalRegistry, 'clearSessionTodo');
-    const dismiss = vi.spyOn(terminalRegistry, 'dismissSessionAlert');
-    expect((await rows())['surface:slot'].preview).toBe(true);
-    expect(await set(['surface:a', 'surface:slot'], { preview: false, todo: false, ringing: false })).toMatchObject({ ok: true });
-    expect((await rows())['surface:slot'].preview).toBeUndefined();
-    for (const spy of [toggle, clear, dismiss]) expect(spy).not.toHaveBeenCalled();
+    // A live Session's TODO verbs reach the host.
+    registry.set('surface:b', { terminal: { focus() {}, blur() {} } } as unknown as TerminalEntry);
+    const verbs = [vi.spyOn(fake, 'alertToggleTodo'), vi.spyOn(fake, 'alertClearTodo'), vi.spyOn(fake, 'alertDismiss')];
+    const [toggle, clear, dismiss] = verbs;
+    try {
+      expect((await rows())['surface:slot'].preview).toBe(true);
+      expect(await set(['surface:a', 'surface:slot'], { preview: false, todo: false, ringing: false })).toMatchObject({ ok: true });
+      expect((await rows())['surface:slot'].preview).toBeUndefined();
+      for (const verb of verbs) expect(verb).not.toHaveBeenCalled();
 
-    await act(async () => { setTerminalActivity('surface:b', { status: 'ALERT_RINGING', episode: createAlertEpisode() }); });
-    expect(await set(['surface:b'], { ringing: false })).toEqual({ ok: true, result: { status: 'set', surfaces: [{ surfaceId: 'surface:b', ringing: false }] } });
-    expect(dismiss).toHaveBeenCalledWith('surface:b');
+      await act(async () => { setTerminalActivity('surface:b', { status: 'ALERT_RINGING', episode: createAlertEpisode() }); });
+      expect(await set(['surface:b'], { ringing: false })).toEqual({ ok: true, result: { status: 'set', surfaceIds: ['surface:b'] } });
+      expect(dismiss).toHaveBeenCalledWith('surface:b');
 
-    // Clearing the TODO clears the ring too, so a ring and its TODO go in one verb.
-    dismiss.mockClear();
-    expect(await set(['surface:b'], { ringing: false, todo: false })).toMatchObject({ ok: true });
-    expect(clear).toHaveBeenCalledWith('surface:b');
-    expect(dismiss).not.toHaveBeenCalled();
+      // Clearing the TODO clears the ring too, so a ring and its TODO go in one verb.
+      dismiss.mockClear();
+      expect(await set(['surface:b'], { ringing: false, todo: false })).toMatchObject({ ok: true });
+      expect(clear).toHaveBeenCalledWith('surface:b');
+      expect(dismiss).not.toHaveBeenCalled();
 
-    await act(async () => { setTerminalActivity('surface:b', {}); });
-    expect(await set(['surface:b'], { todo: true })).toMatchObject({ ok: true });
-    expect(toggle).toHaveBeenCalledOnce();
-    await act(async () => { setTerminalActivity('surface:b', { todo: true }); });
-    expect(await set(['surface:b'], { todo: true })).toMatchObject({ ok: true });
-    expect(toggle).toHaveBeenCalledOnce();
+      await act(async () => { setTerminalActivity('surface:b', {}); });
+      expect(await set(['surface:b'], { todo: true })).toMatchObject({ ok: true });
+      expect(toggle).toHaveBeenCalledOnce();
+      await act(async () => { setTerminalActivity('surface:b', { todo: true }); });
+      expect(await set(['surface:b'], { todo: true })).toMatchObject({ ok: true });
+      expect(toggle).toHaveBeenCalledOnce();
+    } finally { registry.delete('surface:b'); }
   });
 });
