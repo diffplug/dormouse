@@ -1472,6 +1472,7 @@ export function useDorControl({
             case 'browser-config':
             case 'list':
             case 'open-handlers':
+            case 'note':
               // Only the ops that ask for these produce them; a lookup never does.
               detail.respond({ ok: false, error: 'unexpected tool host response' });
               return;
