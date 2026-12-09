@@ -297,6 +297,7 @@ describe('WorkspaceWindow', () => {
 
   it('hands keyboard focus back to the passthrough terminal after a tab menu row', async () => {
     const first = getActiveWorkspaceId();
+    workspaceStore.renameWorkspace(first, 'Build');
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
     await act(async () => { getWallHandle(first)!.enterSelectedPane(); });
     await flush();
@@ -306,7 +307,7 @@ describe('WorkspaceWindow', () => {
         .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
     });
     const focus = vi.spyOn(terminalRegistry, 'focusSession');
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-workspace-menu-item="pin"]')!.click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-workspace-menu-item="auto-name"]')!.click(); });
     await flush();
     await flushFrame();
     expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -1188,19 +1189,6 @@ describe('Surface moves between Workspaces', () => {
     expect(getWallHandle(source)).toBeNull();
     expect(getActiveWorkspaceId()).toBe('workspace:2');
     expect(wallFor('workspace:2').querySelector('[data-focused="true"]')).toBeNull();
-  });
-
-  it('refills a pinned source the move empties instead of removing it', async () => {
-    const source = await twoWalls(['surface:a']);
-    workspaceStore.setWorkspacePinned(source, true);
-    await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' })); });
-    expect(workspaceStore.getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual(['workspace:2', source]);
-    const refilled = getWallHandle(source)!.surfaceIds();
-    expect(refilled).toHaveLength(1);
-    expect(refilled).not.toContain('surface:a');
-    expect(getWallHandle('workspace:2')!.surfaceIds()).toEqual(['pane-x', 'surface:a']);
-    // The source survived, so a neutral CLI move leaves the user where they were.
-    expect(getActiveWorkspaceId()).toBe(source);
   });
 
   it('creates a receiving Workspace with only the moved Surface and follows a GUI move into passthrough', async () => {

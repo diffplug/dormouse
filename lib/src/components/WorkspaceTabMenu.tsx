@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { clsx } from 'clsx';
 import { menuRowKey, MenuRowKey, OVERLAY_MAX_HEIGHT, POPUP_MENU_ITEM_CLASS, PopupButtonRow, portalToBody } from './design';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 import { workspaceTabElement } from './workspace-tab-elements';
-import { nameWorkspace, pinWorkspace, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal } from './wall/workspace-lifecycle';
+import { nameWorkspace, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
 import { type WorkspaceMeta } from '../lib/workspace-store';
@@ -24,13 +23,6 @@ interface MenuItem {
   /** False when the action puts focus somewhere itself (the rename editor). */
   restoresFocus?: boolean;
   run: () => void;
-}
-
-/** The tab's activation button, which a keyboard-opened menu hands focus back
- *  to. Looked up by id: pinning moves the tab into the other group, which
- *  remounts it. */
-function tabButton(id: WorkspaceId): HTMLElement | null {
-  return workspaceTabElement(id)?.querySelector<HTMLElement>('button') ?? null;
 }
 
 /**
@@ -55,14 +47,14 @@ export function WorkspaceTabMenu({
   onlyWorkspace: boolean;
 }) {
   const { id } = workspace;
-  const pinned = !!workspace.pinned;
   const menuRef = useRef<HTMLDivElement | null>(null);
   // What a mouse-opened menu hands focus back to: whatever held it before.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   const anchorRef = useRef<HTMLElement | null>(workspaceTabElement(id));
-  const restoreFocus = () => (menu.keyboard ? tabButton(id) : opener)?.focus({ preventScroll: true });
+  // A keyboard-opened menu hands focus back to the tab's activation button.
+  const restoreFocus = () => (menu.keyboard ? anchorRef.current?.querySelector<HTMLElement>('button') : opener)?.focus({ preventScroll: true });
   // Under the tab, left edges aligned, or right edges where the menu would run
-  // off the window's right (a pinned tab at the title bar's end).
+  // off the window's right.
   const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(true, MENU_WIDTH_PX, {
     align: 'auto',
     onClose: () => {
@@ -83,7 +75,6 @@ export function WorkspaceTabMenu({
       disabledReason: workspace.nameIsAuto ? 'The name is already automatic' : undefined,
       run: () => { nameWorkspace(id, null); },
     },
-    { key: 'pin', label: pinned ? 'Unpin' : 'Pin right', run: () => { pinWorkspace(id, !pinned); } },
     { key: 'copy-id', label: 'Copy id', hint: id, run: () => { void writeTextToClipboard(id); } },
     ...(onMoveToNewWindow
       ? [{
@@ -104,11 +95,8 @@ export function WorkspaceTabMenu({
 
   const activate = (item: MenuItem) => {
     if (item.disabledReason) return;
-    // Committed before focus returns, so a pinned tab's remount is in place.
-    flushSync(() => {
-      closeWorkspaceMenu();
-      item.run();
-    });
+    closeWorkspaceMenu();
+    item.run();
     if (item.restoresFocus !== false) restoreFocus();
   };
 

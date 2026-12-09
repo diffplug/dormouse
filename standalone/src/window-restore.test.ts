@@ -154,20 +154,24 @@ describe("restoreWindowOrFresh", () => {
     forgetAux("b1");
   });
 
-  it("restores a pin, its Workspace in the pinned group", async () => {
-    const saved: PersistedWindow = {
+  it("restores a window an older build wrote with a pinned Workspace, in its saved order, the pin ignored", async () => {
+    // Same window version: a record's `pinned: true` is a field this build does not read.
+    const saved = {
       version: 2,
       workspaces: [
         { id: "ws-a", name: "A", nameIsAuto: false, pinned: true, session: sessionOver("a1") },
         { id: "ws-b", name: "B", nameIsAuto: false, session: sessionOver("b1") },
       ],
       activeWorkspaceId: "ws-a",
-    };
+    } as PersistedWindow;
     const { platform } = fakePlatform([{ id: "a1", alive: true }, { id: "b1", alive: true }], saved);
 
     await restoreWindowOrFresh(platform);
 
-    expect(getWorkspacesSnapshot().workspaces.map((w) => [w.id, w.pinned === true])).toEqual([["ws-b", false], ["ws-a", true]]);
+    expect(getWorkspacesSnapshot().workspaces).toEqual([
+      { id: "ws-a", name: "A", nameIsAuto: false },
+      { id: "ws-b", name: "B", nameIsAuto: false },
+    ]);
   });
 
   it("boots a fresh Window and rewrites the blob when the restore throws", async () => {

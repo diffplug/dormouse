@@ -1987,9 +1987,9 @@ export function Wall({
       publishMembership();
       return rollback;
     },
-    finishSurfaceMove: (options) => {
+    finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
-      if (memberSurfaceIds().length || options?.keepEmpty) refillEmptyTree();
+      if (memberSurfaceIds().length) refillEmptyTree();
     },
     focusSurface: (id, acknowledge) => {
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
