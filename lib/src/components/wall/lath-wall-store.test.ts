@@ -435,6 +435,36 @@ describe('doored leaves', () => {
     expect(s.parked.get('b')).toMatchObject({ width: expect.any(Number), height: expect.any(Number) });
   });
 
+  it('addDoorBeside leaves the tree untouched in one commit, parked where the split would put it, and restores there', () => {
+    const store = seeded();
+    store.setLayoutGeometry(RECT);
+    const before = store.getSnapshot();
+    const revisions: number[] = [];
+    store.subscribe(() => revisions.push(store.getSnapshot().revision));
+    // Along the row: a committed split then remove would leave a 1/3 | 2/3.
+    const { ok, token } = store.addDoorBeside('n', leafMeta({ component: 'browser', title: 'N' }), { refId: 'a', edge: 'right' }, { park: true });
+    expect(ok).toBe(true);
+    expect(revisions).toHaveLength(1);
+    const s = store.getSnapshot();
+    expect(s.tree).toBe(before.tree);
+    expect(s.leafMeta.get('n')?.title).toBe('N');
+    const placed = layout(tree(split('row', [leaf('a'), 0.25] as [LathNode, number], [leaf('n'), 0.25] as [LathNode, number], [leaf('b'), 0.5] as [LathNode, number])), RECT, LATH_LAYOUT_OPTS);
+    expect(s.parked.get('n')).toEqual(placed.get('n'));
+    expect(s.parked.get('n')!.width).toBeGreaterThan(0);
+
+    expect(store.restoreLeaf(s.leafMeta.get('n')!, token!).ok).toBe(true);
+    expect(leaves(store.getSnapshot().tree)).toEqual(['a', 'n', 'b']);
+
+    // Unparked for a terminal; a known id or a failed split commits nothing.
+    const other = seeded();
+    other.addDoorBeside('t', leafMeta(), { refId: 'a', edge: 'bottom' });
+    expect(other.getSnapshot().parked.size).toBe(0);
+    const settled = other.getSnapshot();
+    expect(other.addDoorBeside('t', leafMeta(), { refId: 'a', edge: 'bottom' })).toEqual({ ok: false, token: null });
+    expect(other.addDoorBeside('u', leafMeta(), { refId: 'missing', edge: 'bottom' })).toEqual({ ok: false, token: null });
+    expect(other.getSnapshot()).toBe(settled);
+  });
+
   it('doorLeaf clears zoom and rejects an absent id without committing', () => {
     const store = seeded();
     store.setZoomed('b');

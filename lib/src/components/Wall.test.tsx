@@ -1009,6 +1009,59 @@ describe('Wall on the Lath engine', () => {
     expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse_pw_x', cwd: '/project' }, op: 'attach' }]);
   });
 
+  it.each([
+    ['an iframe', SURFACE_CONTROL_METHODS.iframe, { url: 'http://localhost:5173/', fresh: true }],
+    ['an agent-browser', SURFACE_CONTROL_METHODS.browser, { provider: 'agent-browser', key: 'app', session: 'dormouse_1_app', wsPort: 61218 }],
+    ['a terminal', SURFACE_CONTROL_METHODS.split, { direction: 'right' }],
+  ] as const)('creates %s Surface minimized without changing the layout, and restores it beside its reference', async (_kind, method, params) => {
+    hostBrowsers();
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    // A terminal born a Door gets its Session at once; jsdom has no renderer for it.
+    const terminalSpy = vi.spyOn(terminalRegistry, 'getOrCreateTerminal').mockImplementation(() => ({}) as ReturnType<typeof terminalRegistry.getOrCreateTerminal>);
+    try {
+      // Along the row: a split beside surface:a then a remove would leave 1/3 | 2/3.
+      const row = { root: { kind: 'split' as const, dir: 'row' as const, children: [
+        { node: { kind: 'leaf' as const, id: 'surface:a' }, weight: 0.5 },
+        { node: { kind: 'leaf' as const, id: 'surface:b' }, weight: 0.5 },
+      ] } };
+      await act(async () => root.render(<Wall initialMode="command" restoredLathLayout={{
+        version: 1,
+        tree: row,
+        leafMeta: {
+          'surface:a': { component: 'terminal', tabComponent: 'terminal', title: 'a' },
+          'surface:b': { component: 'terminal', tabComponent: 'terminal', title: 'b' },
+        },
+      }} />));
+      await flush();
+      const savedTree = async () => {
+        await act(async () => { await getWallHandle(DEFAULT_WORKSPACE_ID)!.flushPersistence(); });
+        return (fake.getState() as { lathLayout?: { tree?: unknown } }).lathLayout?.tree;
+      };
+      expect(await savedTree()).toEqual(row);
+
+      let response: { ok: boolean; result?: { surfaceId: string; minimized: boolean } } | undefined;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+          detail: { method, params: { ...params, minimized: true, focus: false }, surfaceId: 'surface:a', respond: (r: typeof response) => { response = r; } },
+        }));
+      });
+      await flush();
+      expect(response).toMatchObject({ ok: true, result: { minimized: true } });
+      const id = response!.result!.surfaceId;
+      expect(await savedTree()).toEqual(row);
+      // A browser keeps its DOM mounted while a Door; a terminal mounts nothing.
+      expect(container.querySelector(`[data-lath-leaf="${id}"]`)?.hasAttribute('data-lath-parked') ?? false).toBe(method !== SURFACE_CONTROL_METHODS.split);
+
+      await act(async () => { container.querySelector<HTMLElement>(`[data-door-id="${id}"] button`)!.click(); });
+      await flush();
+      const restored = await savedTree() as { root: { children: { node: { id?: string } }[] } };
+      expect(restored.root.children.map((child) => child.node.id)).toEqual(['surface:a', id, 'surface:b']);
+    } finally {
+      untouchedSpy.mockRestore();
+      terminalSpy.mockRestore();
+    }
+  });
+
   it('opens a browser born a Door with --minimize, which its key still finds, and leaves a reused one as it is', async () => {
     const { browser } = hostBrowsers();
     const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);

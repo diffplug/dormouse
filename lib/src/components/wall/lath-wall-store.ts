@@ -92,6 +92,19 @@ export type LathWallStore = {
    *  leaf in the tree. No-op if `id` is already a leaf or a Door. */
   addDoor(id: LeafId, meta: LeafMeta): void;
 
+  /** Register a leaf born minimized beside a visible `position.refId` — meta,
+   *  plus with `opts.park` the parked entry at the rect the split would give it —
+   *  in one commit that leaves the tree untouched. The split and the remove run
+   *  only against the snapshot, for the restore token they yield: committing them
+   *  would leave the siblings reweighted. Rejects (`ok: false`, no commit) if `id`
+   *  is already known or the split fails. */
+  addDoorBeside(
+    id: LeafId,
+    meta: LeafMeta,
+    position: { refId: LeafId; edge: Edge },
+    opts?: { park?: boolean },
+  ): { ok: boolean; token: RestoreToken | null };
+
   /** Destroy a Door: drop its retained meta and unmount it if parked. The counterpart
    *  to `doorLeaf`/`addDoor`, called when a minimized Surface is killed rather than
    *  reattached. No-op if `id` is not a Door. */
@@ -265,10 +278,10 @@ export function createLathWallStore(): LathWallStore {
   /** Where `id` sits under the last reported geometry, or null if it has none yet.
    *  Walks the root→leaf path only, rather than laying out the whole tree to keep
    *  one rect. Peer of `neighborOf` / `autoEdgeFor`. */
-  function leafRect(id: LeafId): Rect | null {
+  function leafRect(id: LeafId, tree = snapshot.tree): Rect | null {
     if (!geometry) return null;
-    const path = findLeafPath(snapshot.tree, id);
-    return path ? nodeRectAtPath(snapshot.tree, geometry.rect, LATH_LAYOUT_OPTS, path) : null;
+    const path = findLeafPath(tree, id);
+    return path ? nodeRectAtPath(tree, geometry.rect, LATH_LAYOUT_OPTS, path) : null;
   }
 
   /** The shared body of `removeLeaf` / `doorLeaf`: one core `remove`, differing only
@@ -356,6 +369,18 @@ export function createLathWallStore(): LathWallStore {
       // Door whose live state must not be clobbered.
       if (snapshot.leafMeta.has(id)) return;
       commit({ leafMeta: new Map(snapshot.leafMeta).set(id, meta) });
+    },
+
+    addDoorBeside(id, meta, position, opts) {
+      if (snapshot.leafMeta.has(id)) return { ok: false, token: null };
+      const placed = split(snapshot.tree, position.refId, position.edge, id);
+      const removed = placed.ok ? remove(placed.tree, id) : null;
+      if (!removed?.token) return { ok: false, token: null };
+      commit({
+        leafMeta: new Map(snapshot.leafMeta).set(id, meta),
+        ...(opts?.park ? { parked: new Map(snapshot.parked).set(id, leafRect(id, placed.tree)) } : {}),
+      });
+      return { ok: true, token: removed.token };
     },
 
     forgetLeaf(id) {
