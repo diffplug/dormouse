@@ -1,6 +1,6 @@
 exitCode: 0
 stdout:
-workspace:1  Workspace 1  [active]
+workspace:1  Workspace 1  [shown]  [active]
   * surface:1  terminal  -                         paned      /Users/me/projects/site  pnpm dev  [working 75%]
 
 workspace:2  build

@@ -105,8 +105,16 @@ const fixtureSurfaces = [
 // The Window's Workspaces, as the host projects them for `--workspaces` and for
 // the `--all` group headers.
 const fixtureWorkspaces = [
-  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, ringing: false, todo: false, count: 0 },
-  { id: 'workspace:2', name: 'build', auto: false, active: false, ringing: true, todo: true, count: 2 },
+  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, sidebar: false, shown: true, ringing: false, todo: false, count: 0 },
+  { id: 'workspace:2', name: 'build', auto: false, active: false, sidebar: false, shown: false, ringing: true, todo: true, count: 2 },
+];
+
+// The same Window with `workspace:1` pinned as its expanded sidebar, holding the
+// keyboard beside the main `workspace:2`.
+const sidebarWorkspaces = [
+  { ...fixtureWorkspaces[0], name: 'agent', auto: false, sidebar: true },
+  { ...fixtureWorkspaces[1], name: 'site', shown: true, ringing: false, todo: false, count: 0 },
+  { id: 'workspace:3', name: 'build', auto: false, active: false, sidebar: false, shown: false, ringing: true, todo: false, count: 1 },
 ];
 
 // Listening ports the host would attach to a terminal Surface for `--ports`.
@@ -132,7 +140,7 @@ function surfaceRequest(client) {
 /** What a `dor agent-browser` run in this process offers for a key's first binding. */
 const proposedHere = { cwd: process.cwd() };
 
-function fixtureClient(surfacesFixture = fixtureSurfaces) {
+function fixtureClient(surfacesFixture = fixtureSurfaces, workspacesFixture = fixtureWorkspaces) {
   return {
     requests: [],
     async listSurfaces(request) {
@@ -147,7 +155,7 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
             { ...fixtureSurfaces[2], workspaceId: 'workspace:2' },
             { ...fixtureSurfaces[3], workspaceId: 'workspace:2' },
           ],
-          workspaces: fixtureWorkspaces,
+          workspaces: workspacesFixture,
           windowRef: 'window:1',
           workspaceId: 'workspace:1',
         };
@@ -307,7 +315,7 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
     },
     async listWorkspaces(request) {
       this.requests.push({ method: 'listWorkspaces', request });
-      return { workspaces: fixtureWorkspaces, windowRef: 'window:1' };
+      return { workspaces: workspacesFixture, windowRef: 'window:1' };
     },
     async newWorkspace(request) {
       this.requests.push({ method: 'newWorkspace', request });
@@ -1937,7 +1945,7 @@ test('list --all keeps the header of a Workspace its filters emptied', async () 
   // The text listing says which Workspaces there are, exactly as the JSON
   // payload's `workspaces` array does — a filtered-out group is a header with
   // no rows under it, not a Workspace that vanished.
-  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[active\]\n\nworkspace:2 {2}build\n {4}/);
+  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[shown\] {2}\[active\]\n\nworkspace:2 {2}build\n {4}/);
 });
 
 test('list --workspace asks the host for another Workspace', async () => {
@@ -1955,6 +1963,42 @@ test('list --workspaces prints the overview', async () => {
     'list-workspaces-json',
     await runCli(['list', '--workspaces', '--json'], { client: fixtureClient(), env: listEnv }),
   );
+});
+
+test('list --workspaces and --all tag the sidebar and the shown Workspaces', async () => {
+  // Expanded, collapsed, and (in the snapshots above) no sidebar: main is the
+  // shown Workspace that is not the sidebar, and a collapsed sidebar is not shown.
+  const collapsed = sidebarWorkspaces.map((row) => ({ ...row, active: row.id === 'workspace:2', shown: row.id === 'workspace:2' }));
+  const list = async (args, workspaces) => (await runCli(['list', ...args], { client: fixtureClient(fixtureSurfaces, workspaces), env: listEnv })).stdout;
+  assert.equal(await list(['--workspaces'], sidebarWorkspaces), [
+    '* workspace:1  agent  [sidebar]  [shown]',
+    '  workspace:2  site   [shown]',
+    '  workspace:3  build  [ringing]  [attention 1]',
+    '',
+  ].join('\n'));
+  assert.equal(await list(['--workspaces'], collapsed), [
+    '  workspace:1  agent  [sidebar]',
+    '* workspace:2  site   [shown]',
+    '  workspace:3  build  [ringing]  [attention 1]',
+    '',
+  ].join('\n'));
+  const headers = async (workspaces) => (await list(['--all'], workspaces)).split('\n').filter((line) => line.startsWith('workspace:'));
+  assert.deepEqual(await headers(sidebarWorkspaces), [
+    'workspace:1  agent  [sidebar]  [shown]  [active]',
+    'workspace:2  site  [shown]',
+    'workspace:3  build',
+  ]);
+  assert.deepEqual(await headers(collapsed), [
+    'workspace:1  agent  [sidebar]',
+    'workspace:2  site  [shown]  [active]',
+    'workspace:3  build',
+  ]);
+  const json = JSON.parse(await list(['--all', '--json'], collapsed));
+  assert.deepEqual(json.workspaces.map((row) => [row.id, row.sidebar, row.shown]), [
+    ['workspace:1', true, false],
+    ['workspace:2', false, true],
+    ['workspace:3', false, false],
+  ]);
 });
 
 test('list container flags that name two scopes are refused', async () => {

@@ -184,14 +184,18 @@ export interface ListSurfacesResponse {
 }
 
 /** One Workspace of this Window, as `dor list --workspaces` prints it: its
- *  id and name, whether it is the active one, and the union status
- *  over its member Surfaces (`docs/specs/alert.md` → Workspace union). */
+ *  id and name, whether it is the active one, the sidebar, or shown
+ *  (`docs/specs/layout.md` → "Sidebar"), and the union status over its member
+ *  Surfaces (`docs/specs/alert.md` → Workspace union). */
 export interface WorkspaceRow {
   id: string;
   name: string;
   /** Derived from its terminals rather than set by a user. */
   auto: boolean;
   active: boolean;
+  /** The Window's pinned sidebar, collapsed or not. */
+  sidebar: boolean;
+  shown: boolean;
   ringing: boolean;
   todo: boolean;
   /** Member Surfaces owing attention (ringing or TODO); each counts once. */
