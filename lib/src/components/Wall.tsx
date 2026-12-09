@@ -1743,6 +1743,12 @@ export function Wall({
   useToolReaper({ lath, doors, doorsRef, active, paused: toolsPaused });
 
   const previewSlot = usePreviewSlotPin(lath);
+  /** A user title, for the inline rename and `dor set --title` alike. */
+  const renameSurface = useCallback((id: string, title: string) => {
+    const result = setTerminalUserTitle(id, title);
+    if (result.accepted) lath.store.setTitle(id, title.trim());
+    return result;
+  }, [lath]);
   const { findSurfaceByParams, openBrowserPage, handleDorControl } = useDorControl({
     lath,
     nav,
@@ -1754,6 +1760,8 @@ export function Wall({
     isClosingSurface,
     closeSurface,
     revealSurface,
+    minimizeSurface: useCallback((id: string) => minimizePane(id, { select: false }), [minimizePane]),
+    renameSurface,
     previewSlot,
     isClosingWorkspace: useCallback(() => closingWorkspaceRef.current, []),
     answeringWorkspaceId: effectiveWorkspaceId,
@@ -2215,10 +2223,7 @@ export function Wall({
         refocusPassthroughTerminal();
         return { accepted: false, reason: 'empty' as const };
       }
-      const result = setTerminalUserTitle(id, trimmed);
-      if (result.accepted) {
-        lath.store.setTitle(id, trimmed);
-      }
+      const result = renameSurface(id, trimmed);
       setRenamingPaneId(null);
       refocusPassthroughTerminal();
       return result;
@@ -2376,7 +2381,7 @@ export function Wall({
       void resolveToolApproval(id, choice);
     },
     onPinPreview: previewSlot.pin,
-  }), [previewSlot, openBrowserPage, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
+  }), [previewSlot, openBrowserPage, renameSurface, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
   const openContextPort = useCallback(async (id: string, entry: PortUrlEntry, mode: PortMode): Promise<void> => {
     const opening = terminalContextRef.current;
     // Success dismisses only the context that asked; a failed or cancelled

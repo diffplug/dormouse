@@ -540,6 +540,39 @@ export interface MoveSurfaceResponse {
   workspaceId: string;
 }
 
+/** `dor set`: each property named and valued as `dor list --json` reports it. */
+export interface SetSurfaceRequest extends WorkspaceScopedRequest {
+  /** Every one must be in the Workspace answering for the first. */
+  surfaces: string[];
+  focus: boolean;
+  view?: SurfaceView;
+  title?: string;
+  todo?: boolean;
+  ringing?: false;
+  preview?: false;
+}
+
+export type SetSurfaceProperties = Pick<SetSurfaceRequest, 'view' | 'title' | 'todo' | 'ringing' | 'preview'>;
+
+export interface SetSurfaceResponse {
+  status: 'set';
+  /** Each Surface with the asked properties as they now stand. */
+  surfaces: Array<SetSurfaceProperties & { surfaceId: string; focused?: true }>;
+}
+
+/** Why a `dor set` request's shape is refused, else null; the CLI checks it
+ *  before contacting the host, and the host again. */
+export function setSurfaceRefusal(request: SetSurfaceRequest): string | null {
+  const { surfaces, focus, view, title, todo, ringing, preview } = request;
+  if (!focus && [view, title, todo, ringing, preview].every((value) => value === undefined)) {
+    return 'dor set requires --focus or a property: --view, --title, --todo, --ringing, or --preview';
+  }
+  if (focus && view === 'minimized') return '--focus and --view minimized are mutually exclusive';
+  if (view === 'zoomed' && !focus) return '--view zoomed requires --focus: zoom belongs to the focused pane';
+  if ((focus || title !== undefined) && surfaces.length !== 1) return '--focus, --view zoomed, and --title take exactly one surface';
+  return null;
+}
+
 /** `surface.iframe`'s, and `surface.webview`'s. */
 export interface IframeSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   minimized: boolean;
@@ -684,6 +717,7 @@ export interface ControlClient {
   awaitSurface(request: AwaitSurfaceRequest): Promise<AwaitSurfaceResponse>;
   moveSurface(request: MoveSurfaceRequest): Promise<MoveSurfaceResponse>;
   killSurface(request: KillSurfaceRequest): Promise<KillSurfaceResponse>;
+  setSurface(request: SetSurfaceRequest): Promise<SetSurfaceResponse>;
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
   webviewSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
   resolveOpenTarget(request: ResolveOpenTargetRequest): Promise<ResolveOpenTargetResponse>;

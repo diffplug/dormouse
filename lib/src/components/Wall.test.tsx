@@ -6533,6 +6533,12 @@ describe('dor from aux terminals', () => {
     },
   );
 
+  it("rejects explicit aux terminal self as dor set's first Surface", async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
+    const response = await issue('surface.set', { surfaces: ['surface:self'], focus: false, todo: true });
+    expect(response).toHaveBeenCalledWith({ ok: false, error: expect.stringContaining('not public Surface targets') });
+  });
+
   it.each(['tool', 'open', 'preview'] as const)('places a new %s in a separate pane, even if the aux terminal was promoted before lookup finished', async verb => {
     // The origin was captured while auxiliary. By dispatch its Session is a
     // primary leaf, with a naked invocation eligible for takeover otherwise.
@@ -6686,5 +6692,128 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     await act(async () => release!());
     started(pending.surfaceId, command);
     expect(await savedParams(pending.surfaceId)).toMatchObject({ toolName: 'pv', toolTarget: target, toolArgv: ['glow', target] });
+  });
+});
+
+/** `dor set` (`docs/specs/dor-cli.md` -> "dor set"). */
+describe('dor set', () => {
+  type Row = { id: string; view: string; focused: boolean; title: string; todo: boolean; ringing: boolean; preview?: boolean };
+  type Answer = { ok: boolean; error?: string; result?: { surfaces: Row[] } };
+  const request = async (method: string, params: Record<string, unknown>) => {
+    let response: Answer | undefined;
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+        detail: { method, params, respond: (r: Answer) => { response = r; } },
+      }));
+    });
+    await flush();
+    await flushFrame();
+    return response!;
+  };
+  const set = (surfaces: string[], properties: Record<string, unknown>) => request(SURFACE_CONTROL_METHODS.set, { surfaces, focus: false, ...properties });
+  const rows = async () => Object.fromEntries((await request(SURFACE_CONTROL_METHODS.list, {})).result!.surfaces.map((row) => [row.id, row]));
+  const views = async () => Object.fromEntries(Object.entries(await rows()).map(([id, row]) => [id, `${row.view}${row.focused ? '*' : ''}`]));
+  const onEvent = vi.fn();
+  const mode = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange').at(-1)?.[0].mode;
+
+  beforeEach(async () => {
+    await act(async () => root.render(<Wall
+      initialPaneIds={['surface:a', 'surface:b']}
+      initialDoors={[
+        { id: 'surface:door-a', title: 'A' },
+        { id: 'surface:slot', title: 'notes', component: 'tool', tabComponent: 'tool',
+          params: { surfaceType: 'tool', command: 'dor __view-file /repo/notes.md', cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolTarget: '/repo/notes.md', toolPreview: true } },
+        { id: 'surface:web', title: 'example.com', component: 'browser', tabComponent: 'surface',
+          params: { surfaceType: 'browser', renderMode: 'iframe', url: 'https://example.com' } },
+      ]}
+      initialMode="command"
+      onEvent={onEvent}
+    />));
+    await flush();
+  });
+
+  it('minimizes and restores without moving focus or acknowledging, and a repeat is a no-op', async () => {
+    const acknowledge = vi.spyOn(fake, 'alertAcknowledge');
+    const before = await views();
+    expect(before).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'paned', 'surface:door-a': 'minimized' });
+    onEvent.mockClear();
+    const moved = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange' || event.type === 'selectionChange');
+
+    expect(await set(['surface:b', 'surface:door-a'], { view: 'minimized' })).toEqual({ ok: true, result: { status: 'set', surfaces: [
+      { surfaceId: 'surface:b', view: 'minimized' }, { surfaceId: 'surface:door-a', view: 'minimized' },
+    ] } });
+    expect(await views()).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'minimized', 'surface:door-a': 'minimized' });
+
+    expect(await set(['surface:b', 'surface:door-a', 'surface:a'], { view: 'paned' })).toMatchObject({ ok: true });
+    expect(await views()).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'paned', 'surface:door-a': 'paned' });
+    expect(moved()).toEqual([]);
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it('refuses to minimize the focused Surface, and applies nothing when any Surface or property is refused', async () => {
+    expect(await set(['surface:b', 'surface:a'], { view: 'minimized' })).toEqual({ ok: false, error: "surface 'surface:a' is the focused Surface and cannot be minimized" });
+    expect(await set(['surface:b', 'surface:nope'], { view: 'minimized' })).toMatchObject({ ok: false, error: expect.stringContaining('surface:nope') });
+    expect(await set(['surface:b', 'surface:slot'], { view: 'minimized', todo: true, title: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining('exactly one surface') });
+    expect(await set(['surface:b'], { title: '  ' })).toEqual({ ok: false, error: 'title must not be empty' });
+    expect(await set([], { view: 'minimized' })).toEqual({ ok: false, error: 'invalid set request' });
+    expect(await set(['surface:b'], {})).toMatchObject({ ok: false, error: expect.stringContaining('requires --focus or a property') });
+    const after = await rows();
+    expect(after['surface:b']).toMatchObject({ view: 'paned', todo: false });
+    expect(after['surface:a'].view).toBe('paned');
+  });
+
+  it('zooms only with --focus, entering the pane, and --view paned unzooms it', async () => {
+    const acknowledge = vi.spyOn(fake, 'alertAcknowledge');
+    expect(await set(['surface:door-a'], { view: 'zoomed' })).toMatchObject({ ok: false, error: expect.stringContaining('requires --focus') });
+    expect(await set(['surface:door-a'], { view: 'zoomed', focus: true })).toEqual({ ok: true, result: { status: 'set', surfaces: [
+      { surfaceId: 'surface:door-a', view: 'zoomed', focused: true },
+    ] } });
+    expect(await views()).toMatchObject({ 'surface:a': 'paned', 'surface:door-a': 'zoomed*' });
+    expect(mode()).toBe('passthrough');
+    expect(await set(['surface:door-a'], { view: 'paned' })).toMatchObject({ ok: true });
+    expect(await views()).toMatchObject({ 'surface:door-a': 'paned*' });
+    expect(await set(['surface:door-a'], { view: 'minimized', focus: true })).toMatchObject({ ok: false, error: expect.stringContaining('mutually exclusive') });
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it('focuses a Door by reattaching it into passthrough, without acknowledging', async () => {
+    const acknowledge = vi.spyOn(fake, 'alertAcknowledge');
+    expect(await set(['surface:door-a'], { focus: true })).toMatchObject({ ok: true, result: { surfaces: [{ surfaceId: 'surface:door-a', focused: true }] } });
+    expect(await views()).toMatchObject({ 'surface:a': 'paned', 'surface:door-a': 'paned*' });
+    expect(mode()).toBe('passthrough');
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it('renames a terminal as the inline rename does, and refuses a browser Surface', async () => {
+    expect(await set(['surface:b'], { title: ' deploy ' })).toEqual({ ok: true, result: { status: 'set', surfaces: [{ surfaceId: 'surface:b', title: 'deploy' }] } });
+    expect((await rows())['surface:b'].title).toBe('deploy');
+    expect(await set(['surface:web'], { title: 'x' })).toEqual({ ok: false, error: "surface 'surface:web' has no title to set (kind: browser)" });
+  });
+
+  it('sets the TODO, dismisses a ring, and pins the preview slot, each a no-op when already so', async () => {
+    const toggle = vi.spyOn(terminalRegistry, 'toggleSessionTodo');
+    const clear = vi.spyOn(terminalRegistry, 'clearSessionTodo');
+    const dismiss = vi.spyOn(terminalRegistry, 'dismissSessionAlert');
+    expect((await rows())['surface:slot'].preview).toBe(true);
+    expect(await set(['surface:a', 'surface:slot'], { preview: false, todo: false, ringing: false })).toMatchObject({ ok: true });
+    expect((await rows())['surface:slot'].preview).toBeUndefined();
+    for (const spy of [toggle, clear, dismiss]) expect(spy).not.toHaveBeenCalled();
+
+    await act(async () => { setTerminalActivity('surface:b', { status: 'ALERT_RINGING', episode: createAlertEpisode() }); });
+    expect(await set(['surface:b'], { ringing: false })).toEqual({ ok: true, result: { status: 'set', surfaces: [{ surfaceId: 'surface:b', ringing: false }] } });
+    expect(dismiss).toHaveBeenCalledWith('surface:b');
+
+    // Clearing the TODO clears the ring too, so a ring and its TODO go in one verb.
+    dismiss.mockClear();
+    expect(await set(['surface:b'], { ringing: false, todo: false })).toMatchObject({ ok: true });
+    expect(clear).toHaveBeenCalledWith('surface:b');
+    expect(dismiss).not.toHaveBeenCalled();
+
+    await act(async () => { setTerminalActivity('surface:b', {}); });
+    expect(await set(['surface:b'], { todo: true })).toMatchObject({ ok: true });
+    expect(toggle).toHaveBeenCalledOnce();
+    await act(async () => { setTerminalActivity('surface:b', { todo: true }); });
+    expect(await set(['surface:b'], { todo: true })).toMatchObject({ ok: true });
+    expect(toggle).toHaveBeenCalledOnce();
   });
 });
