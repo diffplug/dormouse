@@ -412,18 +412,18 @@ export function createLathWallStore(): LathWallStore {
     },
 
     arrange(tree, doored) {
-      const placed = leaves(tree);
-      if (validate(tree).length > 0 || placed.some((id) => !snapshot.leafMeta.has(id))) return { ok: false, tokens: new Map() };
+      const placed = new Set(leaves(tree));
+      if (validate(tree).length > 0 || [...placed].some((id) => !snapshot.leafMeta.has(id))) return { ok: false, tokens: new Map() };
       const tokens = new Map<LeafId, RestoreToken>();
       for (const { id } of doored) {
-        const token = placed.includes(id) ? null : remove(snapshot.tree, id).token;
+        const token = placed.has(id) ? null : remove(snapshot.tree, id).token;
         if (!token) return { ok: false, tokens: new Map() };
         tokens.set(id, token);
       }
       // Rects are read against the tree being left, before the commit.
-      let parked = admit(placed).parked ?? snapshot.parked;
-      for (const { id, park } of doored) if (park) parked = new Map(parked).set(id, leafRect(id));
-      commit({ tree, parked, ...(snapshot.zoomedId !== null && !placed.includes(snapshot.zoomedId) ? { zoomedId: null } : {}) });
+      const parked = new Map(admit(placed).parked ?? snapshot.parked);
+      for (const { id, park } of doored) if (park) parked.set(id, leafRect(id));
+      commit({ tree, parked, ...(snapshot.zoomedId !== null && !placed.has(snapshot.zoomedId) ? { zoomedId: null } : {}) });
       return { ok: true, tokens };
     },
 

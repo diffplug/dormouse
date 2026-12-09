@@ -27,6 +27,7 @@ test('arrange refuses a malformed expression before contacting the host', async 
   assert.match(result.stderr, /cannot mix '\|' and '\/' at one level.* at column 7/);
   const json = await runCli(['arrange', 'a 50%', '--json'], { client });
   assert.equal(json.exitCode, 1);
+  assert.equal(JSON.parse(json.stdout).error.code, 'INVALID_ARGUMENT');
   assert.match(JSON.parse(json.stdout).error.message, /a share needs a sibling/);
 });
 

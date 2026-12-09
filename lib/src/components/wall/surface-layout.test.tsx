@@ -144,7 +144,7 @@ describe('dor arrange', () => {
       ['surface:a | surface:a | rest', false, 'surface:a is named twice'],
       ['surface:zz | rest', false, "surface 'surface:zz' was not found"],
       ['surface:a | rest', true, 'rest keeps the Surfaces you did not name and --minimize-others minimizes them: use one'],
-      ['surface:a | surface:b / rest', false, "layout: cannot mix '|' and '/' at one level; parenthesize one side, e.g. 'a | (b / c)' at column 23, found '/'"],
+      ['surface:a | surface:b / rest', false, "invalid layout: cannot mix '|' and '/' at one level; parenthesize one side, e.g. 'a | (b / c)' at column 23, found '/'"],
     ];
     for (const [layout, minimizeOthers, error] of refusals) {
       expect(await arrange(layout, minimizeOthers), layout).toEqual({ ok: false, error });

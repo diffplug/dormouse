@@ -71,7 +71,6 @@ import type {
   SurfaceView as DorSurfaceView,
 } from 'dor/commands/types';
 import { hasBrowser, hasTerminal } from 'dor/commands/types';
-import { surfaceSize } from './wall/surface-layout';
 import { compareSurfaceIds, maxSurfaceIdNumber } from 'dor/protocol';
 import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
@@ -1384,23 +1383,18 @@ export function Wall({
   /** `dor arrange`'s commit: `tree` in one store commit, each of `minimize`
    *  doored as a minimize would (unselected), each Door `tree` names restored as
    *  a focus-neutral reattach would; the Door list follows in the same tick.
-   *  Null when the store rejects it, which changes nothing. */
-  const arrangeSurfaces = useCallback((tree: LathTree, minimize: readonly string[]): { minimized: string[]; restored: string[] } | null => {
-    const placed = new Set(leaves(tree));
-    const restored = doorsRef.current.filter((door) => placed.has(door.id)).map((door) => door.id);
+   *  False when the store rejects it, which changes nothing. */
+  const arrangeSurfaces = useCallback((tree: LathTree, minimize: readonly string[]): boolean => {
     const { ok, tokens } = lath.store.arrange(tree, minimize.map((id) => ({ id, park: shouldParkOnMinimize(lath.getMeta(id)!) })));
-    if (!ok) return null;
+    if (!ok) return false;
     setTerminalContext(current => current && minimize.includes(current.id) ? null : current);
-    const nextDoors = [
-      ...doorsRef.current.filter((door) => !placed.has(door.id)),
-      ...minimize.map((id) => ({ id, token: tokens.get(id)! })),
-    ];
-    doorsRef.current = nextDoors;
-    setDoors(nextDoors);
+    const placed = new Set(leaves(tree));
+    for (const door of [...doorsRef.current]) if (placed.has(door.id)) removeDoor(door.id);
+    for (const id of minimize) insertDoorAt(doorsRef.current.length, { id, token: tokens.get(id)! }, false);
     // A selected Door's selection follows it onto its pane.
     if (selectedTypeRef.current === 'door' && selectedIdRef.current !== null && placed.has(selectedIdRef.current)) selectPane(selectedIdRef.current);
-    return { minimized: [...minimize], restored };
-  }, [lath, selectPane]);
+    return true;
+  }, [lath, removeDoor, insertDoorAt, selectPane]);
 
   // The Surfaces of the current Workspace. `buildDorSurfaces` is the visible-pane
   // projection used for geometry/placement; `buildDorSurfaceList` additionally
@@ -1464,7 +1458,6 @@ export function Wall({
         program: activity ? programSummary(activity.records, activity.phase, activity.progress) : null,
         ...(isPreviewSlotParams(source.params) ? { preview: true } : {}),
         ...toolListIdentity(source.params),
-        ...(source.minimized ? {} : surfaceSize(lath.store, source.id, terminalBacked)),
       };
     });
   }, [lath]);

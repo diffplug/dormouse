@@ -51,7 +51,7 @@ export function parseLayout(text: string): LayoutParseResult {
   const peek = (): Token => tokens[index] ?? end;
   const fail = (what: string, at: Token = peek()): never => {
     const found = at === end ? 'the end of the expression' : `'${at.text}'`;
-    throw new LayoutSyntaxError(`layout: ${what} at column ${at.column}, found ${found}`);
+    throw new LayoutSyntaxError(`${what} at column ${at.column}, found ${found}`);
   };
 
   /** A term: its node, and its share in percent when it has one. */
@@ -131,7 +131,7 @@ export function parseLayout(text: string): LayoutParseResult {
 
 /** Whole percentages for `weights`, each at least 1, summing to exactly 100
  *  (largest remainder). */
-export function wholePercentages(weights: readonly number[]): number[] {
+function wholePercentages(weights: readonly number[]): number[] {
   const sum = weights.reduce((total, weight) => total + weight, 0);
   const exact = weights.map((weight) => (sum > 0 ? (weight / sum) * 100 : 100 / weights.length));
   const out = exact.map((value) => Math.max(1, Math.floor(value)));

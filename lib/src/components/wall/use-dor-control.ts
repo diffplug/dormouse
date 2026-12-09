@@ -10,6 +10,7 @@ import type { WorkspaceId } from '../../lib/session-types';
 import type { DorControlRequestPayload, DorControlResult } from 'dor/protocol';
 import { compareSurfaceIds, parseSurfaceTarget, SURFACE_CONTROL_METHODS, unsupportedControlMethodMessage, type ParsedSurfaceTarget } from 'dor/protocol';
 import type {
+  ArrangeSurfacesResponse,
   BrowserAutomationProvider,
   Surface as DorSurface,
   SplitDirection as DorSplitDirection,
@@ -42,7 +43,7 @@ import {
 } from '../../lib/terminal-registry';
 import { stripTerminalControls, UNFINISHED_ESCAPE_TAIL } from '../../lib/terminal-controls';
 import { squeezed } from '../../lib/tool-launch-line';
-import { registry } from '../../lib/terminal-store';
+import { isAuxSession, registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { auxParentOf, getAux, killAux } from '../../lib/aux-terminal';
@@ -96,7 +97,7 @@ import { directoryOf } from '../../lib/tool-open-requests';
 import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, trustedOpenStands } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
-import { arrangedTree, lathLayoutExpression } from './surface-layout';
+import { lathLayoutExpression, planArrange, surfaceSize } from './surface-layout';
 import { parseLayout, type LayoutNode } from 'dor-lib-common/layout-expression';
 import type { LathTree } from '../../lib/lath/model';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
@@ -724,9 +725,9 @@ export function useDorControl({
    *  visible; `focusNeutral` leaves selection, mode, and keyboard focus put.
    *  `Wall.tsx` -> `revealSurface`. */
   revealSurface: (id: string, options?: { focusNeutral?: boolean }) => boolean;
-  /** Commit an arranged tree, minimizing `minimize`; null when the store
+  /** Commit an arranged tree, minimizing `minimize`; false when the store
    *  rejected it. `Wall.tsx` -> `arrangeSurfaces`. */
-  arrangeSurfaces: (tree: LathTree, minimize: readonly string[]) => { minimized: string[]; restored: string[] } | null;
+  arrangeSurfaces: (tree: LathTree, minimize: readonly string[]) => boolean;
   /** This Wall's preview slot pinning (`docs/specs/dor-tool.md` -> Preview slot). */
   previewSlot: PreviewSlotPin;
   /** This Wall's Workspace id, reported by `dor list` so a caller learns which
@@ -1163,53 +1164,11 @@ export function useDorControl({
     const autoDorDirection = (surface: DorSurface): DorResolvedSplitDirection =>
       nav.hasPane(surface.id) ? dorDirectionForEdge(lath.store.autoEdgeFor(surface.id)) : 'right';
 
-    // `dor arrange` (docs/specs/dor-cli.md -> "dor arrange"): a refusal is
-    // its message, and changes nothing.
-    const arrange = (expression: string, minimizeOthers: boolean) => {
-      if (isClosingWorkspace()) return 'this workspace is closing';
-      const parsed = parseLayout(expression);
-      if (!parsed.ok) return parsed.message;
-      const refs: string[] = [];
-      let rest = false;
-      const walk = (node: LayoutNode): void => {
-        if (node.kind === 'leaf') refs.push(node.ref);
-        else if (node.kind === 'rest') rest = true;
-        else node.children.forEach((child) => walk(child.node));
-      };
-      walk(parsed.node);
-      if (rest && minimizeOthers) return 'rest keeps the Surfaces you did not name and --minimize-others minimizes them: use one';
-      const ids = new Map<string, string>();
-      const spelled = new Map<string, string>();
-      for (const ref of refs) {
-        const target = parseSurfaceTarget(ref);
-        if (target.kind === 'id' && registry.get(target.id)?.aux) return `${ref} is an aux terminal; promote it before arranging it`;
-        const resolved = resolveListedSurface(ref, detail.surfaceId);
-        if (!resolved.ok) return resolved.message;
-        const { id } = resolved.value;
-        if (!isTargetable(id)) return `${id} is closing`;
-        const earlier = spelled.get(id);
-        if (earlier !== undefined) return earlier === ref ? `${id} is named twice` : `${id} is named twice, as '${earlier}' and '${ref}'`;
-        spelled.set(id, ref);
-        ids.set(ref, id);
-      }
-      const paned = lath.store.leafIds();
-      const dying = paned.find((id) => !isTargetable(id));
-      if (dying) return `${dying} is closing; arrange again once it is gone`;
-      const unplaced = paned.filter((id) => !spelled.has(id));
-      if (!rest && unplaced.length > 0 && !minimizeOthers) {
-        return `${unplaced.join(', ')} ${unplaced.length === 1 ? 'is' : 'are'} not placed: name ${unplaced.length === 1 ? 'it' : 'them'}, add rest, or pass --minimize-others`;
-      }
-      const minimize = rest ? [] : unplaced;
-      const focused = buildDorSurfaceList().find((surface) => surface.focused)?.id;
-      if (focused !== undefined && minimize.includes(focused)) return `${focused} is focused and would be minimized; name it in the layout`;
-      const tree = arrangedTree(parsed.node, ids, lath.store.getSnapshot().tree);
-      const done = arrangeSurfaces(tree, minimize);
-      if (!done) return 'the layout could not be applied';
-      return { status: 'arranged' as const, layout: lathLayoutExpression(lath.store.getSnapshot().tree) ?? '', ...done };
-    };
-
     if (detail.method === SURFACE_CONTROL_METHODS.list) {
-      const matched = buildDorSurfaceList();
+      // Only a listing reports sizes, so commands resolving targets never pay for them.
+      const matched = buildDorSurfaceList().map((surface) => (
+        surface.view === 'minimized' ? surface : { ...surface, ...surfaceSize(lath.store, surface.id, hasTerminal(surface.kind)) }
+      ));
       const surfaces = booleanParam(params.includePorts)
         ? await attachSurfacePorts(matched)
         : matched;
@@ -2318,9 +2277,48 @@ export function useDorControl({
       return;
     }
 
+    // `dor arrange` (docs/specs/dor-cli.md -> "dor arrange"): a refusal changes nothing.
     if (detail.method === SURFACE_CONTROL_METHODS.arrange) {
-      const result = arrange(stringParam(params.layout) ?? '', booleanParam(params.minimizeOthers));
-      detail.respond(typeof result === 'string' ? { ok: false, error: result } : { ok: true, result });
+      const refuse = (error: string) => detail.respond({ ok: false, error });
+      if (isClosingWorkspace()) { refuse('this workspace is closing'); return; }
+      const parsed = parseLayout(stringParam(params.layout) ?? '');
+      if (!parsed.ok) { refuse(`invalid layout: ${parsed.message}`); return; }
+      const listed = buildDorSurfaceList();
+      // Each handle becomes its Surface id; a Surface named twice is refused
+      // under any spelling.
+      const spelled = new Map<string, string>();
+      const resolve = (node: LayoutNode): LayoutNode | string => {
+        if (node.kind === 'rest') return node;
+        if (node.kind === 'split') {
+          const children = [];
+          for (const child of node.children) {
+            const resolved = resolve(child.node);
+            if (typeof resolved === 'string') return resolved;
+            children.push({ node: resolved, weight: child.weight });
+          }
+          return { ...node, children };
+        }
+        const target = parseSurfaceTarget(node.ref);
+        if (target.kind === 'id' && isAuxSession(target.id)) return 'Aux terminals are not public Surface targets except to `dor read` and `dor kill`; promote the aux terminal first';
+        const resolved = resolveSurfaceTarget(listed, node.ref, detail.surfaceId);
+        if (!resolved.ok) return resolved.message;
+        const { id } = resolved.value;
+        if (!isTargetable(id)) return `${id} is closing`;
+        const earlier = spelled.get(id);
+        if (earlier !== undefined) return earlier === node.ref ? `${id} is named twice` : `${id} is named twice, as '${earlier}' and '${node.ref}'`;
+        spelled.set(id, node.ref);
+        return { kind: 'leaf', ref: id };
+      };
+      const resolved = resolve(parsed.node);
+      if (typeof resolved === 'string') { refuse(resolved); return; }
+      const dying = lath.store.leafIds().find((id) => !isTargetable(id));
+      if (dying) { refuse(`${dying} is closing; arrange again once it is gone`); return; }
+      const plan = planArrange(resolved, lath.store.getSnapshot().tree, booleanParam(params.minimizeOthers), listed.find((surface) => surface.focused)?.id);
+      if (typeof plan === 'string') { refuse(plan); return; }
+      if (!arrangeSurfaces(plan.tree, plan.minimize)) { refuse('the layout could not be applied'); return; }
+      detail.respond({ ok: true, result: {
+        status: 'arranged', layout: lathLayoutExpression(lath.store.getSnapshot().tree) ?? '', minimized: plan.minimize, restored: plan.restored,
+      } satisfies ArrangeSurfacesResponse });
       return;
     }
 

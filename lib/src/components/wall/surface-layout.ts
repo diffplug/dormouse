@@ -4,7 +4,7 @@
 
 import { printLayout, type LayoutNode } from 'dor-lib-common/layout-expression';
 import type { SurfaceSize } from 'dor/commands/types';
-import { normalize, type LathNode, type LathTree } from '../../lib/lath/model';
+import { leaves, normalize, type LathNode, type LathTree } from '../../lib/lath/model';
 import { remove } from '../../lib/lath/ops';
 import { getTerminalInstance } from '../../lib/terminal-registry';
 import type { LathWallStore } from './lath-wall-store';
@@ -20,15 +20,34 @@ export function lathLayoutExpression(tree: LathTree): string | undefined {
   return tree.root ? printLayout(toLayoutNode(tree.root)) : undefined;
 }
 
-/** The tree `node` lays out, each handle replaced by its Surface id in `ids`,
- *  and `rest` by `current` with every named Surface removed; a `rest` that
- *  leaves nothing drops out. Same-direction nesting flattens and weights
- *  normalize. */
-export function arrangedTree(node: LayoutNode, ids: ReadonlyMap<string, string>, current: LathTree): LathTree {
+/** What arranging to `node` does, its handles already resolved to Surface
+ *  ids: the tree to commit, the panes it minimizes, and the Doors it restores;
+ *  or why it is refused. `rest` stands for `current` with every named Surface
+ *  removed, and drops out when that leaves nothing. Same-direction nesting
+ *  flattens and weights normalize. */
+export function planArrange(
+  node: LayoutNode, current: LathTree, minimizeOthers: boolean, focusedId: string | undefined,
+): { tree: LathTree; minimize: string[]; restored: string[] } | string {
+  const named: string[] = [];
+  let hasRest = false;
+  const walk = (n: LayoutNode): void => {
+    if (n.kind === 'leaf') named.push(n.ref);
+    else if (n.kind === 'rest') hasRest = true;
+    else for (const child of n.children) walk(child.node);
+  };
+  walk(node);
+  if (hasRest && minimizeOthers) return 'rest keeps the Surfaces you did not name and --minimize-others minimizes them: use one';
+  const paned = leaves(current);
+  const unplaced = paned.filter((id) => !named.includes(id));
+  if (!hasRest && unplaced.length > 0 && !minimizeOthers) {
+    return `${unplaced.join(', ')} ${unplaced.length === 1 ? 'is' : 'are'} not placed: name ${unplaced.length === 1 ? 'it' : 'them'}, add rest, or pass --minimize-others`;
+  }
+  const minimize = hasRest ? [] : unplaced;
+  if (focusedId !== undefined && minimize.includes(focusedId)) return `${focusedId} is focused and would be minimized; name it in the layout`;
   let rest = current;
-  for (const id of ids.values()) rest = remove(rest, id).tree;
+  if (hasRest) for (const id of named) rest = remove(rest, id).tree;
   const build = (n: LayoutNode): LathNode | null => {
-    if (n.kind === 'leaf') return { kind: 'leaf', id: ids.get(n.ref)! };
+    if (n.kind === 'leaf') return { kind: 'leaf', id: n.ref };
     if (n.kind === 'rest') return rest.root;
     const children = n.children.flatMap((child) => {
       const built = build(child.node);
@@ -37,7 +56,7 @@ export function arrangedTree(node: LayoutNode, ids: ReadonlyMap<string, string>,
     return { kind: 'split', dir: n.dir, children };
   };
   const root = build(node);
-  return { root: root && normalize(root) };
+  return { tree: { root: root && normalize(root) }, minimize, restored: named.filter((id) => !paned.includes(id)) };
 }
 
 /** A laid-out Surface's size: its terminal's grid, else its pane in CSS

@@ -2,7 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { parseLayout } from 'dor-lib-common/layout-expression';
 import { commandError } from './errors.js';
 import type { ArrangeSurfacesResponse, Command, DorCommandContext, WorkspaceScopedFlags } from './types.js';
-import { printable, renderJson, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
+import { printable, renderJson, requireControlClient, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
 
 interface ArrangeFlags extends WorkspaceScopedFlags {
   readonly minimizeOthers?: boolean;
@@ -53,12 +53,9 @@ JSON output: status, layout, and the minimized and restored Surface ids.`,
         json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
         workspace: workspaceFlag,
       },
-      positional: { kind: 'tuple', parameters: [{ parse: stringParser, brief: 'Layout expression.', placeholder: 'layout' }] },
+      positional: { kind: 'tuple', parameters: [{ parse: layoutParser, brief: 'Layout expression.', placeholder: 'layout' }] },
     },
     func: async function(flags, layout) {
-      // The host parses again and decides; this only fails a typo without a round trip.
-      const parsed = parseLayout(layout);
-      if (!parsed.ok) return new Error(parsed.message);
       const client = requireControlClient(this.options);
       if (client instanceof Error) return client;
       try {
@@ -68,6 +65,13 @@ JSON output: status, layout, and the minimized and restored Surface ids.`,
     },
   }),
 };
+
+/** Fails a typo without a round trip; the host parses again and decides. */
+function layoutParser(layout: string): string {
+  const parsed = parseLayout(layout);
+  if (!parsed.ok) throw new SyntaxError(parsed.message);
+  return layout;
+}
 
 function renderArrangeResponse(result: ArrangeSurfacesResponse, json: boolean): string {
   if (json) return renderJson({ status: result.status, layout: result.layout, minimized: result.minimized, restored: result.restored });

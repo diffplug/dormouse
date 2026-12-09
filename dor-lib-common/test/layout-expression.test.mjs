@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLayout, printLayout, wholePercentages } from '../dist/layout-expression.js';
+import { parseLayout, printLayout } from '../dist/layout-expression.js';
 
 const leaf = (ref) => ({ kind: 'leaf', ref });
 const parsed = (text) => {
@@ -63,8 +63,9 @@ test('printing gives whole percentages summing to 100, parenthesizing only neste
     ],
   }), 'surface:1 50% | (surface:3 60% / surface:4 40%) 50%');
   assert.equal(printLayout(parsed('a | b | c')), 'a 34% | b 33% | c 33%');
-  assert.deepEqual(wholePercentages([0.001, 0.001, 0.998]), [1, 1, 98]);
-  assert.deepEqual(wholePercentages([1, 1, 1, 1, 1, 1, 1]), [15, 15, 14, 14, 14, 14, 14]);
+  const row = (...weights) => ({ kind: 'split', dir: 'row', children: weights.map((weight, i) => ({ node: leaf(`s${i}`), weight })) });
+  assert.equal(printLayout(row(0.001, 0.001, 0.998)), 's0 1% | s1 1% | s2 98%');
+  assert.equal(printLayout(row(1, 1, 1, 1, 1, 1, 1)), 's0 15% | s1 15% | s2 14% | s3 14% | s4 14% | s5 14% | s6 14%');
 });
 
 test('a printed layout parses back to the same tree, up to rounding', () => {
