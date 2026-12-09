@@ -268,7 +268,8 @@ export function WorkspaceStrip({
       </div>
       {menu && menuWorkspace && (
         <WorkspaceTabMenu
-          key={menu.id}
+          // Beside the sidebar's tab, which is keyed by the same id.
+          key={`menu:${menu.id}`}
           menu={menu}
           workspace={menuWorkspace}
           onMoveToNewWindow={onMoveToNewWindow}

@@ -1359,6 +1359,8 @@ describe('the tab menu\'s sidebar row', () => {
     await act(async () => { item('sidebar').click(); });
     expect(getWorkspacesSnapshot().sidebar).toBeNull();
     expect(getWorkspacesSnapshot().mainId).toBe('workspace:2');
+    // Its menu was open beside it; the tab it leaves behind is the one tab.
+    expect(tabs().map(tab => tab.dataset.workspaceTab)).toEqual(['workspace:2', first]);
   });
 
   it('keeps Pin, Move to new window, and Close in place, disabled with their reasons', async () => {
