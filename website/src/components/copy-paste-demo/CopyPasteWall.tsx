@@ -185,8 +185,16 @@ async function demonstrate(
     setSelection(ID, null);
   };
 
+  /** No selection, and the mouse back with the program. */
+  const reset = () => {
+    setSelection(ID, null);
+    setOverride(ID, "off");
+  };
+
   finger.show(true);
   for (;;) {
+    // As well as at the end: a tour stopped mid-way may have left either.
+    reset();
     tui()?.select(5);
     mood("🙂");
 
@@ -236,8 +244,7 @@ async function demonstrate(
     await finger.sleep(1_500);
 
     // Start over.
-    setSelection(ID, null);
-    setOverride(ID, "off");
+    reset();
     mood(null);
     await finger.moveTo({ x: root.clientWidth * 0.78, y: root.clientHeight * 0.86 }, 700);
     await finger.sleep(500);

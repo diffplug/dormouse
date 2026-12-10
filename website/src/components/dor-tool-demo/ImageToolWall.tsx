@@ -143,6 +143,14 @@ async function tour(
       await finger.sleep(250);
     };
 
+    // A clean cartoon: a tour stopped mid-way (the reader scrolled past)
+    // left its marks, which this loop's undo at the end would not reach.
+    const undoAll = await tool("Undo");
+    for (let i = 0; i < 20 && undoAll.getAttribute("aria-disabled") !== "true"; i++) {
+      undoAll.click();
+      await finger.sleep(30);
+    }
+
     finger.show(true);
     await finger.sleep(300);
 
