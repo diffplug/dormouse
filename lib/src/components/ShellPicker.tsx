@@ -20,8 +20,6 @@ export function ShellPicker({ onSelect }: {
     <MenuPicker
       label="Shell"
       placeholder="Select shell"
-      // A shell name is a basename, so this is generous.
-      widthPx={200}
       className="bg-terminal-bg text-terminal-fg"
       choices={shells.map((shell) => ({ value: shellIdentityKey(shell), label: shell.name }))}
       value={selected && shellIdentityKey(selected)}
