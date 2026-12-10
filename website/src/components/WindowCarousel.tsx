@@ -93,7 +93,10 @@ export function WindowCarousel({ slides, className = "" }: { slides: readonly Ca
                 key={playing ? `turn-${turns}` : "still"}
                 className="absolute bottom-0 left-0 h-px w-full origin-left bg-[var(--color-caramel)]"
                 style={playing ? {
-                  animation: `carousel-rule ${turns === 0 ? FIRST_SLIDE_MS : SLIDE_MS}ms linear forwards`,
+                  animationName: "carousel-rule",
+                  animationDuration: `${turns === 0 ? FIRST_SLIDE_MS : SLIDE_MS}ms`,
+                  animationTimingFunction: "linear",
+                  animationFillMode: "forwards",
                   animationPlayState: turning ? "running" : "paused",
                 } : undefined}
                 onAnimationEnd={playing ? next : undefined}

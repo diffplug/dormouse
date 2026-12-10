@@ -17,7 +17,7 @@ import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../../lib/youtube";
 export type VsCodeSceneName = "video" | "agent" | "ports";
 /** The standalone window's scenes: main, its sidebar, and the Dor Tools
  *  demo's image editor. */
-export type StandaloneSceneName = "standalone" | "notes" | "imageTool";
+export type StandaloneSceneName = "standalone" | "notes" | "imageTool" | "imageToolTerminal";
 export type SceneName = VsCodeSceneName | StandaloneSceneName;
 
 export interface DemoSession {
@@ -287,6 +287,14 @@ const V = {
 /** The Dor Tools demo's Tool, which its tour right-clicks. */
 export const IMAGE_TOOL_ID = V.image;
 
+/** The Tool's other face, which the Dor Tools demo explodes out from behind
+ *  its page: its terminal, running the viewer. A Session of its own, since one
+ *  Session shows in one Wall; its launch line without the key it exports. */
+const IMAGE_TERMINAL_ID = "surface:14";
+const IMAGE_TERMINAL_SESSIONS: Record<string, DemoSession> = {
+  [IMAGE_TERMINAL_ID]: { command: `dor ${builtinHandler("tool", "builtin:file")!.argv} ${COMIC_PATH}`, data: "" },
+};
+
 const viewerScene = (workspaceId: string, id: string, path: string): DemoScene => ({
   workspaceId,
   sessions: {},
@@ -305,4 +313,9 @@ export const SCENES: Record<SceneName, DemoScene> = {
   standalone: STANDALONE,
   notes: viewerScene("standalone-demo-notes", V.notes, TODO_PATH),
   imageTool: viewerScene("homepage-demo-image", V.image, COMIC_PATH),
+  imageToolTerminal: {
+    workspaceId: "homepage-demo-image-terminal",
+    sessions: IMAGE_TERMINAL_SESSIONS,
+    layout: { version: 1, tree: { root: { kind: "leaf", id: IMAGE_TERMINAL_ID } }, leafMeta: metaFor(IMAGE_TERMINAL_SESSIONS, IMAGE_TERMINAL_ID) },
+  },
 };

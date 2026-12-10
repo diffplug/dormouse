@@ -15,12 +15,13 @@ interface Point { x: number; y: number }
 /**
  * The Dor Tools demo's Wall: the product's image editor, the built-in file
  * Tool, open on the Dor Tools cartoon. While it is on screen a cursor marks
- * the cartoon up with the editor's own tools, right-clicks the Tool's header
- * for its context, and opens "Improve this Tool"; then it undoes its marks and
- * goes again. The Wall is inactive, so it renders no modal host: the real
+ * the cartoon up with the editor's own tools, steps back while the demo
+ * explodes the Tool into its page and its terminal, right-clicks the Tool's
+ * header for its context, and opens "Improve this Tool"; then it undoes its
+ * marks and goes again. The Wall is inactive, so it renders no modal host: the real
  * modal is drawn here, where it takes no keyboard.
  */
-export default function ImageToolWall() {
+export default function ImageToolWall({ setApart }: { setApart(apart: boolean): void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -35,13 +36,14 @@ export default function ImageToolWall() {
       controller?.abort(new DemoStopped());
       controller = null;
       setImproving(false);
+      setApart(false);
       root.querySelector<HTMLElement>('button[aria-label="Close terminal context"]')?.click();
     };
     const play = () => {
       if (controller) return;
       const run = new AbortController();
       controller = run;
-      tour(root, cursor, run.signal, setImproving).catch((error: unknown) => {
+      tour(root, cursor, run.signal, setImproving, setApart).catch((error: unknown) => {
         if (!(error instanceof DemoStopped)) console.error(error);
       });
     };
@@ -54,12 +56,13 @@ export default function ImageToolWall() {
       observer.disconnect();
       stop();
     };
-  }, []);
+  }, [setApart]);
 
   return (
     <div ref={rootRef} className="relative flex min-h-0 min-w-0 flex-1">
       <VsCodeDemoWall scene="imageTool" />
-      <div ref={modalRef} className="pointer-events-none absolute inset-0 z-40" />
+      {/* Its transform holds the modal's fixed overlay to the card. */}
+      <div ref={modalRef} className="pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
       {improving && modalRef.current ? (
         <ModalContainerContext.Provider value={modalRef.current}>
           <ToolImproveModal facts={FACTS} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onClose={() => setImproving(false)} />
@@ -79,7 +82,13 @@ function editorPage(root: HTMLElement) {
   return { frame, doc, canvas, win: frame.contentWindow as Window & typeof globalThis };
 }
 
-async function tour(root: HTMLElement, cursor: HTMLElement, signal: AbortSignal, setImproving: (on: boolean) => void): Promise<void> {
+async function tour(
+  root: HTMLElement,
+  cursor: HTMLElement,
+  signal: AbortSignal,
+  setImproving: (on: boolean) => void,
+  setApart: (apart: boolean) => void,
+): Promise<void> {
   const finger = new Finger(root, cursor, signal);
   const find = async <T,>(get: () => T | null | undefined): Promise<T> => {
     for (;;) {
@@ -155,7 +164,16 @@ async function tour(root: HTMLElement, cursor: HTMLElement, signal: AbortSignal,
     await click(await tool("Numbered callout"));
     await tap(onImage(470, 800));
     await tap(onImage(150, 880));
+    await finger.sleep(1_000);
+
+    // Apart: the page, and the terminal behind it that serves it.
+    finger.show(false);
+    await finger.sleep(300);
+    setApart(true);
+    await finger.sleep(4_600);
+    setApart(false);
     await finger.sleep(1_200);
+    finger.show(true);
 
     // The Tool's context, from its header, and "Improve this Tool".
     const header = await find(() => root.querySelector<HTMLElement>(`[data-pane-header-for="${IMAGE_TOOL_ID}"]`));
