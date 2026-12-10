@@ -12,13 +12,11 @@ describe("Home prerender", () => {
     expect(markup).toContain("data-hero-gate");
   });
 
-  it("fetches no feature video until it nears the viewport", () => {
+  it("frames no page until a demo nears the viewport", () => {
     const markup = renderToString(<MemoryRouter><Home /></MemoryRouter>);
-    const videos = [...markup.matchAll(/<video[^>]*>/g)].map(([tag]) => tag).filter((tag) => / src="/.test(tag));
-    expect(videos.length).toBeGreaterThan(0);
-    for (const tag of videos) {
-      expect(tag).not.toMatch(/autoplay/i);
-      expect(tag).toContain('preload="none"');
-    }
+    // The demos mount their Walls, and with them the video embed and the
+    // built-in viewers' pages, only once they are a screen away.
+    expect(markup).toContain("data-demo-window");
+    expect(markup).not.toMatch(/<iframe/);
   });
 });

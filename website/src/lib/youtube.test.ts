@@ -22,7 +22,7 @@ describe("hideYoutubeCaptions", () => {
   });
 
   it("embeds the music video with the embed API on", () => {
-    expect(youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO)).toBe(`${ORIGIN}/embed/9X6AlJ1tUWg?enablejsapi=1`);
+    expect(youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO)).toBe(`${ORIGIN}/embed/hKDIwntUBRo?enablejsapi=1`);
   });
 
   it("subscribes to each player load and unloads captions every time playback starts", async () => {

@@ -14,7 +14,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import SiteHeader from "../components/SiteHeader";
 import posterUrl from "../assets/video-climb-blink-and-stare.webp";
 import videoUrl from "../assets/video-climb-blink-and-stare.mp4";
-import copyPasteVideoUrl from "../assets/video-copy-paste.mp4";
 import visualStudioIconUrl from "../assets/visual-studio-icon.svg";
 import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "dormouse-lib/site/peek";
 import elevenLabsGrantsUrl from "../assets/elevenlabs-grants.png";
@@ -22,8 +21,11 @@ import standaloneLatest from "@standalone-latest";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../components/site-tokens";
 import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/PocketDemoPhone";
-import { DorToolDemo } from "../components/dor-tool-demo/DorToolDemo";
+import { ImageToolDemo, loadImageToolWall } from "../components/dor-tool-demo/ImageToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
+import { StandaloneDemoWindow, type StandaloneSidebar, type StandaloneTab } from "../components/vscode-demo/StandaloneDemoWindow";
+import { WindowCarousel } from "../components/WindowCarousel";
+import { CopyPasteDemo, loadCopyPasteWall } from "../components/copy-paste-demo/CopyPasteDemo";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
@@ -219,43 +221,17 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
   },
 };
 
+/** The standalone demo's Workspaces: the one shown, and two beside it, one
+ *  still working. */
+const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name: "api", working: true }, { name: "docs" }];
+/** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
+const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 270 };
+
 const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
 /** The product's account on X, where releases are announced. */
 const DORMOUSE_X_URL = "https://x.com/dormouse_sh";
 /** The author's Substack, where the project's essays are published. */
 const NEDSHED_URL = "https://nedshed.dev";
-
-function FeatureVideo({ src, className }: { src: string; className: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  // A reader who asks for less motion gets its first frame and the controls
-  // to play it. Read after hydration, since the prerender cannot know.
-  const [still, setStill] = useState(false);
-  useEffect(() => setStill(prefersReducedMotion()), []);
-  // Plays only within a screen of the viewport: `autoPlay` would fetch every
-  // feature video on arrival, before the reader has scrolled past the hero.
-  useEffect(() => {
-    const video = ref.current;
-    if (!video || still) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) video.play().catch(() => {});
-      else video.pause();
-    }, { rootMargin: "100% 0px" });
-    observer.observe(video);
-    return () => observer.disconnect();
-  }, [still]);
-  return (
-    <video
-      ref={ref}
-      src={still ? `${src}#t=0.1` : src}
-      preload={still ? "metadata" : "none"}
-      controls={still}
-      loop
-      muted
-      playsInline
-      className={`-mx-4 md:mx-0 block w-[calc(100%+2rem)] max-w-none md:w-full md:max-w-full aspect-video object-cover ${className}`}
-    />
-  );
-}
 
 function DownloadButton({
   href,
@@ -409,7 +385,7 @@ export default function Home() {
   // The demos' modules are most of the page's weight. Fetch them once the page
   // has loaded and the browser is idle, rather than when a demo nears the
   // viewport, so a reader who scrolls finds them ready.
-  useEffect(() => preloadWhenIdle([loadVsCodeDemoWall, loadPocketDemo]), []);
+  useEffect(() => preloadWhenIdle([loadVsCodeDemoWall, loadPocketDemo, loadCopyPasteWall, loadImageToolWall]), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -910,7 +886,13 @@ export default function Home() {
               </p>
             </div>
           </div>
-          <VsCodeDemoWindow tab="video" panel="agent" readme playable aspect={0.66} className="mt-8" />
+          <WindowCarousel
+            className="mt-8"
+            slides={[
+              { label: "VS Code", content: <VsCodeDemoWindow tab="video" panel="agent" readme playable aspect={0.66} /> },
+              { label: "Standalone", content: <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} /> },
+            ]}
+          />
         </section>
         {/* Section 2: image left, text right */}
         <section id="notify" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,292px)_1fr] gap-8 md:gap-12 items-start`}>
@@ -974,9 +956,9 @@ export default function Home() {
           <VsCodeDemoWindow tab="ports" otherTab="Login.tsx" aspect={0.8} minWidth={740} />
         </section>
 
-        {/* 4. Dor Tools — the Tool unstacking left, text right (text first on a phone) */}
+        {/* 4. Dor Tools — the image editor at work left, text right (text first on a phone) */}
         <section id="tools" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-8 md:gap-12 items-center`}>
-          <DorToolDemo className="order-2 md:order-1" />
+          <ImageToolDemo className="order-2 md:order-1" />
           <div className="order-1 md:order-2">
             <h2 className="font-display text-xl mb-6">Pretty tools for you and your agents</h2>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
@@ -1001,7 +983,7 @@ export default function Home() {
 
         {/* 5. Selection and copy/paste — text left, video right */}
         <section className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[2fr_3fr] gap-8 md:gap-12 items-start`}>
-          <FeatureVideo src={copyPasteVideoUrl} className="order-2" />
+          <CopyPasteDemo className="order-2" />
           <div className="order-1">
             <h2 className="font-display text-xl mb-6">Select and copy-paste like you meant</h2>
             <p className="text-lg leading-relaxed opacity-70">

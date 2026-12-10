@@ -1,5 +1,5 @@
 /** The Dormouse music video, shown and linked across the site: change it here. */
-export const YOUTUBE_MUSIC_VIDEO = "https://youtu.be/9X6AlJ1tUWg";
+export const YOUTUBE_MUSIC_VIDEO = "https://youtu.be/hKDIwntUBRo";
 
 const EMBED_ORIGIN = "https://www.youtube-nocookie.com";
 const EMBED_FRAMES = `iframe[src^="${EMBED_ORIGIN}/embed/"]`;

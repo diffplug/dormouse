@@ -4,9 +4,9 @@
 
 A multitasking terminal for mice and thumbs (and hotkey wizards too): your terminals and browsers tiled side by side inside VS Code, and the one that needs you lights up.
 
-[![Dormouse in VS Code: a browser pane with the Dormouse intro video beside README.md, and below them a coding agent's finished terminal marked TODO](images/window.png)](https://youtu.be/9X6AlJ1tUWg)
+[![Dormouse in VS Code: a browser pane with the Dormouse intro video beside README.md, and below them a coding agent's finished terminal marked TODO](images/window.png)](https://youtu.be/hKDIwntUBRo)
 
-Try it in your browser first: [dormouse.sh/playground](https://dormouse.sh/playground). Or watch the [80s intro](https://youtu.be/9X6AlJ1tUWg).
+Try it in your browser first: [dormouse.sh/playground](https://dormouse.sh/playground). Or watch the [2-minute tutorial](https://youtu.be/hKDIwntUBRo).
 
 ## Tmux with browsers
 

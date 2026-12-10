@@ -3,6 +3,7 @@ import { BOLD, DIM, OSC_COMMAND_START, OSC_PROMPT_END, OSC_PROMPT_START, RESET, 
 import type { LathPersistedLayout } from "dormouse-lib/lib/lath/persistence";
 import type { OpenPort } from "dormouse-lib/lib/platform/types";
 import type { PersistedDoor } from "dormouse-lib/lib/session-types";
+import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
 import { wrap } from "../../lib/wrap";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../../lib/youtube";
 
@@ -14,9 +15,10 @@ import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../../lib/youtube";
 
 /** The scenes a VS Code window shows. */
 export type VsCodeSceneName = "video" | "agent" | "ports";
-/** A Tool's two faces, which the Dor Tools demo stacks. */
-export type ToolSceneName = "toolPage" | "toolTerminal";
-export type SceneName = VsCodeSceneName | ToolSceneName;
+/** The standalone window's scenes: main, its sidebar, and the Dor Tools
+ *  demo's image editor. */
+export type StandaloneSceneName = "standalone" | "notes" | "imageTool";
+export type SceneName = VsCodeSceneName | StandaloneSceneName;
 
 export interface DemoSession {
   command: string;
@@ -28,11 +30,6 @@ export interface DemoSession {
   title?: string;
   /** Marked TODO once it spawns. */
   todo?: boolean;
-  /** A Tool's run: seeded as launched before its Wall mounts, so the Tool's
-   *  serving poll finds it running from the first tick and keeps a seeded
-   *  page framed. Its `data` is printed without shell-integration marks,
-   *  which would start a second run and retire the page. */
-  tool?: boolean;
 }
 
 export interface DemoScene {
@@ -47,9 +44,53 @@ export interface DemoScene {
   /** Its browser panes' pages take the pointer (to play, to go fullscreen);
    *  the rest of the window stays inert. */
   playable?: boolean;
+  /** Its Tool panes run the product's built-in viewers on the homepage's own
+   *  files (`../homepage-viewers.ts`). */
+  viewers?: boolean;
 }
 
 export const CWD = "/Users/you/acorn";
+
+export const TODO_PATH = `${CWD}/TODO.md`;
+export const COMIC_PATH = `${CWD}/dor-tools.jpg`;
+
+export const TODO_TEXT = `# TODO
+
+## This week
+
+- [x] Dark mode toggle in settings
+- [ ] Streaks across a DST change
+- [ ] Empty state before the first habit
+- [ ] Cache the weekly chart between renders
+
+## Later
+
+- [ ] Share a habit with a friend
+- [ ] Reminders on the phone
+
+## Notes
+
+The web app is \`pnpm dev\` on 3000, the API \`wrangler dev\` on 8787.
+`;
+
+/** A Tool pane's params for the built-in file viewer on `target`, as
+ *  `dor open` lays one out (`builtinOpenResult`). */
+export function builtinFileParams(target: string): Record<string, unknown> {
+  const builtin = builtinHandler("tool", "builtin:file")!;
+  const run = ["dor", builtin.argv, target];
+  return {
+    surfaceType: "tool",
+    cwd: CWD,
+    command: run.join(" "),
+    toolArgv: run,
+    toolRender: "iframe",
+    toolScope: "builtin",
+    toolPort: "announced",
+    toolKey: [target],
+    toolName: builtin.kind,
+    toolTarget: target,
+  };
+}
 
 const GREEN = fg(32);
 const RED = fg(31);
@@ -109,8 +150,10 @@ const VIDEO: DemoScene = {
   playable: true,
 };
 
-const AGENT_SESSIONS: Record<string, DemoSession> = {
-  [W.agent]: {
+/** The agent that finished the dark mode toggle, wrapped to `columns`, and
+ *  its dev server, a Door. */
+const agentSessions = (agent: string, dev: string, columns: number): Record<string, DemoSession> => ({
+  [agent]: {
     command: "claude",
     title: "✳ Dark mode toggle",
     todo: true,
@@ -122,15 +165,17 @@ const AGENT_SESSIONS: Record<string, DemoSession> = {
       `${YELLOW}●${RESET} Ran ${BOLD}pnpm vitest run src/theme.test.ts${RESET}`,
       `  ${DIM}✓ 6 passed${RESET}`,
       "",
-      ...wrap("Done. The toggle is in Settings and follows the system theme until you choose, and the dev server has picked up both files.", PANEL_COLUMNS),
+      ...wrap("Done. The toggle is in Settings and follows the system theme until you choose, and the dev server has picked up both files.", columns),
       "",
       `${DIM}✻ Worked for 41s · done 11:25 AM${RESET}`,
-      `${DIM}${"─".repeat(PANEL_COLUMNS)}${RESET}`,
+      `${DIM}${"─".repeat(columns)}${RESET}`,
       `${YELLOW}>${RESET} `,
     ),
   },
-  [W.dev]: { command: "pnpm dev" },
-};
+  [dev]: { command: "pnpm dev" },
+});
+
+const AGENT_SESSIONS = agentSessions(W.agent, W.dev, PANEL_COLUMNS);
 
 const AGENT: DemoScene = {
   workspaceId: "vscode-demo-panel",
@@ -141,6 +186,44 @@ const AGENT: DemoScene = {
     leafMeta: metaFor(AGENT_SESSIONS, W.agent),
   },
   doors: doorsFor(AGENT_SESSIONS, W.dev),
+};
+
+// --- The same two, standalone: the video and the agent side by side in one
+// Workspace, its dev server a Door. ---
+
+const S = {
+  video: "surface:8",
+  agent: "surface:9",
+  dev: "surface:10",
+};
+
+/** The agent's pane is about this wide in columns, beside the video and the sidebar. */
+const STANDALONE_AGENT_COLUMNS = 42;
+
+const STANDALONE_SESSIONS = agentSessions(S.agent, S.dev, STANDALONE_AGENT_COLUMNS);
+
+const STANDALONE: DemoScene = {
+  workspaceId: "standalone-demo",
+  sessions: STANDALONE_SESSIONS,
+  layout: {
+    version: 1,
+    tree: {
+      root: {
+        kind: "split",
+        dir: "row",
+        children: [
+          { node: { kind: "leaf", id: S.video }, weight: 0.5 },
+          { node: { kind: "leaf", id: S.agent }, weight: 0.5 },
+        ],
+      },
+    },
+    leafMeta: {
+      [S.video]: browserLeafMeta("Dormouse music video", { url: youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO) }),
+      ...metaFor(STANDALONE_SESSIONS, S.agent),
+    },
+  },
+  doors: doorsFor(STANDALONE_SESSIONS, S.dev),
+  playable: true,
 };
 
 // --- "Terminals that know their ports": two dev servers, one above the other, each
@@ -193,57 +276,33 @@ const PORTS: DemoScene = {
   contextTour: [P.web, P.api],
 };
 
-// --- "Dor Tools": one Tool's two faces, each its own Wall, so the homepage can
-// stack the serving page over the terminal running its dev server. ---
+// --- The product's own viewers, each a built-in Tool on one of the homepage's
+// files: the standalone window's sidebar, and the Dor Tools demo's image editor. ---
 
-const T = {
-  page: "surface:6",
-  terminal: "surface:7",
+const V = {
+  notes: "surface:12",
+  image: "surface:13",
 };
 
-/** The page the Tool serves: the comic, from the site's `public/`, on this
- *  origin. Named in full, since the dev server answers its directory with the
- *  app. This module loads only in the browser, with the Walls. */
-const TOOL_PAGE_URL = new URL("/demo-tool/index.html", location.origin).href;
+/** The Dor Tools demo's Tool, which its tour right-clicks. */
+export const IMAGE_TOOL_ID = V.image;
 
-const toolParams = (url?: string) => ({
-  surfaceType: "tool",
-  command: "pnpm dev",
-  toolName: "Dor tools",
-  toolRender: "iframe",
-  toolPort: "auto",
-  // Where its improve modal says it is declared and was launched.
-  toolOrigin: { file: `${CWD}/dormouse.yml` },
-  toolLaunch: { cwd: CWD },
-  ...(url ? { url } : {}),
-});
-
-/** The serving Tool the Dor Tools demo's cursor tours. */
-export const TOOL_PAGE_ID = T.page;
-
-/** Only the serving face listens: a Tool already framing a page never
- *  scans, but the terminal face would frame the reader's own loopback port. */
-const toolSession = (serving: boolean): DemoSession => ({
-  command: "pnpm dev",
-  ...(serving ? { ports: [listening(5173, 6120)] } : {}),
-  tool: true,
-  data: PROMPT + "pnpm dev\r\n" + vite(5173, hmr("9:41:07 AM", "/src/panels/tablet.tsx"), hmr("9:41:22 AM", "/src/panels/mousetrap.tsx")),
-});
-
-const toolScene = (id: string, url?: string): DemoScene => ({
-  workspaceId: `homepage-demo-tool-${id}`,
-  sessions: { [id]: toolSession(url !== undefined) },
+const viewerScene = (workspaceId: string, id: string, path: string): DemoScene => ({
+  workspaceId,
+  sessions: {},
   layout: {
     version: 1,
     tree: { root: { kind: "leaf", id } },
-    leafMeta: { [id]: toolLeafMeta("Dor tools", toolParams(url)) },
+    leafMeta: { [id]: toolLeafMeta(path.slice(path.lastIndexOf("/") + 1), builtinFileParams(path)) },
   },
+  viewers: true,
 });
 
 export const SCENES: Record<SceneName, DemoScene> = {
   video: VIDEO,
   agent: AGENT,
   ports: PORTS,
-  toolPage: toolScene(T.page, TOOL_PAGE_URL),
-  toolTerminal: toolScene(T.terminal),
+  standalone: STANDALONE,
+  notes: viewerScene("standalone-demo-notes", V.notes, TODO_PATH),
+  imageTool: viewerScene("homepage-demo-image", V.image, COMIC_PATH),
 };

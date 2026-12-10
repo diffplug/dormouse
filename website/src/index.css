@@ -54,3 +54,10 @@ html body.pocket-terminal-body {
 body.pocket-terminal-body #root {
   height: 100dvh;
 }
+
+/* The shown label's rule in a demo carousel, filling for its turn
+   (`components/WindowCarousel.tsx`). */
+@keyframes carousel-rule {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
