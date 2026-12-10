@@ -3,7 +3,7 @@ import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { pauseYoutube } from "../lib/youtube";
 
 /** How long each window shows before the next, while the carousel plays. */
-const SLIDE_MS = 9_000;
+const SLIDE_MS = 2_500;
 
 export interface CarouselSlide {
   label: string;
