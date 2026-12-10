@@ -307,16 +307,27 @@ const FOLLOW_BUTTON_SOLID =
 function FollowCard() {
   return (
     <div
-      className={`mt-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8 ${CARD_BASE_CLASS} founding-glow`}
+      className={`mt-10 flex flex-wrap items-center gap-x-4 gap-y-5 ${CARD_BASE_CLASS} founding-glow`}
       style={FOLLOW_CARD_ACCENT}
     >
-      <h3 className="font-display text-2xl leading-none text-[var(--color-text)]">Follow along</h3>
-      <div className="grid gap-3 sm:grid-cols-2 lg:w-[36rem] lg:shrink-0">
-        <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
-          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>Protips on X @dormouse_sh</Peek>
+      <h3 className="grow font-display text-2xl leading-none text-[var(--color-text)]">Follow along</h3>
+      <div className="flex min-w-0 flex-auto flex-wrap gap-3">
+        <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
+          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>
+            <span>
+              Protips on <svg viewBox="0 0 24 24" aria-hidden="true" className="inline-block size-[1em] align-[-0.1em] fill-current">
+                <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932zM17.61 20.644h2.039L6.487 3.24H4.299z" />
+              </svg><span className="sr-only">X</span> @dormouse_sh
+            </span>
+          </Peek>
         </a>
-        <a href={NEDSHED_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
-          <Peek peek="right" button={ACTION_CLASS}>Dev log at nedshed.dev</Peek>
+        <a href={NEDSHED_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
+          <Peek peek="right" button={`${ACTION_CLASS} gap-2`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="size-[1em] shrink-0" fill="#ff6719">
+              <path d="M22.54 8.242H1.46V5.406h21.08zM1.46 10.812V24L12 18.11 22.54 24V10.812zM22.54 0H1.46v2.836h21.08z" />
+            </svg>
+            Dev log at nedshed.dev
+          </Peek>
         </a>
       </div>
     </div>
