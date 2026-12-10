@@ -11,6 +11,8 @@ import {
   useRouteError,
   type MetaArgs,
 } from "react-router";
+import { PopupEscapeEmbedUrlContext } from "dormouse-lib/lib/iframe-policy";
+import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "./lib/youtube";
 import SiteErrorPage from "./components/SiteErrorPage";
 import { siteMeta } from "./lib/site-meta";
 import { trackPageview, type SiteRouteHandle } from "./lib/site-analytics";
@@ -71,7 +73,11 @@ function usePageviews() {
 
 export default function Root() {
   usePageviews();
-  return <Outlet />;
+  return (
+    <PopupEscapeEmbedUrlContext.Provider value={youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO)}>
+      <Outlet />
+    </PopupEscapeEmbedUrlContext.Provider>
+  );
 }
 
 /**

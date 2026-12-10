@@ -9,6 +9,7 @@ import type { IframeProxyResult, PlatformAdapter } from '../../lib/platform/type
 import type { PaneProps } from './pane-props';
 import { runInNewContext } from 'node:vm';
 import { iframeShim } from '../../host/iframe-proxy-rewrite';
+import { PopupEscapeEmbedUrlContext } from '../../lib/iframe-policy';
 import { IframePanel } from './IframePanel';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { PassthroughPaneIdContext, PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
@@ -63,6 +64,7 @@ async function renderPanel(
   actions: WallActions,
   props: PaneProps = paneProps('iframe-raw'),
   updateParameters: (patch: Record<string, unknown>) => void = () => {},
+  popupEscapeEmbedUrl: string | null = null,
 ): Promise<HTMLIFrameElement> {
   // The panel's title/param writes go through PaneWriteContext now; forward
   // updateParams' patch to the test's mock so its assertions stay unchanged.
@@ -72,7 +74,9 @@ async function renderPanel(
       <StrictMode>
         <PaneWriteContext.Provider value={paneWrite}>
           <WallActionsContext.Provider value={actions}>
-            <IframePanel {...props} />
+            <PopupEscapeEmbedUrlContext.Provider value={popupEscapeEmbedUrl}>
+              <IframePanel {...props} />
+            </PopupEscapeEmbedUrlContext.Provider>
           </WallActionsContext.Provider>
         </PaneWriteContext.Provider>
       </StrictMode>,
@@ -101,6 +105,26 @@ describe('IframePanel', () => {
       'allow-downloads', 'allow-forms', 'allow-modals', 'allow-popups', 'allow-same-origin', 'allow-scripts',
     ]);
     expect(tokens(iframe.getAttribute('allow'), /;/)).toEqual(['autoplay', 'clipboard-write', 'fullscreen']);
+  });
+
+  it('allows unsandboxed popups only for the exact embed URL supplied by the website', async () => {
+    const video = 'https://video.example/embed/123';
+    const props = { ...paneProps('iframe-video'), params: { url: video } };
+    const allowsEscape = (frame: HTMLIFrameElement) => frame.getAttribute('sandbox')!.split(' ').includes('allow-popups-to-escape-sandbox');
+
+    expect(allowsEscape(await renderPanel(stubActions(), props))).toBe(false);
+    expect(allowsEscape(await renderPanel(stubActions(), props, undefined, video))).toBe(true);
+
+    // Check the resolved src, including when a proxy serves a different URL
+    // from the one in the pane's params.
+    proxyPlatform({ ok: true, url: video });
+    const port = await renderPanel(stubActions(), { ...props, params: { url: 'http://localhost:5173/' } }, undefined, video);
+    expect(allowsEscape(port)).toBe(true);
+
+    proxyPlatform({ ok: true, url: video + '/other' });
+    const other = await renderPanel(stubActions(), props, undefined, video);
+    expect(other.src).toBe(video + '/other');
+    expect(allowsEscape(other)).toBe(false);
   });
 
   it('refuses an open-window url that is not http(s)', async () => {

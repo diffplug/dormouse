@@ -104,7 +104,7 @@ sequenceDiagram
   end
 ```
 
-**The homepage's demos must serve their own files through one shared host, giving a shell only to their own Tool panes**, never to another demo's terminal, **and frame no viewer page until a demo is a screen away.** It frames the ports demo's server as the video.
+**Must share one file host across homepage demos, give shells only to each demo’s own Tool panes, and defer viewer frames until within one screen.** The ports demo serves the video. **Must support inline playback and opening YouTube in a new tab** ([Browser panes](./security-local.md#browser-panes)).
 
 Source of truth: `installPlaygroundFs` in `website/src/lib/playground-fs/index.ts`; `installViewerHost` in `website/src/lib/playground-fs/host.ts`; `attachViewerTools` in `website/src/components/homepage-viewers.ts`; `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `TutorialShell` in `website/src/lib/tutorial-shell.ts`; `website/public/playground-fs/sw.js`; `website/scripts/build-builtin-viewer.js`.
 

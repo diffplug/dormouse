@@ -22,7 +22,7 @@ import { isToolParams, toolFirstLoadUrl } from './browser-surface';
 import type { BrowserTabs } from './browser-tabs';
 import { useTabSwapGate } from './TabStrip';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
-import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
+import { IFRAME_ALLOW, useIframeSandbox } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 import { connectIframeValue } from '../../lib/iframe-request';
 import { getLeaderGesture, subscribeToCommandModeGesture } from '../../lib/command-mode-gesture';
@@ -607,6 +607,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   }, [id, resolution.kind]);
 
   const src = resolution.kind === 'proxied' || resolution.kind === 'raw' ? resolution.src : '';
+  const sandbox = useIframeSandbox(src);
   // Declining an external page goes back to the page before it, or, with none,
   // closes the pane it would have opened in.
   const cancelExternal = () => {
@@ -662,7 +663,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
           src={src}
           title={title ?? liveUrl}
           allow={IFRAME_ALLOW}
-          sandbox={IFRAME_SANDBOX}
+          sandbox={sandbox}
           {...(resolution.kind === 'proxied' ? { 'data-dormouse-proxy': 'true' } : {})}
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={onLoad}

@@ -1,3 +1,6 @@
+import { createContext, useContext } from 'react';
+import { IFRAME_SANDBOX } from 'remote-lib-common';
+
 // Sandbox every framed page, proxied or raw, so a tool's
 // `if (top !== self) top.location = …` framebust cannot navigate the Wall away —
 // allow-top-navigation is omitted on purpose (docs/specs/security-local.md →
@@ -9,7 +12,17 @@
 // (docs/specs/tutorial.md -> Playground filesystem). **The raw fallback is not
 // the trusted case** — it is the one with no proxy in front of it at all, so it
 // gets the same sandbox rather than none.
-export { IFRAME_SANDBOX } from 'remote-lib-common';
+export { IFRAME_SANDBOX };
+
+/** Only the marketing site provides this, for its fixed music video. YouTube's
+ * watch page enforces COOP and cannot load in a sandbox-inheriting popup. */
+export const PopupEscapeEmbedUrlContext = createContext<string | null>(null);
+
+export function useIframeSandbox(src: string): string {
+  const embedUrl = useContext(PopupEscapeEmbedUrlContext);
+  return src === embedUrl ? `${IFRAME_SANDBOX} allow-popups-to-escape-sandbox` : IFRAME_SANDBOX;
+}
+
 // Permissions-Policy for the framed page. `dor iframe` takes any http(s) URL,
 // not only a loopback dev server, and a desktop webview often has no per-site
 // permission prompt (WKWebView with no media `WKUIDelegate`, WebView2
