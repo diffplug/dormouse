@@ -381,6 +381,18 @@ function Code({ children }: { children: ReactNode }) {
   return <code className={CODE_CLASS}>{children}</code>;
 }
 
+/** Short framing rendered once above the tabs so each tab only states its delta. */
+export const COMPARISON_THESIS: readonly ReactNode[] = [
+  "Dormouse is built around two ideas. First, running many terminals and browsers together is an attention problem: Dormouse tracks which panes you have seen and only interrupts you when something actually needs you.",
+  <>
+    Second, if you use the same tools as everyone else, you stay inside the same workflows as everyone else. With the
+    MIT-licensed <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext>, any command that serves a
+    web page becomes a themed, save-aware, navigable pane declared in your repo's <Code>dormouse.yml</Code>, and
+    right-clicking a running Tool opens Improve this Tool so an agent can iterate on it while you use it (
+    <Code>dor skill tools</Code>).
+  </>,
+];
+
 /** Tabs, left to right, ahead of the table. The first opens by default. */
 export const VERSUS: readonly Versus[] = [
   {
@@ -418,11 +430,9 @@ export const VERSUS: readonly Versus[] = [
         lead: "Some reasons you might prefer Dormouse:",
         points: [
           <>
-            If you use the same tools as everyone else, you stay inside the same workflows as everyone else. With the
-            MIT-licensed <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext>, any command that
-            serves a web page becomes a themed, save-aware, navigable pane declared in your repo's{" "}
-            <Code>dormouse.yml</Code>, and right-clicking a running Tool opens Improve this Tool so an agent can iterate
-            on it while you use it (<Code>dor skill tools</Code>).
+            Project-specific UI tools in <Code>dormouse.yml</Code> via the Dor Tools protocol, with one-click agent
+            iteration while you use them. cmux's <Code>.cmux/cmux.json</Code> defines terminal and fixed-URL browser
+            layouts without a host-integrated tool protocol.
           </>,
           "It drives real, unmodified Playwright or agent-browser rather than a custom browser API. Agents can run many headless browsers at different resolutions while you stream whichever one you are supervising, alongside zero-lag native webview and iframe panes for browsing yourself.",
           "Full desktop apps on macOS, Windows, and Linux, plus a native VS Code extension (and forks like Cursor and Windsurf) with all the same browser and Tool features. cmux's desktop app (with browser panes) is macOS-only; Windows and Linux get cmux TUI.",
@@ -462,12 +472,7 @@ export const VERSUS: readonly Versus[] = [
             Claude Code, Codex, and any other CLI agent run side by side in one layout, with one CLI (<Code>dor</Code>)
             and one attention-aware alert model across all of them.
           </>,
-          <>
-            Both desktop apps keep you inside their fixed GUI (with MCP Apps confined to chat or plugin panels).
-            Dormouse's <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> turns any local web
-            page your agent writes into a repo-committed, themed pane in your layout, with a one-click Improve this Tool
-            loop so your project-specific tools evolve alongside your code.
-          </>,
+          "Project-specific tools committed to your repo as real panes in your layout. Both desktop apps keep you inside their fixed GUI, with MCP Apps confined to chat or plugin panels.",
           "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview and iframe panes.",
           "It runs natively inside VS Code (and forks) and ships as a full desktop app on Linux, where Claude Desktop is in beta and Codex is in preview.",
           "Source available (FSL, MIT after two years) and free to use locally — no paid vendor plan required for the app itself.",
@@ -497,11 +502,8 @@ export const VERSUS: readonly Versus[] = [
         lead: "Some reasons you might prefer Dormouse:",
         points: [
           <>
-            In Rex a pane is always a terminal and <Code>init.lua</Code> is per-user scripting. Dormouse's MIT{" "}
-            <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> lets you commit project-specific
-            web tools in <Code>dormouse.yml</Code> (in any language, with live theming, save prompts, file navigation,
-            and idle dehydrate/rehydrate) and refine them with Improve this Tool, right beside the built-in Markdown,
-            image, code, and folder panes.
+            Custom web tools committed to <Code>dormouse.yml</Code> beside the built-in Markdown, image, code, and
+            folder panes. In Rex a pane is always a terminal, and <Code>init.lua</Code> is per-user scripting.
           </>,
           "Browser panes sit in the same layout as your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright or agent-browser panes your agents can drive. In Rex a desktop pane is always a terminal: a link opens in your system browser, or in an in-app browser on iPhone and iPad.",
           "It runs inside VS Code, and its desktop app runs on Windows and Linux. Rex's Windows app is in alpha and Linux has its server only.",
@@ -537,11 +539,9 @@ export const VERSUS: readonly Versus[] = [
         points: [
           "First-class browser panes next to your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright and agent-browser panes your agents can drive — built in rather than added through frame-streaming plugins.",
           <>
-            herdr's mods live in your personal config (<Code>~/.config/herdr-app/</Code>) and target its own UI model. A
-            Dor Tool is any language serving a web page, declared in your project's <Code>dormouse.yml</Code> with the
-            MIT <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> (live theming, dirty/save
-            prompts, file navigation, idle dehydrate/rehydrate) and a one-click Improve this Tool loop — committed once
-            so every teammate, agent, VS Code window, and Pocket session gets it.
+            Repo-committed, web-native Dor Tools in any language — declared once in <Code>dormouse.yml</Code> so every
+            teammate, agent, VS Code window, and Pocket session gets them. herdr's mods live in your personal config (
+            <Code>~/.config/herdr-app/</Code>) and target its own UI model.
           </>,
           "Mouse-first selection and copy: scrollback drags work even in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
           "It runs natively inside VS Code (and forks) with all of its browser and Tool panes intact, not only inside the integrated terminal.",
@@ -571,10 +571,8 @@ export const VERSUS: readonly Versus[] = [
         points: [
           "Browser panes in the same layout as your terminals — native webview and iframe panes for yourself, and unmodified Playwright or agent-browser panes your agents can drive.",
           <>
-            With the MIT-licensed <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext>, any local
-            web page declared in <Code>dormouse.yml</Code> becomes a themed, save-aware pane your coding agents can
-            build and iterate on (Improve this Tool + <Code>dor skill tools</Code>), beside built-in Markdown, image,
-            code, and folder panes — without fighting a character grid.
+            Project-specific web tools in <Code>dormouse.yml</Code> alongside built-in Markdown, image, code, and folder
+            panes — without fighting a character grid.
           </>,
           "Keep your tmux keybinds and get mouse-first selection and copy: scrollback drags work in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
           "Attention-aware alerts beyond the terminal: tracks presence and per-pane interaction, speaks aloud when you step away, and pushes to Pocket on your phone.",

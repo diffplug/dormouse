@@ -35,6 +35,7 @@ import {
 import {
   COMPARISON,
   COMPARISON_SOURCE_PATH,
+  COMPARISON_THESIS,
   TOOLS,
   VERSUS,
   type Cell,
@@ -377,10 +378,15 @@ export default function Comparison() {
   return (
     <DocsLayout
       activePath="/comparison"
-      intro="There are plenty of ways to run coding agents side by side. Most stop at multiplexing terminals; Dormouse tracks your attention across terminals and browsers, and makes project-specific tools cheap to build and maintain."
+      intro="There are plenty of ways to run coding agents side by side. These are the ones we hear about most."
       toc={COMPARISON_TOC}
     >
       <SuggestEdit />
+      <div className={`mt-6 space-y-3 ${BODY_TEXT_CLASS}`}>
+        {COMPARISON_THESIS.map((paragraph, i) => (
+          <p key={i}>{paragraph}</p>
+        ))}
+      </div>
       <ComparisonTabs />
     </DocsLayout>
   );
