@@ -24,7 +24,7 @@ Then look at every image it wrote, on a white background and on a dark one, and 
 
 - the terminals show their text, and no pane is still the blurred placeholder a demo shows while it loads;
 - the video pane in `window.png` shows YouTube's poster, whose title is whatever the video is called today;
-- `ports.png` has a pane's context open on its port;
+- `ports.png` has the dev server's context open on its port's destinations, `system browser` among them;
 - `pocket.gif` plays the script once through, from the agent's empty prompt to leaving the README, and starts over without a jump;
 - `pocket.gif` is near 1 MB: several times that means its frames stopped sharing what does not change.
 
@@ -41,7 +41,7 @@ Read `Home.tsx` section by section beside `vscode-ext/README.md`.
 | Your laptop on your phone | Push notifications you can self-host | `pocket.gif`, linked to the Pocket playground |
 | Terminals that know their ports | Terminals that know their ports | `ports.png`, linked to the playground |
 | Pretty tools for you and your agents | Tools your agents build and improve | none yet: the homepage's Tool demo has no row in `SHOTS` |
-| Select and copy-paste like you meant | Select and copy-paste like you meant | none: the homepage shows a video |
+| Select and copy-paste like you meant | Select and copy-paste like you meant | none yet: the homepage's copy-paste demo has no row in `SHOTS` |
 | Get Dormouse | Getting started, and Standalone app | `hero.jpg`, linked to the download |
 
 For each row, the guide makes the homepage's claims in the guide's own words. Where the homepage changed a claim, a name, or a number, change the guide to match. Where the homepage added a section, add the guide section and its row here, add it to the fence `checkGuideSections` reads in the spec, and bake its demo.

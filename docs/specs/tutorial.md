@@ -104,7 +104,9 @@ sequenceDiagram
   end
 ```
 
-Source of truth: `installPlaygroundFs` in `website/src/lib/playground-fs/index.ts`; `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `TutorialShell` in `website/src/lib/tutorial-shell.ts`; `website/public/playground-fs/sw.js`; `website/scripts/build-builtin-viewer.js`.
+**The homepage's demos must serve their own files through one shared host, giving a shell only to their own Tool panes**, never to another demo's terminal, **and frame no viewer page until a demo is a screen away.** It frames the ports demo's server as the video.
+
+Source of truth: `installPlaygroundFs` in `website/src/lib/playground-fs/index.ts`; `installViewerHost` in `website/src/lib/playground-fs/host.ts`; `attachViewerTools` in `website/src/components/homepage-viewers.ts`; `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `TutorialShell` in `website/src/lib/tutorial-shell.ts`; `website/public/playground-fs/sw.js`; `website/scripts/build-builtin-viewer.js`.
 
 ## Storage
 

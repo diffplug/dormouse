@@ -1,10 +1,11 @@
 /**
- * The fingertip that drives the homepage's Pocket demo. It moves a visible dot
- * over the phone's screen and sends the real components the events a thumb
- * would: clicks on their buttons, pointer drags on the terminal.
+ * The fingertip that drives the homepage's demos: Pocket's thumb, and the
+ * cursor of the windows'. It moves a visible dot or arrow over its screen and
+ * sends the real components the events a thumb or mouse would: clicks on
+ * their buttons, pointer drags, right-clicks.
  */
 
-interface Point { x: number; y: number }
+export interface Point { x: number; y: number }
 
 /** The abort reason that unwinds the script wherever it is once the demo stops. */
 export class DemoStopped extends Error {}
@@ -63,6 +64,21 @@ export class Finger {
     this.signal.throwIfAborted();
   }
 
+  /** Polls `get` until it gives something, while the demo runs. */
+  async find<T>(get: () => T | null | undefined, intervalMs = 60): Promise<T> {
+    for (;;) {
+      const found = get();
+      if (found) return found;
+      await this.sleep(intervalMs);
+    }
+  }
+
+  /** `element`'s center, in the screen's layout pixels. */
+  center(element: HTMLElement): Point {
+    const at = offsetWithin(element, this.screen);
+    return { x: at.x + element.offsetWidth / 2, y: at.y + element.offsetHeight / 2 };
+  }
+
   show(visible: boolean): void {
     this.dot.style.opacity = visible ? "1" : "0";
   }
@@ -82,10 +98,9 @@ export class Finger {
     }
   }
 
-  /** Moves onto `element`'s center and taps it. */
-  async tap(element: HTMLElement): Promise<void> {
-    const at = offsetWithin(element, this.screen);
-    await this.moveTo({ x: at.x + element.offsetWidth / 2, y: at.y + element.offsetHeight / 2 }, 520);
+  /** Moves onto `element`'s center over `ms` and taps it. */
+  async tap(element: HTMLElement, ms = 520): Promise<void> {
+    await this.moveTo(this.center(element), ms);
     await this.press(true);
     element.click();
     await this.sleep(110);
@@ -127,6 +142,22 @@ export class Finger {
     }
     pointer("pointerup");
     await this.press(false);
+  }
+
+  /** Holds the button down, or lets it go, where the finger is: what its
+   *  dot or cursor draws, which the caller's own events go with. */
+  hold(down: boolean): void {
+    this.dot.dataset.pressed = String(down);
+  }
+
+  /** A right-click on `target` where the finger's tip is, as the reader's own
+   *  would arrive. */
+  async rightClick(target: Element): Promise<void> {
+    const tip = this.dot.getBoundingClientRect();
+    this.hold(true);
+    target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: tip.left, clientY: tip.top }));
+    await this.sleep(140);
+    this.hold(false);
   }
 
   private async press(down: boolean): Promise<void> {

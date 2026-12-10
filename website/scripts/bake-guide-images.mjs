@@ -71,6 +71,9 @@ const SHOTS = [
     scale: 2,
     target: (page) => demoWindow(page, 'video'),
     pose: async (page, target) => {
+      // The VS Code window shares its place with the standalone one, which a
+      // carousel turns to; picking it shows it and stops the turning.
+      await page.getByRole('tab', { name: 'VS Code' }).click();
       await target.getByText('Worked for', { exact: false }).filter({ visible: true }).first().waitFor({ timeout: POSE_TIMEOUT_MS });
       // The video pane's poster is YouTube's own page, fetched from the network: wait for it, and go on without it offline.
       const video = await target.locator('iframe').first().elementHandle({ timeout: POSE_TIMEOUT_MS }).then((frame) => frame.contentFrame());

@@ -24,9 +24,10 @@ import {
 } from "@phosphor-icons/react";
 import tinyIconUrl from "dormouse-lib/site/icon-tiny-dark.png";
 import agentStill from "../../assets/demo-stills/agent.webp";
-import portsStill from "../../assets/demo-stills/ports.webp";
 import videoStill from "../../assets/demo-stills/video.webp";
-import type { VsCodeSceneName as SceneName } from "./scenes";
+import type { SceneName as SceneName, VsCodeSceneName } from "./scenes";
+// Type only: the Wall itself loads lazily.
+import type { BaseboardPart } from "./VsCodeDemoWall";
 
 /** The Walls' module, which the homepage also fetches ahead, once it has loaded. */
 export const loadVsCodeDemoWall = () => import("./VsCodeDemoWall");
@@ -36,7 +37,7 @@ const VsCodeDemoWall = lazy(loadVsCodeDemoWall);
  *  load looks like the app rather than an empty window. Screenshots of the
  *  real scenes, at the window's layout size: retake them when a scene or the
  *  Wall's look changes. */
-const STILLS: Record<SceneName, string> = { video: videoStill, agent: agentStill, ports: portsStill };
+const STILLS: Partial<Record<SceneName, string>> = { video: videoStill, agent: agentStill };
 
 /** VS Code's workbench in Kimbie Dark, the theme the Walls inside wear
  *  (`../homepage-demos.ts`): the theme file's own colors, and VS Code's dark
@@ -206,14 +207,21 @@ function TabStrip({ children, actions }: { children: ReactNode; actions: ReactNo
 }
 
 /** A Wall, mounted once the window is near the viewport. Memoized: the
- *  window's refits would otherwise re-render the whole Wall. */
-const DemoWall = memo(function DemoWall({ scene, near }: { scene: SceneName; near: boolean }) {
+ *  window's refits would otherwise re-render the whole Wall. `background`
+ *  is what shows around it: the editor's in VS Code, the app's standalone. */
+export const DemoWall = memo(function DemoWall({ scene, near, background = KIMBIE.editor, baseboard }: {
+  scene: SceneName;
+  near: boolean;
+  background?: string;
+  baseboard?: BaseboardPart;
+}) {
+  const still = STILLS[scene];
   return (
-    <div data-demo-scene={scene} className="relative min-h-0 flex-1" style={{ background: KIMBIE.editor }}>
-      <img src={STILLS[scene]} alt="" decoding="async" className="absolute inset-0 size-full" />
+    <div data-demo-scene={scene} className="relative min-h-0 flex-1" style={{ background }}>
+      {still ? <img src={still} alt="" decoding="async" className="absolute inset-0 size-full" /> : null}
       {near ? (
         <Suspense fallback={null}>
-          <VsCodeDemoWall scene={scene} />
+          <VsCodeDemoWall scene={scene} baseboard={baseboard} />
         </Suspense>
       ) : null}
     </div>
@@ -256,7 +264,7 @@ function ReadmeGroup() {
 }
 
 /** The bottom panel, Dormouse's view selected among the panel's others. */
-function Panel({ scene, near }: { scene: SceneName; near: boolean }) {
+function Panel({ scene, near }: { scene: VsCodeSceneName; near: boolean }) {
   const tab = (label: string, badge?: string, active = false) => (
     <div
       className="flex h-full items-center gap-1.5 text-[11px]"
@@ -286,36 +294,11 @@ function Panel({ scene, near }: { scene: SceneName; near: boolean }) {
 }
 
 /**
- * A homepage picture of Dormouse in VS Code: VS Code's workbench drawn in HTML
- * around the real Wall. `tab` is the Workspace open in an editor tab, as
- * `dormouse.open` opens one; `panel`, if given, the one in the bottom panel.
- * With `readme`, the Explorer is open and README.md sits in its own editor group
- * beside the Dormouse tab; otherwise `otherTab` shares the Dormouse tab's group.
- * It lays out at no less than `minWidth` and scales down to fit its column, and
- * mounts its Walls once it is a screen away.
+ * A demo window's slot in the page: it lays the window out at no less than
+ * `minWidth`, scales it down whole to fit the slot, and reports `near` once
+ * the slot is a screen away, when the window mounts its Walls.
  */
-export function VsCodeDemoWindow({
-  tab,
-  panel,
-  readme = false,
-  playable = false,
-  otherTab,
-  aspect,
-  minWidth = MIN_LAYOUT_WIDTH,
-  className = "",
-}: {
-  tab: SceneName;
-  panel?: SceneName;
-  readme?: boolean;
-  /** A scene in it has a page the reader may click: see `DemoScene.playable`. */
-  playable?: boolean;
-  otherTab?: string;
-  /** Height over width. */
-  aspect: number;
-  /** Narrowest layout width, wider than the column to draw it smaller. */
-  minWidth?: number;
-  className?: string;
-}) {
+export function useDemoSlot(aspect: number, minWidth = MIN_LAYOUT_WIDTH) {
   const slotRef = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [available, setAvailable] = useState<number | null>(null);
@@ -349,6 +332,33 @@ export function VsCodeDemoWindow({
     transformOrigin: "top left",
     fontFamily: FONT_STACK,
   };
+  return { slotRef, near, height, scale, windowStyle };
+}
+
+/**
+ * A homepage picture of Dormouse in VS Code: VS Code's workbench drawn in HTML
+ * around the real Wall. `tab` is the Workspace open in an editor tab, as
+ * `dormouse.open` opens one; `panel`, if given, the one in the bottom panel.
+ * The Explorer is open and README.md sits in its own editor group beside the
+ * Dormouse tab. It lays out at no less than `MIN_LAYOUT_WIDTH` and scales down
+ * to fit its column, and mounts its Walls once it is a screen away.
+ */
+export function VsCodeDemoWindow({
+  tab,
+  panel,
+  playable = false,
+  aspect,
+  className = "",
+}: {
+  tab: VsCodeSceneName;
+  panel?: VsCodeSceneName;
+  /** A scene in it has a page the reader may click: see `DemoScene.playable`. */
+  playable?: boolean;
+  /** Height over width. */
+  aspect: number;
+  className?: string;
+}) {
+  const { slotRef, near, height, scale, windowStyle } = useDemoSlot(aspect);
 
   return (
     // `min-w-0`: the window's layout width is not the slot's. As a grid or flex
@@ -387,14 +397,13 @@ export function VsCodeDemoWindow({
         </div>
 
         <div className="flex min-h-0 flex-1">
-          {readme ? <Explorer /> : null}
+          <Explorer />
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1">
-              {readme ? <ReadmeGroup /> : null}
+              <ReadmeGroup />
               {/* Dormouse open in an editor tab. */}
               <div className="flex min-w-0 flex-1 flex-col" style={{ background: KIMBIE.editor }}>
                 <TabStrip actions={<><SquareSplitHorizontalIcon size={15} /><DotsThreeIcon size={16} /></>}>
-                  {otherTab ? <Tab label={otherTab} icon={TSX} modified /> : null}
                   <Tab label="Dormouse" icon={DORMOUSE_ICON} active />
                 </TabStrip>
                 <DemoWall scene={tab} near={near} />
