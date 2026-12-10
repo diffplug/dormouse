@@ -149,8 +149,8 @@ export const SETUP_TOKEN_TTL_MS = DEFAULT_PAIRING_TTL_MS;
  * `hosted/server/relay-api.ts`.
  *
  * Enrollment is credential-gated, so this is not a flood defense: it bounds a
- * file that is otherwise append-only and is re-read, re-parsed and compared
- * row by row on every burrow-gated request and every `/ws/burrow` upgrade. Far
+ * file that is otherwise append-only and is stat-checked, re-parsed when it
+ * changed, and compared row by row on every burrow-gated request and every `/ws/burrow` upgrade. Far
  * above the machines a person owns; revocation is what makes room.
  */
 export const MAX_ENROLLED_BURROWS = 32;
