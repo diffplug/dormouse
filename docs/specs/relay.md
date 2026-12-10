@@ -59,6 +59,8 @@ Five JSON files, named because hand-editing them is the revocation mechanism (Gu
 
 **Must refuse a malformed singleton record** (`account.json`, `vapid.json`, `setup-password.json`) rather than mint over it as first boot.
 
+**Must read a malformed `account.json` passkey row as removed** (`heldPasskeys`), keeping it on disk as found.
+
 **The Burrow's ACL is never here**; it lives with the Burrow ("Burrow side").
 
 **Any new file under `$DORMOUSE_STATE_DIR` must go through `writeAtomic`** (atomic replace, serialized per store, POSIX `0o700` directory and `0o600` files): `burrows.json` holds each `burrowToken` in plaintext, `vapid.json` a private key. **Never build anything on that mode** (rationale); the installed Relay's state is protected by the installer's directory permissions ("Installing it").

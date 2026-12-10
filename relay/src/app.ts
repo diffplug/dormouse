@@ -115,6 +115,7 @@ import {
   DuplicateCredentialError,
   BurrowLimitReachedError,
   BurrowStore,
+  heldPasskeys,
   PasskeyLimitReachedError,
   PushSubscriptionStore,
 } from './state.js';
@@ -751,7 +752,7 @@ export function createApp(config: AppConfig): CreatedApp {
       challenge,
       rpId,
       accountId: SELFHOST_ACCOUNT_ID,
-      existingCredentialIds: account?.passkeys.map((p) => p.credentialId) ?? [],
+      existingCredentialIds: account ? heldPasskeys(account).map((p) => p.credentialId) : [],
     };
     return c.json(res);
   });
@@ -1033,7 +1034,7 @@ export function createApp(config: AppConfig): CreatedApp {
     if (!asked) return c.json({ error: MALFORMED_PASSKEY_QUERY_ERROR }, 400);
     const account = await accounts.load();
     const res: PasskeysRemovedResponse = {
-      removed: account ? await removedPasskeyIds(asked, account.passkeys) : [],
+      removed: account ? await removedPasskeyIds(asked, heldPasskeys(account)) : [],
     };
     return c.json(res);
   });
@@ -1441,7 +1442,7 @@ export function createApp(config: AppConfig): CreatedApp {
     const account = await accounts.load();
     if (!account) return 0;
     const previous = sweptPasskeys;
-    const current = new Set(account.passkeys.map((passkey) => passkey.credentialId));
+    const current = new Set(heldPasskeys(account).map((passkey) => passkey.credentialId));
     sweptPasskeys = current;
     if (previous && [...previous].every((id) => current.has(id))) return 0;
     return hub.nudgeBurrows();
