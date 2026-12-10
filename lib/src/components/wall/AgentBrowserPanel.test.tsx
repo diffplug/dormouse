@@ -23,6 +23,8 @@ import { installBrowserHost, stubWallActions as stubActions } from './wall-test-
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
 import { focusSession } from '../../lib/terminal-registry';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
+import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
+import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
 
 // Any test host counts as a Mac for the forwarder's ⌘A exemption.
 vi.mock('../../lib/select-all', () => ({ isMacSelectAll: (e: KeyboardEvent) => e.type === 'keydown' && e.metaKey && e.key === 'a' }));
@@ -1295,6 +1297,32 @@ describe('AgentBrowserPanel tabs', () => {
     }
     expect(container.contains(document.activeElement)).toBe(true);
     expect(sentKeys()).toEqual([]);
+  });
+
+  it('sends ⌘B to the page unless a pinned sidebar has the menu item to take it', async () => {
+    resetWorkspaces();
+    await renderWithTabs();
+    const press = async () => {
+      const init = { key: 'b', code: 'KeyB', metaKey: true, bubbles: true, cancelable: true };
+      const down = new KeyboardEvent('keydown', init);
+      await act(async () => {
+        window.dispatchEvent(down);
+        window.dispatchEvent(new KeyboardEvent('keyup', init));
+      });
+      return down.defaultPrevented;
+    };
+    // No menu item (VS Code), then the menu item with no sidebar pinned: bold for the page.
+    expect(await press()).toBe(true);
+    declareSidebarMenuChord();
+    expect(await press()).toBe(true);
+    expect(sentKeys().map((m) => JSON.parse(m).eventType)).toEqual(['keyDown', 'keyUp', 'keyDown', 'keyUp']);
+    // A pinned sidebar behind the menu item: the menu's.
+    createWorkspace({ id: 'workspace:2', name: 'docs', activate: false });
+    pinSidebar(getWorkspacesSnapshot().workspaces[0].id);
+    expect(getWorkspacesSnapshot().sidebar).toBeTruthy();
+    expect(await press()).toBe(false);
+    expect(sentKeys()).toHaveLength(4);
+    resetWorkspaces();
   });
 
   it('records a tab closed from its strip for Reopen', async () => {
