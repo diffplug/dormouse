@@ -54,7 +54,7 @@ export default function ImageToolWall({ setApart }: { setApart(apart: boolean): 
       <div ref={setModalBox} className="image-tool-modal pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
       {improving && modalBox ? (
         <ModalContainerContext.Provider value={modalBox}>
-          <ToolImproveModal facts={FACTS} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onClose={() => setImproving(false)} />
+          <ToolImproveModal facts={FACTS} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onOpenPage={noop} onClose={() => setImproving(false)} />
         </ModalContainerContext.Provider>
       ) : null}
       <Cursor ref={cursorRef} />
