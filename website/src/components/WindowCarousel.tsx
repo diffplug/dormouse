@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { pauseYoutube } from "../lib/youtube";
 
-/** How long each window shows before the next, while the carousel plays. */
-const SLIDE_MS = 2_500;
+/** How long the first window shows before the carousel first turns. */
+const FIRST_SLIDE_MS = 3_000;
+/** How long each window shows after that. */
+const SLIDE_MS = 5_000;
 
 export interface CarouselSlide {
   label: string;
@@ -12,7 +14,8 @@ export interface CarouselSlide {
 
 /**
  * Demo windows that take turns in one place, named by a row of labels above
- * them. While it is on screen it moves to the next every `SLIDE_MS`, the
+ * them. While it is on screen it moves to the next, first after
+ * `FIRST_SLIDE_MS` and then every `SLIDE_MS`, the
  * shown label's rule filling as it waits; a pointer over it holds the turn,
  * and a reader who picks a label or presses inside a window stops it for
  * good. Reduced motion never turns it. Every slide stays mounted, stacked in
@@ -22,6 +25,8 @@ export interface CarouselSlide {
 export function WindowCarousel({ slides, className = "" }: { slides: readonly CarouselSlide[]; className?: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(0);
+  // How many times it has turned: the first turn comes sooner.
+  const [turns, setTurns] = useState(0);
   // Whether it turns at all: off for reduced motion (read after hydration,
   // since the prerender cannot know) and once the reader takes over.
   const [playing, setPlaying] = useState(false);
@@ -55,7 +60,10 @@ export function WindowCarousel({ slides, className = "" }: { slides: readonly Ca
   }, [shown]);
 
   const turning = playing && visible && !hovered;
-  const next = () => setShown((i) => (i + 1) % slides.length);
+  const next = () => {
+    setShown((i) => (i + 1) % slides.length);
+    setTurns((n) => n + 1);
+  };
 
   return (
     <div
@@ -82,10 +90,10 @@ export function WindowCarousel({ slides, className = "" }: { slides: readonly Ca
             {i === shown ? (
               <span
                 // Restarted for each turn; its end is the turn's end.
-                key={playing ? `turn-${shown}` : "still"}
+                key={playing ? `turn-${turns}` : "still"}
                 className="absolute bottom-0 left-0 h-px w-full origin-left bg-[var(--color-caramel)]"
                 style={playing ? {
-                  animation: `carousel-rule ${SLIDE_MS}ms linear forwards`,
+                  animation: `carousel-rule ${turns === 0 ? FIRST_SLIDE_MS : SLIDE_MS}ms linear forwards`,
                   animationPlayState: turning ? "running" : "paused",
                 } : undefined}
                 onAnimationEnd={playing ? next : undefined}
