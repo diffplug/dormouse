@@ -23,7 +23,14 @@ type FsNode = Dir | { kind: "file"; data: FileData };
 /** `data` as bytes: text encodes as UTF-8, and stored bytes are returned as they are. */
 export const bytesOf = (data: FileData): Uint8Array => typeof data === "string" ? new TextEncoder().encode(data) : data;
 
-/** An overlay entry hiding a stock file renamed away. */
+/** `data` as text, or null for a binary file: bytes that are not UTF-8 or hold a NUL. */
+export function textOf(data: FileData): string | null {
+  if (typeof data === "string") return data;
+  if (data.includes(0)) return null;
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { return null; }
+}
+
+/** An overlay entry hiding a stock file renamed or removed. */
 const WHITEOUT = Symbol("whiteout");
 
 /** `path` with `.`, `..`, and repeated slashes resolved; `..` stops at `/`. */
@@ -136,8 +143,15 @@ export class VirtualFs {
     if (data === null) throw new Error(`no such file: ${source}`);
     if (normalizePath(to) === source) return;
     this.write(to, data);
-    if (this.stock.node(source)) this.overlay.set(source, WHITEOUT);
-    else this.overlay.delete(source);
+    this.remove(source);
+  }
+
+  /** Deletes the file `path`: a stock file is hidden, a written one dropped. */
+  remove(path: string): void {
+    const normalized = normalizePath(path);
+    if (this.kind(normalized) !== "file") throw new Error(`no such file: ${normalized}`);
+    if (this.stock.node(normalized)) this.overlay.set(normalized, WHITEOUT);
+    else this.overlay.delete(normalized);
   }
 
   /** A directory's entries in the folder viewer's order, or null when `path` is not one. */

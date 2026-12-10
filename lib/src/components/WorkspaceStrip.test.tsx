@@ -1487,19 +1487,20 @@ describe('the sidebar tab', () => {
       const band = document.createElement('div');
       band.setAttribute('data-tab-wall-join', '');
       grid!.appendChild(band);
-      const gap = (start: number) => `linear-gradient(to right, rgb(0, 0, 0) ${start}px, transparent ${start}px, transparent ${start + 7}px, rgb(0, 0, 0) ${start + 7}px)`;
+      // The gutter's start in the band's box, where the app ground is painted.
+      const gap = () => band.style.backgroundPosition.split(', ')[1];
       await pinned();
       // From the sidebar's last pane to main's first, in the band's own box.
-      expect(band.style.maskImage).toBe(gap(360 - 7));
+      expect(gap()).toBe(`${360 - 7}px 0px`);
       wall.style.width = '300px';
       act(() => resize(300));
-      expect(band.style.maskImage).toBe(gap(300 - 7));
+      expect(gap()).toBe(`${300 - 7}px 0px`);
       await act(async () => { setSidebarCollapsed(true); });
-      expect(band.style.maskImage).toBe('');
+      expect(band.style.backgroundPosition).toBe('');
       await act(async () => { setSidebarCollapsed(false); });
-      expect(band.style.maskImage).toBe(gap(300 - 7));
+      expect(gap()).toBe(`${300 - 7}px 0px`);
       await act(async () => { unpinSidebar(); });
-      expect(band.style.maskImage).toBe('');
+      expect(band.style.backgroundPosition).toBe('');
     });
 
     it('lets the main tabs follow the sidebar tab while it is collapsed, and realigns on expand', async () => {

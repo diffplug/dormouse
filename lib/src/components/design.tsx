@@ -114,9 +114,27 @@ export function TabWallJoin() {
       data-tab-wall-join
       aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-full z-10"
-      style={{ height: PANE_GUTTER_PX, backgroundImage: TAB_WALL_JOIN_GRADIENT }}
+      style={{ height: PANE_GUTTER_PX, ...tabWallJoinBackground(null) }}
     />
   );
+}
+
+const APP_GROUND = 'linear-gradient(var(--color-app-bg), var(--color-app-bg))';
+
+/** The join band's background, broken across the gutter that starts `gapStart`
+ *  px into the band, or whole for `null`. The gap is painted in the app ground
+ *  rather than masked out: a host's page behind the band need not be that
+ *  color. The band's end before the gap rounds off at its top, as a tab's
+ *  corner does, its radius the band's height. */
+export function tabWallJoinBackground(gapStart: number | null): Pick<CSSProperties, 'backgroundImage' | 'backgroundPosition' | 'backgroundSize' | 'backgroundRepeat'> {
+  if (gapStart === null) return { backgroundImage: TAB_WALL_JOIN_GRADIENT, backgroundPosition: '', backgroundSize: '', backgroundRepeat: '' };
+  const r = PANE_GUTTER_PX;
+  return {
+    backgroundImage: `radial-gradient(circle at 0 100%, transparent ${r - 1}px, var(--color-app-bg) ${r}px), ${APP_GROUND}, ${TAB_WALL_JOIN_GRADIENT}`,
+    backgroundPosition: `${gapStart - r}px 0, ${gapStart}px 0, 0 0`,
+    backgroundSize: `${r}px ${r}px, ${PANE_GUTTER_PX}px 100%, 100% 100%`,
+    backgroundRepeat: 'no-repeat',
+  };
 }
 
 // The inactive tab's fade, starting at 70% of the 24px tab — just below the
