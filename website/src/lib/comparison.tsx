@@ -535,7 +535,7 @@ export const VERSUS: readonly Versus[] = [
     label: "vs herdr",
     sections: [
       {
-        lead: "herdr and Dormouse both put coding agents in real terminal panes, track which agents need you, and treat extensibility as first-class — with very different bets on browsers and custom tools.",
+        lead: "herdr and Dormouse both put coding agents in real terminal panes, track which agents need you, and treat extensibility as first-class — with very different bets on browsers and custom tools. There is no tension between them either: herdr's TUI runs well inside a Dormouse pane, so you can use herdr's background server alongside Dormouse's browsers and Tools.",
         points: [],
       },
       {
