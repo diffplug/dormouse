@@ -26,7 +26,8 @@ export const COMMITS: readonly Commit[] = [
 ];
 
 const ESC = "\x1b";
-const ENTER = `${ESC}[?1049h${ESC}[?25l${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h`;
+// The shortcut legend at the bottom clips at the right edge on a narrow grid.
+const ENTER = `${ESC}[?1049h${ESC}[?7l${ESC}[?25l${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h`;
 const GREEN = fg(32);
 const YELLOW = fg(33);
 const BLUE = fg(34);
@@ -35,8 +36,8 @@ const SELECTED = `${ESC}[44m${ESC}[97m`;
 
 /** The screen row (0-based) the first commit is drawn on. */
 export const FIRST_COMMIT_ROW = 1;
-/** Where each commit's subject starts, in columns. */
-export const SUBJECT_COLUMN = 2 + 7 + 1 + 2 + 1 + 3 + 1;
+/** Where each commit's hash starts, in columns. */
+export const HASH_COLUMN = 2;
 
 const pad = (text: string, width: number) => (text.length >= width ? text.slice(0, width) : text + " ".repeat(width - text.length));
 

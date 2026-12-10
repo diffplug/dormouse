@@ -6,6 +6,7 @@ import { cfg } from '../cfg';
 export class TerminalWebglRenderer {
   private addon: WebglAddon | undefined;
   private loseContext: (() => void) | undefined;
+  private canvasSizeObserver: MutationObserver | undefined;
   private attempted = false;
 
   constructor(private terminal: Terminal, private host: HTMLElement) {
@@ -66,6 +67,7 @@ export class TerminalWebglRenderer {
       try {
         const gl = canvas.getContext('webgl2');
         if (!gl) continue;
+        this.observeCanvasSize(canvas);
         const extension = gl.getExtension('WEBGL_lose_context');
         if (extension) {
           this.loseContext = () => {
@@ -81,7 +83,28 @@ export class TerminalWebglRenderer {
     }
   }
 
+  private observeCanvasSize(canvas: HTMLCanvasElement): void {
+    // The addon sizes its GL viewport from the grid, then snaps the buffer to
+    // devicePixelContentBoxSize. Chromium emulation can report host pixels
+    // there while the grid uses emulated pixels, cropping the visible rows.
+    const matchGrid = () => {
+      const grid = this.terminal.dimensions?.device.canvas;
+      if (!grid?.width || !grid.height) return;
+      // Keep the addon's ordinary fractional-DPR pixel snapping.
+      const tolerance = Math.ceil(canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1);
+      if (Math.abs(canvas.width - grid.width) <= tolerance && Math.abs(canvas.height - grid.height) <= tolerance) return;
+      canvas.width = grid.width;
+      canvas.height = grid.height;
+      this.terminal.refresh(0, this.terminal.rows - 1);
+    };
+    this.canvasSizeObserver = new MutationObserver(matchGrid);
+    this.canvasSizeObserver.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
+    matchGrid();
+  }
+
   private release(): void {
+    this.canvasSizeObserver?.disconnect();
+    this.canvasSizeObserver = undefined;
     const addon = this.addon;
     const loseContext = this.loseContext;
     this.addon = undefined;
