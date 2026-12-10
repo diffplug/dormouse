@@ -313,12 +313,11 @@ function FollowCard() {
       <h3 className="grow font-display text-2xl leading-none text-[var(--color-text)]">Follow along</h3>
       <div className="flex min-w-0 flex-auto flex-wrap gap-3">
         <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
-          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>
-            <span>
-              Protips on <svg viewBox="0 0 24 24" aria-hidden="true" className="inline-block size-[1em] align-[-0.1em] fill-current">
-                <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932zM17.61 20.644h2.039L6.487 3.24H4.299z" />
-              </svg><span className="sr-only">X</span> @dormouse_sh
-            </span>
+          <Peek peek="dance" button={`${FOLLOW_BUTTON_SOLID} gap-2`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="size-[1em] shrink-0 fill-current">
+              <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932zM17.61 20.644h2.039L6.487 3.24H4.299z" />
+            </svg>
+            <span><span className="sr-only">X </span>protips @dormouse_sh</span>
           </Peek>
         </a>
         <a href={NEDSHED_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
@@ -326,7 +325,7 @@ function FollowCard() {
             <svg viewBox="0 0 24 24" aria-hidden="true" className="size-[1em] shrink-0" fill="#ff6719">
               <path d="M22.54 8.242H1.46V5.406h21.08zM1.46 10.812V24L12 18.11 22.54 24V10.812zM22.54 0H1.46v2.836h21.08z" />
             </svg>
-            Dev log at nedshed.dev
+            dev log at nedshed.dev
           </Peek>
         </a>
       </div>
