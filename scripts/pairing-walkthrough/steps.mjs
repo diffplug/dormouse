@@ -384,7 +384,7 @@ async function stepSettings(ctx) {
   // rather than at the dialog's smooth pace, which the shot would catch mid-way.
   await ab.waitUntil(
     `const section = ${REMOTE_SECTION};
-     if (!section || !section.innerText.includes(SETUP_BUTTON)) return null;
+     if (!section || !section.innerText.includes(${JSON.stringify(SETUP_BUTTON)})) return null;
      section.scrollIntoView({ block: 'center', behavior: 'instant' });
      return true;`,
     { what: 'Settings → Remote control to show its choices' },

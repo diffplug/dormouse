@@ -54,10 +54,11 @@ describe('chooseVoiceUpsell', () => {
 });
 
 describe('choosePushUpsell', () => {
-  it('points a Hosted build not enrolled, or removed, at the Hosted Relay, or at the policy under Nothing', () => {
+  it('points a Hosted build not enrolled at Pair with Pocket, one removed at Enroll again, or either at the policy under Nothing', () => {
     expect(choosePushUpsell(UNENROLLED_STATUS, false)).toBe('push-hosted-relay');
-    expect(choosePushUpsell(hosted({ connection: 'removed' }), false)).toBe('push-hosted-relay');
+    expect(choosePushUpsell(hosted({ connection: 'removed' }), false)).toBe('push-enroll-again');
     expect(choosePushUpsell(UNENROLLED_STATUS, true)).toBe('push-network');
+    expect(choosePushUpsell(hosted({ connection: 'removed' }), true)).toBe('push-network');
   });
 
   it('points an account with no plan at the plans', () => {

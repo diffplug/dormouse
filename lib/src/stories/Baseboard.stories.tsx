@@ -330,6 +330,11 @@ export const AlarmUpsellHostedRelay = alarmUpsellStory('push', 'push-hosted-rela
   primedBurrow: { status: UNENROLLED_STATUS },
 });
 
+/** A Hosted build removed from its account: Remote control offers Enroll again, so the line names it. */
+export const AlarmUpsellEnrollAgain = alarmUpsellStory('push', 'push-enroll-again', {
+  primedBurrow: { status: enrolledStatus({ ...HOSTED_ENROLLED, connection: 'removed' }) },
+});
+
 /** The same under Nothing: the line points at the policy, since no Relay runs under it. */
 export const AlarmUpsellPushUnderNothing = alarmUpsellStory('push', 'push-network', {
   primedBurrow: UNDER_NOTHING(UNENROLLED_STATUS),

@@ -25,6 +25,7 @@ const OFFERS: Record<AlarmUpsell, { lead?: string } & ({ action: string; topic: 
   'voice-network': { action: `${TURN_ON_NETWORKING} to turn on Natural Voice`, topic: 'network' },
   'voice-plans': { lead: NO_PLAN_COPY, plans: HOSTED_REFS.upsellVoice },
   'push-hosted-relay': { action: PAIR_FOR_PUSH, topic: 'remote' },
+  'push-enroll-again': { action: 'Enroll again in Settings → Remote control to get push notifications on your phone', topic: 'remote' },
   'push-network': { action: `${TURN_ON_NETWORKING} to get push notifications on your phone`, topic: 'network' },
   'push-plans': { plans: HOSTED_REFS.upsellPush },
   'push-set-up-phone': { action: PAIR_FOR_PUSH, topic: 'remote' },

@@ -14,8 +14,9 @@ import { readBurrowStatusOnce } from '../remote/burrow/burrow-status-store';
  *
  * - `voice-turn-on` / `voice-network`: managed voice is not turned on;
  * - `voice-plans` / `push-plans`: Hosted said the account has no plan;
- * - `push-hosted-relay` / `push-network`: a Hosted build not enrolled, or
- *   removed from its account;
+ * - `push-hosted-relay` / `push-network`: a Hosted build not enrolled;
+ * - `push-enroll-again` / `push-network`: one removed from its account, whose
+ *   Remote control offers Enroll again rather than Pair with Pocket;
  * - `push-set-up-phone`: a build without Hosted mode not enrolled with its Relay.
  */
 export type AlarmUpsell =
@@ -23,6 +24,7 @@ export type AlarmUpsell =
   | 'voice-network'
   | 'voice-plans'
   | 'push-hosted-relay'
+  | 'push-enroll-again'
   | 'push-network'
   | 'push-plans'
   | 'push-set-up-phone';
@@ -48,7 +50,8 @@ export function choosePushUpsell(
   // Never Hosted in a build without Hosted mode. Enrolled, the device line
   // already says what else is missing.
   if (status.relayMode === 'self-host') return status.enrolled ? null : 'push-set-up-phone';
-  if (!status.enrolled || status.connection === 'removed') return nothing ? 'push-network' : 'push-hosted-relay';
+  if (!status.enrolled) return nothing ? 'push-network' : 'push-hosted-relay';
+  if (status.connection === 'removed') return nothing ? 'push-network' : 'push-enroll-again';
   return status.connection === 'not-entitled' ? 'push-plans' : null;
 }
 
