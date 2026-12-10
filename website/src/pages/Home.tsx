@@ -25,6 +25,8 @@ import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/Pocke
 import { DorToolDemo } from "../components/dor-tool-demo/DorToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
 import { sitePath } from "dormouse-lib/site/site-paths";
+import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
+import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
 
 /** Multiplier on scroll required to drive the hero animation.
@@ -218,6 +220,10 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
 };
 
 const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
+/** The product's account on X, where releases are announced. */
+const DORMOUSE_X_URL = "https://x.com/dormouse_sh";
+/** The author's Substack, where the project's essays are published. */
+const NEDSHED_URL = "https://nedshed.dev";
 
 function FeatureVideo({ src, className }: { src: string; className: string }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -295,6 +301,48 @@ function DownloadButton({
         <span className="min-w-0 truncate">{children}</span>
       </span>
     </a>
+  );
+}
+
+/**
+ * The button tokens `siteButton` reads, pinned to the download section's
+ * accent. `body` carries the picked terminal theme's `--vscode-*` for the live
+ * demos, so left alone `--docs-accent` would follow that theme's link colour
+ * on a page whose own colours a reader cannot retheme.
+ */
+const FOLLOW_CARD_ACCENT = {
+  "--docs-accent": "var(--download-accent)",
+  "--docs-button-text": "var(--download-accent)",
+} as CSSProperties;
+
+/** The card's lead button: the solid fill of the section's own lead, "Try it in the Playground". */
+const FOLLOW_BUTTON_SOLID =
+  "flex min-h-12 w-full items-center justify-center rounded-md border px-4 py-3 text-center font-display text-base transition-[background-color,border-color] "
+  + "border-[var(--download-accent)] bg-[var(--download-primary)] text-[var(--color-text)] "
+  + "hover:border-[var(--download-accent-strong)] hover:bg-[var(--download-primary-hover)]";
+
+/**
+ * The card that closes "Get Dormouse": where to follow the project. It wears
+ * the Hosted page's founding card (`founding-glow` in lib/src/site/site.css,
+ * the one filled button the dormice dance for), so it reads as
+ * an action and not as a footnote.
+ */
+function FollowCard() {
+  return (
+    <div
+      className={`mt-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8 ${CARD_BASE_CLASS} founding-glow`}
+      style={FOLLOW_CARD_ACCENT}
+    >
+      <h3 className="font-display text-2xl leading-none text-[var(--color-text)]">Follow along</h3>
+      <div className="grid gap-3 sm:grid-cols-2 lg:w-[36rem] lg:shrink-0">
+        <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
+          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>Protips on X @dormouse_sh</Peek>
+        </a>
+        <a href={NEDSHED_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
+          <Peek peek="right" button={ACTION_CLASS}>Dev log at nedshed.dev</Peek>
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -865,8 +913,8 @@ export default function Home() {
           <VsCodeDemoWindow tab="video" panel="agent" readme playable aspect={0.66} className="mt-8" />
         </section>
         {/* Section 2: image left, text right */}
-        <section id="notify" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,390px)_1fr] gap-8 md:gap-12 items-start`}>
-          <PocketDemoPhone className="order-2 md:order-1 mx-auto" />
+        <section id="notify" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,292px)_1fr] gap-8 md:gap-12 items-start`}>
+          <PocketDemoPhone size={0.75} className="order-2 md:order-1 mx-auto" />
           {/* One column: the heading, the phone, then the text. */}
           <div className="contents md:block md:order-2">
             <h2 className="order-1 font-display text-xl text-[var(--color-text)] md:mb-6">
@@ -1073,6 +1121,7 @@ export default function Home() {
               )}
             </div>
           </div>
+          <FollowCard />
         </section>
 
         <footer className="border-t border-[var(--color-text)]/20 py-10">
@@ -1086,9 +1135,10 @@ export default function Home() {
             <a href={sitePath("/terms")} className={FOOTER_LINK_CLASS}>Hosted terms</a>
             <a href={sitePath("/supply-chain")} className={FOOTER_LINK_CLASS}>Supply Chain</a>
             <a href="https://github.com/diffplug/dormouse/issues" className={FOOTER_LINK_CLASS}>Report an issue</a>
+            <a href={DORMOUSE_X_URL} className={FOOTER_LINK_CLASS}>@dormouse_sh on X</a>
             <p>
               Built by{" "}
-              <a href="https://nedshed.dev" className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
+              <a href={NEDSHED_URL} className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
               <span className="whitespace-nowrap">
                 (the labs division of{" "}
                 <a href="https://diffplug.com" className={FOOTER_LINK_CLASS}>DiffPlug LLC</a>)

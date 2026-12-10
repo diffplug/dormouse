@@ -157,6 +157,19 @@ export function toggleSessionTodo(id: string): void {
   getPlatform().alertToggleTodo(id);
 }
 
+/**
+ * Set the TODO and dismiss the ring by one verb (`docs/specs/alert.md` ->
+ * Clearing And TODO): toggling or clearing the TODO clears the ring too, and a
+ * dismissal turns the ring into a TODO. A state already there is left alone.
+ */
+export function setSessionAttention(id: string, { todo, ringing }: { todo?: boolean; ringing?: false }): void {
+  const activity = getActivity(id);
+  const dismiss = ringing === false && activity.status === 'ALERT_RINGING';
+  if (todo === true && !activity.todo) toggleSessionTodo(id);
+  else if (todo === false && (activity.todo || dismiss)) clearSessionTodo(id);
+  else if (dismiss) dismissSessionAlert(id);
+}
+
 export function clearSessionTodo(id: string): void {
   if (!registry.has(id)) {
     setLocalSurfaceTodo(id, false);

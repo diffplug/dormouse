@@ -227,6 +227,10 @@ const OUTBOUND_SITES = {
     class: 'user:printed-link',
     reason: 'A help-text example URL; dor never requests it.',
   },
+  'lib/src/components/wall/ImproveDormouseModal.tsx': {
+    class: 'user:link-click',
+    reason: 'The source repository: the View on GitHub page opened only when the user clicks it, and the clone command a click copies.',
+  },
   'lib/src/components/wall/tool-improve-prompt.ts': {
     class: 'user:printed-link',
     reason: 'The improve prompt a Tool\'s context copies on a click names the issue tracker for the agent reading it; Dormouse never requests it.',
@@ -376,6 +380,10 @@ const REMOTE_LITERALS = {
   'dor/src/commands/split.ts': {
     hosts: ['example.com'],
     reason: 'Printed help example.',
+  },
+  'lib/src/components/wall/ImproveDormouseModal.tsx': {
+    hosts: ['github.com'],
+    reason: 'The source repository\'s View on GitHub link and clone command.',
   },
   'lib/src/components/wall/tool-improve-prompt.ts': {
     hosts: ['github.com'],

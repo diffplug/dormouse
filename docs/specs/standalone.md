@@ -102,18 +102,18 @@ Every quit trigger is driven through the webview quit orchestrator (§Quit flow)
 
 Source of truth: `standalone/src/AppBar.tsx`.
 
-The AppBar is the draggable titlebar. **Must make the bar's empty space after the strip the window-drag region, never a tab or button.** The strip is `docs/specs/layout.md` → Workspace tabs; its indicators `docs/specs/alert.md` → Workspace union.
+The AppBar is the draggable titlebar. **Must make the bar's empty space, the strip's gap before the main tabs included, the window-drag region, never a tab or button.** The strip is `docs/specs/layout.md` → Workspace tabs; its indicators `docs/specs/alert.md` → Workspace union.
 
 ### Application menu
 
 Source of truth: the `.menu(...)` builder in `standalone/src-tauri/src/lib.rs`; `isAppMenuChord` in `lib/src/components/wall/keyboard/chords.ts`.
 
-The app replaces Tauri's default menu; its Reopen Closed item is `docs/specs/reopen.md` → "Reopen verb". **Must keep the macOS fullscreen item**: it and its Ctrl+Cmd+F are the only exit from native fullscreen when AppKit does not reveal the traffic lights.
+The app replaces Tauri's default menu; its Reopen Closed item is `docs/specs/reopen.md` → "Reopen verb", and its Toggle Sidebar `docs/specs/layout.md` → "Sidebar". **Must keep the macOS fullscreen item**: it and its Ctrl+Cmd+F are the only exit from native fullscreen when AppKit does not reveal the traffic lights.
 
 - **Must keep the Edit submenu on macOS**, Tool iframes' and pane webviews' only clipboard path (rationale).
 - **Must cancel the keydown of any chord the app webview handles**, so the menu item skips it (rationale): `docs/specs/mouse-and-clipboard.md` §3.9, §8.2, §8.9; `docs/specs/dor-browser.md` → "Tabs".
 - **Never add an Edit submenu on Windows or Linux** (rationale).
-- **Never cancel a macOS menu chord in a pane holding the keyboard**, except Close Window's, a tabbed pane's tab close, and the Edit submenu's (rationale).
+- **Never cancel a macOS menu chord in a pane holding the keyboard**, except Close Window's, a tabbed pane's tab close, the Edit submenu's, and the sidebar chord a proxied page's shim takes (`docs/specs/dor-browser.md` -> "Iframe Shim") (rationale).
 
 ## Siri affordance
 
@@ -286,7 +286,7 @@ Source of truth: `Arrival` in `standalone/src-tauri/src/routing.rs`; `begin_arri
 
 **A pointer captured on a strip tab keeps delivering `pointermove` and `pointerup` outside the window**, so the gesture stays the webview's and Rust is only asked which window is under the cursor (`window_at_cursor`; rationale). **The release transfers there, or tears out with the cursor over no window or this window outside its strip, never a window's only Workspace.**
 
-**Among windows containing the cursor the most recently focused wins** — the OS exposes no z-order. **The target decides the drop index** (`docs/specs/layout.md` → "Workspace tabs").
+**Among windows containing the cursor the most recently focused wins** — the OS exposes no z-order. **The target decides the drop index**, never before its sidebar.
 
 Source of truth: `window_at` in `standalone/src-tauri/src/routing.rs`; `standalone/src/workspace-drag.ts`.
 
@@ -490,7 +490,7 @@ Source of truth: `standalone/package.json`, `standalone/src-tauri/tauri.conf.jso
 
 - **Must bind OS-assigned ports for Vite and the HTTP bridge by default**, and **derive the default browser key from the canonical worktree path**, so parallel worktrees are isolated. `DORMOUSE_BROWSER_DEV_VITE_PORT` / `DORMOUSE_BROWSER_DEV_HOST_PORT` and `DORMOUSE_BROWSER_DEV_AB_SESSION` may pin them, at the caller's own isolation risk; an occupied pinned port fails startup.
 - **Must open through `dor agent-browser` when `DORMOUSE_SURFACE_ID` is set**, otherwise `agent-browser`, and print the app URL, the bridge token, the browser identity, and the command to drive it. **Must print a `--key` as a key, never as a session** (`docs/specs/dor-browser.md` → "Managed identity"). **Must leave the browser to the Tool when its own terminal is a Tool** and no session is pinned, printing the Tool's handle.
-- **Must give its sidecar a private `AGENT_BROWSER_SOCKET_DIR`**, since the inner app names managed sessions as the installed app does; the harness's own browser keeps the caller's.
+- **Must give its sidecar a private `AGENT_BROWSER_SOCKET_DIR`**, since the inner app names managed sessions as the installed app does; the harness's own browser keeps the caller's. **Must stop the daemons and browsers that directory names before removing it on exit**: nothing can reach them once it is gone.
 
 The bridge is a transport shim over the same sidecar protocol, not a second PTY implementation, and mirrors the page's console output to the harness's terminal. The Burrow rides it too, against a per-run temp state directory.
 

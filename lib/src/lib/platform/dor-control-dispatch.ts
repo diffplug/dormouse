@@ -60,6 +60,20 @@ export function dispatchDorControlRequest(
   }));
 }
 
+/** A request the webview makes itself, resolving to its result or rejecting with the handler's error, else `fallback`. */
+export function requestDorControl<T = unknown>(
+  prefix: string,
+  request: Omit<DorControlRequestPayload, 'requestId'>,
+  fallback: string,
+  options?: Parameters<typeof dispatchDorControlRequest>[2],
+): Promise<T> {
+  return new Promise((resolve, reject) => dispatchDorControlRequest(
+    { ...request, requestId: `${prefix}-${crypto.randomUUID()}` },
+    response => response.ok ? resolve(response.result as T) : reject(new Error(response.error ?? fallback)),
+    options,
+  ));
+}
+
 /** Abort the request's signal, if it is still in flight. Unknown ids are a
  *  no-op: the handler already responded and the cancel merely lost the race. */
 export function cancelDorControlRequest(requestId: string): void {

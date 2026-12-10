@@ -1,4 +1,5 @@
 import { printableExact } from './commands/terminal-text.js';
+import { readViewerArgs } from './commands/viewer-args.js';
 import { errorCode, type CliFailure } from './commands/errors.js';
 import {
   ArgumentParseError,
@@ -16,11 +17,13 @@ import { isBrowserProvider } from 'dor-lib-common/browser-providers';
 import { builtinHandler, VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import { agentBrowserCommand } from './commands/agent-browser.js';
 import { appCommand } from './commands/app.js';
+import { arrangeCommand } from './commands/arrange.js';
 import { awaitCommand } from './commands/await.js';
 import { ensureCommand } from './commands/ensure.js';
 import { iframeCommand, webviewCommand } from './commands/iframe.js';
 import { moveCommand } from './commands/move.js';
 import { killCommand } from './commands/kill.js';
+import { setCommand } from './commands/set.js';
 import { listCommand } from './commands/list.js';
 import { readCommand } from './commands/read.js';
 import { reopenCommand } from './commands/reopen.js';
@@ -56,6 +59,8 @@ const COMMANDS = [
   killCommand,
   reopenCommand,
   moveCommand,
+  arrangeCommand,
+  setCommand,
   iframeCommand,
   webviewCommand,
   agentBrowserCommand,
@@ -73,7 +78,9 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
   // `dor o` is `dor open` from here on, so preParse, help patches, and the
   // command lookup see one name; so is `dor help o`.
   const [verb, ...rest] = normalizeVersionAlias(rawArgv);
-  const argv = verb === undefined ? [] : [canonicalDorVerb(verb), ...rest];
+  let argv = verb === undefined ? [] : [canonicalDorVerb(verb), ...rest];
+  try { argv = readViewerArgs(argv); }
+  catch { return fail('Invalid encoded viewer arguments'); }
   if (argv[0] === 'help' && argv[1] !== undefined) argv[1] = canonicalDorVerb(argv[1]);
   // `dor agent-browser <args...>` and `dor playwright <args...>` forward args verbatim to the
   // provider's CLI, so they must never reach stricli's flag parser. Only a bare

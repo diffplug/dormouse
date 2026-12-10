@@ -321,7 +321,7 @@ export class AccountStore extends JsonFileStore {
   /** Look up a stored passkey by its base64url credential id. */
   async findPasskey(credentialId: string): Promise<StoredPasskey | undefined> {
     const account = await this.load();
-    return account?.passkeys.find((p) => p.credentialId === credentialId);
+    return account ? heldPasskeys(account).find((p) => p.credentialId === credentialId) : undefined;
   }
 
   /**
@@ -338,7 +338,7 @@ export class AccountStore extends JsonFileStore {
         passkeys: [],
       };
       if (account.passkeys.length >= MAX_PASSKEYS_PER_ACCOUNT) throw new PasskeyLimitReachedError();
-      if (account.passkeys.some((p) => p.credentialId === passkey.credentialId)) {
+      if (heldPasskeys(account).some((p) => p.credentialId === passkey.credentialId)) {
         throw new DuplicateCredentialError(passkey.credentialId);
       }
       account.passkeys.push({ ...passkey, createdAt: this.now() });
@@ -352,14 +352,31 @@ export class AccountStore extends JsonFileStore {
  * The envelope only. Passkey rows are left as they are found: this file is a
  * documented hand-edit target (Guardrails) and deleting a row is how a passkey
  * is revoked, so the shape check belongs around the array rather than inside
- * it. What the envelope catches is the file being replaced wholesale — `null`
- * most of all, which would otherwise read as "no account yet" and let the next
- * registration start a fresh one over it.
+ * it ({@link heldPasskeys} filters for readers). What the envelope catches is
+ * the file being replaced wholesale — `null` most of all, which would otherwise
+ * read as "no account yet" and let the next registration start a fresh one over
+ * it.
  */
 function isAccount(value: unknown): value is Account {
   if (!value || typeof value !== 'object') return false;
   const stored = value as Record<string, unknown>;
   return typeof stored.accountId === 'string' && Array.isArray(stored.passkeys);
+}
+
+/**
+ * The account's passkeys a reader may use: every row but one a hand edit left
+ * malformed (`null`, or a `publicKey` line deleted instead of its whole
+ * object), which reads as removed. Rows stay on disk as found ({@link isAccount}),
+ * so **every reader of `passkeys` goes through this**.
+ */
+export function heldPasskeys(account: Account): StoredPasskey[] {
+  return account.passkeys.filter(
+    (row: unknown) =>
+      !!row &&
+      typeof row === 'object' &&
+      typeof (row as Partial<StoredPasskey>).credentialId === 'string' &&
+      typeof (row as Partial<StoredPasskey>).publicKey === 'string',
+  );
 }
 
 const ACCOUNT_RECORD: RecordShape<Account> = { what: 'account record', isValid: isAccount };

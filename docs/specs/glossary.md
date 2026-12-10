@@ -68,7 +68,7 @@ Workspace and Window are containers, not Session layers — they group Surfaces 
 | **Window** | One or more Workspaces; the OS frame (a standalone Tauri window) or the host frame (a VS Code window). A host may hold several, and a Workspace may move between them. Its **Tauri label is its persistence identity** — one snapshot per label (`docs/specs/standalone.md` → Windows). | host (Tauri / VS Code) |
 | **Workspace** | "A window's worth of panes": a `WorkspaceId`, a user-facing `name`, its Panes and Surfaces, and the layout arranging them (Lath snapshot + doors). Exactly one **Wall** renders one Workspace. | `lib/src/lib/workspace-store.ts` (the model), `lib/src/components/Wall.tsx` at render time; persisted per `docs/specs/transport.md` |
 
-How many Workspaces a Window shows at once is host-specific: `docs/specs/layout.md` → "Conceptual model".
+How many Workspaces a Window shows at once is host-specific: `docs/specs/layout.md` → "Conceptual model". A Window that has pinned a **sidebar** shows it beside its **main** Workspace; a Workspace is **shown** while it is either, else **hidden**, and the **active** Workspace is the shown one holding the keyboard (`docs/specs/layout.md` → "Sidebar").
 
 ### Wall chrome
 
@@ -193,7 +193,7 @@ A user verb is an intentional action that produces a single observable change.
 | `rename` | Update title; layer-agnostic |
 | `zoom` / `unzoom` | Paned ↔ Zoomed |
 | `swap` | Exchange two Surfaces' layout slots; ids travel with them, so Registry entries, Processes, and titles are untouched |
-| `switchWorkspace` | Set the active Workspace (`setActiveWorkspace`), revealing its Wall and hiding the outgoing one. Terminal elements reattach; nothing resumes or restores; I8 holds by construction. |
+| `switchWorkspace` | Set the active Workspace (`setActiveWorkspace`), revealing its Wall and hiding the outgoing one, unless that is the sidebar. Terminal elements reattach; nothing resumes or restores; I8 holds by construction. |
 | `createWorkspace` | Add a Workspace and mount its Wall, which spawns one pane; activate by default, unless `activate: false`. |
 | `closeWorkspace` | `kill` each member Surface, then remove the Workspace; closing the last Workspace atomically creates a fresh replacement. |
 | `renameWorkspace` | Update a Workspace's `name`; touches no Session |

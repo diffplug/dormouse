@@ -15,6 +15,7 @@ import {
   currentWindowRef,
   getWorkspacesSnapshot,
   isWindowRef,
+  isWorkspaceShown,
   moveWorkspace,
   resolveWorkspaceRef,
   setActiveWorkspace,
@@ -27,7 +28,7 @@ import { messageOf } from '../../lib/errors';
 import { awaitWallHandle, mountingRefusal, requestForWall, stringParam } from './dor-control-shared';
 import { attachSurfacePorts } from './surface-ports';
 import type { WallHandle } from './wall-handles';
-import { closeWorkspaceWithSurfaces, nameWorkspace, workspaceCloseRefusal, workspaceNeedsCloseConfirmation } from './workspace-lifecycle';
+import { closeWorkspaceWithSurfaces, nameWorkspace, workspaceCloseRefusal, workspaceMoveRefusal, workspaceNeedsCloseConfirmation } from './workspace-lifecycle';
 import type { DorControlParams, DorControlRequest } from './use-dor-control';
 
 /**
@@ -52,7 +53,7 @@ export type WindowControlParams = DorControlParams & {
 
 /** This Window's Workspaces in strip order, each with its union status. */
 export function workspaceRows(): WorkspaceRow[] {
-  const { workspaces, activeId } = getWorkspacesSnapshot();
+  const { workspaces, activeId, sidebar } = getWorkspacesSnapshot();
   const membership = getWorkspaceSurfacesSnapshot();
   const activity = getActivitySnapshot();
   return workspaces.map((workspace) => {
@@ -62,6 +63,8 @@ export function workspaceRows(): WorkspaceRow[] {
       name: workspace.name,
       auto: workspace.nameIsAuto,
       active: workspace.id === activeId,
+      sidebar: workspace.id === sidebar?.id,
+      shown: isWorkspaceShown(workspace.id),
       ringing: union.ringing,
       todo: union.todo,
       count: union.count,
@@ -121,6 +124,7 @@ export async function listAllWorkspaceSurfaces(detail: DorControlRequest): Promi
   }));
 
   const surfaces: GroupedSurface[] = [];
+  const workspaces: WorkspaceRow[] = [];
   for (const { row, answer } of answers) {
     if (!answer) {
       detail.respond({ ok: false, error: mountingRefusal(row.id) });
@@ -131,6 +135,7 @@ export async function listAllWorkspaceSurfaces(detail: DorControlRequest): Promi
       return;
     }
     const listed = answer.result as ListSurfacesResponse;
+    workspaces.push(listed.layout === undefined ? row : { ...row, layout: listed.layout });
     for (const surface of listed.surfaces) {
       // Each Wall marks its own selection focused, but the Window has one focus:
       // a row of an inactive Workspace is not it (`docs/specs/dor-cli.md` →
@@ -143,7 +148,7 @@ export async function listAllWorkspaceSurfaces(detail: DorControlRequest): Promi
     ok: true,
     result: {
       surfaces: includePorts ? await attachSurfacePorts(surfaces) : surfaces,
-      workspaces: rows,
+      workspaces,
       workspaceId: (rows.find((row) => row.active) ?? rows[0]).id,
       windowRef: currentWindowRef(),
     } satisfies ListSurfacesResponse,
@@ -246,6 +251,11 @@ export async function handleWorkspaceControl(detail: DorControlRequest): Promise
       const isCurrent = toWindow !== undefined && !isWindowRef(toWindow) ? cancelPendingConfirmation() : () => true;
       const target = requireWorkspace(detail);
       if (!target) return;
+      const unmovable = workspaceMoveRefusal(target.id);
+      if (unmovable) {
+        detail.respond({ ok: false, error: `workspace '${target.id}' was not moved: ${unmovable}` });
+        return;
+      }
       const index = typeof params.index === 'number' && Number.isInteger(params.index) && params.index >= 0
         ? params.index : undefined;
       if (toWindow === undefined && index === undefined) {
@@ -319,8 +329,8 @@ export async function handleWorkspaceControl(detail: DorControlRequest): Promise
         detail.respond({ ok: false, error: 'Workspace close was superseded by a newer close or move' });
         return;
       }
-      // Ahead of `--force`, which answers only the close's confirmation: a pin,
-      // a transfer, or another close is no question it can answer
+      // Ahead of `--force`, which answers only the close's confirmation: the
+      // sidebar, a transfer, or another close is no question it can answer
       // (`docs/specs/dor-cli.md` → "dor workspace").
       const refused = workspaceCloseRefusal(target.id);
       if (refused) {

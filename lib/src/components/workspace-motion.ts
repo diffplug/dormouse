@@ -137,7 +137,9 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
         motion.hide();
         return;
       }
-      if (!visible && raf === null) { progress = 0; alpha = 1; }
+      // `data-workspace-in-place`: enter where it stands, at full size, not
+      // from its tab: the sidebar, which main's edge uncovers as it slides.
+      if (!visible && raf === null) { progress = element.dataset.workspaceInPlace ? 1 : 0; alpha = 1; }
       setVisible(true);
       void animate(1);
     },

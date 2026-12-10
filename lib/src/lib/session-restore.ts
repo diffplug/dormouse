@@ -2,7 +2,8 @@ import type { LathNode } from './lath/model';
 import { type LathPersistedLayout, type LeafMeta, isLathPersistedLayout } from './lath/persistence';
 import type { PlatformAdapter } from './platform/types';
 import { PLATFORM_STRING } from './platform';
-import { buildShellCommandForKind, shellCommandKind } from 'dor/commands/shell-quote';
+import { shellCommandKind } from 'dor/commands/shell-quote';
+import { buildToolShellCommand } from 'dor/commands/viewer-args';
 import { readPersistedSession, type PersistedDoor, type PersistedPane, type PersistedSession } from './session-types';
 import { createReapedTerminal, getDefaultShellOpts, restoreBrowserSurfaceTodo, restoreTerminal, setTerminalActivity } from './terminal-registry';
 import { markToolReaped } from './tool-reap-store';
@@ -47,7 +48,7 @@ export interface RestoreSources {
 function requoteToolCommand(pane: PersistedPane): PersistedPane {
   if (pane.surfaceType !== 'tool' || !pane.tool?.argv) return pane;
   const kind = shellCommandKind(getDefaultShellOpts()?.shell, PLATFORM_STRING);
-  return { ...pane, command: buildShellCommandForKind(kind, pane.tool.argv) };
+  return { ...pane, command: buildToolShellCommand(kind, pane.tool.argv) };
 }
 
 /** A take-over's mark names the shell it shared, which a fresh PTY is not

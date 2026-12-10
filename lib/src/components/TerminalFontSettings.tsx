@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent
 import { CaretDownIcon, CheckIcon, MinusIcon, PlusIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import {
-  menuRowKey,
+  digitKey,
   MenuRowKey,
   modalActionButton,
   NumericInput,
@@ -124,7 +124,7 @@ function FontFamilyPicker({ family }: { family: string | null }) {
                 type="button"
                 role="menuitemradio"
                 aria-checked={name === current}
-                aria-keyshortcuts={menuRowKey(index)}
+                aria-keyshortcuts={digitKey(index)}
                 className={POPUP_MENU_ITEM_CLASS}
                 onClick={() => choose(name)}
               >
@@ -132,7 +132,7 @@ function FontFamilyPicker({ family }: { family: string | null }) {
                   {name === current ? <CheckIcon size={12} weight="bold" /> : null}
                 </span>
                 <span className="min-w-0 truncate" style={inFont(name)}>{name}</span>
-                <MenuRowKey k={menuRowKey(index)} />
+                <MenuRowKey k={digitKey(index)} />
               </button>
             ))}
             <button

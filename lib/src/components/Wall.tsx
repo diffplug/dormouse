@@ -76,7 +76,7 @@ import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
-import { getWorkspace, getWorkspacesSnapshot, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
 import { closeKind, type CloseKind } from './wall/close-kind';
 import { registerWallHandle, type WallHandle } from './wall/wall-handles';
@@ -89,7 +89,7 @@ import { isDelayedKillEnabled } from '../lib/labs-settings';
 import { remove as removeFromTree, type DropTarget, type RestoreToken } from '../lib/lath/ops';
 import { pushReopenRecord, type SurfaceReopenRecord } from '../lib/reopen-stack';
 import { reopenPane } from '../lib/session-restore';
-import type { Edge } from '../lib/lath/model';
+import { leaves, type Edge, type LathTree } from '../lib/lath/model';
 import { useDynamicPalette } from '../lib/themes/use-dynamic-palette';
 import {
   resolveRenderMode,
@@ -109,6 +109,7 @@ import { usePreviewSlotPin } from './wall/preview-slot';
 import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './wall/browser-url';
 import { WorkspaceSelectionOverlay } from './wall/WorkspaceSelectionOverlay';
 import { surfaceWorkspaceDrag } from './wall/surface-workspace-drag';
+import type { DragController } from './wall/lath-drag-controller';
 import { LathHost } from './wall/LathHost';
 import {
   type LathWallEngine,
@@ -121,6 +122,7 @@ import {
   persistableLeafMeta,
 } from './wall/lath-wall-engine';
 import type { LeafMeta } from '../lib/lath/persistence';
+import { nearestInDirection } from '../lib/lath/layout';
 import { useToolServing } from './wall/use-tool-serving';
 import { endToolDesignation, useToolRunEnd } from './wall/use-tool-run-end';
 import { useToolReaper } from './wall/use-tool-reaper';
@@ -132,7 +134,7 @@ import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
 import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForToolRun } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
-import { watchParkedFocus } from './wall/parked-focus';
+import { keyboardFocusLost, watchKeyboardFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
 import {
   DialogKeyboardContext,
@@ -253,6 +255,8 @@ export function Wall({
   emptyForMove = false,
   onEvent,
   baseboardNotice,
+  baseboardControls = true,
+  baseboardHint = true,
   dialogHost,
   enableBurrow = false,
   workspaceId,
@@ -262,6 +266,12 @@ export function Wall({
   initialMode?: WallMode;
   onEvent?: (event: WallEvent) => void;
   baseboardNotice?: ReactNode;
+  /** Whether the Baseboard carries the window-level controls beside its Doors;
+   *  a sidebar's shows Doors only. */
+  baseboardControls?: boolean;
+  /** Whether the Baseboard may show the command-mode hint: in a Window, only
+   *  the leftmost shown Wall's does. */
+  baseboardHint?: boolean;
   /**
    * Host-provided modal host(s) (e.g. the standalone teardown dialog), mounted
    * beside the built-in modal hosts inside the Wall's `DialogKeyboardContext`
@@ -287,7 +297,8 @@ export function Wall({
   shown?: boolean;
   /**
    * Whether this Wall holds the keyboard. An inactive Wall dispatches no window
-   * input and renders no modal host (docs/specs/layout.md → "Workspaces").
+   * input, renders no modal host, and presents as a Wall in an unfocused window
+   * (docs/specs/layout.md → "Workspaces").
    */
   active?: boolean;
 } = {}) {
@@ -467,11 +478,18 @@ export function Wall({
   // The navigation/query seam for the keyboard handlers, backed by the engine + its
   // store. State queries (`neighborOf` / `has` / pre-order `leafIds`) go straight to
   // the store; `paneParams` reads the engine's meta projection.
+  const tilingRef = useRef<HTMLDivElement>(null);
   const nav = useMemo<WallNav>(() => ({
     findInDirection: (id, dir) => lath.store.neighborOf(id, directionForArrow(dir)),
     paneParams: (id) => lath.getMeta(id)?.params,
     hasPane: (id) => lath.store.has(id),
     panes: () => lath.store.leafIds(),
+    windowRects: () => {
+      const rects = lath.store.shownRects();
+      const box = tilingRef.current?.getBoundingClientRect();
+      if (box) for (const [id, r] of rects) rects.set(id, { ...r, x: r.x + box.left, y: r.y + box.top });
+      return rects;
+    },
   }), [lath]);
   const renamingRef = useRef(renamingPaneId);
   renamingRef.current = renamingPaneId;
@@ -947,6 +965,19 @@ export function Wall({
     insertDoorAt(doorsRef.current.length, { id, token }, opts?.select !== false);
   }, [insertDoorAt, lath]);
 
+  /** Place a new Surface beside a visible `refId`: split there, or with `minimized`
+   *  a Door that leaves the tree as it is. False if it could not be placed. */
+  const placeBeside = useCallback((id: string, meta: LeafMeta, refId: string, edge: Edge, minimized: boolean, focusNeutral: boolean): boolean => {
+    if (minimized) {
+      const { token } = lath.store.addDoorBeside(id, meta, { refId, edge }, { park: shouldParkOnMinimize(meta) });
+      if (token) insertDoorAt(doorsRef.current.length, { id, token }, !focusNeutral);
+      return token !== null;
+    }
+    if (!lath.store.addLeaf(id, meta, { refId, edge }).ok) return false;
+    settleAddSelection(focusNeutral, false, id);
+    return true;
+  }, [insertDoorAt, settleAddSelection, lath]);
+
   const enterCommandMode = useCallback(() => {
     // Command-mode selection stays on the pane, so its zoom stays too.
     releaseZoomExcept(selectedTypeRef.current === 'pane' ? selectedIdRef.current : null);
@@ -1388,6 +1419,22 @@ export function Wall({
     return nav.hasPane(id);
   }, [nav, enterPassthrough]);
 
+  /** `dor arrange`'s commit: `tree` in one store commit, each of `minimize`
+   *  doored as a minimize would (unselected), each Door `tree` names restored as
+   *  a focus-neutral reattach would; the Door list follows in the same tick.
+   *  False when the store rejects it, which changes nothing. */
+  const arrangeSurfaces = useCallback((tree: LathTree, minimize: readonly string[]): boolean => {
+    const { ok, tokens } = lath.store.arrange(tree, minimize.map((id) => ({ id, park: shouldParkOnMinimize(lath.getMeta(id)!) })));
+    if (!ok) return false;
+    setTerminalContext(current => current && minimize.includes(current.id) ? null : current);
+    const placed = new Set(leaves(tree));
+    for (const door of [...doorsRef.current]) if (placed.has(door.id)) removeDoor(door.id);
+    for (const id of minimize) insertDoorAt(doorsRef.current.length, { id, token: tokens.get(id)! }, false);
+    // A selected Door's selection follows it onto its pane.
+    if (selectedTypeRef.current === 'door' && selectedIdRef.current !== null && placed.has(selectedIdRef.current)) selectPane(selectedIdRef.current);
+    return true;
+  }, [lath, removeDoor, insertDoorAt, selectPane]);
+
   // The Surfaces of the current Workspace. `buildDorSurfaces` is the visible-pane
   // projection used for geometry/placement; `buildDorSurfaceList` additionally
   // includes minimized (doored) Surfaces for `dor list` and direct operations.
@@ -1581,17 +1628,16 @@ export function Wall({
       return { ok: true, value: { id: newId, minimized: true } };
     }
 
+    // A Door never mounts the pane that would consume the staged shell opts.
+    if (minimized && !deferTerminal) getOrCreateTerminal(newId);
     // The caller supplies focus intent independently of the initial command.
     // In passthrough mode selection also carries DOM focus.
-    lath.store.addLeaf(newId, leafMeta ?? terminalLeafMeta(), { refId: referenceId, edge });
-    const selectedNew = settleAddSelection(!!focusNeutral, false, newId);
-    splitEvent();
-    if (minimized) {
-      if (!deferTerminal) getOrCreateTerminal(newId);
-      minimizePane(newId, { select: selectedNew });
+    if (!placeBeside(newId, leafMeta ?? terminalLeafMeta(), referenceId, edge, minimized, !!focusNeutral)) {
+      return { ok: false, message: 'Could not split the source pane' };
     }
+    splitEvent();
     return { ok: true, value: { id: newId, minimized } };
-  }, [insertDoorAt, minimizePane, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
+  }, [insertDoorAt, placeBeside, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
 
   /**
    * Create a non-terminal content surface (iframe, agent-browser) next to a
@@ -1655,17 +1701,14 @@ export function Wall({
     // direction derives from it.
     const lathEdge = lath.store.autoEdgeFor(reference.id);
     const horizontal = lathEdge === 'right';
-    const placed = lath.store.addLeaf(newId, browserMeta, { refId: reference.id, edge: lathEdge });
-    if (!placed.ok) return { ok: false, message: 'Could not split the source pane' };
-    const selectedNew = settleAddSelection(!!focusNeutral, false, newId);
+    if (!placeBeside(newId, browserMeta, reference.id, lathEdge, minimized, !!focusNeutral)) return { ok: false, message: 'Could not split the source pane' };
     onEventRef.current?.({
       type: 'split',
       direction: horizontal ? 'horizontal' : 'vertical',
       source: 'dor',
     });
-    if (minimized) minimizePane(newId, { select: selectedNew });
     return { ok: true, value: { id: newId, status: 'created' } };
-  }, [minimizePane, lath, settleAddSelection, nav, transferRefusal]);
+  }, [minimizePane, placeBeside, lath, settleAddSelection, nav, transferRefusal]);
 
   /**
    * Swap a browser Surface's renderer in place, keeping its id, slot, and
@@ -1751,6 +1794,12 @@ export function Wall({
   useToolReaper({ lath, doors, doorsRef, shown, paused: toolsPaused });
 
   const previewSlot = usePreviewSlotPin(lath);
+  /** A user title, for the inline rename and `dor set --title` alike. */
+  const renameSurface = useCallback((id: string, title: string) => {
+    const result = setTerminalUserTitle(id, title);
+    if (result.accepted) lath.store.setTitle(id, title.trim());
+    return result;
+  }, [lath]);
   const { findSurfaceByParams, openBrowserPage, handleDorControl } = useDorControl({
     lath,
     nav,
@@ -1762,6 +1811,9 @@ export function Wall({
     isClosingSurface,
     closeSurface,
     revealSurface,
+    arrangeSurfaces,
+    minimizePane,
+    renameSurface,
     previewSlot,
     isClosingWorkspace: useCallback(() => closingWorkspaceRef.current, []),
     answeringWorkspaceId: effectiveWorkspaceId,
@@ -1880,7 +1932,7 @@ export function Wall({
         if (pending.minimized) {
           // Minimizing detaches the leaf before it can mount, so the PTY that
           // consumes the staged opts has to be created here — the same reason
-          // `createSplitSurface` spawns before `addDoor` / `minimizePane`.
+          // `createSplitSurface` spawns before `addDoor` / `placeBeside`.
           getOrCreateTerminal(id);
           minimizePane(id);
         }
@@ -1912,6 +1964,7 @@ export function Wall({
    *  tab is no member, so the search starts from the top. */
   const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
+  const foreignDropRef = useRef<DragController | null>(null);
   // The methods close over current state, so they are rebuilt each render and
   // assigned INTO one stable object: the registry holds that object, so a
   // re-render never replaces a registered entry.
@@ -1976,20 +2029,24 @@ export function Wall({
         },
       };
     },
-    adoptSurfaceMove: (id, meta) => {
+    adoptSurfaceMove: (id, meta, placement) => {
       if (ownsSurface(id) || closingWorkspaceRef.current) throw new Error('The destination cannot accept this Surface');
       const rollback = captureMoveRollback();
       movingSurfaceRef.current = true;
       const ref = livePaneId();
-      if (!lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
+      // A drop's placement may have gone stale while the move awaited.
+      if (!(placement && lath.store.insertLeaf(id, meta, placement).ok)
+        && !lath.store.addLeaf(id, meta, ref ? { refId: ref, edge: lath.store.autoEdgeFor(ref) } : null).ok) throw new Error('Could not place the Surface');
       // A Wall created for the move skips the seed that selects its first pane.
       if (selectedIdRef.current === null) selectPane(id);
       publishMembership();
       return rollback;
     },
+    previewSurfaceDrop: (point) => foreignDropRef.current?.hoverForeign(point) ?? null,
     finishSurfaceMove: () => {
       movingSurfaceRef.current = false;
-      if (memberSurfaceIds().length) refillEmptyTree();
+      // The sidebar is never discarded: it refills as a kill of its last pane does.
+      if (memberSurfaceIds().length || isSidebarWorkspace(effectiveWorkspaceId)) refillEmptyTree();
     },
     focusSurface: (id, acknowledge) => {
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
@@ -2005,6 +2062,7 @@ export function Wall({
 
     surfaceIds: memberSurfaceIds,
     ownsSurface,
+    parksSurface: (id) => lath.store.getSnapshot().parked.has(id),
     surfaceMeta: (id) => lath.getMeta(id),
     iframeSurfaceIds,
     browserSessions,
@@ -2020,6 +2078,25 @@ export function Wall({
     // Called after render, once the callback below is declared.
     refocusPassthrough: () => refocusPassthroughTerminal(),
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
+    // Selects before activating, as `activateWorkspaceTab` does, so the ring
+    // glides from the pane left straight to the one landed on.
+    arriveByArrow: (dir, from) => {
+      if (from) {
+        const rects = nav.windowRects();
+        const id = from.origin && rects.has(from.origin) ? from.origin : nearestInDirection(rects, from.rect, directionForArrow(dir));
+        if (!id) return false;
+        selectPane(id);
+        navHistory.current = { direction: dir, fromId: from.id, at: id };
+      } else {
+        const doors = doorsRef.current;
+        const door = doors[dir === 'ArrowLeft' ? doors.length - 1 : 0];
+        if (!door) return false;
+        selectDoor(door.id);
+      }
+      enterCommandMode();
+      setActiveWorkspace(effectiveWorkspaceId);
+      return true;
+    },
     enterNextMember: (kind) => {
       const next = nextOf(kind);
       // Exactly the gesture a click on it is — a pane body's or a Door's — so
@@ -2120,10 +2197,8 @@ export function Wall({
    *  selected pane's terminal takes it back, unless something else already
    *  holds focus or a dialog holds the keyboard. */
   const returnPassthroughFocus = useCallback(() => {
-    const active = document.activeElement;
     if (modeRef.current !== 'passthrough' || !activeRef.current || dialogKeyboardActiveRef.current) return;
-    // Focus left inside an inert subtree, as a closing context, is focus lost.
-    if (active && active !== document.body && !active.closest('[inert]')) return;
+    if (!keyboardFocusLost()) return;
     focusSelected(true);
   }, [focusSelected]);
 
@@ -2142,15 +2217,15 @@ export function Wall({
     contextWasOpen.current = !!contextSourceId;
   }, [contextSourceId, refocusPassthroughTerminal]);
 
-  // A page in a parked leaf or a hidden Workspace can still focus itself and take
-  // every key; the active Wall takes the keyboard back while either exists, with
-  // no frame's wait, during which typed keys would reach `<body>` and be lost.
+  // Only the active Wall watches, and only while a page could be out of sight;
+  // its refocus has no frame's wait, during which typed keys would reach
+  // `<body>` and be lost.
   const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
-  const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
+  const hasOtherWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
   useEffect(() => {
-    if (!active || !(hasParked || hasHiddenWorkspace)) return;
-    return watchParkedFocus((id) => lath.store.getSnapshot().parked.has(id), returnPassthroughFocus);
-  }, [active, hasParked, hasHiddenWorkspace, lath, returnPassthroughFocus]);
+    if (!active || !(hasParked || hasOtherWorkspace)) return;
+    return watchKeyboardFocus(returnPassthroughFocus);
+  }, [active, hasParked, hasOtherWorkspace, returnPassthroughFocus]);
 
   // --- Wall actions (for tab buttons) ---
 
@@ -2218,16 +2293,7 @@ export function Wall({
       setRenamingPaneId(id);
     },
     onFinishRename: (id: string, value: string) => {
-      const trimmed = value.trim();
-      if (!trimmed) {
-        setRenamingPaneId(null);
-        refocusPassthroughTerminal();
-        return { accepted: false, reason: 'empty' as const };
-      }
-      const result = setTerminalUserTitle(id, trimmed);
-      if (result.accepted) {
-        lath.store.setTitle(id, trimmed);
-      }
+      const result = renameSurface(id, value);
       setRenamingPaneId(null);
       refocusPassthroughTerminal();
       return result;
@@ -2385,7 +2451,7 @@ export function Wall({
       void resolveToolApproval(id, choice);
     },
     onPinPreview: previewSlot.pin,
-  }), [previewSlot, openBrowserPage, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
+  }), [previewSlot, openBrowserPage, renameSurface, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
   const openContextPort = useCallback(async (id: string, entry: PortUrlEntry, mode: PortMode): Promise<void> => {
     const opening = terminalContextRef.current;
     // Success dismisses only the context that asked; a failed or cancelled
@@ -2579,7 +2645,7 @@ export function Wall({
     updateParams: (id, patch) => lath.store.updateParams(id, patch),
   }), [lath]);
 
-  useWallKeyboard({
+  const navHistory = useWallKeyboard({
     nav,
     activeRef,
     workspaceId,
@@ -2690,13 +2756,13 @@ export function Wall({
           <DoorElementsContext.Provider value={doorElementsContextValue}>
           <RenamingIdContext.Provider value={renamingPaneId}>
           <ZoomedIdContext.Provider value={zoomedId}>
-          <WindowFocusedContext.Provider value={windowFocused}>
+          <WindowFocusedContext.Provider value={windowFocused && active}>
           <DialogKeyboardContext.Provider value={acquireDialogKeyboard}>
           <div className="flex-1 min-h-0 flex flex-col bg-app-bg text-app-fg font-sans overflow-hidden">
             {/* The tiling area — 2px bottom inset keeps rounded panes distinct from the baseboard. */}
             {/* 1.75 = PANE_GUTTER_PX (7px) in design.tsx — keep in sync. */}
             <div className="flex-1 min-h-0 relative px-1.75 pt-1.75 pb-0.5">
-              <div className="absolute inset-x-1.75 top-1.75 bottom-0.5">
+              <div ref={tilingRef} className="absolute inset-x-1.75 top-1.75 bottom-0.5">
                 <LathHost
                   lath={lath}
                   onCommitResize={onCommitResize}
@@ -2707,6 +2773,7 @@ export function Wall({
                   externalDrag={doorDrag ? { id: doorDrag.item.id, startX: doorDrag.startX, startY: doorDrag.startY } : null}
                   onExternalDrop={onExternalDrop}
                   workspaceDrag={workspaceId !== undefined ? surfaceWorkspaceDrag : undefined}
+                  foreignDropRef={foreignDropRef}
                 />
                 <WorkspaceSelectionOverlay lathStore={lath.store} subscribeLathFrames={lath.subscribeFrames} selectedId={terminalContext?.id ?? selectedId} selectedType={terminalContext ? 'pane' : selectedType} mode={mode} active={active} contextPanel={lath.contextPanel} />
               </div>
@@ -2717,6 +2784,8 @@ export function Wall({
               items={doorChips}
               onReattach={reattachFromDoor}
               notice={baseboardNotice}
+              controls={baseboardControls}
+              hint={baseboardHint}
               onDoorDragStart={onDoorDragStart}
             />
 

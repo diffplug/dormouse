@@ -9,6 +9,10 @@ stdout:
       "has_browser": false,
       "render_mode": null,
       "view": "paned",
+      "size": {
+        "cols": 118,
+        "rows": 52
+      },
       "title": "pnpm dev",
       "focused": true,
       "cwd": "/Users/me/projects/site",
@@ -41,6 +45,10 @@ stdout:
       "has_browser": false,
       "render_mode": null,
       "view": "paned",
+      "size": {
+        "cols": 80,
+        "rows": 24
+      },
       "title": "repo \"watch\"",
       "focused": false,
       "cwd": "/Users/me/repo",
@@ -62,6 +70,10 @@ stdout:
       "has_browser": true,
       "render_mode": "agent-browser-screencast",
       "view": "paned",
+      "size": {
+        "width": 640,
+        "height": 480
+      },
       "title": "Dormouse",
       "focused": false,
       "cwd": null,
@@ -111,6 +123,7 @@ stdout:
   "focused_surface_id": "surface:1",
   "window_ref": "window:1",
   "workspace_id": "workspace:1",
+  "layout": "surface:1 50% | (surface:2 50% / surface:3 50%) 50%",
   "host": {
     "app": "vscode",
     "workspace": "/Users/me/projects/site",

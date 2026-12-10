@@ -5,6 +5,7 @@ import { clsx } from 'clsx';
 import { TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
 import { isEditableTarget, isTerminalInputProxy } from '../../lib/dom';
 import { isMacSelectAll } from '../../lib/select-all';
+import { registerSurfaceFocusHandle } from '../../lib/terminal-registry';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
 import { focusPaneDialog, TabStrip, useTabSwapGate } from './TabStrip';
@@ -346,6 +347,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   useEffect(() => {
     if (interactive) takeFocus();
   }, [interactive, takeFocus]);
+  // The Wall's own focus moves, such as a context closing, reach the pane here.
+  useEffect(() => registerSurfaceFocusHandle(id, { focus: takeFocus, blur: () => elRef.current?.blur() }), [id, takeFocus]);
 
   // Fallback: if focus fell through to <body> (focus churn, clicks racing the
   // passthrough transition), forward keys from the window so the pane never goes

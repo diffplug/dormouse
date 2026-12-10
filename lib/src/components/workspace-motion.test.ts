@@ -67,6 +67,14 @@ describe('workspace motion', () => {
     expect(workspaceInTravel('ws-other')).toBe(false);
   });
 
+  it('enters in place, with no travel, where it is told to: the sidebar main uncovers', () => {
+    wall.dataset.workspaceInPlace = 'true';
+    motion.expand();
+    expect(workspaceInTravel('ws-a')).toBe(false);
+    expect(wall.style.transform).toBe('');
+    expect(wall.style.opacity).toBe('');
+  });
+
   it('expands from its tab with pane timing/easing, without changing layout dimensions', () => {
     motion.expand();
     // A uniform scale about the tab's centre, never one that stretches text.

@@ -1,12 +1,21 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import { createWorkspaceMotion } from './workspace-motion';
 import { WorkspaceVisibleContext } from './wall/wall-context';
 
 /** A stable grid cell; only its presentation transforms during workspace travel.
  *  `shown`: the Workspace is on screen, which drives its expand and fade and
- *  whether it takes pointer input. */
-export function WorkspaceMotion({ id, shown, children }: { id: string; shown: boolean; children: ReactNode }) {
+ *  whether it takes pointer input. `place`: its place in the grid, which only
+ *  CSS moves, never the DOM. `onPress`: a pointer press anywhere inside it. */
+export function WorkspaceMotion({ id, shown, place, inPlace, onPress, children }: {
+  id: string;
+  shown: boolean;
+  place: CSSProperties;
+  /** Enter where it stands rather than from its tab (`createWorkspaceMotion`). */
+  inPlace?: boolean;
+  onPress?: () => void;
+  children: ReactNode;
+}) {
   const [visible, setVisible] = useState(shown);
   const element = useRef<HTMLDivElement>(null);
   const motion = useRef<ReturnType<typeof createWorkspaceMotion> | null>(null);
@@ -25,8 +34,11 @@ export function WorkspaceMotion({ id, shown, children }: { id: string; shown: bo
       ref={element}
       data-workspace-wall={id}
       data-workspace-shown={shown ? 'true' : 'false'}
+      data-workspace-in-place={inPlace || undefined}
       inert={!shown}
-      className={clsx('col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col', shown ? 'z-10' : 'pointer-events-none', !painted && 'invisible')}
+      className={clsx('row-start-1 flex min-h-0 min-w-0 flex-col', shown ? 'z-10' : 'pointer-events-none', !painted && 'invisible')}
+      style={place}
+      onPointerDownCapture={onPress}
     >
       <WorkspaceVisibleContext.Provider value={painted}>{children}</WorkspaceVisibleContext.Provider>
     </div>

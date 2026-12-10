@@ -43,7 +43,8 @@ export function letterOf(e: Pick<KeyLike, 'key' | 'code'>): string {
 }
 
 /** The ⌘ chords of the macOS app menu no pane owns: Quit, Hide, Hide Others,
- *  Minimize, Enter Full Screen, Reopen Closed. */
+ *  Minimize, Enter Full Screen, Reopen Closed. Toggle Sidebar's `⌘B` is the
+ *  menu's only while a sidebar is pinned (`sidebarChordModifier`). */
 const APP_MENU_CHORDS = new Set(['q', 'h', '⌥h', 'm', '⌃f', '⇧t']);
 
 /** Whether `e` is an {@link APP_MENU_CHORDS} chord, which a pane holding the

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { MODAL_LAYERS, OVERLAY_MAX_HEIGHT_CSS, useMeasuredElementRect } from './design';
 import { useEscapeLayer } from './escape-layers';
-import { pickByDigit, stepFocus } from './focus-step';
+import { pressKeyed, stepFocus } from './focus-step';
 import { isComposingKey } from '../lib/dom';
 import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 import {
@@ -63,12 +63,12 @@ const MENU_ROW = '[role^="menuitem"]';
  * (`docs/specs/layout.md` → "Menus"): once placed, focus enters on its checked
  * row, else its first; `onMenuKeyDown` on the panel steps rows with the arrows,
  * Home, and End, picks the row whose `aria-keyshortcuts` names a bare digit
- * (`menuRowKey`), and closes on Escape or Tab. A close that took focus with
+ * (`digitKey`), and closes on Escape or Tab. A close that took focus with
  * the menu hands it to the trigger.
  */
 export function useAnchoredMenu(
   open: boolean,
-  widthPx: number,
+  width: number | 'max-content',
   { side = 'below', align = 'start', strategy = 'fixed', onClose }: AnchoredMenuOptions = {},
 ): {
   setTriggerEl: (element: HTMLElement | null) => void;
@@ -112,6 +112,7 @@ export function useAnchoredMenu(
         viewportHeight: viewport.height,
       }
     : null;
+  const widthPx = typeof width === 'number' ? width : menuRect?.width ?? 0;
   const resolvedAlign = align !== 'auto'
     ? align
     : triggerRect && viewport && triggerRect.left + widthPx > insetOverlayBounds(viewport).right ? 'end' : 'start';
@@ -158,7 +159,8 @@ export function useAnchoredMenu(
         : { position: 'fixed', visibility: 'hidden' };
 
   const menuStyle: CSSProperties = {
-    width: widthPx,
+    width,
+    maxWidth: width === 'max-content' && viewport ? Math.max(0, viewport.width - 2 * OVERLAY_VIEWPORT_MARGIN_PX) : undefined,
     zIndex: MODAL_LAYERS.app,
     ...(availableHeight === null
       ? null
@@ -190,7 +192,9 @@ export function useAnchoredMenu(
     if (key === 'ArrowDown' || key === 'ArrowUp') stepFocus(rows, key === 'ArrowDown' ? 1 : -1);
     else if (key === 'Home' || key === 'End') rows[key === 'Home' ? 0 : rows.length - 1]?.focus();
     else if (key === 'Escape' || key === 'Tab') onClose();
-    else if (!pickByDigit(event, rows)) return;
+    // A bare digit is consumed whether or not a row answers it.
+    else if (/^[0-9]$/.test(key) && !event.metaKey && !event.ctrlKey && !event.altKey) pressKeyed(event.currentTarget, 'aria-keyshortcuts', key, event.code);
+    else return;
     event.preventDefault();
     event.stopPropagation();
   };

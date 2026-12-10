@@ -39,20 +39,21 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 
 | Key | Action | Description |
 |-----|--------|-------------|
-| `1`–`9` | Select by position | The nth Workspace in strip order; out of range is a consumed no-op. |
+| `1`–`9` | Select by position | Activate the nth Workspace in strip order with its tab selected; out of range is a consumed no-op. |
 | `,` | Rename selected item | Edit the highlighted Workspace tab, without activating it. |
 | `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation. |
 | `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
 | `Enter` (`+`) | New Workspace | Creates and focuses its terminal in passthrough after mount. |
 | `?` (Workspace tab) | Tab menu | Opens the highlighted tab's menu (`docs/specs/layout.md` → Workspace tabs). |
+| `⌘B` (macOS) / `Ctrl+B` (others), both modes | Toggle pinned sidebar | Proxied pages too ([layout.md](layout.md#sidebar)). |
 
 ## Navigation (command mode)
 
 | Key | Action | Description |
 |-----|--------|-------------|
-| `↑` / `↓` / `←` / `→` (without Cmd/Ctrl/Alt) | Move selection | Navigate panes and doors; opposite directions backtrack between panes. Down with no pane below selects the first door; Up from a door selects the last pane. Up from a top-edge pane highlights the active Workspace tab. |
-| `←` / `→` (Workspace strip) | Highlight tab / `+` | Traverse in strip order (`docs/specs/layout.md` → Workspace tabs), without activation, stopping at either end. Down returns to the originating live pane, or the first if gone. |
-| `⌘`+arrows or `Ctrl`+arrows | Swap surfaces | Swap the two panes' Surfaces; the opposite chord swaps back exactly. Either modifier, every platform; consumed no-op on non-pane chrome. |
+| `↑` / `↓` / `←` / `→` (without Cmd/Ctrl/Alt) | Move selection | Navigate panes and doors, `←` `→` crossing between main and an expanded sidebar; opposite directions backtrack. Down with no pane below selects the first door, Up from a door the last pane, Up from a top-edge pane the active Workspace tab. |
+| `←` / `→` (Workspace strip) | Highlight tab / `+` | Traverse in strip order (`docs/specs/layout.md` → Workspace tabs), without activation, stopping at either end. Down returns to the originating live pane, else the first. |
+| `⌘`+arrows or `Ctrl`+arrows | Swap surfaces | Swap the two panes' Surfaces; the opposite chord swaps back. Either modifier, every platform; consumed no-op on non-pane chrome. |
 
 ## Terminal selection & clipboard
 

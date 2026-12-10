@@ -41,6 +41,7 @@ const fixtureSurfaces = [
     title: 'pnpm dev',
     focused: true,
     view: 'paned',
+    size: { cols: 118, rows: 52 },
     cwd: '/Users/me/projects/site',
     activity: 'running',
     command: 'pnpm dev',
@@ -58,6 +59,7 @@ const fixtureSurfaces = [
     title: 'repo "watch"',
     focused: false,
     view: 'paned',
+    size: { cols: 80, rows: 24 },
     cwd: '/Users/me/repo',
     activity: 'finished',
     exitCode: 1,
@@ -75,6 +77,7 @@ const fixtureSurfaces = [
     title: 'Dormouse',
     focused: false,
     view: 'paned',
+    size: { width: 640, height: 480 },
     cwd: null,
     activity: null,
     command: null,
@@ -103,10 +106,11 @@ const fixtureSurfaces = [
 ];
 
 // The Window's Workspaces, as the host projects them for `--workspaces` and for
-// the `--all` group headers.
+// the `--all` group headers: `workspace:1` is the expanded sidebar beside the
+// main `workspace:2`.
 const fixtureWorkspaces = [
-  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, ringing: false, todo: false, count: 0 },
-  { id: 'workspace:2', name: 'build', auto: false, active: false, ringing: true, todo: true, count: 2 },
+  { id: 'workspace:1', name: 'Workspace 1', auto: true, active: true, sidebar: true, shown: true, ringing: false, todo: false, count: 0 },
+  { id: 'workspace:2', name: 'build', auto: false, active: false, sidebar: false, shown: true, ringing: true, todo: true, count: 2 },
 ];
 
 // Listening ports the host would attach to a terminal Surface for `--ports`.
@@ -147,7 +151,7 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
             { ...fixtureSurfaces[2], workspaceId: 'workspace:2' },
             { ...fixtureSurfaces[3], workspaceId: 'workspace:2' },
           ],
-          workspaces: fixtureWorkspaces,
+          workspaces: fixtureWorkspaces.map((row, i) => ({ ...row, layout: ['surface:1', 'surface:3'][i] })),
           windowRef: 'window:1',
           workspaceId: 'workspace:1',
         };
@@ -162,6 +166,7 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
         surfaces,
         windowRef: 'window:1',
         workspaceId: 'workspace:1',
+        layout: 'surface:1 50% | (surface:2 50% / surface:3 50%) 50%',
       };
     },
     async splitSurface(request) {
@@ -1341,6 +1346,34 @@ test('browser --focus belongs to dor anywhere before --, and is not forwarded to
   }
 });
 
+test('browser --minimize belongs to dor anywhere before --, rides the bind only when given, and refuses --focus before the provider runs', async () => {
+  for (const [argv, minimized] of [
+    [['open', ':5173'], false],
+    [['--minimize', 'open', ':5173'], true],
+    [['open', ':5173', '--minimize=true'], true],
+    [['open', '--minimize=false', ':5173'], false],
+    [['open', ':5173', '--minimize', '--focus=false'], true],
+  ]) {
+    const ab = fakeAgentBrowser();
+    const client = fixtureClient();
+    const result = await runCli(['agent-browser', ...argv], { client, execAgentBrowser: ab.exec });
+    assert.equal(result.exitCode, 0, argv.join(' '));
+    assert.equal(client.requests.find(r => r.method === 'browserSurface').request.minimized, minimized, argv.join(' '));
+    assert.equal(ab.calls.some(args => args.some(arg => arg.startsWith('--minimize'))), false, argv.join(' '));
+  }
+  const ab = fakeAgentBrowser();
+  await runCli(['agent-browser', 'fill', '#q', '--', '--minimize'], { client: fixtureClient(), execAgentBrowser: ab.exec });
+  assert.equal(ab.calls.some(args => args.includes('--minimize')), true);
+  for (const argv of [['--focus', 'open', ':5173', '--minimize'], ['--minimize=no', 'open', ':5173'], ['--minimize', '--minimize', 'open', ':5173']]) {
+    const refused = fakeAgentBrowser();
+    const client = fixtureClient();
+    const result = await runCli(['agent-browser', ...argv], { client, execAgentBrowser: refused.exec });
+    assert.equal(result.exitCode, 1, argv.join(' '));
+    assert.deepEqual([refused.calls, client.requests], [[], []], argv.join(' '));
+  }
+  assert.match((await runCli(['agent-browser', '--focus', '--minimize', 'open', ':5173'], { client: fixtureClient(), execAgentBrowser: fakeAgentBrowser().exec })).stderr, /--focus and --minimize are mutually exclusive/);
+});
+
 test('agent-browser resolves --key to a namespaced session and opens a surface', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
@@ -1355,7 +1388,7 @@ test('agent-browser resolves --key to a namespaced session and opens a surface',
     // The host names the session, because only the Workspace that will hold the
     // browser can namespace a key.
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'storybook', proposed: proposedHere } },
-    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse_1_storybook', cwd: process.cwd(), wsPort: 61141 } },
+    { method: 'browserSurface', request: { focus: false, minimized: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse_1_storybook', cwd: process.cwd(), wsPort: 61141 } },
   ]);
 });
 
@@ -1374,7 +1407,7 @@ test('agent-browser --key in another Workspace drives that Workspace own session
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'default', proposed: proposedHere, workspace: 'workspace-name:build' } },
     {
       method: 'browserSurface',
-      request: { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_workspace-2_default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
+      request: { focus: false, minimized: false, provider: 'agent-browser', key: 'default', session: 'dormouse_workspace-2_default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
     },
   ]);
 });
@@ -1384,7 +1417,7 @@ test('agent-browser defaults to --key default', async () => {
   const client = fixtureClient();
   await runCli(['agent-browser', 'open', 'http://localhost:5173'], { client, execAgentBrowser: ab.exec });
   assert.equal(ab.calls[0][2], 'dormouse_1_default');
-  assert.deepEqual(client.requests[1].request, { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_1_default', cwd: process.cwd(), wsPort: 61141 });
+  assert.deepEqual(client.requests[1].request, { focus: false, minimized: false, provider: 'agent-browser', key: 'default', session: 'dormouse_1_default', cwd: process.cwd(), wsPort: 61141 });
 });
 
 test('agent-browser raw --session skips key namespacing', async () => {
@@ -1395,7 +1428,7 @@ test('agent-browser raw --session skips key namespacing', async () => {
   // A raw session is already the session: nothing is asked of the host but the
   // surface it binds to.
   assert.deepEqual(client.requests, [
-    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: undefined, session: 'mine', cwd: process.cwd(), wsPort: 61141 } },
+    { method: 'browserSurface', request: { focus: false, minimized: false, provider: 'agent-browser', key: undefined, session: 'mine', cwd: process.cwd(), wsPort: 61141 } },
   ]);
 });
 
@@ -1544,7 +1577,7 @@ test('agent-browser --surface drives the session the host says the surface is bo
   // No `key`: a surface-addressed session is not necessarily a managed one.
   assert.deepEqual(client.requests[1], {
     method: 'browserSurface',
-    request: { focus: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse_1_gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
+    request: { focus: false, minimized: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse_1_gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
   });
 });
 
@@ -1853,7 +1886,7 @@ test('list text output', async () => {
 
 test('list tags an awaited surface after its todo', async () => {
   const text = await runCli(['list'], { client: fixtureClient(), env: listEnv });
-  const row = text.stdout.split('\n').find((line) => line.includes('surface:2'));
+  const row = text.stdout.split('\n').find((line) => /^[* ] surface:2 /.test(line));
   assert.match(row, /\[todo\]\s+\[awaited\]$/);
 
   const json = await runCli(['list', '--json'], { client: fixtureClient(), env: listEnv });
@@ -1891,8 +1924,8 @@ test('list tags the preview slot in text and JSON only', async () => {
   const surfaces = [fixtureSurfaces[0], { ...fixtureSurfaces[1], kind: 'tool', todo: false, awaited: false, preview: true }];
   const text = await runCli(['list'], { client: fixtureClient(surfaces), env: listEnv });
   const rows = text.stdout.split('\n');
-  assert.match(rows.find((line) => line.includes('surface:2')), /\[preview\]$/);
-  assert.doesNotMatch(rows.find((line) => line.includes('surface:1')), /\[preview\]/);
+  assert.match(rows.find((line) => /^[* ] surface:2 /.test(line)), /\[preview\]$/);
+  assert.doesNotMatch(rows.find((line) => /^[* ] surface:1 /.test(line)), /\[preview\]/);
   const json = await runCli(['list', '--json'], { client: fixtureClient(surfaces), env: listEnv });
   assert.deepEqual(JSON.parse(json.stdout).surfaces.map((surface) => [surface.id, surface.preview]), [['surface:1', undefined], ['surface:2', true]]);
 });
@@ -1937,7 +1970,7 @@ test('list --all keeps the header of a Workspace its filters emptied', async () 
   // The text listing says which Workspaces there are, exactly as the JSON
   // payload's `workspaces` array does — a filtered-out group is a header with
   // no rows under it, not a Workspace that vanished.
-  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[active\]\n\nworkspace:2 {2}build\n {4}/);
+  assert.match(result.stdout, /^workspace:1 {2}Workspace 1 {2}\[sidebar\] {2}\[shown\] {2}\[active\]\n {2}layout {2}surface:1\n\nworkspace:2 {2}build {2}\[shown\]\n {2}layout {2}surface:3\n {4}/);
 });
 
 test('list --workspace asks the host for another Workspace', async () => {
@@ -2240,6 +2273,26 @@ test('list reports a null caller when the calling surface is not in the list', a
   });
   assert.equal(result.exitCode, 0);
   assert.equal(JSON.parse(result.stdout).caller_surface_id, null);
+});
+
+test('list from a host that reports no layout or sizes prints no layout line', async () => {
+  const client = {
+    async listSurfaces() {
+      return { surfaces: fixtureSurfaces.map(({ size: _size, ...surface }) => surface), windowRef: 'window:1', workspaceId: 'workspace:1' };
+    },
+  };
+  const text = await runCli(['list'], { client, env: listEnv });
+  assert.equal(text.exitCode, 0);
+  assert.doesNotMatch(text.stdout, /layout/);
+  assert.match(text.stdout.split('\n')[0], /^\* surface:1 +terminal +- +paned +\/Users/);
+  const json = JSON.parse((await runCli(['list', '--json'], { client, env: listEnv })).stdout);
+  assert.equal(json.layout, null);
+  assert.equal('size' in json.surfaces[0], false);
+});
+
+test('list keeps the layout line when filters remove every row', async () => {
+  const result = await runCli(['list', '--kind', 'tool'], { client: fixtureClient(), env: listEnv });
+  assert.equal(result.stdout, 'layout  surface:1 50% | (surface:2 50% / surface:3 50%) 50%\n');
 });
 
 test('list without env reports null caller and host paths', async () => {

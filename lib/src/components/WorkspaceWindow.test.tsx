@@ -5,7 +5,7 @@
  * and a switch that costs no Session anything (docs/specs/layout.md →
  * "Workspaces").
  */
-import { StrictMode, act } from 'react';
+import { Profiler, StrictMode, act, useContext } from 'react';
 import { flushSync } from 'react-dom';
 import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,9 +14,12 @@ import { adoptSurfaceArrival, moveSurface, requestSurfaceMoveToWindow } from './
 import { MoveWorkspaceAction } from './wall/MoveWorkspaceAction';
 import { setOtherWindowWorkspaces } from '../lib/other-window-workspaces';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
-import { browserLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
+import { browserLeafMeta, terminalLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
 import { leafTree } from '../lib/lath/model';
-import { WorkspaceWindow } from './WorkspaceWindow';
+import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_WIDTH, WorkspaceWindow } from './WorkspaceWindow';
+import { sidebarResizing } from './SidebarDivider';
+import { TerminalResizeContext } from './wall/wall-context';
+import { PANE_GUTTER_PX, paneHeader } from './design';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
@@ -25,6 +28,7 @@ import * as workspaceMotion from './workspace-motion';
 import * as uiGeometry from '../lib/ui-geometry';
 import { LATH_MOTION_MS } from '../lib/lath/animator';
 import { closeWorkspaceWithSurfaces, requestWorkspaceClose } from './wall/workspace-lifecycle';
+import * as workspaceLifecycle from './wall/workspace-lifecycle';
 import * as terminalRegistry from '../lib/terminal-registry';
 import * as auxTerminal from '../lib/aux-terminal';
 import { setPlatform } from '../lib/platform';
@@ -41,6 +45,7 @@ import { getWorkspaceUiSnapshot, requestConfirmation, resetWorkspaceUi, settleCo
 import { resetTodoSpotlight } from '../lib/todo-spotlight';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../lib/reopen-stack';
 import { reopenClosed } from './wall/reopen';
+import type { WallEvent } from './wall/wall-types';
 import { _resetPendingKillsForTesting, finalizePendingKill, finalizePendingKills, getPendingKills, pendingKillKey, restorePendingKill } from '../lib/pending-kills';
 import { _resetLabsSettingsForTesting, setDelayedKillSetting } from '../lib/labs-settings';
 import {
@@ -54,10 +59,15 @@ import {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Each mocked terminal's fit gate, as its Wall's Lath host provides it. */
+const resizeContexts = vi.hoisted(() => new Map<string, { canFit(id: string): boolean; subscribe(listener: () => void): () => void }>());
+
 vi.mock('./TerminalPane', () => ({
-  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => (
-    <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />
-  ),
+  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => {
+    const resize = useContext(TerminalResizeContext);
+    if (resize) resizeContexts.set(id, resize);
+    return <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />;
+  },
 }));
 
 let harness: WallHarness;
@@ -88,6 +98,11 @@ afterEach(() => {
 });
 
 const flush = (): Promise<void> => harness.flush();
+/** Focus, then the task after, when the keyboard watch looks. */
+async function focusThenLook(target: HTMLElement): Promise<void> {
+  act(() => target.focus());
+  await flush();
+}
 const flushFrame = (): Promise<void> => harness.flushFrame();
 
 /** A window keydown, as the user types it, then a settle. */
@@ -416,6 +431,20 @@ describe('WorkspaceWindow', () => {
     expect(wallFor(created).querySelector('[data-focused="true"]')).not.toBeNull();
   });
 
+  it.each(['active', 'inactive'])('a digit leaves the %s Workspace in command mode with its tab selected', async target => {
+    const first = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    const [key, id] = target === 'active' ? ['1', first] : ['2', 'workspace:2'];
+    await press(key);
+    expect(getActiveWorkspaceId()).toBe(id);
+    expect(wallFor(id).querySelector('[data-focused="true"]')).toBeNull();
+    expect(container.querySelector('[data-workspace-rename-for]')).toBeNull();
+    // Comma renames only a selected tab.
+    await press(',');
+    expect(getWorkspaceUiSnapshot().renamingId).toBe(id);
+  });
+
   /** docs/specs/layout.md -> "Workspace tabs": the pill is a click on the TODO
    *  member, so keys go there next — from the Workspace the click left too. */
   it('enters a Workspace\'s TODO pane from its tab pill in passthrough, keyboard focus included, hidden or visible', async () => {
@@ -551,7 +580,7 @@ describe('WorkspaceWindow', () => {
 
     createWorkspace({ id: 'workspace:2', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
-    const activate = vi.spyOn(workspaceStore, 'activateWorkspaceAt');
+    const activate = vi.spyOn(workspaceLifecycle, 'activateWorkspaceTab');
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true })); });
     await flush();
     // The newly activated Wall must not dispatch the same key a second time.
@@ -589,7 +618,7 @@ describe('WorkspaceWindow', () => {
     expect(leafIdsIn(second)).toHaveLength(1);
     expect(leafIdsIn(second)[0]).not.toBe('surface:a');
     // Both Walls are in the same grid cell, so the box never changes on a switch.
-    expect(walls().every((wall) => wall.className.includes('col-start-1 row-start-1'))).toBe(true);
+    expect(walls().every((wall) => wall.style.gridColumn === '1' && wall.className.includes('row-start-1'))).toBe(true);
     expect(wallFor(first).className).toContain('invisible');
     expect(wallFor(first).hasAttribute('inert')).toBe(true);
     expect(wallFor(second).className).not.toContain('invisible');
@@ -1015,6 +1044,36 @@ it.each([
   }
 });
 
+it('takes over a caller in a sidebar shown beside the main Workspace, which holds the keyboard', async () => {
+  const controller = new AbortController();
+  const first = getActiveWorkspaceId();
+  try {
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render();
+    // The keyboard is in the main area, not in the caller's Workspace.
+    await act(async () => {
+      workspaceStore.pinSidebar(first);
+      workspaceStore.setActiveWorkspace('workspace:2');
+    });
+    await flush();
+    act(() => fake.spawnPty('surface:a'));
+    terminalRegistry.seedTerminalManualCwd('surface:a', '/repo');
+    terminalRegistry.applyTerminalSemanticEvents('surface:a', [
+      { type: 'commandLine', commandLine: 'dor tool -- pnpm dev' },
+      { type: 'commandStart', source: 'osc633_boundaries' },
+    ]);
+    const respond = vi.fn();
+    await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+      method: SURFACE_CONTROL_METHODS.tool, surfaceId: 'surface:a',
+      params: { command: ['pnpm', 'dev'], cwd: '/repo' }, signal: controller.signal, respond,
+    } })));
+    expect(respond).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'takeover' }) }));
+  } finally {
+    controller.abort();
+    act(() => terminalRegistry.removeTerminalPaneState('surface:a'));
+  }
+});
+
 it('routes Tools to the requested Workspace and never launches after lookup races closure', async () => {
   const lookup = { status: 'untrusted' as const, projectRoot: '/repo', path: '/repo/dormouse.yml', name: 'storybook', run: 'pnpm storybook', upstreamUrl: null, warnings: [] };
   const gate = Promise.withResolvers<typeof lookup>();
@@ -1063,12 +1122,12 @@ it('lists every Workspace with ids unique across them, and no second spelling', 
   for (const row of rows) expect(row).not.toHaveProperty('ref');
 });
 
-// WorkspaceWindow shows only the active Wall, so this composes the pair itself.
+// Composed directly, so each case states the pair outright.
 describe('a Wall shown but not active', () => {
   async function renderShown(active: boolean): Promise<string> {
     const id = getActiveWorkspaceId();
     await render(
-      <WorkspaceMotion id={id} shown>
+      <WorkspaceMotion id={id} shown place={{ gridColumn: '1' }}>
         <Wall workspaceId={id} shown active={active} initialPaneIds={['surface:a']} dialogHost={<div data-testid="dialog-host" />} />
       </WorkspaceMotion>,
     );
@@ -1088,6 +1147,20 @@ describe('a Wall shown but not active', () => {
     expect(leafIdsIn(id)).toEqual(['surface:a']);
   });
 
+  it('presents as a Wall in an unfocused window', async () => {
+    const header = (id: string) => wallFor(id).querySelector<HTMLElement>('[data-pane-header-for="surface:a"]')!;
+    const id = getActiveWorkspaceId();
+    const renderPassthrough = (active: boolean) => render(
+      <WorkspaceMotion id={id} shown place={{ gridColumn: '1' }}>
+        <Wall workspaceId={id} shown active={active} initialMode="passthrough" initialPaneIds={['surface:a']} />
+      </WorkspaceMotion>,
+    );
+    await renderPassthrough(true);
+    expect(header(id).className).toBe(paneHeader({ state: 'active' }));
+    await renderPassthrough(false);
+    expect(header(id).className).toBe(paneHeader({ state: 'inactive' }));
+  });
+
   it('renders no modal host or kill confirmation, keeping the one it staged while active', async () => {
     vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
     const dialogHost = () => container.querySelector('[data-testid="dialog-host"]');
@@ -1100,6 +1173,527 @@ describe('a Wall shown but not active', () => {
     expect(dialogHost()).toBeNull();
     await renderShown(true);
     expect(killConfirms()).toHaveLength(1);
+  });
+});
+
+describe('a sidebar beside the main Workspace', () => {
+  const content = () => container.querySelector<HTMLElement>('[data-workspace-content]')!;
+  const column = (id: string) => wallFor(id).style.gridColumn;
+  const shown = () => walls().filter(wall => wall.dataset.workspaceShown === 'true').map(wall => wall.dataset.workspaceWall);
+  // The sidebar's width less a pane gutter, then main.
+  const sidebarTracks = `calc(${SIDEBAR_WIDTH} - 7px) minmax(0, 1fr)`;
+  const divider = () => container.querySelector<HTMLElement>('[data-sidebar-divider]');
+
+  /** Three Workspaces, the first in the main area, and their Walls mounted. */
+  async function three(): Promise<[string, string, string]> {
+    const first = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    createWorkspace({ id: 'workspace:3', activate: false });
+    await render(<WorkspaceWindow initialPaneIds={['surface:a']} />);
+    return [first, 'workspace:2', 'workspace:3'];
+  }
+
+  it('never moves or remounts a Wall across pin, collapse, expand, unpin, and a width change', async () => {
+    const [first, second, third] = await three();
+    const before = walls();
+    const nodes = () => [...content().querySelectorAll(':scope > [data-workspace-wall]')];
+    const order = nodes();
+    const placed = new Map(before.map(wall => [wall.dataset.workspaceWall!, wall]));
+    const unchanged = () => {
+      expect(nodes()).toEqual(order);
+      for (const [id, wall] of placed) expect(wallFor(id)).toBe(wall);
+    };
+
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    unchanged();
+    expect(content().style.gridTemplateColumns).toBe(sidebarTracks);
+    // Main's box starts one pane gutter inside the sidebar's, so their panes
+    // sit a split's gutter apart.
+    expect([column(third), column(first), column(second)]).toEqual(['1 / -1', '2', '2']);
+    expect(wallFor(third).style.width).toBe(SIDEBAR_WIDTH);
+    // Main's slide uncovers the sidebar, so it enters where it stands.
+    expect([third, first].map((id) => wallFor(id).dataset.workspaceInPlace)).toEqual(['true', undefined]);
+    expect(shown().sort()).toEqual([first, third].sort());
+    expect(divider()).not.toBeNull();
+
+    await act(async () => { workspaceStore.setSidebarCollapsed(true); });
+    await flush();
+    unchanged();
+    // Collapsed, it keeps its width while its column closes.
+    expect(content().style.gridTemplateColumns).toBe('0px minmax(0px, 1fr)');
+    expect(wallFor(third).style.width).toBe(SIDEBAR_WIDTH);
+    expect([column(third), column(first), column(second)]).toEqual(['1 / -1', '2', '2']);
+    expect(shown()).toEqual([first]);
+    expect(divider()).toBeNull();
+
+    await act(async () => { workspaceStore.setSidebarCollapsed(false); });
+    await flush();
+    unchanged();
+    expect(content().style.gridTemplateColumns).toBe(sidebarTracks);
+
+    await act(async () => { workspaceStore.setSidebarWidth(480); });
+    await flush();
+    unchanged();
+    expect(content().style.getPropertyValue('--sidebar-px')).toBe('480px');
+
+    await act(async () => { workspaceStore.unpinSidebar(); });
+    await flush();
+    unchanged();
+    expect(content().style.gridTemplateColumns).not.toContain(SIDEBAR_WIDTH);
+    expect([column(third), column(first), column(second)]).toEqual(['1', '1', '1']);
+  });
+
+  it('shows the stored width, the default where none is stored, clamped by CSS alone', async () => {
+    const [, , third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    expect(content().style.getPropertyValue('--sidebar-px')).toBe(`${SIDEBAR_DEFAULT_WIDTH_PX}px`);
+    expect(SIDEBAR_DEFAULT_WIDTH_PX).toBe(360);
+    // At least 200px, never more than half the content area, which wins.
+    expect(SIDEBAR_WIDTH).toBe('min(max(200px, var(--sidebar-drag-px, var(--sidebar-px))), 50%)');
+    await act(async () => { workspaceStore.setSidebarWidth(250); });
+    await flush();
+    expect(content().style.getPropertyValue('--sidebar-px')).toBe('250px');
+  });
+
+  it('slides collapse and expand, and snaps under reduced motion', async () => {
+    const instant = vi.spyOn(uiGeometry, 'motionIsInstant').mockReturnValue(false);
+    const [, , third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    expect(content().style.transition).toBe(`grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`);
+    instant.mockReturnValue(true);
+    await act(async () => { workspaceStore.setSidebarCollapsed(true); });
+    await flush();
+    expect(content().style.transition).toBe('');
+  });
+
+  describe('its divider', () => {
+    /** The sidebar's column as CSS lays it out: the drag's width, else the
+     *  stored, at least 200px and at most 600px, half a 1200px window, less
+     *  the gutter. */
+    function stubShownWidth(): void {
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+        const style = real(element, pseudo);
+        if (element !== content()) return style;
+        const raw = content().style.getPropertyValue('--sidebar-drag-px') || content().style.getPropertyValue('--sidebar-px');
+        const collapsed = content().style.gridTemplateColumns.startsWith('0px');
+        const columns = collapsed ? '0px 1200px' : `${Math.min(Math.max(200, parseFloat(raw)), 600) - PANE_GUTTER_PX}px 600px`;
+        return new Proxy(style, { get: (target, key) => (key === 'gridTemplateColumns' ? columns : Reflect.get(target, key)) });
+      });
+    }
+    const pointer = (type: string, clientX: number, target: EventTarget = window) => act(async () => {
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    });
+
+    const commits = vi.fn();
+
+    async function pinned(): Promise<void> {
+      vi.spyOn(uiGeometry, 'motionIsInstant').mockReturnValue(false);
+      createWorkspace({ id: 'workspace:2', activate: false });
+      createWorkspace({ id: 'workspace:3', activate: false });
+      await render(<Profiler id="window" onRender={commits}><WorkspaceWindow initialPaneIds={['surface:a']} /></Profiler>);
+      await act(async () => { workspaceStore.pinSidebar('workspace:3'); });
+      await flush();
+      stubShownWidth();
+    }
+
+    it('follows the pointer through a CSS variable and stores the shown width only at release', async () => {
+      await pinned();
+      await pointer('pointerdown', 400, divider()!);
+      commits.mockClear();
+      await pointer('pointermove', 460);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('420px');
+      expect(content().style.transition).toBe('none');
+      expect(sidebarResizing()).toBe(true);
+      // Past half the window: CSS clamps what shows, and the release stores that.
+      await pointer('pointermove', 900);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('860px');
+      expect(getWorkspacesSnapshot().sidebar?.width).toBeUndefined();
+      // Nothing in the Window rendered mid-drag.
+      expect(commits).not.toHaveBeenCalled();
+      await pointer('pointerup', 900);
+      await flush();
+      expect(getWorkspacesSnapshot().sidebar?.width).toBe(600);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      expect(content().style.getPropertyValue('--sidebar-px')).toBe('600px');
+      expect(content().style.transition).toBe(`grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`);
+      expect(sidebarResizing()).toBe(false);
+    });
+
+    it('stores no narrower than the minimum', async () => {
+      await pinned();
+      await pointer('pointerdown', 400, divider()!);
+      await pointer('pointerup', 0);
+      expect(getWorkspacesSnapshot().sidebar?.width).toBe(200);
+    });
+
+    it('reverts on Escape, storing nothing, and shields iframes meanwhile', async () => {
+      await pinned();
+      const shielded = () => document.documentElement.hasAttribute('data-frame-shield');
+      await pointer('pointerdown', 400, divider()!);
+      expect(shielded()).toBe(true);
+      await pointer('pointermove', 300);
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(shielded()).toBe(false);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      await pointer('pointerup', 300);
+      expect(getWorkspacesSnapshot().sidebar?.width).toBeUndefined();
+    });
+
+    it.each([
+      ['collapses', () => workspaceStore.setSidebarCollapsed(true), `grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`],
+      ['is unpinned', () => workspaceStore.unpinSidebar(), ''],
+      // A replaced store pins another Workspace, at the width it stored.
+      ['is replaced', () => workspaceStore.setWorkspaces({ ...workspaceStore.getWorkspacesSnapshot(), sidebar: { id: 'workspace:2', collapsed: false, width: 300 } }), `grid-template-columns ${LATH_MOTION_MS}ms var(--motion-ease-out)`],
+    ])('ends a drag uncommitted when the sidebar %s under it', async (_, change, transition) => {
+      await pinned();
+      await act(async () => { workspaceStore.setSidebarWidth(300); });
+      const shielded = () => document.documentElement.hasAttribute('data-frame-shield');
+      const resize = resizeContexts.get('surface:a')!;
+      const woken = vi.fn();
+      const unsubscribe = resize.subscribe(woken);
+      await pointer('pointerdown', 400, divider()!);
+      await pointer('pointermove', 460);
+      await act(async () => { change(); });
+      await flush();
+      expect(shielded()).toBe(false);
+      expect(sidebarResizing()).toBe(false);
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalled();
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      expect(content().style.transition).toBe(transition);
+      // The pointer no longer drives anything, and its release stores nothing.
+      await pointer('pointermove', 520);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      await pointer('pointerup', 520);
+      expect(getWorkspacesSnapshot().sidebar?.width ?? 300).toBe(300);
+      unsubscribe();
+    });
+
+    it('ignores a secondary-button press', async () => {
+      await pinned();
+      await act(async () => { divider()!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2, clientX: 400 })); });
+      await pointer('pointermove', 460);
+      expect(content().style.getPropertyValue('--sidebar-drag-px')).toBe('');
+      expect(sidebarResizing()).toBe(false);
+    });
+
+    it('holds off terminal fits while the slide runs, waking them as it ends or is reversed', async () => {
+      await pinned();
+      const resize = resizeContexts.get('surface:a')!;
+      const woken = vi.fn();
+      const unsubscribe = resize.subscribe(woken);
+      const transition = (type: string, target: EventTarget = content()) => act(async () => {
+        target.dispatchEvent(new Event(type, { bubbles: true }));
+      });
+      await transition('transitionrun');
+      expect(resize.canFit('surface:a')).toBe(false);
+      // A transition inside the Window is not the slide.
+      await transition('transitionend', wallFor('workspace:3'));
+      expect(resize.canFit('surface:a')).toBe(false);
+      await transition('transitioncancel');
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalledTimes(1);
+      await transition('transitionrun');
+      await transition('transitionend');
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalledTimes(2);
+      // A slide whose end never arrives settles by its deadline.
+      vi.useFakeTimers();
+      await transition('transitionrun');
+      expect(resize.canFit('surface:a')).toBe(false);
+      await act(async () => { vi.advanceTimersByTime(2 * LATH_MOTION_MS); });
+      vi.useRealTimers();
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalledTimes(3);
+      unsubscribe();
+    });
+
+    it('holds off terminal fits until the release, then wakes them', async () => {
+      await pinned();
+      const resize = resizeContexts.get('surface:a')!;
+      const woken = vi.fn();
+      const unsubscribe = resize.subscribe(woken);
+      expect(resize.canFit('surface:a')).toBe(true);
+      await pointer('pointerdown', 400, divider()!);
+      await pointer('pointermove', 460);
+      expect(resize.canFit('surface:a')).toBe(false);
+      expect(woken).not.toHaveBeenCalled();
+      await pointer('pointerup', 460);
+      expect(resize.canFit('surface:a')).toBe(true);
+      expect(woken).toHaveBeenCalled();
+      unsubscribe();
+    });
+  });
+
+  it('1 expands a collapsed sidebar, gives it the keyboard, and selects its tab', async () => {
+    const first = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { workspaceStore.pinSidebar('workspace:2'); workspaceStore.setSidebarCollapsed(true); });
+    await flush();
+    expect(getActiveWorkspaceId()).toBe(first);
+    await press('1');
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: false });
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
+    expect(shown().sort()).toEqual([first, 'workspace:2'].sort());
+    // Comma renames only a selected tab.
+    await press(',');
+    expect(getWorkspaceUiSnapshot().renamingId).toBe('workspace:2');
+  });
+
+  it('pinning the main Workspace keeps its keyboard and shows its neighbor beside it', async () => {
+    const [first, second] = await three();
+    await act(async () => { workspaceStore.pinSidebar(first); });
+    await flush();
+    expect(shown().sort()).toEqual([first, second].sort());
+    // Keys reach the sidebar alone.
+    await press('|');
+    expect(leafIdsIn(first)).toHaveLength(2);
+    expect(leafIdsIn(second)).toHaveLength(1);
+  });
+
+  it('a press in the shown Wall without the keyboard hands it over', async () => {
+    const [first, , third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    expect(getActiveWorkspaceId()).toBe(first);
+    await act(async () => { wallFor(third).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    expect(getActiveWorkspaceId()).toBe(third);
+    await act(async () => { wallFor(first).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    expect(getActiveWorkspaceId()).toBe(first);
+  });
+
+  it('focus landing in the shown Wall without the keyboard hands it over; in a hidden one it does not', async () => {
+    const [first, second, third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    const focusable = (id: string) => {
+      const target = document.createElement('button');
+      wallFor(id).appendChild(target);
+      return target;
+    };
+    await focusThenLook(focusable(third));
+    expect(getActiveWorkspaceId()).toBe(third);
+    const hidden = focusable(second);
+    await focusThenLook(hidden);
+    expect(getActiveWorkspaceId()).toBe(third);
+    expect(document.activeElement).not.toBe(hidden);
+    await focusThenLook(focusable(first));
+    expect(getActiveWorkspaceId()).toBe(first);
+  });
+
+  it('takes focus back from a page parked in the shown Wall without the keyboard, which stays where it was', async () => {
+    const [first, , third] = await three();
+    await act(async () => { workspaceStore.pinSidebar(third); });
+    await flush();
+    expect(getActiveWorkspaceId()).toBe(first);
+    // A Doored page in the sidebar, kept mounted out of sight, focusing itself.
+    const leaf = wallFor(third).appendChild(document.createElement('div'));
+    leaf.dataset.lathLeaf = 'surface:doored';
+    leaf.dataset.lathParked = '';
+    const page = leaf.appendChild(document.createElement('button'));
+    vi.spyOn(getWallHandle(third)!, 'parksSurface').mockImplementation(id => id === 'surface:doored');
+    await focusThenLook(page);
+    expect(getActiveWorkspaceId()).toBe(first);
+    expect(document.activeElement).not.toBe(page);
+  });
+
+  it('shows Doors only on the sidebar\'s Baseboard, and the host notice on the main one wherever the keyboard is', async () => {
+    const first = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render(<WorkspaceWindow initialPaneIds={['surface:a']} baseboardNotice={<span data-testid="notice" />} />);
+    await act(async () => { workspaceStore.pinSidebar('workspace:2'); workspaceStore.setActiveWorkspace('workspace:2'); });
+    await flush();
+    const settings = (id: string) => wallFor(id).querySelector('[data-open-settings]');
+    expect(settings('workspace:2')).toBeNull();
+    expect(settings(first)).not.toBeNull();
+    expect(wallFor(first).querySelector('[data-testid="notice"]')).not.toBeNull();
+    expect(wallFor('workspace:2').querySelector('[data-testid="notice"]')).toBeNull();
+  });
+
+  it('shows the command-mode hint once, on the leftmost shown Wall\'s Baseboard', async () => {
+    // Every Baseboard 1000px wide, with no width to its right cluster.
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: HTMLElement) {
+        if (target.classList.contains('h-7')) this.callback([{ target, contentRect: { width: 1000 } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      const first = getActiveWorkspaceId();
+      createWorkspace({ id: 'workspace:2', activate: false });
+      await render(<WorkspaceWindow initialPaneIds={['surface:a']} />);
+      const hinted = () => walls().filter(wall => wall.textContent!.includes('to enter command mode')).map(wall => wall.dataset.workspaceWall);
+      expect(hinted()).toEqual([first]);
+      // Expanded, the sidebar is leftmost, wherever the keyboard is.
+      await act(async () => { workspaceStore.pinSidebar('workspace:2'); workspaceStore.setActiveWorkspace(first); });
+      await flush();
+      expect(hinted()).toEqual(['workspace:2']);
+      await act(async () => { workspaceStore.setSidebarCollapsed(true); });
+      await flush();
+      expect(hinted()).toEqual([first]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('arrows between the sidebar and main', () => {
+  // Sidebar `workspace:2`: s1 over s2, the top third and the rest. Main: a
+  // two-by-two grid, m1 m2 over m3 m4. Each column's box sits a gutter apart.
+  const SIDEBAR = 'workspace:2';
+  const col = (a: string, b: string, top = 0.5) => ({ kind: 'split', dir: 'col', children: [
+    { node: { kind: 'leaf', id: a }, weight: top }, { node: { kind: 'leaf', id: b }, weight: 1 - top }] });
+  const plan = (root: object, ids: string[], doors: string[]) => ({
+    restoredLathLayout: { version: 1, tree: { root }, leafMeta: Object.fromEntries(ids.map(id => [id, terminalLeafMeta(id)])) },
+    initialDoors: doors.map(id => ({ id, title: id })),
+  });
+  let main: string;
+  /** Each Wall's selection, told apart by its ids' first letter. */
+  let selected: Record<string, string | null>;
+  let modes: string[];
+
+  async function columns({ sidebarDoors = ['sd1', 'sd2'] }: { sidebarDoors?: string[] } = {}): Promise<void> {
+    main = getActiveWorkspaceId();
+    createWorkspace({ id: SIDEBAR, activate: false });
+    workspaceStore.pinSidebar(SIDEBAR);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const inSidebar = this.closest('[data-workspace-wall]')?.getAttribute('data-workspace-wall') === SIDEBAR;
+      const [left, width] = inSidebar ? [0, 300] : [307, 800];
+      return { x: left, y: 40, left, top: 40, width, height: 600, right: left + width, bottom: 640, toJSON() {} } as DOMRect;
+    });
+    selected = {};
+    modes = [];
+    const onEvent = (event: WallEvent) => {
+      if (event.type === 'selectionChange' && event.id) selected[event.id.startsWith('s') ? SIDEBAR : main] = event.id;
+      if (event.type === 'modeChange') modes.push(event.mode);
+    };
+    await render(<WorkspaceWindow onEvent={onEvent} initialPlans={{
+      [main]: plan({ kind: 'split', dir: 'row', children: [
+        { node: col('m1', 'm3'), weight: 0.5 }, { node: col('m2', 'm4'), weight: 0.5 }] }, ['m1', 'm2', 'm3', 'm4'], ['md1', 'md2']),
+      [SIDEBAR]: plan(col('s1', 's2', 0.3), ['s1', 's2'], sidebarDoors),
+    }} />);
+    expect(getActiveWorkspaceId()).toBe(main);
+  }
+
+  /** Where the keyboard is: its Wall and that Wall's selection. */
+  const at = () => [getActiveWorkspaceId(), selected[getActiveWorkspaceId()]];
+  const zoomed = (id: string) => container.querySelector<HTMLElement>(`[data-lath-leaf="${id}"]`)!.style.zIndex === '40';
+
+  it('crosses at either edge to the spatially adjacent pane, the keyboard following in command mode', async () => {
+    await columns();
+    await press('ArrowDown');
+    expect(at()).toEqual([main, 'm3']);
+    // m3 sits beside s2 alone.
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    // Back returns to the origin, where geometry alone would pick m1.
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm3']);
+    await press('ArrowLeft');
+    await press('ArrowUp');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    await press('ArrowDown');
+    // From s2 with no breadcrumb into main: the nearest overlapping pane, top
+    // first on a tie, not the m3 main last had selected.
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm1']);
+    // In-Wall arrows still win short of the edge.
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm2']);
+  });
+
+  it('lands in command mode in a column left in passthrough', async () => {
+    await columns();
+    await act(async () => { setActiveWorkspace(SIDEBAR); });
+    await press('Enter');
+    expect(modes.at(-1)).toBe('passthrough');
+    await act(async () => { setActiveWorkspace(main); });
+    await press('ArrowLeft');
+    expect(modes.at(-1)).toBe('command');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    await press('ArrowDown');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+  });
+
+  it('crosses along the Baseboards between main\'s first Door and the sidebar\'s last', async () => {
+    await columns();
+    await press('ArrowDown');
+    await press('ArrowDown');
+    expect(at()).toEqual([main, 'md1']);
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 'sd2']);
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 'sd1']);
+    await press('ArrowRight');
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'md1']);
+  });
+
+  it('stops at the edge of a Baseboard whose neighbor has no Doors', async () => {
+    await columns({ sidebarDoors: [] });
+    await press('ArrowDown');
+    await press('ArrowDown');
+    await press('ArrowLeft');
+    expect(at()).toEqual([main, 'md1']);
+  });
+
+  it('never crosses into or expands a collapsed sidebar; a zoomed pane then moves within its Wall', async () => {
+    await columns();
+    await act(async () => { workspaceStore.setSidebarCollapsed(true); });
+    await press('ArrowLeft');
+    expect(at()).toEqual([main, 'm1']);
+    expect(getWorkspacesSnapshot().sidebar?.collapsed).toBe(true);
+    await press('ArrowRight');
+    await press('z');
+    await act(async () => { getWallHandle(main)!.enterCommandMode(); });
+    await press('ArrowLeft');
+    expect(at()).toEqual([main, 'm1']);
+    expect(zoomed('m2')).toBe(false);
+  });
+
+  it('crosses from a zoomed pane, which keeps its zoom, and lands on the other column\'s zoomed pane', async () => {
+    await columns();
+    await press('ArrowRight');
+    await press('z');
+    await act(async () => { getWallHandle(main)!.enterCommandMode(); });
+    // m2 has m1 to its left, but zoomed it fills main.
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    expect(zoomed('m2')).toBe(true);
+    await press('ArrowDown');
+    await press('z');
+    await act(async () => { getWallHandle(SIDEBAR)!.enterCommandMode(); });
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm2']);
+    expect(zoomed('m2')).toBe(true);
+    // Into the sidebar from m1's row: its zoomed s2, not the adjacent s1.
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    expect(zoomed('s2')).toBe(true);
+  });
+
+  it('keeps the swap chords inside one Wall', async () => {
+    await columns();
+    const layout = () => [leafIdsIn(SIDEBAR), leafIdsIn(main)];
+    const before = layout();
+    const swap = async (key: string) => {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true, bubbles: true, cancelable: true })); });
+      await flush();
+    };
+    await swap('ArrowLeft');
+    expect(at()).toEqual([main, 'm1']);
+    await press('ArrowLeft');
+    // The breadcrumb names m1, in the other Wall.
+    await swap('ArrowRight');
+    expect(at()).toEqual([SIDEBAR, 's1']);
+    expect(layout()).toEqual(before);
   });
 });
 
@@ -1182,6 +1776,16 @@ describe('Surface moves between Workspaces', () => {
     expect(getWallHandle('workspace:2')!.surfaceIds()).toHaveLength(3);
   });
 
+  it('places a dropped Surface where the drop put it, else beside the last live pane once that placement has gone stale', async () => {
+    await twoWalls(['surface:a', 'surface:b', 'surface:c']);
+    await act(async () => { await moveSurface('surface:a', { ...request({ workspace: 'workspace:2' }), placement: { kind: 'edge', path: [], edge: 'left' } }); });
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toEqual(['surface:a', 'pane-x']);
+    // A path no longer in the tree places it as a move without one does.
+    await act(async () => { await moveSurface('surface:b', { ...request({ workspace: 'workspace:2' }), placement: { kind: 'edge', path: [7], edge: 'left' } }); });
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toHaveLength(3);
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toContain('surface:b');
+  });
+
   it('removes an emptied source and activates the destination in command mode for a neutral CLI move', async () => {
     const source = await twoWalls(['surface:a']);
     await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' })); });
@@ -1259,6 +1863,20 @@ describe('Surface moves between Workspaces', () => {
     expect(getWallHandle('workspace:2')!.ownsSurface('surface:a')).toBe(true);
     expect(previousWorkspaceSession(source)).toBeNull();
     expect(previousWorkspaceSession('workspace:2')?.panes.map(p => p.id)).toContain('surface:a');
+  });
+
+  it('refills the sidebar its last Surface leaves, rather than closing it', async () => {
+    const source = await twoWalls(['surface:a']);
+    await act(async () => { workspaceStore.pinSidebar(source); });
+    await flush();
+    await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' }, true)); });
+    await flush();
+    expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([source, 'workspace:2']);
+    expect(getWorkspacesSnapshot().sidebar?.id).toBe(source);
+    const refilled = getWallHandle(source)!.surfaceIds();
+    expect(refilled).toHaveLength(1);
+    expect(refilled).not.toContain('surface:a');
+    expect(getWallHandle('workspace:2')!.ownsSurface('surface:a')).toBe(true);
   });
 
   it('refuses same-Workspace moves before inspecting dirty Tool state', async () => {
@@ -1706,6 +2324,22 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     await act(async () => { await vi.waitFor(() => expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only])); });
     // Its going is no close of the user's, so Reopen has nothing to bring back.
     expect(_reopenRecordsForTesting()).toHaveLength(0);
+  });
+
+  it('takes back the unused replacement for a pended last Workspace beside the sidebar', async () => {
+    const only = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { workspaceStore.pinSidebar('workspace:2'); });
+    await flush();
+    vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation(id => !leafIdsIn(only).includes(id));
+    await act(async () => { requestWorkspaceClose(only); });
+    await flush();
+    const ids = () => getWorkspacesSnapshot().workspaces.map(ws => ws.id);
+    expect(ids()).toHaveLength(2);
+    expect(ids()).not.toContain(only);
+    await act(async () => { restorePendingKill(pendingKillKey('workspace', only)); });
+    await act(async () => { await vi.waitFor(() => expect(ids()).toEqual(['workspace:2', only])); });
   });
 
   it.each([false, true])('a running finalizer restores a refused Workspace only outside teardown (%s)', async (teardown) => {

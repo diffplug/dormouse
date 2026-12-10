@@ -10,6 +10,7 @@ import {
   nameWorkspace,
   requestWorkspaceClose,
   requestWorkspaceRename,
+  toggleSidebar,
 } from './workspace-lifecycle';
 import { setWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { setPlatform } from '../../lib/platform';
@@ -314,5 +315,14 @@ describe('enterWorkspace', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('toggleSidebar', () => {
+  it('says how to pin a sidebar when none is pinned', () => {
+    const showNotice = vi.fn();
+    handleFor(getActiveWorkspaceId(), { showNotice });
+    toggleSidebar();
+    expect(showNotice).toHaveBeenCalledOnce();
   });
 });

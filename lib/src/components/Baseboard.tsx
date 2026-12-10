@@ -10,6 +10,7 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
   VibrateIcon,
+  WrenchIcon,
 } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { chromeButton, DOOR_TAB_CLASS, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
@@ -21,6 +22,8 @@ import type { AlertSink } from '../lib/alert-delivery-model';
 import { SettingsPreview } from './SettingsPreview';
 import { Door } from './Door';
 import { OneTimeIndicator } from './OneTimeIndicator';
+import { ImproveDormouseModalHost } from './wall/ImproveDormouseModal';
+import { getPlatform } from '../lib/platform';
 import { RetainedPagesIndicator } from './RetainedPagesIndicator';
 import { DoorElementsContext, SelectedIdContext, useDialogKeyboardOwner, WorkspaceActiveContext } from './wall/wall-context';
 import type { DoorChip, DooredItem } from './wall/wall-types';
@@ -104,16 +107,26 @@ function OverflowArrow({ direction, count, alerts, onClick, measureRef }: {
   );
 }
 
+/** The room the command-mode hint needs beside the right cluster: the default
+ *  gesture's hint is about 240px in the app's mono, so it shows whole. */
+const HINT_MIN_ROOM_PX = 270;
+
 export interface BaseboardProps {
   items: DoorChip[];
   onReattach: (item: DooredItem) => void;
   notice?: ReactNode;
+  /** The right-hand controls beside the Doors (default true): page count,
+   *  notice, one-time indicator, and buttons. */
+  controls?: boolean;
+  /** The command-mode hint while no Door needs the room (default true); one
+   *  Baseboard per Window shows it. */
+  hint?: boolean;
   /** A visible Door received a primary-button press (drag-out): the item + the press
    *  point, so the Wall can start LathHost's threshold-gated external drag. Absent
    *  (constrained embedders without a Wall) leaves Doors click-only. */
   onDoorDragStart?: (item: DooredItem, press: { clientX: number; clientY: number }) => void;
 }
-export function Baseboard({ items, onReattach, notice, onDoorDragStart }: BaseboardProps) {
+export function Baseboard({ items, onReattach, notice, controls = true, hint = true, onDoorDragStart }: BaseboardProps) {
   const { elements: doorElements, bumpVersion } = useContext(DoorElementsContext);
   const selectedId = useContext(SelectedIdContext);
   const activityStates = useSyncExternalStore(subscribeToActivity, getActivitySnapshot);
@@ -137,7 +150,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
   const rightClusterEl = useRef<HTMLDivElement>(null);
   const [rightClusterWidth, setRightClusterWidth] = useState(0);
   const layoutMetrics = useRef({ doorGap: 0, arrowWidth: 0 });
-  const [settingsOpen, setSettingsOpen] = useState<{ dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<{ dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | { dialog: 'improve' } | null>(null);
   const workspaceSettingsTrigger = useRef<HTMLButtonElement | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [settingsPreview, setSettingsPreview] = useState<{
@@ -248,7 +261,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
   const previousItems = useRef(itemKey);
 
   const shortcutHint = `${formatLeaderGesture(leaderGesture)} to enter command mode`;
-  const showHint = items.length === 0 && containerWidth > 350;
+  const showHint = hint && items.length === 0 && containerWidth - rightClusterWidth > HINT_MIN_ROOM_PX;
 
   // contentRect.width already excludes container padding
   const availableWidth = containerWidth;
@@ -368,7 +381,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
         <OverflowArrow measureRef={arrowMeasureEl} direction="right" count={9} alerts={{ ringing: 0, todo: 9 }} />
       </div>
 
-      {items.length === 0 && showHint && (
+      {showHint && (
         <span className="truncate pb-1 text-sm font-mono text-muted">
           {shortcutHint}
         </span>
@@ -398,59 +411,73 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
           <OverflowArrow direction="right" count={hiddenRight} alerts={overflowAlerts(items.slice(endIndex))} onClick={scrollRight} />
         )}
 
+        {/* Always mounted, so its observer sees it empty or full. */}
         <div ref={rightClusterEl} className="flex shrink-0 items-end gap-1.5">
-          <RetainedPagesIndicator count={items.filter((item) => item.livePage).length} />
+          {controls && <>
+            <RetainedPagesIndicator count={items.filter((item) => item.livePage).length} />
 
-          {notice}
+            {notice}
 
-          <OneTimeIndicator />
+            <OneTimeIndicator />
 
-          <div className="flex items-center gap-0.5">
-            <button
-              className={`${SETTINGS_BUTTON_CLASS} ${settings.speakEnabled ? 'text-app-fg' : 'text-muted'}`}
-              aria-label="Spoken alarms"
-              aria-pressed={settings.speakEnabled}
-              title={`${settings.speakEnabled ? 'Disable' : 'Enable'} spoken alarms${workspaceSettingsHint}`}
-              {...workspaceSettingsActions}
-              data-alarm-setting="speech"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => toggleAlarm('speech', event.currentTarget)}
-            >
-              {settings.speakEnabled
-                ? <SpeakerHighIcon size={16} weight="fill" />
-                : <SpeakerSlashIcon size={16} weight="bold" />}
-            </button>
-
-            <button
-              className={`${SETTINGS_BUTTON_CLASS} ${settings.pushEnabled ? 'text-app-fg' : 'text-muted'}`}
-              aria-label="Push notifications"
-              aria-pressed={settings.pushEnabled}
-              title={`${settings.pushEnabled ? 'Disable' : 'Enable'} push notifications${workspaceSettingsHint}`}
-              {...workspaceSettingsActions}
-              data-alarm-setting="push"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => toggleAlarm('push', event.currentTarget)}
-            >
-              {settings.pushEnabled
-                ? <VibrateIcon size={16} weight="fill" />
-                : <DeviceMobileSlashIcon size={16} />}
-            </button>
-
-            <button
-              className={`${SETTINGS_BUTTON_CLASS} text-muted`}
-              aria-label="Settings"
-              title="Settings"
+            {/* `reapsTools` stands for a desktop host: the flow writes a note and clones onto this machine. */}
+            {getPlatform().reapsTools && <button
+              className={`${SETTINGS_BUTTON_CLASS} mr-1.5 text-muted`}
+              aria-label="Improve Dormouse"
+              title="Improve Dormouse"
               aria-haspopup="dialog"
-              data-open-settings="true"
-              ref={settingsButton}
-              onClick={() => {
-                closeSettingsPreview();
-                setSettingsOpen({ dialog: 'application' });
-              }}
+              onClick={() => setSettingsOpen({ dialog: 'improve' })}
             >
-              <SlidersHorizontalIcon size={16} weight="bold" />
-            </button>
-          </div>
+              <WrenchIcon size={16} weight="bold" />
+            </button>}
+
+            <div className="flex items-center gap-0.5">
+              <button
+                className={`${SETTINGS_BUTTON_CLASS} ${settings.speakEnabled ? 'text-app-fg' : 'text-muted'}`}
+                aria-label="Spoken alarms"
+                aria-pressed={settings.speakEnabled}
+                title={`${settings.speakEnabled ? 'Disable' : 'Enable'} spoken alarms${workspaceSettingsHint}`}
+                {...workspaceSettingsActions}
+                data-alarm-setting="speech"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => toggleAlarm('speech', event.currentTarget)}
+              >
+                {settings.speakEnabled
+                  ? <SpeakerHighIcon size={16} weight="fill" />
+                  : <SpeakerSlashIcon size={16} weight="bold" />}
+              </button>
+
+              <button
+                className={`${SETTINGS_BUTTON_CLASS} ${settings.pushEnabled ? 'text-app-fg' : 'text-muted'}`}
+                aria-label="Push notifications"
+                aria-pressed={settings.pushEnabled}
+                title={`${settings.pushEnabled ? 'Disable' : 'Enable'} push notifications${workspaceSettingsHint}`}
+                {...workspaceSettingsActions}
+                data-alarm-setting="push"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => toggleAlarm('push', event.currentTarget)}
+              >
+                {settings.pushEnabled
+                  ? <VibrateIcon size={16} weight="fill" />
+                  : <DeviceMobileSlashIcon size={16} />}
+              </button>
+
+              <button
+                className={`${SETTINGS_BUTTON_CLASS} text-muted`}
+                aria-label="Settings"
+                title="Settings"
+                aria-haspopup="dialog"
+                data-open-settings="true"
+                ref={settingsButton}
+                onClick={() => {
+                  closeSettingsPreview();
+                  setSettingsOpen({ dialog: 'application' });
+                }}
+              >
+                <SlidersHorizontalIcon size={16} weight="bold" />
+              </button>
+            </div>
+          </>}
         </div>
       </div>
 
@@ -474,6 +501,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
           onClose={() => setSettingsOpen(null)}
         />
       )}
+      {dialog?.dialog === 'improve' && <ImproveDormouseModalHost onClose={() => setSettingsOpen(null)} />}
       {dialog?.dialog === 'workspace' && (
         <WorkspaceAlarmSettingsDialog onClose={() => {
           setSettingsOpen(null);

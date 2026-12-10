@@ -123,7 +123,7 @@ Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.t
 
 **Must show the full terminal before serving**, except while a preview slot switch holds a browser ghost ([Switching the slot](#switching-the-slot)). A serving Tool shows its browser, kept mounted while Terminal Context reveals the same primary terminal (`docs/specs/terminal-context.md` → Tool context; rationale); a port conflict's explanation takes the browser half. Pending approval mounts neither capability.
 
-**Must hide Tools in inactive Workspaces and minimized leaves without unmounting.**
+**Must hide Tools in hidden Workspaces and minimized leaves without unmounting.**
 
 Source of truth: `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`.
 
@@ -145,7 +145,7 @@ A reap stops an idle Tool's Session, shell included; rehydrate starts it again i
 
 **Must reap only a Tool whose running designated command declared itself safe to stop** with `dehydrate: true` in the run's latest `serve` ([OSC 367](#osc-367)): its args alone restart it, and a state only adds fidelity. Clean or unreported state never qualifies (rationale). **Never reap a Tool** that reports unsaved changes, is a marked preview slot or popped out, awaits approval or document navigation, has an aux terminal, is a pending kill (`docs/specs/reopen.md`), or belongs to a closing or transferring Workspace (rationale). **Never reap a Tool that took over its caller's shell** ([Take-over](#take-over)); a cold-restored one has its own shell (rationale).
 
-**Must reap only after 30 minutes continuously out of sight and without PTY output** — Doored, in an inactive Workspace, or in a hidden webview (rationale): never on the minimize or switch itself, and never for memory pressure. The stop:
+**Must reap only after 30 minutes continuously out of sight and without PTY output** — Doored, in a hidden Workspace, or in a hidden webview (rationale): never on the minimize or switch itself, and never for memory pressure. The stop:
 
 1. Hold the run ([Run end](#run-end)), then write Ctrl+C to the PTY, the graceful-stop signal on every platform; ConPTY delivers it as `CTRL_C_EVENT` (rationale).
 2. Keep the last `dehydrate` the run emits from then until the kill; none earlier counts.
@@ -304,7 +304,7 @@ flowchart TD
 - **Must let the newest preview in a Workspace supersede older ones** not yet past lookup or interrupt, which answer `superseded` with the slot's handle, or an error while there is no slot (rationale). A kept slot, or a run an abandoned retarget interrupted and nothing replaced, gets its command typed again when its prompt comes late (rationale). **Never retype a Surface the user has typed into since the interrupt**, one a newer command or retarget has taken, or one going away with its Workspace.
 - **Never let a preview take over its caller or become a Door.** A new slot splits from `--from` when given, else from the slot pinned last while it is a visible pane of the Workspace, else from the caller (rationale). `--preview` rejects `--fresh` and `--minimize`.
 - **Must exclude a marked slot from keyed dedupe.** It keeps its key, which counts once pinned, so pinning only clears the mark.
-- **Must pin at once when the slot's Tool reports unsaved changes** ([Unsaved changes](#unsaved-changes)); clean and unreported state never pin. A double-click on its Pane header, or Keep open in its terminal context, pins too (`docs/specs/layout.md` → Pane header). **Never pin on keyboard input or focus** (rationale).
+- **Must pin at once when the slot's Tool reports unsaved changes** ([Unsaved changes](#unsaved-changes)); clean and unreported state never pin. A double-click on its Pane header, Keep open in its terminal context, or `dor set --preview off` pins too (`docs/specs/layout.md` → Pane header). **Never pin on keyboard input or focus** (rationale).
 - **Must pin without restarting when a launch without `--preview` resolves the slot's running Tool and target.**
 
 Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `decidePreviewSlot` in `lib/src/components/wall/preview-slot.ts`.
@@ -335,7 +335,7 @@ Source of truth: `activateTerminalLink` in `lib/src/lib/terminal-link-activation
 | Condition | Required state |
 | --- | --- |
 | Verb | `dor tool` or `dor open` (or its alias `dor o`) run in the caller; never an open a terminal link, an OSC 367 `open`, or a page asked for |
-| Caller | Visible pane of the active Workspace; plain terminal (not an existing Tool) at a launch prompt ([Lifecycle](#lifecycle)); not closing or dying |
+| Caller | Visible pane of a shown Workspace; plain terminal (not an existing Tool) at a launch prompt ([Lifecycle](#lifecycle)); not closing or dying |
 | Command line | Its shell reports the invocation alone; compound shell syntax rejects takeover |
 | Directory | Resolved Tool CWD equals the caller's reported CWD |
 | Placement | Neither `--from` nor `--minimize` supplied |

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
-import { menuRowKey, MenuRowKey, OVERLAY_MAX_HEIGHT, PICKER_INSET_BORDER, POPUP_MENU_ITEM_CLASS, PopupButtonRow, themePreviewButton } from './design';
+import { digitKey, MenuRowKey, OVERLAY_MAX_HEIGHT, PICKER_INSET_BORDER, POPUP_MENU_ITEM_CLASS, PopupButtonRow, themePreviewButton } from './design';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 
 export interface MenuChoice {
@@ -23,7 +23,7 @@ export function MenuPicker({
   onChoose,
   placeholder = label,
   disabled,
-  widthPx = 240,
+  widthPx,
   className,
 }: {
   /** Names the trigger (`<label>: <choice>`) and the menu. */
@@ -34,6 +34,7 @@ export function MenuPicker({
   /** The trigger's face while no choice is `value`. */
   placeholder?: string;
   disabled?: boolean;
+  /** Leave unset to fit the longest choice within the viewport. */
   widthPx?: number;
   /** The trigger's colors, where they differ from the dialog's. */
   className?: string;
@@ -42,7 +43,7 @@ export function MenuPicker({
   const rootRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useCloseOnOutsideAndEscape(open, rootRef, close);
-  const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(open, widthPx, { onClose: close });
+  const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(open, widthPx ?? 'max-content', { onClose: close });
   const face = choices.find((choice) => choice.value === value)?.label ?? placeholder;
 
   return (
@@ -81,7 +82,7 @@ export function MenuPicker({
                 type="button"
                 role="menuitemradio"
                 aria-checked={choice.value === value}
-                aria-keyshortcuts={menuRowKey(index)}
+                aria-keyshortcuts={digitKey(index)}
                 aria-disabled={choice.disabledReason ? true : undefined}
                 title={choice.disabledReason}
                 className={POPUP_MENU_ITEM_CLASS}
@@ -96,8 +97,8 @@ export function MenuPicker({
                 <span className="flex w-3.5 shrink-0 items-center justify-center">
                   {choice.value === value ? <CheckIcon size={12} weight="bold" /> : null}
                 </span>
-                <span className="min-w-0 truncate">{choice.label}</span>
-                <MenuRowKey k={menuRowKey(index)} />
+                <span className={widthPx === undefined ? 'min-w-0 whitespace-normal wrap-anywhere' : 'min-w-0 truncate'}>{choice.label}</span>
+                <MenuRowKey k={digitKey(index)} />
               </button>
             ))}
           </div>

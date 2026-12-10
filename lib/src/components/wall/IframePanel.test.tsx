@@ -5,19 +5,23 @@ import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakePtyAdapter, getPlatform, setPlatform } from '../../lib/platform';
-import type { PlatformAdapter } from '../../lib/platform/types';
+import type { IframeProxyResult, PlatformAdapter } from '../../lib/platform/types';
 import type { PaneProps } from './pane-props';
 import { runInNewContext } from 'node:vm';
 import { iframeShim } from '../../host/iframe-proxy-rewrite';
 import { IframePanel } from './IframePanel';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
-import { PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
+import { PassthroughPaneIdContext, PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installBrowserHost, installPaneWebview, stubWallActions as stubActions } from './wall-test-utils';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { decideEditorClose } from '../../lib/tool-editor';
 import { resetToolDirty } from '../../lib/tool-dirty-store';
 import type { BurrowLink } from '../../lib/platform/types';
 import { activeAllowedNetworks, networkPolicyResult, type NetworkPolicy, type NetworkPolicyResult } from '../../remote/network-policy';
+import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
+import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
+import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../../lib/command-mode-gesture';
+import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -267,6 +271,48 @@ describe('IframePanel', () => {
     expect(onEnterPanel).not.toHaveBeenCalled();
   });
 
+  // The Wall asks for focus as the pane enters passthrough, while the proxy is
+  // still resolving and there is no frame to take it (issue #2098).
+  describe('once its proxy resolves', () => {
+    async function resolveWith(passthroughPaneId: string | null): Promise<HTMLIFrameElement> {
+      let resolve!: (result: IframeProxyResult) => void;
+      const platform = proxyPlatform();
+      platform.createIframeProxyUrl.mockImplementation(() => new Promise((r) => { resolve = r; }));
+      await act(async () => {
+        root.render(
+          <PassthroughPaneIdContext.Provider value={passthroughPaneId}>
+            <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+              <WallActionsContext.Provider value={stubActions()}>
+                <IframePanel {...paneProps('iframe-late')} />
+              </WallActionsContext.Provider>
+            </PaneWriteContext.Provider>
+          </PassthroughPaneIdContext.Provider>,
+        );
+      });
+      expect(container.querySelector('iframe')).toBeNull();
+      await act(async () => resolve({ ok: true, url: `${PROXY}/app` }));
+      return container.querySelector('iframe')!;
+    }
+
+    it('focuses the frame of the pane in passthrough when focus was lost', async () => {
+      const iframe = await resolveWith('iframe-late');
+      expect(document.activeElement).toBe(iframe);
+    });
+
+    it('leaves focus that something else holds, and a pane not in passthrough', async () => {
+      const field = document.body.appendChild(document.createElement('input'));
+      field.focus();
+      await resolveWith('iframe-late');
+      expect(document.activeElement).toBe(field);
+      field.remove();
+
+      act(() => root.unmount());
+      root = createRoot(container);
+      await resolveWith('another-pane');
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
   it('drives iframe back and forward from the registered chrome actions', async () => {
     const updateParameters = vi.fn();
     installBrowserHost();
@@ -509,6 +555,55 @@ describe('IframePanel', () => {
 
     await send(frame.contentWindow);
     expect(acted).toHaveBeenCalledOnce();
+  });
+
+  it("keeps its shim on the app's command-mode gesture", async () => {
+    proxyPlatform({ ok: true, url: `${PROXY}/app` });
+    const frame = await renderPanel(stubActions(), paneProps('iframe-gesture'));
+    const told = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const custom = { first: 'ShiftLeft', second: 'ShiftRight' } as const;
+    try {
+      setCommandModeGestureSetting({ useDefault: false, custom });
+      expect(told).toHaveBeenCalledWith({ __dormouse: 'leader-gesture', gesture: custom }, PROXY);
+    } finally {
+      _resetCommandModeGestureForTesting();
+    }
+  });
+
+  it('toggles a pinned sidebar on sidebar-toggle only from its own frame while it holds focus, and ignores it with none pinned', async () => {
+    declareSidebarMenuChord();
+    resetWorkspaces();
+    const sidebar = getWorkspacesSnapshot().workspaces[0].id;
+    createWorkspace({ id: 'workspace:2', name: 'docs', activate: false });
+    const showNotice = vi.fn();
+    registerWallHandle(stubWallHandle(sidebar, { showNotice }));
+    proxyPlatform({ ok: true, url: `${PROXY}/app` });
+    const frame = await renderPanel(stubActions(), paneProps('iframe-sidebar'));
+    const send = (source: Window | null) => act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, source, data: { __dormouse: 'sidebar-toggle' } }));
+    });
+    try {
+      frame.focus();
+      await send(frame.contentWindow);
+      expect(showNotice).not.toHaveBeenCalled();
+      // The frame's shim learns the chord it now claims.
+      const told = vi.spyOn(frame.contentWindow!, 'postMessage');
+      pinSidebar(sidebar);
+      expect(told).toHaveBeenCalledWith({ __dormouse: 'sidebar-chord', modifier: expect.stringMatching(/^(meta|ctrl)$/) }, PROXY);
+      const other = document.createElement('iframe');
+      document.body.appendChild(other);
+      other.focus();
+      await send(frame.contentWindow); // Another frame holds focus.
+      frame.focus();
+      await send(other.contentWindow); // This frame holds it, but another sent.
+      other.remove();
+      expect(getWorkspacesSnapshot().sidebar?.collapsed).toBe(false);
+      await send(frame.contentWindow);
+      expect(getWorkspacesSnapshot().sidebar?.collapsed).toBe(true);
+    } finally {
+      resetWallHandles();
+      resetWorkspaces();
+    }
   });
 
   it('re-resolves the proxy on Back after an observed in-frame navigation', async () => {

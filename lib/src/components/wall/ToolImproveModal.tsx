@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, typ
 import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
-import { MODAL_OVERLAY_INSET, ModalChoiceButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
+import { digitKey, MODAL_OVERLAY_INSET, ModalChoiceButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform, IS_MAC } from '../../lib/platform';
@@ -17,7 +17,7 @@ import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { PRIMARY_MODIFIER_LABEL } from './keyboard/chords';
 import { useDialogKeyboardOwner } from './wall-context';
-import { ActionFace, ContextCopyAction } from './TerminalContextView';
+import { ActionFace, ContextCopyAction, useConfirmation } from './TerminalContextView';
 import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolImproveApproach, type ToolImproveFacts, type ToolImprovePromptLine } from './tool-improve-prompt';
 
 const COPY_ICON = <CopyIcon size={12} />;
@@ -107,14 +107,8 @@ function Copyable({ children, label, onCopy }: { children: ReactNode; label: str
 function ConfirmingButton({ ref, label, title, chord, done, onAction, children }: {
   ref?: Ref<HTMLButtonElement>; label?: string; title?: string; chord: string; done: string; onAction: () => boolean | Promise<boolean>; children: ReactNode;
 }) {
-  const [confirmed, setConfirmed] = useState(0);
-  useEffect(() => {
-    if (!confirmed) return;
-    const timer = setTimeout(() => setConfirmed(0), 1400);
-    return () => clearTimeout(timer);
-  }, [confirmed]);
-  return <ModalChoiceButton ref={ref} tone="primary" aria-label={label} title={title} data-modal-key={`${MOD_NAME}+${chord}`} className="min-w-0 text-sm"
-    onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
+  const [confirmed, run] = useConfirmation(onAction);
+  return <ModalChoiceButton ref={ref} tone="primary" aria-label={label} title={title} data-modal-key={`${MOD_NAME}+${chord}`} className="min-w-0 text-sm" onClick={run}>
     <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${PRIMARY_MODIFIER_LABEL}${chord}`}</Shortcut></ActionFace>
   </ModalChoiceButton>;
 }
@@ -133,13 +127,13 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
   return <div ref={group} role="radiogroup" aria-label="How the agent should work" className="-ml-1 flex min-h-6 min-w-0 flex-wrap items-center gap-x-2">
     {APPROACHES.map((choice, position) => {
       const selected = choice.id === approach;
-      return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail} data-modal-key={position + 1}
+      return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail} data-modal-key={digitKey(position)}
         onClick={() => onApproach(choice.id)} onKeyDown={event => move(event, position)}
         className={`flex items-center gap-1.5 rounded px-1 py-0.5 text-left ${PRESS_SHRINK_CLASS} hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring`}>
         <span aria-hidden className={clsx('flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full', selected ? 'bg-link/25' : 'bg-foreground/10')}>
           {selected && <span className="h-2 w-2 rounded-full bg-link" />}
         </span>
-        <Shortcut className="shrink-0">{position + 1}</Shortcut>
+        <Shortcut className="shrink-0">{digitKey(position)}</Shortcut>
         <span className={clsx(selected ? 'font-semibold text-foreground' : 'text-muted')}>{choice.title}</span>
       </button>;
     })}

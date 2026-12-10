@@ -63,6 +63,10 @@ export type DragController = {
   endExternal(): void;
   /** Whether a pane/Door drag currently owns the pointer (the sash-drag guard). */
   hasDrag(): boolean;
+  /** Another Wall's pane or Door drag is over this one at client `point`:
+   *  preview its drop here and answer the target, or clear (`null`). Hit-tested
+   *  as a Door drag in, so no swap; a zoomed leaf takes none. */
+  hoverForeign(point: { x: number; y: number } | null): DropTarget | null;
   /** Compose drag dimming with the animator's opacity on every paint. */
   opacityFor(id: string, opacity: number): number;
   /** Unmount teardown: detach the window listeners and cancel any pending frame. */
@@ -320,6 +324,15 @@ export function createDragController(deps: DragControllerDeps): DragController {
     },
     hasDrag() {
       return drag !== null;
+    },
+    hoverForeign(point) {
+      const snapshot = deps.getSnapshot();
+      const cr = deps.containerRef.current?.getBoundingClientRect();
+      const candidate = point && cr && snapshot.zoomedId === null
+        ? hitTest(snapshot.tree, deps.rectRef.current, { x: point.x - cr.left, y: point.y - cr.top }, null, LATH_LAYOUT_OPTS).candidate
+        : null;
+      publishPreview(candidate);
+      return candidate?.target ?? null;
     },
     opacityFor(id, opacity) {
       return drag?.active && !drag.external && drag.id === id ? opacity * DRAG_DIM : opacity;

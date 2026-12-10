@@ -5,15 +5,16 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const platform = vi.hoisted(() => ({ reapsTools: false }));
 vi.mock('../lib/platform', () => ({
   IS_MAC: false,
   IS_WINDOWS: false,
-  getPlatform: () => ({ alertPublishSettings: vi.fn() }),
+  getPlatform: () => ({ alertPublishSettings: vi.fn(), reapsTools: platform.reapsTools }),
   getPlatformOrNull: () => ({ alertPublishSettings: vi.fn() }),
 }));
 
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
-import { Baseboard } from './Baseboard';
+import { Baseboard, type BaseboardProps } from './Baseboard';
 import { installLocalStorageStub } from '../lib/local-storage-test-utils';
 import { applyAlertSettingsFromHost, DEFAULT_ALERT_SETTINGS, getAlertSettings } from '../lib/alert-settings';
 import { createDialogKeyboardCoordinator, DialogKeyboardContext, SelectedIdContext, WorkspaceActiveContext, WorkspaceIdContext } from './wall/wall-context';
@@ -117,6 +118,45 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('Baseboard command-mode hint', () => {
+  const hintShown = () => container.textContent!.includes('to enter command mode');
+  /** The baseboard `width` wide and its right cluster `cluster` wide. */
+  function widths(width: number, cluster: number): void {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: HTMLElement) {
+        const entry = { target, contentRect: { width: target.classList.contains('h-7') ? width : cluster } } as unknown as ResizeObserverEntry;
+        this.callback([entry], this as unknown as ResizeObserver);
+      }
+      disconnect() {}
+    });
+  }
+  const render = (props: Partial<BaseboardProps>, doors: DoorChip[] = []) => act(() => root.render(<Baseboard items={doors} onReattach={() => {}} {...props} />));
+
+  it('measures its room beside the right cluster, so a sidebar\'s Baseboard has room at its default width', () => {
+    // A 360px sidebar's Baseboard: no controls, so all its width is room.
+    widths(346, 0);
+    render({ controls: false });
+    expect(hintShown()).toBe(true);
+    act(() => root.unmount());
+    root = createRoot(container);
+    // The same width beside the window-level controls is too little.
+    widths(346, 76);
+    render({});
+    expect(hintShown()).toBe(false);
+  });
+
+  it('yields to any Door, and shows only where the Window puts it', () => {
+    widths(1000, 76);
+    render({});
+    expect(hintShown()).toBe(true);
+    render({}, [{ id: 'a', title: 'a', kind: 'terminal' }]);
+    expect(hintShown()).toBe(false);
+    render({ hint: false });
+    expect(hintShown()).toBe(false);
+  });
+});
+
 describe('Baseboard settings controls', () => {
   it('reveals a selected overflow Door and keeps it visible after its predecessor is deleted', () => {
     const items = ['a', 'b', 'c'].map(id => ({ id, title: id, kind: 'terminal' as const }));
@@ -160,6 +200,19 @@ describe('Baseboard settings controls', () => {
     expect(container.querySelector('[data-alarm-setting="push"]')?.getAttribute('aria-pressed'))
       .toBe('false');
     expect(container.querySelector('[data-open-settings]')).not.toBeNull();
+  });
+
+  it('offers the Improve Dormouse wrench only on a host that reaps Tools, and opens its dialog', () => {
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    expect(container.querySelector('[aria-label="Improve Dormouse"]')).toBeNull();
+    platform.reapsTools = true;
+    try {
+      act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="Improve Dormouse"]')?.click());
+      expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('improve-dormouse-title');
+    } finally {
+      platform.reapsTools = false;
+    }
   });
 
   it('reflects enabled states and opens the shared dialog from Settings', () => {

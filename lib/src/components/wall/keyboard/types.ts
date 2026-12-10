@@ -3,6 +3,7 @@ import type { ConfirmKill } from '../../KillConfirm';
 import type { DoorAfterRestoreAction, DooredItem, WallEvent, WallMode, WallSelectionKind } from '../wall-types';
 import type { ContextMode, WallActions } from '../wall-context';
 import type { WorkspaceId } from '../../../lib/session-types';
+import type { Rect } from '../../../lib/lath/model';
 
 /** The navigation/query seam the keyboard handlers read, backed by the Lath engine
  *  (docs/specs/tiling-engine.md). */
@@ -15,6 +16,9 @@ export interface WallNav {
   hasPane(id: string): boolean;
   /** Visible pane ids in order (Lath: pre-order leaves). */
   panes(): string[];
+  /** The store's `shownRects` in window coordinates: the plane an arrow
+   *  crosses between Walls on. */
+  windowRects(): Map<string, Rect>;
 }
 
 /** Refs + callbacks shared by every keyboard branch. Bundled to avoid 25-arg

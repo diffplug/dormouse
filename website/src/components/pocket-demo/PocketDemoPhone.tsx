@@ -30,7 +30,7 @@ function turnedSize(width: number, height: number): { width: number; height: num
  *  screen ahead, so the phone is already on when it scrolls in; its script
  *  starts once a third of the phone is on screen, and once it has scrolled
  *  away the demo remounts, so it starts over on return. */
-export function PocketDemoPhone({ className = "" }: { className?: string }) {
+export function PocketDemoPhone({ className = "", size = 1 }: { className?: string; /** The largest it draws, as a fraction of a real phone's width. */ size?: number }) {
   const slotRef = useRef<HTMLDivElement>(null);
   const phoneRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
@@ -67,7 +67,7 @@ export function PocketDemoPhone({ className = "" }: { className?: string }) {
     const refit = () => {
       // The small viewport, not `innerHeight`: a mobile browser's toolbar
       // showing and hiding as the page scrolls must not resize the phone.
-      const scale = Math.min(1, slot.clientWidth / turned.width, (screen.offsetHeight - PHONE_VIEWPORT_MARGIN) / turned.height);
+      const scale = Math.min(size, slot.clientWidth / turned.width, (screen.offsetHeight - PHONE_VIEWPORT_MARGIN) / turned.height);
       // Turned about its center, so centering the layout box centers the projection.
       setFit((prev) => prev?.scale === scale ? prev : { scale, height: turned.height * scale, top: (turned.height * scale - phone.offsetHeight) / 2 });
     };
@@ -78,7 +78,7 @@ export function PocketDemoPhone({ className = "" }: { className?: string }) {
       observer.disconnect();
       window.removeEventListener("resize", refit);
     };
-  }, [restart]);
+  }, [restart, size]);
   return (
     <div
       ref={slotRef}
@@ -86,7 +86,7 @@ export function PocketDemoPhone({ className = "" }: { className?: string }) {
       aria-label="Dormouse Pocket on a phone: a request typed to a coding agent, its question answered with two gestures, then the README it changed, with a 3D cheese wedge turning in it"
       className={`relative w-full ${className}`}
       // Unfitted (prerendered), the slot holds the phone's natural proportions.
-      style={{ maxWidth: PHONE_WIDTH, ...(fit ? { height: fit.height } : { aspectRatio: `${PHONE_WIDTH} / 750` }) }}
+      style={{ maxWidth: PHONE_WIDTH * size, ...(fit ? { height: fit.height } : { aspectRatio: `${PHONE_WIDTH} / 750` }) }}
     >
       <div ref={screenRef} className="pointer-events-none invisible absolute h-svh w-0" />
       <div

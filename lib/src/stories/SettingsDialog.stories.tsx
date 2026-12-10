@@ -350,10 +350,19 @@ export const ShellRowDark: Story = {
  */
 export const ShellMenuOpen: Story = {
   parameters: {
-    primedShells: DEFAULT_SHELLS,
+    primedShells: [
+      { name: 'PowerShell 7', path: 'pwsh.exe' },
+      { name: 'Developer Command Prompt for VS 2022', path: 'cmd.exe', args: ['/k', 'VsDevCmd.bat'] },
+    ],
     primedAlertSettings: {},
   },
-  play: openPickerMenu(/^Shell:/),
+  play: async (context) => {
+    await openPickerMenu(/^Shell:/)(context);
+    const menu = dialog(context.canvasElement).getByRole('menu', { name: 'Shell' });
+    const label = within(menu).getByText('Developer Command Prompt for VS 2022');
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    await expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(context.canvasElement.ownerDocument.documentElement.clientWidth);
+  },
 };
 
 /** The terminal font menu: every font numbered while among the first nine, and

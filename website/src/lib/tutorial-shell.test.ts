@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { shellWords, TutorialShell, type InteractiveProgram, type StartProgram } from "./tutorial-shell";
-import { VirtualFs } from "./playground-fs/vfs";
+import { VirtualFs, type FileData } from "./playground-fs/vfs";
 import { promptFor } from "dormouse-lib/lib/ansi";
 import { toolLaunchLine } from "dormouse-lib/lib/tool-launch-line";
 
@@ -193,7 +193,7 @@ describe("TutorialShell OSC 633 shell integration", () => {
 });
 
 /** A shell in `/home/demo/p` of `files`, past its first prompt. */
-function createFsShell(files: Record<string, string>, startProgram: StartProgram = () => null) {
+function createFsShell(files: Record<string, FileData>, startProgram: StartProgram = () => null) {
   const output: string[] = [];
   const shell = new TutorialShell((data) => output.push(data), startProgram, { fs: new VirtualFs(files), cwd: "/home/demo/p" });
   shell.showInitialPrompt();
@@ -235,6 +235,43 @@ describe("TutorialShell with a filesystem", () => {
     expect(plain(text())).toContain("/home/demo/p\r\n");
   });
 
+  it("prints text with cat, names a binary file rather than dumping it, and refuses a directory", () => {
+    const { shell, text, clear } = createFsShell({ ...files, "/home/demo/p/notes.txt": "one\ntwo", "/home/demo/p/pic.webp": new Uint8Array([0x52, 0x49, 0x46, 0x46, 0]) });
+    clear();
+    shell.handleInput("cat notes.txt\r");
+    expect(text()).toContain("one\r\ntwo\r\n");
+    expect(text()).toContain("\x1b]633;D;0\x07");
+    clear();
+    shell.handleInput("cat pic.webp\r");
+    expect(plain(text())).toContain("cat: pic.webp: binary file not shown; try `dor open pic.webp`");
+    expect(text()).not.toContain("RIFF");
+    clear();
+    shell.handleInput("cat src\r");
+    expect(plain(text())).toContain("cat: src: Is a directory");
+    expect(text()).toContain("\x1b]633;D;1\x07");
+  });
+
+  it("removes files with rm, refusing a directory and a missing file unless forced", () => {
+    const { shell, text, clear } = createFsShell(files);
+    clear();
+    shell.handleInput("rm README.md\r");
+    expect(text()).toContain("\x1b]633;D;0\x07");
+    clear();
+    shell.handleInput("ls\r");
+    expect(plain(text())).toContain("src/\r\n");
+    expect(plain(text())).not.toContain("README.md\r\n");
+    clear();
+    shell.handleInput("rm src\r");
+    expect(plain(text())).toContain("rm: src: is a directory");
+    expect(text()).toContain("\x1b]633;D;1\x07");
+    clear();
+    shell.handleInput("rm README.md\r");
+    expect(plain(text())).toContain("rm: README.md: No such file or directory");
+    clear();
+    shell.handleInput("rm -f README.md\r");
+    expect(text()).toContain("\x1b]633;D;0\x07");
+  });
+
   it("escapes a reported command line's separators", () => {
     const { shell, text } = createFsShell(files);
     shell.handleInput("ls 'a;b'\r");
@@ -262,8 +299,8 @@ describe("TutorialShell tab completion", () => {
 
   it("completes a command name, and lists every command on an empty line", () => {
     expect(typed("tu\t").echo).toBe("tutorial ");
-    expect(typed("c\t\t").echo).toBe("c\r\ncd  changelog\r\n" + promptFor("~/p") + "c");
-    expect(typed("\t\t").echo).toBe("\r\nagent  ascii-splash  build  cd  changelog  dor  ls  npm  pwd  tutorial\r\n" + promptFor("~/p"));
+    expect(typed("c\t\t").echo).toBe("c\r\ncat  cd  changelog\r\n" + promptFor("~/p") + "c");
+    expect(typed("\t\t").echo).toBe("\r\nagent  ascii-splash  build  cat  cd  changelog  dor  ls  npm  pwd  rm  tutorial\r\n" + promptFor("~/p"));
     expect(typed("./t\t").echo).toBe("./t");
   });
 

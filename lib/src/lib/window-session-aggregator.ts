@@ -1,5 +1,5 @@
 import { getWorkspacesSnapshot, subscribeToWorkspaces } from './workspace-store';
-import { PERSISTED_SESSION_VERSION, PERSISTED_WINDOW_VERSION, workspaceRecord, type PersistedSession, type PersistedWindow, type PersistedWorkspace, type WorkspaceId } from './session-types';
+import { PERSISTED_SESSION_VERSION, PERSISTED_WINDOW_VERSION, sidebarRecord, workspaceRecord, type PersistedSession, type PersistedWindow, type PersistedWorkspace, type WorkspaceId } from './session-types';
 
 /**
  * Collects each Workspace's latest `PersistedSession` into one `PersistedWindow`
@@ -143,7 +143,8 @@ export function previousWorkspaceSession(workspaceId: WorkspaceId): PersistedSes
  * but only after the user has already landed somewhere unexpected).
  */
 export function getWindowSnapshot(): PersistedWindow {
-  const { workspaces, activeId } = getWorkspacesSnapshot();
+  const model = getWorkspacesSnapshot();
+  const { workspaces, activeId } = model;
   const collected: PersistedWorkspace[] = [];
   for (const workspace of workspaces) {
     if (transferring.has(workspace.id)) continue;
@@ -157,7 +158,7 @@ export function getWindowSnapshot(): PersistedWindow {
   const activeWorkspaceId = collected.some((workspace) => workspace.id === activeId)
     ? activeId
     : collected[0]?.id ?? activeId;
-  return { version: PERSISTED_WINDOW_VERSION, workspaces: collected, activeWorkspaceId };
+  return { version: PERSISTED_WINDOW_VERSION, workspaces: collected, activeWorkspaceId, ...sidebarRecord(model, collected) };
 }
 
 /**

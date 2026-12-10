@@ -1,5 +1,5 @@
 import { withFreshSurfaceIds } from '../../lib/session-remap';
-import { PERSISTED_WINDOW_VERSION, workspaceRecord, type PersistedWindow, type PersistedWorkspace, type WorkspaceId } from '../../lib/session-types';
+import { PERSISTED_WINDOW_VERSION, sidebarRecord, workspaceRecord, type PersistedWindow, type PersistedWorkspace, type WorkspaceId } from '../../lib/session-types';
 import { getWorkspacesSnapshot, workspaceIdMinter } from '../../lib/workspace-store';
 import { getWallHandle } from './wall-handles';
 import { pendingKillSessionIds } from '../../lib/pending-kills';
@@ -28,7 +28,8 @@ export function windowNeedsCloseConfirmation(): boolean {
  */
 export function windowReopenSnapshot(): PersistedWindow | null {
   if (windowNeedsCloseConfirmation()) return null;
-  const { workspaces, activeId } = getWorkspacesSnapshot();
+  const model = getWorkspacesSnapshot();
+  const { workspaces, activeId } = model;
   const records: PersistedWorkspace[] = [];
   for (const workspace of workspaces) {
     const handle = getWallHandle(workspace.id);
@@ -37,7 +38,7 @@ export function windowReopenSnapshot(): PersistedWindow | null {
     records.push(workspaceRecord(workspace, handle.serializeReported()));
   }
   if (records.length === 0) return null;
-  return { version: PERSISTED_WINDOW_VERSION, workspaces: records, activeWorkspaceId: activeId, reopened: true };
+  return { version: PERSISTED_WINDOW_VERSION, workspaces: records, activeWorkspaceId: activeId, ...sidebarRecord(model, records), reopened: true };
 }
 
 /**
@@ -58,5 +59,11 @@ export async function withFreshWindowIds(saved: PersistedWindow): Promise<Persis
     fresh.set(workspace.id, id);
     return workspaceRecord({ ...workspace, id }, sessions[i]);
   });
-  return { version: PERSISTED_WINDOW_VERSION, workspaces, activeWorkspaceId: fresh.get(saved.activeWorkspaceId) ?? workspaces[0].id };
+  const sidebarId = saved.sidebar && fresh.get(saved.sidebar.id);
+  const mainId = saved.mainWorkspaceId && fresh.get(saved.mainWorkspaceId);
+  return {
+    version: PERSISTED_WINDOW_VERSION, workspaces, activeWorkspaceId: fresh.get(saved.activeWorkspaceId) ?? workspaces[0].id,
+    ...(saved.sidebar && sidebarId ? { sidebar: { ...saved.sidebar, id: sidebarId } } : {}),
+    ...(mainId ? { mainWorkspaceId: mainId } : {}),
+  };
 }

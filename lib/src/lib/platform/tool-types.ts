@@ -20,7 +20,9 @@ export type ToolHostRequest =
   | { op: 'trust'; kind: 'upstream' | 'folder'; projectRoot: string }
   | { op: 'browser-config'; cwd: string }
   | ({ op: 'list' } & ToolListRequest)
-  | ({ op: 'open-handlers' } & OpenHandlersRequest);
+  | ({ op: 'open-handlers' } & OpenHandlersRequest)
+  /** Improve Dormouse's note for `date` (YYYY-MM-DD), created unless it exists. */
+  | { op: 'note'; date: string };
 
 /** Which authority declared a Tool, namespacing its dedupe key and persisted
  *  `scope`. Project Tools carry none. `docs/specs/dor-tool.md` -> Identity and
@@ -121,7 +123,8 @@ export type ToolControlResult =
   | { status: 'trust-recorded' }
   | { status: 'browser-config'; config: BrowserViewportConfig }
   | { status: 'list'; listing: ToolListResponse }
-  | { status: 'open-handlers'; handlers: OpenHandlersResponse };
+  | { status: 'open-handlers'; handlers: OpenHandlersResponse }
+  | { status: 'note'; path: string };
 
 /** `mintToolLaunch` on the `toolControl` wire: a one-time launch id for the
  *  Tool run the host is about to type into Session `id` to run `command`,

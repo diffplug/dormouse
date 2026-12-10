@@ -16,6 +16,12 @@ import {
   setWorkspaces,
   subscribeToWorkspaces,
   resolveWorkspaceRef,
+  getMainWorkspaceId,
+  isWorkspaceShown,
+  pinSidebar,
+  setSidebarCollapsed,
+  setSidebarWidth,
+  unpinSidebar,
 } from './workspace-store';
 import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME } from './session-types';
 
@@ -35,6 +41,8 @@ describe('workspace-store', () => {
     expect(getWorkspacesSnapshot()).toEqual({
       workspaces: [{ id: DEFAULT_WORKSPACE_ID, name: DEFAULT_WORKSPACE_NAME, nameIsAuto: true }],
       activeId: DEFAULT_WORKSPACE_ID,
+      mainId: DEFAULT_WORKSPACE_ID,
+      sidebar: null,
     });
   });
 
@@ -171,6 +179,8 @@ describe('workspace-store', () => {
     expect(getWorkspacesSnapshot()).toEqual({
       workspaces: [{ id: DEFAULT_WORKSPACE_ID, name: DEFAULT_WORKSPACE_NAME, nameIsAuto: true }],
       activeId: DEFAULT_WORKSPACE_ID,
+      mainId: DEFAULT_WORKSPACE_ID,
+      sidebar: null,
     });
   });
 
@@ -303,4 +313,193 @@ describe('workspace-store', () => {
     expect(resolveWorkspaceRef('007').ok).toBe(false);
   });
 
+});
+
+describe('the sidebar', () => {
+  const ids = () => getWorkspacesSnapshot().workspaces.map((w) => w.id);
+  const view = () => {
+    const { activeId, mainId, sidebar } = getWorkspacesSnapshot();
+    return { activeId, mainId, sidebar };
+  };
+
+  /** `workspace:1`..`workspace:<n>`, with `main` in the main area. */
+  function workspaces(n: number, main = 'ws-1') {
+    resetWorkspaceIdPool();
+    setWorkspaces({
+      workspaces: Array.from({ length: n }, (_, i) => ({ id: `ws-${i + 1}`, name: `W${i + 1}`, nameIsAuto: false })),
+      activeId: main,
+    });
+  }
+
+  beforeEach(() => workspaces(3));
+
+  it('pins the main Workspace first and expanded, the main area showing its neighbor and the keyboard staying in it', () => {
+    setActiveWorkspace('ws-2');
+    expect(pinSidebar('ws-2')).toBe(true);
+    expect(ids()).toEqual(['ws-2', 'ws-1', 'ws-3']);
+    expect(view()).toEqual({ activeId: 'ws-2', mainId: 'ws-3', sidebar: { id: 'ws-2', collapsed: false } });
+    expect(isWorkspaceShown('ws-2')).toBe(true);
+    expect(isWorkspaceShown('ws-3')).toBe(true);
+    expect(isWorkspaceShown('ws-1')).toBe(false);
+  });
+
+  it('pinning the last main Workspace shows the previous one', () => {
+    setActiveWorkspace('ws-3');
+    pinSidebar('ws-3');
+    expect(view()).toMatchObject({ activeId: 'ws-3', mainId: 'ws-2' });
+  });
+
+  it('pinning another Workspace leaves the main area and the keyboard where they are', () => {
+    pinSidebar('ws-3');
+    expect(ids()).toEqual(['ws-3', 'ws-1', 'ws-2']);
+    expect(view()).toEqual({ activeId: 'ws-1', mainId: 'ws-1', sidebar: { id: 'ws-3', collapsed: false } });
+  });
+
+  it('stores a width that collapse, expand, and activation keep', () => {
+    pinSidebar('ws-3');
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: false });
+    expect(setSidebarWidth(420)).toBe(true);
+    expect(setSidebarWidth(420)).toBe(false);
+    setSidebarCollapsed(true);
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: true, width: 420 });
+    setActiveWorkspace('ws-3');
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: false, width: 420 });
+    setSidebarCollapsed(true);
+    setSidebarCollapsed(false);
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'ws-3', collapsed: false, width: 420 });
+    unpinSidebar();
+    expect(setSidebarWidth(300)).toBe(false);
+  });
+
+  it('refuses a second sidebar and the only Workspace', () => {
+    pinSidebar('ws-2');
+    expect(pinSidebar('ws-3')).toBe(false);
+    expect(getWorkspacesSnapshot().sidebar?.id).toBe('ws-2');
+    workspaces(1);
+    expect(pinSidebar('ws-1')).toBe(false);
+    expect(getWorkspacesSnapshot().sidebar).toBeNull();
+  });
+
+  it('setActiveWorkspace expands the sidebar and gives it the keyboard, or shows any other in the main area', () => {
+    pinSidebar('ws-2');
+    setSidebarCollapsed(true);
+    setActiveWorkspace('ws-2');
+    expect(view()).toEqual({ activeId: 'ws-2', mainId: 'ws-1', sidebar: { id: 'ws-2', collapsed: false } });
+    setActiveWorkspace('ws-3');
+    expect(view()).toEqual({ activeId: 'ws-3', mainId: 'ws-3', sidebar: { id: 'ws-2', collapsed: false } });
+  });
+
+  it('collapsing hands the keyboard to the main Workspace, and expanding takes it back', () => {
+    setActiveWorkspace('ws-2');
+    pinSidebar('ws-2');
+    expect(setSidebarCollapsed(true)).toBe(true);
+    expect(view()).toEqual({ activeId: 'ws-3', mainId: 'ws-3', sidebar: { id: 'ws-2', collapsed: true } });
+    expect(isWorkspaceShown('ws-2')).toBe(false);
+    expect(setSidebarCollapsed(true)).toBe(false);
+    expect(setSidebarCollapsed(false)).toBe(true);
+    expect(view()).toEqual({ activeId: 'ws-2', mainId: 'ws-3', sidebar: { id: 'ws-2', collapsed: false } });
+  });
+
+  it('collapsing a sidebar without the keyboard leaves it where it is', () => {
+    pinSidebar('ws-3');
+    setSidebarCollapsed(true);
+    expect(view()).toMatchObject({ activeId: 'ws-1', mainId: 'ws-1' });
+  });
+
+  it('unpinning leaves an ordinary tab where it stands; one holding the keyboard takes the main area', () => {
+    setActiveWorkspace('ws-2');
+    pinSidebar('ws-2');
+    expect(unpinSidebar()).toBe(true);
+    expect(ids()).toEqual(['ws-2', 'ws-1', 'ws-3']);
+    expect(view()).toEqual({ activeId: 'ws-2', mainId: 'ws-2', sidebar: null });
+    expect(unpinSidebar()).toBe(false);
+  });
+
+  it('unpinning a sidebar without the keyboard leaves the main area unchanged', () => {
+    pinSidebar('ws-2');
+    setSidebarCollapsed(true);
+    unpinSidebar();
+    expect(view()).toEqual({ activeId: 'ws-1', mainId: 'ws-1', sidebar: null });
+  });
+
+  it('closing the main Workspace shows its neighbor, which takes the keyboard only from the closed one', () => {
+    workspaces(4);
+    pinSidebar('ws-4');
+    expect(closeWorkspace('ws-1')).toBe(true);
+    expect(view()).toMatchObject({ activeId: 'ws-2', mainId: 'ws-2' });
+    // With the keyboard in the sidebar, the main area changes under it.
+    setActiveWorkspace('ws-4');
+    closeWorkspace('ws-2');
+    expect(view()).toMatchObject({ activeId: 'ws-4', mainId: 'ws-3' });
+  });
+
+  it('replaces the last Workspace besides the sidebar, so a sidebar never shows alone', () => {
+    workspaces(2);
+    pinSidebar('ws-2');
+    closeWorkspace('ws-1');
+    const { workspaces: list, mainId, activeId, sidebar } = getWorkspacesSnapshot();
+    expect(list).toHaveLength(2);
+    expect(list[0].id).toBe('ws-2');
+    expect(mainId).toBe(list[1].id);
+    expect(mainId).not.toBe('ws-1');
+    expect(activeId).toBe(mainId);
+    expect(sidebar).toEqual({ id: 'ws-2', collapsed: false });
+  });
+
+  it('a sidebar closed with nothing else leaves no sidebar and the keyboard in the main area', () => {
+    pinSidebar('ws-2');
+    setActiveWorkspace('ws-2');
+    closeWorkspace('ws-2');
+    expect(view()).toEqual({ activeId: 'ws-1', mainId: 'ws-1', sidebar: null });
+  });
+
+  it('never moves the sidebar, and clamps every reorder behind it', () => {
+    pinSidebar('ws-3');
+    expect(moveWorkspace('ws-3', 2)).toBe(false);
+    expect(moveWorkspace('ws-2', 0)).toBe(true);
+    expect(ids()).toEqual(['ws-3', 'ws-2', 'ws-1']);
+    expect(moveWorkspace('ws-2', -5)).toBe(false);
+    // An arriving Workspace appends, and its slot clamps the same way.
+    createWorkspace({ id: 'ws-4', activate: false });
+    moveWorkspace('ws-4', 0);
+    expect(ids()).toEqual(['ws-3', 'ws-4', 'ws-2', 'ws-1']);
+  });
+
+  it('creating a Workspace shows it in the main area beside the sidebar', () => {
+    pinSidebar('ws-2');
+    setActiveWorkspace('ws-2');
+    createWorkspace({ id: 'ws-4' });
+    expect(view()).toEqual({ activeId: 'ws-4', mainId: 'ws-4', sidebar: { id: 'ws-2', collapsed: false } });
+  });
+
+  it('restores a sidebar first in the list, with its main area and keyboard', () => {
+    setWorkspaces({
+      workspaces: [{ id: 'a', name: 'A', nameIsAuto: false }, { id: 'b', name: 'B', nameIsAuto: false }, { id: 'c', name: 'C', nameIsAuto: false }],
+      activeId: 'c', mainId: 'a', sidebar: { id: 'c', collapsed: false },
+    });
+    expect(ids()).toEqual(['c', 'a', 'b']);
+    expect(view()).toEqual({ activeId: 'c', mainId: 'a', sidebar: { id: 'c', collapsed: false } });
+    expect(getMainWorkspaceId()).toBe('a');
+    setWorkspaces({
+      workspaces: [{ id: 'a', name: 'A', nameIsAuto: false }, { id: 'c', name: 'C', nameIsAuto: false }],
+      activeId: 'a', sidebar: { id: 'c', collapsed: true, width: 280 },
+    });
+    expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'c', collapsed: true, width: 280 });
+  });
+
+  it('repairs a restored sidebar rather than rejecting it', () => {
+    const list = [{ id: 'a', name: 'A', nameIsAuto: false }, { id: 'b', name: 'B', nameIsAuto: false }];
+    // A sidebar naming a Workspace that is not there: none.
+    setWorkspaces({ workspaces: list, activeId: 'b', mainId: 'gone', sidebar: { id: 'gone', collapsed: false } });
+    expect(view()).toEqual({ activeId: 'b', mainId: 'b', sidebar: null });
+    // A main area naming the sidebar, or nothing there, falls to the first other.
+    setWorkspaces({ workspaces: list, activeId: 'b', mainId: 'b', sidebar: { id: 'b', collapsed: false } });
+    expect(view()).toEqual({ activeId: 'b', mainId: 'a', sidebar: { id: 'b', collapsed: false } });
+    // A collapsed sidebar never holds the keyboard.
+    setWorkspaces({ workspaces: list, activeId: 'b', mainId: 'a', sidebar: { id: 'b', collapsed: true } });
+    expect(view()).toEqual({ activeId: 'a', mainId: 'a', sidebar: { id: 'b', collapsed: true } });
+    // The only Workspace is never a sidebar.
+    setWorkspaces({ workspaces: [list[0]], activeId: 'a', sidebar: { id: 'a', collapsed: false } });
+    expect(view()).toEqual({ activeId: 'a', mainId: 'a', sidebar: null });
+  });
 });

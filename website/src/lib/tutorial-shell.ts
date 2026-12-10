@@ -15,7 +15,7 @@ import {
 import { shortPath } from 'dor/commands/picker-core';
 import { POSIX_ESCAPABLE } from 'dormouse-lib/lib/posix-escape';
 import { parseToolLaunchLine } from 'dormouse-lib/lib/tool-launch-line';
-import { HOME, type DirEntry, type VirtualFs } from './playground-fs/vfs';
+import { HOME, textOf, type DirEntry, type VirtualFs } from './playground-fs/vfs';
 import { ALERT_PROGRAMS } from './alert-programs';
 import { DEV_SERVER_PROGRAMS } from './dev-server-program';
 
@@ -72,7 +72,8 @@ const ESCAPABLE = new RegExp(POSIX_ESCAPABLE.source, 'g');
  * filesystem the builtins, `dor`, and the desktop's `npm` too, sorted as a
  * listing shows them. */
 const PROGRAMS = ['ascii-splash', 'changelog', 'tutorial', ...ALERT_PROGRAMS].sort();
-const FS_COMMANDS = [...PROGRAMS, ...DEV_SERVER_PROGRAMS, 'cd', 'dor', 'ls', 'pwd'].sort();
+const BUILTINS = ['cat', 'cd', 'ls', 'pwd', 'rm'];
+const FS_COMMANDS = [...PROGRAMS, ...DEV_SERVER_PROGRAMS, ...BUILTINS, 'dor'].sort();
 
 /** The longest prefix every one of `names` shares. */
 function commonPrefix(names: string[]): string {
@@ -109,8 +110,9 @@ export class TutorialShell {
   /** What a launch line's `dor __tool-key` redeems: the run's key, or null. */
   private readonly redeemToolLaunch: ((launch: string) => string | null) | undefined;
 
-  /** With `fs` and `cwd`, the shell has a working directory and the `cd`,
-   * `ls`, and `pwd` builtins (docs/specs/tutorial.md -> Playground filesystem). */
+  /** With `fs` and `cwd`, the shell has a working directory and the `cat`,
+   * `cd`, `ls`, `pwd`, and `rm` builtins (docs/specs/tutorial.md -> Playground
+   * filesystem). */
   constructor(
     sendOutput: SendOutput,
     startProgram: StartProgram,
@@ -333,9 +335,9 @@ export class TutorialShell {
     const cmd = toolLaunch?.command ?? line;
     const [name = '', ...args] = shellWords(cmd);
     const place = this.place;
-    if (place && (name === 'cd' || name === 'ls' || name === 'pwd')) {
+    if (place && BUILTINS.includes(name)) {
       this.sendOutput(oscCommandLine(cmd) + OSC_COMMAND_START);
-      this.finishCommand(name === 'cd' ? this.cd(place, args) : name === 'ls' ? this.ls(place, args) : this.print(place.cwd));
+      this.finishCommand(this.builtin(place, name, args));
       return null;
     }
     if (!this.launch(name, args, cmd, toolLaunch?.launch)) {
@@ -376,6 +378,16 @@ export class TutorialShell {
     return null;
   }
 
+  private builtin(place: Place, name: string, args: string[]): number {
+    switch (name) {
+      case 'cat': return this.cat(place, args);
+      case 'cd': return this.cd(place, args);
+      case 'ls': return this.ls(place, args);
+      case 'rm': return this.rm(place, args);
+      default: return this.print(place.cwd); // pwd
+    }
+  }
+
   private cd(place: Place, args: string[]): number {
     const target = this.resolve(place, 'cd', args[0] ?? '~');
     if (target === null) return 1;
@@ -400,6 +412,51 @@ export class TutorialShell {
         ? entries.map(({ name, kind }) => (kind === 'dir' ? `${BOLD}${fg(34)}${name}/${RESET}` : name)).join('  ')
         : path);
     });
+    return exitCode;
+  }
+
+  /** Prints each file's text; a binary file, such as an image, is named, never dumped. */
+  private cat(place: Place, args: string[]): number {
+    let exitCode = 0;
+    for (const path of args.filter((arg) => !arg.startsWith('-'))) {
+      const target = this.resolve(place, 'cat', path);
+      if (target === null) { exitCode = 1; continue; }
+      const data = place.fs.data(target);
+      if (data === null) {
+        this.print(`cat: ${path}: Is a directory`);
+        exitCode = 1;
+        continue;
+      }
+      const text = textOf(data);
+      if (text === null) {
+        this.print(`${fg(90)}cat: ${path}: binary file not shown; try \`dor open ${path}\`${RESET}`);
+        continue;
+      }
+      if (text !== '') this.sendOutput(`${text.replace(/\r?\n/g, '\r\n')}${text.endsWith('\n') ? '' : '\r\n'}`);
+    }
+    return exitCode;
+  }
+
+  /** Removes files; `-f` ignores missing ones, and directories are refused. */
+  private rm(place: Place, args: string[]): number {
+    const force = args.some((arg) => /^-[a-z]*f/.test(arg));
+    const paths = args.filter((arg) => !arg.startsWith('-'));
+    if (paths.length === 0) {
+      if (force) return 0;
+      this.print('usage: rm [-f] file ...');
+      return 1;
+    }
+    let exitCode = 0;
+    for (const path of paths) {
+      const target = place.fs.resolve(place.cwd, path);
+      const kind = target === null ? null : place.fs.kind(target);
+      if (kind === null) {
+        if (!force) { this.print(`rm: ${path}: No such file or directory`); exitCode = 1; }
+        continue;
+      }
+      if (kind === 'dir') { this.print(`rm: ${path}: is a directory`); exitCode = 1; continue; }
+      place.fs.remove(target!);
+    }
     return exitCode;
   }
 }

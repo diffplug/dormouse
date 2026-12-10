@@ -140,11 +140,11 @@ const PEEK: Record<"left" | "right" | "dance", { face: string; mice: Mouse[] }> 
 };
 
 /** The class for a link or button that holds a {@link Peek}. */
-const PEEK_HOST_CLASS =
+export const PEEK_HOST_CLASS =
   "group relative isolate block w-full rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)]";
 
 /** A button face with its dormice behind it, inside a {@link PEEK_HOST_CLASS} link or button. */
-function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: string; children: ReactNode }) {
+export function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: string; children: ReactNode }) {
   return (
     <>
       {PEEK[peek].mice.map((mouse, i) => (

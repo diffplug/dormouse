@@ -98,7 +98,7 @@ function CellContent({ cell, highlighted }: { cell: Cell; highlighted: boolean }
         // A note takes its verdict's colour, which clears AA on the highlight
         // tint too; only an unknown's stays muted.
         <div
-          className={`text-xs ${
+          className={`text-xs [overflow-wrap:anywhere] ${
             support !== "unknown" ? SUPPORT[support].className
               : highlighted ? CARD_MUTED_TEXT_CLASS : MUTED_TEXT_CLASS
           }`}
@@ -132,7 +132,7 @@ function ComparisonTable() {
   const highlighted = (tool: Tool) => tool.id === "dormouse";
   return (
     <div className={WIDE_TABLE_WRAP_CLASS}>
-      <table className={`${TABLE_CLASS} min-w-[640px] table-fixed text-sm`}>
+      <table className={`${TABLE_CLASS} min-w-[760px] table-fixed text-sm`}>
         <colgroup>
           <col className="w-32 md:w-[24%]" />
           {TOOLS.map((tool) => (
@@ -314,7 +314,7 @@ function ComparisonTabs() {
         hidden={!enhanced}
         aria-label="Compare Dormouse with"
         onKeyDown={onKeyDown}
-        className={`relative mt-8 flex gap-1 overflow-x-auto border-b border-[var(--color-text)]/15 ${SCROLL_MT_CLASS}`}
+        className={`relative mt-8 flex gap-0.5 overflow-x-auto border-b border-[var(--color-text)]/15 ${SCROLL_MT_CLASS}`}
       >
         {TABS.map((tab) => {
           const selected = tab.id === active;
@@ -331,7 +331,7 @@ function ComparisonTabs() {
               aria-controls={tab.id}
               tabIndex={selected ? 0 : -1}
               onClick={() => open(tab.id)}
-              className={`-mb-px shrink-0 border-b-2 px-3 py-2 font-display text-sm whitespace-nowrap ${
+              className={`-mb-px shrink-0 border-b-2 px-2.5 py-2 font-display text-sm whitespace-nowrap ${
                 selected ? `${ACCENT_BORDER_CLASS} ${ACCENT_TEXT_CLASS}` : `border-transparent ${MUTED_ACCENT_LINK_CLASS}`
               }`}
             >

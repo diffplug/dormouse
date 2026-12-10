@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { stageDorCli } from '../../scripts/stage-dor-cli.mjs';
+import { buildToolShellCommand } from '../dist/commands/viewer-args.js';
 import { RUN_KEY, TERMINAL_TO_STDOUT, unkeyed } from '../../dor-tools/suite/test/run-key.mjs';
 
 // The `dor __view-*` private entries that run @dor-tools/suite's viewers
@@ -79,6 +80,25 @@ async function terminates(child, viewer) {
   await exited;
   await assert.rejects(call(viewer, viewer.path));
 }
+
+test('Windows viewer launches look up the literal filename through the staged dor.cmd', { skip: process.platform !== 'win32' }, () => {
+  const name = 'Missing %TEMP% !TEMP!.txt';
+  const env = { ...withoutControl(), DORMOUSE_NODE: process.execPath, DORMOUSE_CLI_JS: cli };
+  // Windows environment keys are case-insensitive. Preserve the spelling in the copy.
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+  env[pathKey] = join(staged, 'bin') + ';' + env[pathKey];
+  for (const kind of ['cmd', 'powershell']) {
+    const line = buildToolShellCommand(kind, ['dor', '__view-file', join(root, name)]);
+    const args = kind === 'cmd' ? ['/d', '/v:on', '/c', line]
+      : ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')];
+    const result = spawnSync(kind + '.exe', args, { cwd: root, env, timeout: 10_000, encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    // The viewer names the missing path it actually tried to read.
+    assert.match(result.stderr, /ENOENT/);
+    assert.ok(result.stderr.includes(name), result.stderr);
+  }
+});
 
 test('the file entry titles itself, announces its port and path, serves the staged editor, then exits on termination', { timeout: 10_000 }, async () => {
   const file = join(root, 'cli.txt');

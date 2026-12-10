@@ -1,6 +1,20 @@
-import { ARROW_OPPOSITES, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
+import { ARROW_OPPOSITES, isArrowKey, type ArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
 import { getWorkspacesSnapshot } from '../../../lib/workspace-store';
 import { isWorkspaceSelection, workspaceIdOfSelection } from '../wall-types';
+import { getWallHandle, type WallHandle } from '../wall-handles';
+import { nearestInDirection } from '../../../lib/lath/layout';
+import { directionForArrow } from '../lath-wall-engine';
+import type { WorkspaceId } from '../../../lib/session-types';
+
+/** The other shown column an arrow leads into from this Wall's edge: main's
+ *  left is the expanded sidebar, the sidebar's right is main. */
+function wallAcross(workspaceId: WorkspaceId | undefined, dir: ArrowKey): WallHandle | null {
+  const { mainId, sidebar } = getWorkspacesSnapshot();
+  if (!sidebar || sidebar.collapsed) return null;
+  const to = dir === 'ArrowLeft' && workspaceId === mainId ? sidebar.id
+    : dir === 'ArrowRight' && workspaceId === sidebar.id ? mainId : null;
+  return to === null ? null : getWallHandle(to);
+}
 
 /**
  * Plain arrow navigation: across panes (tiled), or across doors (in the
@@ -45,13 +59,25 @@ export function handlePaneNavigation(
     const doorIdx = currentDoors.findIndex((d) => d.id === sid);
     if (dir === 'ArrowLeft' && doorIdx > 0) ctx.selectDoor(currentDoors[doorIdx - 1].id);
     else if (dir === 'ArrowRight' && doorIdx < currentDoors.length - 1) ctx.selectDoor(currentDoors[doorIdx + 1].id);
+    else wallAcross(ctx.workspaceId, dir)?.arriveByArrow(dir, null);
     return true;
   }
 
   const hist = navHistory.current;
-  if (hist && hist.at === sid && ARROW_OPPOSITES[dir] === hist.direction && ctx.nav.hasPane(hist.fromId)) {
-    navHistory.current = { direction: dir, fromId: sid, at: hist.fromId };
-    ctx.selectPane(hist.fromId);
+  const origin = hist && hist.at === sid && ARROW_OPPOSITES[dir] === hist.direction ? hist.fromId : undefined;
+  // Past this Wall's edge, or from its zoomed pane, the other column's panes
+  // continue the plane; an origin there is the breadcrumb a crossing left.
+  const across = wallAcross(ctx.workspaceId, dir);
+  if (across) {
+    const rects = ctx.nav.windowRects();
+    const from = rects.get(sid);
+    if (from && !nearestInDirection(rects, from, directionForArrow(dir), sid)
+      && across.arriveByArrow(dir, { id: sid, rect: from, origin })) return true;
+  }
+
+  if (origin && ctx.nav.hasPane(origin)) {
+    navHistory.current = { direction: dir, fromId: sid, at: origin };
+    ctx.selectPane(origin);
     return true;
   }
 

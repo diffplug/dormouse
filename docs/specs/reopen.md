@@ -64,7 +64,7 @@ Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reope
 
 ## Labs: No-confirm delayed kill
 
-**Settings offers a Labs topic on Standalone only**, holding the toggle **No-confirm delayed kill**, off by default and app-wide: every window reads one stored value and follows another window's change. With it on, a gesture close that would confirm becomes a **pending kill** instead: the Surface leaves the layout at once while its process lives until a countdown finalizes it.
+**Settings offers a Labs topic on Standalone and the website's desktop playground only**, holding the toggle **No-confirm delayed kill**, off by default and app-wide: every window reads one stored value and follows another window's change. With it on, a gesture close that would confirm becomes a **pending kill** instead: the Surface leaves the layout at once while its process lives until a countdown finalizes it.
 
 | Confirmation | With the toggle on |
 |---|---|

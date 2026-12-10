@@ -14,7 +14,7 @@ const listeners = new Set<() => void>();
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
 let delayedKill = loadJson(DELAYED_KILL_KEY, false, isBoolean);
 
-/** Whether this host offers Labs at all: Standalone only. */
+/** Whether this host offers Labs at all: Standalone and the desktop playground. */
 export function labsAvailable(): boolean {
   return getPlatformOrNull()?.offersLabs === true;
 }
