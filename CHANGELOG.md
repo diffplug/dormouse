@@ -10,6 +10,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Release 
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-10
+
+### Added
+
+- **Improve Dormouse** — a wrench on the Baseboard walks you from an idea to a pull request: start today's note, clone the repo, and copy a prompt for your coding agent. A built-in Tool's Improve this Tool links to the issue for replacing it ([#2262](https://github.com/diffplug/dormouse/pull/2262), [#2277](https://github.com/diffplug/dormouse/pull/2277)).
+- **Simpler Settings** — Network asks two questions: whether networking is on, and whether phones connect only from allowed networks. Remote control gets its own topic with two ways in: **Try Pocket** for a phone browser session with no account, and **Pair with Pocket** for a phone that reconnects any time and gets push notifications ([#2270](https://github.com/diffplug/dormouse/pull/2270), [#2272](https://github.com/diffplug/dormouse/pull/2272)).
+- **Agents tidy the Workspace** — `dor skill` teaches agents to arrange panes with `dor arrange`, `dor set`, and `--minimize` ([#2216](https://github.com/diffplug/dormouse/pull/2216)).
+
+### Fixed
+
+- ⌘B / Ctrl+B toggles a pinned sidebar from inside a Tool or iframe page, and otherwise reaches the page, so bold works in a screencast's editors ([#2253](https://github.com/diffplug/dormouse/pull/2253), [#2257](https://github.com/diffplug/dormouse/pull/2257)).
+- A new iframe pane, and a screencast pane after its context closes, get the keyboard ([#2248](https://github.com/diffplug/dormouse/pull/2248)).
+- On Windows, Dor Tools open files whose names contain `%` or `!` ([#2268](https://github.com/diffplug/dormouse/pull/2268)).
+- A self-host Relay whose `account.json` holds a half-deleted passkey row treats it as revoked instead of failing every passkey request ([#2261](https://github.com/diffplug/dormouse/pull/2261)).
+- 🖥️ The Settings shell menu shows long shell names in full ([#2269](https://github.com/diffplug/dormouse/pull/2269)).
+
 ## [2.3.0] - 2026-12-09
 
 ### Added
