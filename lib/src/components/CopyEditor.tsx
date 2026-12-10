@@ -17,10 +17,12 @@ import { copySelection } from '../lib/copy-selection';
 import { setPortalAnchor } from '../lib/dom';
 import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 import { getTerminalOverlayDims } from '../lib/terminal-registry';
+import type { TerminalOverlayDims } from '../lib/terminal-store';
 import { getRunningCommandWatchKey } from '../lib/terminal-state-store';
 import { overlayViewportBounds, subscribeOverlayViewport } from '../lib/ui-geometry';
 import { COPY_CHORD_LABEL } from './wall/keyboard/chords';
-import { COPY_EDITOR_Z_INDEX, COPY_EXPANDED_TEXT_CLASS, COPY_OUTCOME_LABEL, modalActionButton, modalSurface, popupButton, portalToBody, Shortcut } from './design';
+import { createPortal } from 'react-dom';
+import { COPY_EDITOR_Z_INDEX, COPY_EXPANDED_TEXT_CLASS, COPY_OUTCOME_LABEL, ModalContainerContext, modalActionButton, modalSurface, popupButton, portalToBody, Shortcut } from './design';
 import { createHeightMeasurer, measureNaturalWidth, measureWidth, type CopyEditorParts } from './copy-editor-measure';
 import { createRectMotion, type RectMotion } from './rect-motion';
 import { TouchUiContext } from './touch-ui-context';
@@ -94,10 +96,13 @@ export function CopyEditor({ terminalId }: { terminalId: string }) {
   const copyOutcome = useSyncExternalStore(subscribeToMouseSelection, () => getMouseSelectionState(terminalId).copyOutcome);
   const programCopy = useSyncExternalStore(subscribeToMouseSelection, () => getMouseSelectionState(terminalId).programCopy);
   // Only the active Wall hosts a key-trapping overlay (docs/specs/layout.md →
-  // "Workspaces"); the selection stays in the store for the way back.
+  // "Workspaces"); the selection stays in the store for the way back. A
+  // picture of the app shows it in its own box, where an inactive Wall routes
+  // it no keys.
   const workspaceActive = useContext(WorkspaceActiveContext);
-  if (!workspaceActive || !copyEditor || !selection) return null;
-  return <OpenCopyEditor terminalId={terminalId} selection={selection} editor={copyEditor} copyState={copyOutcome ?? 'idle'} programCopy={programCopy} />;
+  const frame = useContext(ModalContainerContext);
+  if ((!workspaceActive && !frame) || !copyEditor || !selection) return null;
+  return <OpenCopyEditor terminalId={terminalId} selection={selection} editor={copyEditor} copyState={copyOutcome ?? 'idle'} programCopy={programCopy} frame={frame} />;
 }
 
 /** What placement reads, as last rendered and measured. */
@@ -132,17 +137,44 @@ function concealed(anchor: Element, { zoomedId, workspaceId }: Inputs): boolean 
   return getComputedStyle(anchor).visibility === 'hidden';
 }
 
+/** The pane and the room for the editor in `frame`'s own pixels: a picture of
+ *  the app contains the editor's fixed box (a transform does), at whatever
+ *  scale the page draws it, and it may sit anywhere in the frame. */
+function inFrame(frame: HTMLElement, dims: TerminalOverlayDims): { dims: TerminalOverlayDims; viewport: ReturnType<typeof overlayViewportBounds> } {
+  const box = frame.getBoundingClientRect();
+  const scale = box.width / frame.offsetWidth || 1;
+  const width = frame.offsetWidth;
+  const height = frame.offsetHeight;
+  return {
+    dims: {
+      ...dims,
+      elementLeft: (dims.elementLeft - box.left) / scale,
+      elementTop: (dims.elementTop - box.top) / scale,
+      elementWidth: dims.elementWidth / scale,
+      elementHeight: dims.elementHeight / scale,
+      cellWidth: dims.cellWidth / scale,
+      cellHeight: dims.cellHeight / scale,
+      gridLeft: dims.gridLeft / scale,
+      gridTop: dims.gridTop / scale,
+    },
+    viewport: { left: 0, top: 0, right: width, bottom: height, width, height },
+  };
+}
+
 const noFlip = () => {};
 const noHeight = () => 0;
 const sameKey = (a: readonly unknown[], b: readonly unknown[]) => a.every((v, n) => v === b[n]);
 
 /** Mounted while the editor is open, so closing drops its motion and side. */
-const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, editor, copyState, programCopy }: {
+const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, editor, copyState, programCopy, frame }: {
   terminalId: string;
   selection: Selection;
   editor: CopyEditorState;
   copyState: CopyState;
   programCopy: string | null;
+  /** A picture of the app's box (`ModalContainerContext`), which holds the
+   *  editor in place of `document.body`; null in the app. */
+  frame: HTMLElement | null;
 }) {
   useOccludePaneWebviews(true);
   const touchUi = useContext(TouchUiContext);
@@ -222,12 +254,12 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
     const anchor = anchorRef.current;
     if (!root || !anchor) return;
     const at = inputs.current;
-    const dims = concealed(anchor, at) ? null : getTerminalOverlayDims(terminalId);
-    if (!dims || dims.rows === 0 || dims.elementWidth === 0) {
+    const measured = concealed(anchor, at) ? null : getTerminalOverlayDims(terminalId);
+    if (!measured || measured.rows === 0 || measured.elementWidth === 0) {
       conceal();
       return;
     }
-    const viewport = overlayViewportBounds();
+    const { dims, viewport } = frame ? inFrame(frame, measured) : { dims: measured, viewport: overlayViewportBounds() };
     const key = [
       at.selection, at.scope, at.touch, at.naturalWidth, at.chromeWidth, at.essentialWidth, at.heightAt,
       dims.viewportY, dims.rows, dims.cellHeight, dims.gridTop, dims.elementLeft, dims.elementTop, dims.elementWidth, dims.elementHeight,
@@ -248,7 +280,7 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
     });
     root.dataset.copyEditorSide = side;
     motion.setTarget(rect);
-  }, [terminalId, motion, conceal]);
+  }, [terminalId, motion, conceal, frame]);
 
   useLayoutEffect(() => {
     const unmap = setPortalAnchor(rootRef.current!, anchorRef.current!);
@@ -456,7 +488,7 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
   return (
     <>
       <span ref={anchorRef} hidden data-copy-editor-anchor="" />
-      {portalToBody(root)}
+      {frame ? createPortal(root, frame) : portalToBody(root)}
     </>
   );
 });

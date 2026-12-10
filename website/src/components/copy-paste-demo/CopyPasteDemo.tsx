@@ -11,7 +11,7 @@ export function CopyPasteDemo({ className = "" }: { className?: string }) {
   return (
     <StandaloneDemoWindow
       tabs={[{ name: "acorn", shown: true }, { name: "api" }]}
-      aspect={0.66}
+      aspect={0.48}
       minWidth={560}
       className={className}
       wall={(near) => (near ? (

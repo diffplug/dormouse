@@ -30,6 +30,7 @@ import {
 } from '../lib/mouse-selection';
 import { getTerminalOverlayDims } from '../lib/terminal-registry';
 import { CopyEditor, TOUCH_SLOP_PX } from './CopyEditor';
+import { ModalContainerContext } from './design';
 import { createHeightMeasurer, measureNaturalWidth, measureWidth } from './copy-editor-measure';
 import { TouchUiContext } from './touch-ui-context';
 import { installFakeFrames } from './motion-test-utils';
@@ -657,6 +658,50 @@ describe('CopyEditor: pane webviews', () => {
     render();
     expect(editor()).not.toBeNull();
     expect(paneWebviewsOccluded()).toBe(true);
+  });
+});
+
+describe('CopyEditor: a picture of the app', () => {
+  it('opens in an inactive Wall inside the picture, in its box and at its scale', () => {
+    // A frame as big as the window, drawn at half that size, its corner at
+    // (100, 50) on the page.
+    const frame = document.createElement('div');
+    document.body.appendChild(frame);
+    Object.defineProperty(frame, 'offsetWidth', { configurable: true, value: window.innerWidth });
+    Object.defineProperty(frame, 'offsetHeight', { configurable: true, value: window.innerHeight });
+    frame.getBoundingClientRect = () => new DOMRect(100, 50, window.innerWidth / 2, window.innerHeight / 2);
+    const local = { ...dims };
+    dims = {
+      ...local,
+      elementLeft: 100 + local.elementLeft / 2,
+      elementTop: 50 + local.elementTop / 2,
+      elementWidth: local.elementWidth / 2,
+      elementHeight: local.elementHeight / 2,
+      cellWidth: local.cellWidth / 2,
+      cellHeight: local.cellHeight / 2,
+      gridLeft: local.gridLeft / 2,
+      gridTop: local.gridTop / 2,
+    };
+    drag(0, 0, 1, 10);
+    render(
+      <WorkspaceActiveContext.Provider value={false}>
+        <ModalContainerContext.Provider value={frame}>
+          <CopyEditor terminalId="term-1" />
+        </ModalContainerContext.Provider>
+      </WorkspaceActiveContext.Provider>,
+    );
+    expect(editor()?.parentElement).toBe(frame);
+    const framed = box();
+    expect(framed.width).not.toBe('');
+
+    // The same pane, unscaled at the page's corner, in the app.
+    act(() => root.render(<></>));
+    dims = local;
+    drag(0, 0, 1, 10);
+    render();
+    expect(editor()?.parentElement).toBe(document.body);
+    expect(framed).toEqual(box());
+    frame.remove();
   });
 });
 

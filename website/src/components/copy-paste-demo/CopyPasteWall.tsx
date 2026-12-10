@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
+import { ModalContainerContext } from "dormouse-lib/components/design";
 import { terminalLeafMeta } from "dormouse-lib/components/wall/lath-wall-engine";
 import { Wall } from "dormouse-lib/components/Wall";
 import { WorkspaceVisibleContext } from "dormouse-lib/components/wall/wall-context";
-import { flashCopy, setOverride, setSelection } from "dormouse-lib/lib/mouse-selection";
+import { flashCopy, setOverride, setSelection, TOUCH_COPY_FLASH_MS } from "dormouse-lib/lib/mouse-selection";
 import { initPlatform } from "dormouse-lib/lib/platform";
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import { initAlertStateReceiver } from "dormouse-lib/lib/terminal-registry";
@@ -12,7 +13,6 @@ import "dormouse-lib/wall.css";
 import { APP_TYPE_SCALE, disposeDemoSessions, paintDemoTheme } from "../homepage-demos";
 import { DemoStopped, Finger, offsetWithin } from "../pocket-demo/finger";
 import { ran } from "../vscode-demo/scenes";
-import { Cursor } from "../vscode-demo/VsCodeDemoWall";
 import { COMMITS, FIRST_COMMIT_ROW, gitLogTui, SUBJECT_COLUMN } from "./git-log-tui";
 
 /** Its own surface id: the homepage's demos share the registry. */
@@ -22,17 +22,21 @@ const COMMAND = "lazygit";
 /**
  * The copy-paste demo's Wall: the real one, on the fake PTY, its one terminal
  * running a git log TUI that has grabbed the mouse. While it is on screen a
- * cursor clicks in the TUI (the program takes the press and moves its
- * highlight), points at the header's mouse override, clicks it, and drags
- * across a commit, which now selects; the selection is copied.
- * Every step is the product's own handling of the events the cursor sends.
+ * cursor, a face riding with it, tries to select by clicking in the TUI (the
+ * program takes each press and moves its highlight, and the face sours),
+ * points at the header's mouse override, clicks it, and drags across a
+ * commit, which now selects and opens the copy editor; the copy is confirmed.
+ * Every step is the product's own handling of the events the cursor sends;
+ * the editor opens in the demo's own box (`ModalContainerContext`).
  */
 export default function CopyPasteWall() {
   useRestoredTheme(undefined, paintDemoTheme);
   const rootRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
+  const faceRef = useRef<HTMLSpanElement>(null);
   const tuiRef = useRef<ReturnType<typeof gitLogTui> | null>(null);
   const [ready, setReady] = useState(false);
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const fake = initPlatform("fake") as FakePtyAdapter;
@@ -66,7 +70,8 @@ export default function CopyPasteWall() {
   useEffect(() => {
     const root = rootRef.current;
     const cursor = cursorRef.current;
-    if (!ready || !root || !cursor || prefersReducedMotion()) return;
+    const face = faceRef.current;
+    if (!ready || !root || !cursor || !face || prefersReducedMotion()) return;
     let controller: AbortController | null = null;
     const stop = () => {
       controller?.abort(new DemoStopped());
@@ -76,7 +81,7 @@ export default function CopyPasteWall() {
       if (controller) return;
       const run = new AbortController();
       controller = run;
-      demonstrate(root, cursor, initPlatform("fake") as FakePtyAdapter, () => tuiRef.current, run.signal).catch((error: unknown) => {
+      demonstrate(root, cursor, face, initPlatform("fake") as FakePtyAdapter, () => tuiRef.current, run.signal).catch((error: unknown) => {
         if (!(error instanceof DemoStopped)) console.error(error);
       });
     };
@@ -95,14 +100,34 @@ export default function CopyPasteWall() {
   return (
     <div ref={rootRef} className="relative flex h-full min-h-0 w-full" style={APP_TYPE_SCALE}>
       <WorkspaceVisibleContext.Provider value={true}>
-        <Wall
-          workspaceId="homepage-demo-copy-paste"
-          restoredLathLayout={{ version: 1, tree: { root: { kind: "leaf", id: ID } }, leafMeta: { [ID]: terminalLeafMeta(COMMAND) } }}
-          initialMode="passthrough"
-          active={false}
-        />
+        <ModalContainerContext.Provider value={frame}>
+          <Wall
+            workspaceId="homepage-demo-copy-paste"
+            restoredLathLayout={{ version: 1, tree: { root: { kind: "leaf", id: ID } }, leafMeta: { [ID]: terminalLeafMeta(COMMAND) } }}
+            initialMode="passthrough"
+            active={false}
+          />
+        </ModalContainerContext.Provider>
       </WorkspaceVisibleContext.Provider>
-      <Cursor ref={cursorRef} />
+      {/* Its transform holds the copy editor's fixed box to the Wall. */}
+      <div ref={setFrame} className="pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
+      <MoodCursor ref={cursorRef} faceRef={faceRef} />
+    </div>
+  );
+}
+
+/** The demo's pointer, with a face beside it that says how the drag is going. */
+function MoodCursor({ ref, faceRef }: { ref: Ref<HTMLDivElement>; faceRef: Ref<HTMLSpanElement> }) {
+  return (
+    <div ref={ref} className="pointer-events-none absolute left-0 top-0 z-50 opacity-0 transition-opacity duration-150">
+      <svg width="20" height="28" viewBox="0 0 20 28" className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
+        <path d="M1.5 1.5v20.5l5.2-5 3.6 8.4 3.3-1.4-3.6-8.3h7.2z" fill="#000" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+      </svg>
+      <span
+        ref={faceRef}
+        className="absolute -left-10 -top-8 text-[34px] leading-none opacity-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] transition-opacity duration-200"
+        style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
+      />
     </div>
   );
 }
@@ -123,12 +148,12 @@ function grid(root: HTMLElement, fake: FakePtyAdapter) {
   return { screen, at, cell };
 }
 
-/** Mouse events at the cursor's point, in the coordinates the terminal reads:
- *  its screen's client box less its offset in the root, so that an offset
- *  from that box comes out in layout pixels as the terminal's cells are. */
+/** Mouse events at the cursor's point, in the client pixels the terminal
+ *  reads: its offset from the screen, at the scale the page draws it. */
 function mouse(screen: HTMLElement, screenAt: Point) {
   return (type: string, at: Point, buttons: number) => {
     const box = screen.getBoundingClientRect();
+    const scale = box.width / screen.offsetWidth || 1;
     screen.dispatchEvent(new MouseEvent(type, {
       bubbles: true,
       cancelable: true,
@@ -137,8 +162,8 @@ function mouse(screen: HTMLElement, screenAt: Point) {
       button: 0,
       buttons,
       detail: type === "mousedown" || type === "mouseup" ? 1 : 0,
-      clientX: box.left + at.x - screenAt.x,
-      clientY: box.top + at.y - screenAt.y,
+      clientX: box.left + (at.x - screenAt.x) * scale,
+      clientY: box.top + (at.y - screenAt.y) * scale,
     }));
   };
 }
@@ -146,6 +171,7 @@ function mouse(screen: HTMLElement, screenAt: Point) {
 async function demonstrate(
   root: HTMLElement,
   cursor: HTMLElement,
+  face: HTMLElement,
   fake: FakePtyAdapter,
   tui: () => ReturnType<typeof gitLogTui> | null,
   signal: AbortSignal,
@@ -158,13 +184,26 @@ async function demonstrate(
       await finger.sleep(60);
     }
   };
-  const drag = async (from: Point, to: Point, send: ReturnType<typeof mouse>) => {
-    await finger.moveTo(from, 650);
-    await finger.sleep(160);
-    send("mousedown", from, 1);
-    await finger.moveTo(to, 900, (at) => send("mousemove", at, 1));
+  /** The face beside the cursor, which pops as it changes; none hides it. */
+  const mood = (next: string | null) => {
+    if (next === null) {
+      face.style.opacity = "0";
+      return;
+    }
+    face.textContent = next;
+    face.style.opacity = "1";
+    face.animate([{ transform: "scale(0.6)" }, { transform: "scale(1.18)" }, { transform: "scale(1)" }], { duration: 280, easing: "ease-out" });
+  };
+  const click = async (at: Point, send: ReturnType<typeof mouse>, ms = 500) => {
+    await finger.moveTo(at, ms);
     await finger.sleep(120);
-    send("mouseup", to, 0);
+    send("mousedown", at, 1);
+    await finger.sleep(80);
+    send("mouseup", at, 0);
+  };
+  const center = (element: HTMLElement): Point => {
+    const at = offsetWithin(element, root);
+    return { x: at.x + element.offsetWidth / 2, y: at.y + element.offsetHeight / 2 };
   };
 
   finger.show(true);
@@ -174,38 +213,62 @@ async function demonstrate(
     const row = (i: number) => FIRST_COMMIT_ROW + i;
     const subjectEnd = (i: number) => SUBJECT_COLUMN + COMMITS[i].subject.length - 1;
     tui()?.select(0);
+    mood("🙂");
 
-    // 1. A click on a commit: the program takes it, and moves its highlight.
-    const clicked = g.cell(SUBJECT_COLUMN + 4, row(2));
-    await finger.moveTo(clicked, 650);
-    await finger.sleep(160);
-    send("mousedown", clicked, 1);
-    await finger.sleep(90);
-    send("mouseup", clicked, 0);
-    await finger.sleep(1_300);
+    // 1. Clicks to start a selection: the program takes each one and moves
+    //    its highlight, and nothing selects.
+    await click(g.cell(SUBJECT_COLUMN + 4, row(2)), send, 650);
+    await finger.sleep(450);
+    mood("😐");
+    await finger.sleep(350);
+    await click(g.cell(SUBJECT_COLUMN + 12, row(5)), send);
+    await finger.sleep(350);
+    mood("😠");
+    await click(g.cell(SUBJECT_COLUMN + 2, row(3)), send, 350);
+    await finger.sleep(200);
+    mood("🤬");
+    await finger.sleep(900);
 
     // 2. The header's override: its tooltip says what is going on.
+    mood("🤔");
     const button = await find(() => root.querySelector<HTMLButtonElement>('button[aria-label="Override mouse capture"]'));
-    const at = offsetWithin(button, root);
-    await finger.moveTo({ x: at.x + button.offsetWidth / 2, y: at.y + button.offsetHeight / 2 }, 900);
+    await finger.moveTo(center(button), 750);
     button.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: null }));
-    await finger.sleep(2_400);
+    mood("🧐");
+    await finger.sleep(1_500);
 
     // 3. Click it: a temporary override, until the next mouse-up.
     button.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: root }));
     button.click();
-    await finger.sleep(1_200);
+    mood("😮");
+    await finger.sleep(800);
 
-    // 4. A drag selects now, hash to subject, and is copied.
-    await drag(g.cell(2, row(4)), g.cell(subjectEnd(4), row(4)), send);
-    await finger.sleep(1_600);
-    flashCopy(ID);
-    await finger.sleep(1_400);
+    // 4. A drag selects now, hash to subject; its release opens the copy
+    //    editor, and the copy is confirmed.
+    const from = g.cell(2, row(1));
+    const to = g.cell(subjectEnd(1) + 1, row(1));
+    await finger.moveTo(from, 550);
+    await finger.sleep(120);
+    send("mousedown", from, 1);
+    await finger.moveTo(to, 800, (at) => send("mousemove", at, 1));
+    await finger.sleep(100);
+    send("mouseup", to, 0);
+    mood("😌");
+    const copy = await find(() => root.querySelector<HTMLElement>(`[data-copy-editor-for="${ID}"] [data-copy-state]`));
+    await finger.sleep(700);
+    await finger.moveTo(center(copy), 550);
+    await finger.sleep(150);
+    // Held as long as touch holds it: at the desktop's 500 ms it is gone
+    // before it reads.
+    flashCopy(ID, TOUCH_COPY_FLASH_MS);
+    mood("😄");
+    await finger.sleep(1_500);
 
     // Start over.
     setSelection(ID, null);
     setOverride(ID, "off");
-    await finger.moveTo({ x: root.clientWidth * 0.78, y: root.clientHeight * 0.86 }, 800);
-    await finger.sleep(900);
+    mood(null);
+    await finger.moveTo({ x: root.clientWidth * 0.78, y: root.clientHeight * 0.86 }, 700);
+    await finger.sleep(500);
   }
 }
