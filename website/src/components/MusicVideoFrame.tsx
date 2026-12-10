@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "react";
-import { IFRAME_ALLOW, IFRAME_SANDBOX } from "dormouse-lib/lib/iframe-policy";
+import { IFRAME_ALLOW, useIframeSandbox } from "dormouse-lib/lib/iframe-policy";
 import { YOUTUBE_MUSIC_VIDEO, pauseYoutube, youtubeEmbedUrl } from "../lib/youtube";
 
 /** The music video, kept mounted while hidden so it resumes where it left off,
  *  and paused on hiding so it never plays unseen. */
 export function MusicVideoFrame({ visible }: { visible: boolean }) {
+  const src = youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO);
+  const sandbox = useIframeSandbox(src);
   const frameRef = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     if (!visible && frameRef.current) pauseYoutube(frameRef.current);
@@ -16,10 +18,10 @@ export function MusicVideoFrame({ visible }: { visible: boolean }) {
       <iframe
         ref={frameRef}
         className="block aspect-video max-h-full w-full border-0"
-        src={youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO)}
+        src={src}
         title="Dormouse music video"
         allow={IFRAME_ALLOW}
-        sandbox={IFRAME_SANDBOX}
+        sandbox={sandbox}
         referrerPolicy="strict-origin-when-cross-origin"
       />
     </div>
