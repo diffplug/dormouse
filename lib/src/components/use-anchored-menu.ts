@@ -68,7 +68,7 @@ const MENU_ROW = '[role^="menuitem"]';
  */
 export function useAnchoredMenu(
   open: boolean,
-  widthPx: number,
+  width: number | 'max-content',
   { side = 'below', align = 'start', strategy = 'fixed', onClose }: AnchoredMenuOptions = {},
 ): {
   setTriggerEl: (element: HTMLElement | null) => void;
@@ -112,6 +112,7 @@ export function useAnchoredMenu(
         viewportHeight: viewport.height,
       }
     : null;
+  const widthPx = typeof width === 'number' ? width : menuRect?.width ?? 0;
   const resolvedAlign = align !== 'auto'
     ? align
     : triggerRect && viewport && triggerRect.left + widthPx > insetOverlayBounds(viewport).right ? 'end' : 'start';
@@ -158,7 +159,8 @@ export function useAnchoredMenu(
         : { position: 'fixed', visibility: 'hidden' };
 
   const menuStyle: CSSProperties = {
-    width: widthPx,
+    width,
+    maxWidth: width === 'max-content' && viewport ? Math.max(0, viewport.width - 2 * OVERLAY_VIEWPORT_MARGIN_PX) : undefined,
     zIndex: MODAL_LAYERS.app,
     ...(availableHeight === null
       ? null

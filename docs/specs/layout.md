@@ -384,7 +384,9 @@ Source of truth: `usePaneRename` in `lib/src/components/wall/use-pane-rename.tsx
 
 ## Menus
 
-**Must number an anchored menu's rows `1`–`9` by position, disabled rows included, and act on a bare digit however the menu opened**, on its release ([Keyboard](#keyboard-shortcuts-command-mode)). Rows past nine have none; a row may answer a fixed key instead (Other… on `0`). Arrows, `Home`, and `End` move; `Enter` takes the focused row; `Escape` or `Tab` closes, returning focus to the trigger. Focus enters on the chosen row, else the first.
+**Must number anchored menu rows `1`–`9` by position, including disabled rows.** Later rows are unnumbered. A fixed key may override numbering (Other… on `0`). However opened, a bare digit acts on release ([Keyboard](#keyboard-shortcuts-command-mode)). Focus starts on the chosen or first row. Arrows, `Home`, and `End` navigate, `Enter` selects, and `Escape` or `Tab` closes and refocuses the trigger.
+
+**Must show each shell's full display name in the Settings menu.**
 
 **Inside a dialog, `Escape` must close an open menu or inline confirm before the dialog.** An inline confirm focuses its safe choice; cancelling refocuses the button that asked.
 
