@@ -34,11 +34,11 @@ const FIXTURES = {
 type Fixture = keyof typeof FIXTURES;
 
 /** Never the real clipboard or a real pane: the owner clicks through these as actions. */
-function Improve({ fixture, width, onCopy, onOpenTerminal, onClose }: {
+function Improve({ fixture, width, onCopy, onOpenTerminal, onOpenPage, onClose }: {
   fixture: Fixture;
   /** A window this narrow, which the modal's fixed overlay fills. */
   width?: number;
-  onCopy(text: string): void; onOpenTerminal(directory: string): void; onClose(): void;
+  onCopy(text: string): void; onOpenTerminal(directory: string): void; onOpenPage(url: string): void; onClose(): void;
 }) {
   useLayoutEffect(() => {
     if (!width) return;
@@ -48,14 +48,14 @@ function Improve({ fixture, width, onCopy, onOpenTerminal, onClose }: {
     return () => { Object.assign(style, { width: '', minHeight: '', transform: '' }); };
   }, [width]);
   return <main className="min-h-screen bg-app-bg">
-    <ToolImproveModal facts={toolImproveFacts(SURFACE, FIXTURES[fixture])!} home="/Users/me" onCopy={onCopy} onOpenTerminal={onOpenTerminal} onClose={onClose} />
+    <ToolImproveModal facts={toolImproveFacts(SURFACE, FIXTURES[fixture])!} home="/Users/me" onCopy={onCopy} onOpenTerminal={onOpenTerminal} onOpenPage={onOpenPage} onClose={onClose} />
   </main>;
 }
 
 const meta = {
   title: 'Modals/ToolImproveModal',
   component: Improve,
-  args: { fixture: 'project', onCopy: fn(), onOpenTerminal: fn(), onClose: fn() },
+  args: { fixture: 'project', onCopy: fn(), onOpenTerminal: fn(), onOpenPage: fn(), onClose: fn() },
   // Every fixture differs only in its details, so each story shows them.
   play: async () => {
     const dialog = await expectOpenedCollapsed();

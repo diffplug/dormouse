@@ -17,6 +17,7 @@ import { cwdFromOsc7 } from '../../lib/terminal-state';
 import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import * as lathWallEngine from './lath-wall-engine';
 import { terminalLeafMeta } from './lath-wall-engine';
+import { REPLACE_BUILTINS_ISSUE } from './ToolImproveModal';
 import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
 
@@ -190,4 +191,17 @@ it('closes once its Surface is no longer a Tool, and stays closed when the Surfa
   await act(async () => lath.store.setMeta(TOOL, tool));
   await harness.flush();
   expect(dialog()).toBeNull();
+});
+
+it('offers a built-in no terminal, and opens the issue for replacing it on Cmd/Ctrl+Enter', async () => {
+  const lath = await mountTool();
+  await act(async () => lath.store.setMeta(TOOL, { ...lath.getMeta(TOOL)!, params: { ...PARAMS, toolName: 'file', toolScope: 'builtin', toolOrigin: undefined } }));
+  const opened = vi.fn(async (_url: string) => undefined);
+  Object.assign(fake, { openExternal: opened });
+  await openImprove();
+  expect(dialogButton(/Open terminal at source/)).toBeUndefined();
+  await act(async () => { for (const type of ['keydown', 'keyup']) dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true })); });
+  await harness.flush();
+  expect(opened).toHaveBeenCalledWith(REPLACE_BUILTINS_ISSUE);
+  expect(dialogButton(/Replace the built-in tools/).textContent).toContain('Opened');
 });

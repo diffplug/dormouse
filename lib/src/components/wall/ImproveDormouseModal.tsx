@@ -133,7 +133,8 @@ async function newNote(date: string): Promise<void> {
   await control(SURFACE_CONTROL_METHODS.tool, { file: result.path, cwd: directoryOf(result.path), focus: true });
 }
 
-async function openRepo(url: string): Promise<void> {
+/** Opens `url` in a webview pane where the host has them, else the system browser. */
+export async function openPage(url: string): Promise<void> {
   const platform = getPlatform();
   if (platform.paneWebview) return control(SURFACE_CONTROL_METHODS.webview, { url, focus: true });
   const refusal = await platform.openExternal?.(url);
@@ -143,5 +144,5 @@ async function openRepo(url: string): Promise<void> {
 /** The Wall's Improve Dormouse dialog, on the platform. */
 export function ImproveDormouseModalHost({ onClose }: { onClose(): void }) {
   const [today] = useState(localDate);
-  return <ImproveDormouseModal today={today} onNewNote={newNote} onCopy={writeTextOrThrow} onOpenRepo={openRepo} onClose={onClose} />;
+  return <ImproveDormouseModal today={today} onNewNote={newNote} onCopy={writeTextOrThrow} onOpenRepo={openPage} onClose={onClose} />;
 }

@@ -6,7 +6,7 @@
  * none can reach the prompt.
  */
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
 import { digitKey, MODAL_OVERLAY_INSET, ModalChoiceButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
@@ -16,6 +16,7 @@ import { getPlatform, IS_MAC } from '../../lib/platform';
 import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { PRIMARY_MODIFIER_LABEL } from './keyboard/chords';
+import { openPage } from './ImproveDormouseModal';
 import { useDialogKeyboardOwner } from './wall-context';
 import { ActionFace, ContextCopyAction, useConfirmation } from './TerminalContextView';
 import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolImproveApproach, type ToolImproveFacts, type ToolImprovePromptLine } from './tool-improve-prompt';
@@ -24,6 +25,9 @@ const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
 /** The modifier the dialog's actions take with their key, as `data-modal-key` names it. */
 const MOD_NAME = IS_MAC ? 'Meta' : 'Control';
+
+/** Where a built-in's improve sends the user, until a built-in can be replaced by a copy of its source. */
+export const REPLACE_BUILTINS_ISSUE = 'https://github.com/diffplug/dormouse/issues/2276';
 
 const APPROACHES: { id: ToolImproveApproach; title: string; detail: string }[] = [
   { id: 'modify', title: 'Modify in-place', detail: 'Change the Tool, then check it where it runs now.' },
@@ -148,20 +152,23 @@ export interface ToolImproveModalProps {
   onCopy(text: string): void | Promise<void>;
   /** Opens a terminal beside the Tool in `directory`: the declaring file's, an import's clone. */
   onOpenTerminal(directory: string): void;
+  /** Opens `url` for a built-in, which has no declaring file; throws when it cannot. */
+  onOpenPage(url: string): void | Promise<void>;
   onClose(): void;
 }
 
-export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose }: ToolImproveModalProps) {
+export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onOpenPage, onClose }: ToolImproveModalProps) {
   const [approach, setApproach] = useState<ToolImproveApproach>('modify');
   const [details, setDetails] = useState(false);
   const detailsId = useId();
   const [error, setError] = useState('');
   const copyPrompt = useRef<HTMLButtonElement>(null);
-  const copy = (text: string) => async () => {
+  const attempt = (action: () => void | Promise<void>) => async () => {
     setError('');
-    try { await onCopy(text); return true; }
+    try { await action(); return true; }
     catch (e) { setError(messageOf(e)); return false; }
   };
+  const copy = (text: string) => attempt(() => onCopy(text));
   const lines = toolImprovePromptLines(facts, approach);
   const prompt = toolImprovePrompt(facts, approach);
   const name = facts.kind === 'anonymous' ? undefined : facts.name;
@@ -239,6 +246,9 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
         onAction={() => { onOpenTerminal(directoryOf(origin.file)); return true; }}>
         <TerminalIcon size={14} />Open terminal at source
       </ConfirmingButton>}
+      {facts.kind === 'builtin' && <ConfirmingButton title={REPLACE_BUILTINS_ISSUE} chord="Enter" done="Opened" onAction={attempt(() => onOpenPage(REPLACE_BUILTINS_ISSUE))}>
+        <ArrowSquareOutIcon size={14} />Replace the built-in tools
+      </ConfirmingButton>}
       <ConfirmingButton ref={copyPrompt} chord="C" done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
     </div>
   </ModalFrame>;
@@ -257,5 +267,5 @@ export function ToolImproveModalHost({ id, lath, onClose, onOpenTerminal }: { id
     void getPlatform().terminalContext?.({ op: 'home' }).then(info => { if (!cancelled) setHome(info.home); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  return facts && <ToolImproveModal facts={facts} home={home} onCopy={writeTextOrThrow} onOpenTerminal={onOpenTerminal} onClose={onClose} />;
+  return facts && <ToolImproveModal facts={facts} home={home} onCopy={writeTextOrThrow} onOpenTerminal={onOpenTerminal} onOpenPage={openPage} onClose={onClose} />;
 }
