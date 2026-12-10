@@ -153,7 +153,7 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Sessions survive a restart",
         cells: {
-          dormouse: { support: "partial", note: "Restores layout, Tools, and 9 agents; live processes end on quit" },
+          dormouse: { support: "partial", note: "Restores layout, Tools, and supported agents; live processes end on quit" },
           cmux: { support: "partial", note: "Restores layout, scrollback, and agents; local processes end on quit" },
           herdr: { support: "yes", note: "Background server keeps processes running" },
           rex: { support: "yes", note: "Its server keeps processes running; programs can resume" },
@@ -262,7 +262,10 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Feels native, no lag",
         cells: {
-          dormouse: { support: "partial", note: "Webview and iframe panes have none; agent-driven panes have slight lag" },
+          dormouse: {
+            support: "partial",
+            note: "Webview (macOS/Windows standalone) and local iframe panes have none; agent-driven panes lag slightly",
+          },
           cmux: "yes",
           herdr: { support: "no", note: "Plugins stream frames" },
           rex: { support: "partial", note: "No desktop pane; an in-app browser on iPhone and iPad" },
@@ -419,11 +422,16 @@ export const VERSUS: readonly Versus[] = [
           <>
             Its built-in browser pane (WebKit in cmux, and a <Ext href="https://github.com/manaflow-ai/cmux-v2">custom Chromium build</Ext> in
             cmux-v2) gives you a zero-lag pane that agents can also drive. In Dormouse, you choose per pane between a
-            zero-lag native webview or iframe pane (no agent access) and an agent-driven Playwright or agent-browser
-            pane (slight streaming lag).
+            zero-lag native webview (macOS 14+ and Windows standalone) or local iframe pane (no agent access) and an
+            agent-driven Playwright or agent-browser pane (slight streaming lag).
           </>,
           "It makes orchestrating remote SSH machines (with mosh and automatic localhost routing) and optional cloud VMs straightforward. Dormouse has not built remote machines yet; it assumes most of your work happens on one or two.",
-          "It includes a built-in diff viewer alongside its Markdown viewer, and restores terminal scrollback across restarts. Dormouse has no built-in diff view yet and restores layout, Tools, and 9 coding agents rather than scrollback.",
+          <>
+            It includes a built-in diff viewer alongside its Markdown viewer, and restores terminal scrollback across
+            restarts. Dormouse has no built-in diff view yet and restores layout, Tools, and{" "}
+            <a href={sitePath("/compatible-agents")} className={LINK_CLASS}>supported coding agents</a> rather than
+            scrollback.
+          </>,
         ],
       },
       {
@@ -434,8 +442,8 @@ export const VERSUS: readonly Versus[] = [
             iteration while you use them. cmux's <Code>.cmux/cmux.json</Code> defines terminal and fixed-URL browser
             layouts without a host-integrated tool protocol.
           </>,
-          "It drives real, unmodified Playwright or agent-browser rather than a custom browser API. Agents can run many headless browsers at different resolutions while you stream whichever one you are supervising, alongside zero-lag native webview and iframe panes for browsing yourself.",
-          "Full desktop apps on macOS, Windows, and Linux, plus a native VS Code extension (and forks like Cursor and Windsurf) with all the same browser and Tool features. cmux's desktop app (with browser panes) is macOS-only; Windows and Linux get cmux TUI.",
+          "It drives real, unmodified Playwright or agent-browser rather than a custom browser API. Agents can run many headless browsers at different resolutions while you stream whichever one you are supervising, alongside zero-lag native webview panes (macOS 14+ and Windows standalone) and local iframe panes for browsing yourself.",
+          "Full desktop apps on macOS, Windows, and Linux, plus a native VS Code extension (and forks like Cursor and Windsurf) with the same agent-driven browser, local iframe, and Tool features (native webview panes are macOS 14+ and Windows standalone only). cmux's desktop app (with browser panes) is macOS-only; Windows and Linux get cmux TUI.",
           "Its alerts track presence, focus, and interaction per pane, so it only dings for what you have not seen. Step away and it speaks aloud (system voice is free); go for a walk and it pushes to Pocket on your phone (installable web app, Hosted or self-hostable, plus free one-time links). cmux's iOS app is in TestFlight beta and requires cmux Pro.",
           <>
             You can <a href={sitePath("/playground")} className={LINK_CLASS}>try Dormouse in your browser</a> without
@@ -473,7 +481,7 @@ export const VERSUS: readonly Versus[] = [
             and one attention-aware alert model across all of them.
           </>,
           "Project-specific tools committed to your repo as real panes in your layout. Both desktop apps keep you inside their fixed GUI, with MCP Apps confined to chat or plugin panels.",
-          "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview and iframe panes.",
+          "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview panes (macOS 14+ and Windows standalone) and local iframe panes.",
           "It runs natively inside VS Code (and forks) and ships as a full desktop app on Linux, where Claude Desktop is in beta and Codex is in preview.",
           "Source available (FSL, MIT after two years) and free to use locally — no paid vendor plan required for the app itself.",
         ],
@@ -493,7 +501,12 @@ export const VERSUS: readonly Versus[] = [
         points: [
           "Its Mac app is native and built on libghostty, the core of Ghostty, while Dormouse's terminal is xterm.js, the one inside VS Code.",
           "Your sessions run on a Rex server, on your Mac or on a Linux, FreeBSD, or Windows machine, and one window shows them all. Dormouse has not built remote machines yet; it assumes most of your work happens on one or two.",
-          "The server keeps your live processes running when you quit the app, and after a reboot it restarts programs that support it, such as Claude Code, where they left off. Dormouse restores layout, Tools, and 9 coding agents on restart, but ends live local processes on quit.",
+          <>
+            The server keeps your live processes running when you quit the app, and after a reboot it restarts programs
+            that support it, such as Claude Code, where they left off. Dormouse restores layout, Tools, and{" "}
+            <a href={sitePath("/compatible-agents")} className={LINK_CLASS}>supported coding agents</a> on restart, but
+            ends live local processes on quit.
+          </>,
           "Its iPhone and iPad app is native, comes from the App Store, and connects over SSH or Tailscale, with no relay to set up.",
           "Clicking a localhost link in a remote terminal forwards the port and opens the page in your own browser.",
         ],
@@ -505,7 +518,7 @@ export const VERSUS: readonly Versus[] = [
             Custom web tools committed to <Code>dormouse.yml</Code> beside the built-in Markdown, image, code, and
             folder panes. In Rex a pane is always a terminal, and <Code>init.lua</Code> is per-user scripting.
           </>,
-          "Browser panes sit in the same layout as your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright or agent-browser panes your agents can drive. In Rex a desktop pane is always a terminal: a link opens in your system browser, or in an in-app browser on iPhone and iPad.",
+          "Browser panes sit in the same layout as your terminals — zero-lag native webview (macOS 14+ and Windows standalone) and local iframe panes for browsing, plus unmodified Playwright or agent-browser panes your agents can drive. In Rex a desktop pane is always a terminal: a link opens in your system browser, or in an in-app browser on iPhone and iPad.",
           "It runs inside VS Code, and its desktop app runs on Windows and Linux. Rex's Windows app is in alpha and Linux has its server only.",
           "Attention-aware alerts, spoken alerts, and E2E-encrypted push notifications to Pocket even with Pocket closed, without needing SSH or Tailscale. That takes a relay: Dormouse Hosted (paid), or a self-hosted relay built from source (terminal-only); free one-time links work without an account or push.",
           "You can read the source. Dormouse is source-available under the FSL, and each release becomes MIT after two years (Dor Tools is MIT). Rex is closed source.",
@@ -529,7 +542,12 @@ export const VERSUS: readonly Versus[] = [
         lead: "Some reasons you might prefer herdr:",
         points: [
           "Its TUI runs inside the terminal you already use — Ghostty, kitty, WezTerm, even tmux — and over SSH, alongside its native Rust desktop app.",
-          "Its background server keeps live agent processes and dev servers running when your client disconnects or quits. Dormouse restores layout, Tools, and 9 coding agents on restart, but ends live local processes on quit.",
+          <>
+            Its background server keeps live agent processes and dev servers running when your client disconnects or
+            quits. Dormouse restores layout, Tools, and{" "}
+            <a href={sitePath("/compatible-agents")} className={LINK_CLASS}>supported coding agents</a> on restart, but
+            ends live local processes on quit.
+          </>,
           "Its phone apps for iPhone, iPad, and Android come from the app stores and connect directly over SSH or Tailscale, with no account and no relay to set up.",
           "A community marketplace of mods, layouts, and plugins that your agent can install and configure for you, under Apache-2.0.",
         ],
@@ -537,14 +555,14 @@ export const VERSUS: readonly Versus[] = [
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "First-class browser panes next to your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright and agent-browser panes your agents can drive — built in rather than added through frame-streaming plugins.",
+          "First-class browser panes next to your terminals — zero-lag native webview (macOS 14+ and Windows standalone) and local iframe panes for browsing, plus unmodified Playwright and agent-browser panes your agents can drive — built in rather than added through frame-streaming plugins.",
           <>
             Repo-committed, web-native Dor Tools in any language — declared once in <Code>dormouse.yml</Code> so every
             teammate, agent, VS Code window, and Pocket session gets them. herdr's mods live in your personal config (
             <Code>~/.config/herdr-app/</Code>) and target its own UI model.
           </>,
           "Mouse-first selection and copy: scrollback drags work even in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
-          "It runs natively inside VS Code (and forks) with all of its browser and Tool panes intact, not only inside the integrated terminal.",
+          "It runs natively inside VS Code (and forks) with its agent-driven browser, local iframe, and Tool panes intact (native webview panes are macOS 14+ and Windows standalone only), not only inside the integrated terminal.",
           "Attention-aware alerts, built-in spoken alerts, and E2E-encrypted Web Push to Pocket even when closed. herdr's official phone app shows an in-app banner over SSH; background push takes third-party plugins.",
         ],
       },
@@ -569,7 +587,7 @@ export const VERSUS: readonly Versus[] = [
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "Browser panes in the same layout as your terminals — native webview and iframe panes for yourself, and unmodified Playwright or agent-browser panes your agents can drive.",
+          "Browser panes in the same layout as your terminals — zero-lag native webview (macOS 14+ and Windows standalone) and local iframe panes for yourself, and unmodified Playwright or agent-browser panes your agents can drive.",
           <>
             Project-specific web tools in <Code>dormouse.yml</Code> alongside built-in Markdown, image, code, and folder
             panes — without fighting a character grid.
