@@ -635,6 +635,7 @@ describe('Settings → Network', () => {
       const details = document.querySelector<HTMLElement>('[role="dialog"]');
       expect(details?.textContent).toContain('What Dormouse connects to');
       expect(details!.parentElement!.style.pointerEvents).not.toBe('none');
+      expect(details!.contains(document.activeElement)).toBe(true);
     } finally {
       vi.useRealTimers();
       box.mockRestore();
