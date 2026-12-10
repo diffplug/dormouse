@@ -52,6 +52,8 @@ const demoWindow = (page, scene) => page.locator('[data-demo-window]', { has: pa
  * One entry per image:
  *
  * - `target`: the homepage element the image shows.
+ * - `approach`: brings a demo that mounts only once it is near into view, so
+ *   `target` can find it.
  * - `scale`: device pixels per CSS pixel. A demo the homepage draws smaller
  *   than `README_COLUMN` takes more, so its image is still two per column pixel.
  * - `reducedMotion`: load the page as a reader who asked for reduced motion
@@ -72,8 +74,9 @@ const SHOTS = [
     target: (page) => demoWindow(page, 'video'),
     pose: async (page, target) => {
       // The VS Code window shares its place with the standalone one, which a
-      // carousel turns to; picking it shows it and stops the turning.
-      await page.getByRole('tab', { name: 'VS Code' }).click();
+      // carousel turns to; picking it shows it and stops the turning. The tab
+      // is outside the target, so isolating the target has hidden it.
+      await page.getByRole('tab', { name: 'VS Code', includeHidden: true }).dispatchEvent('click');
       await target.getByText('Worked for', { exact: false }).filter({ visible: true }).first().waitFor({ timeout: POSE_TIMEOUT_MS });
       // The video pane's poster is YouTube's own page, fetched from the network: wait for it, and go on without it offline.
       const video = await target.locator('iframe').first().elementHandle({ timeout: POSE_TIMEOUT_MS }).then((frame) => frame.contentFrame());
@@ -85,6 +88,7 @@ const SHOTS = [
     file: 'ports.png',
     scale: 3.5,
     reducedMotion: true,
+    approach: (page) => page.getByRole('heading', { name: 'Terminals that know their ports' }).scrollIntoViewIfNeeded(),
     target: (page) => demoWindow(page, 'ports'),
     pose: (page, target) => target.getByText('system browser').filter({ visible: true }).first().waitFor({ timeout: POSE_TIMEOUT_MS }),
   },
@@ -200,6 +204,7 @@ async function bake(browser, url, shot) {
   page.on('pageerror', (error) => console.error(`${shot.file}: page error: ${error.message}`));
   try {
     await page.goto(url, { waitUntil: 'networkidle' });
+    await shot.approach?.(page);
     const target = shot.target(page);
     await target.waitFor({ state: 'attached', timeout: POSE_TIMEOUT_MS });
     await target.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));

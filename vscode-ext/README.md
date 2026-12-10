@@ -12,7 +12,7 @@ Try it in your browser first: [dormouse.sh/playground](https://dormouse.sh/playg
 
 <!-- TODO: GIF of splitting, dragging, zooming, and minimizing panes (the homepage's tmux video would do) -->
 
-Soft as a mouse, sharp as a tmux. Split, drag, zoom, and minimize panes with the mouse, or keep your hands on [tmux keybinds](#keyboard-shortcuts). A minimized pane becomes a **door** on the baseboard and keeps running. Dormouse follows your VS Code theme exactly, so it's hard to tell it isn't built in.
+Soft as a mouse, sharp as a tmux: a real tiling layout for terminals and browsers. Split, drag, zoom, and minimize panes with the mouse, or keep your hands on [tmux keybinds](#keyboard-shortcuts). A minimized pane becomes a **door** on the baseboard and keeps running. Dormouse follows your VS Code theme exactly, so it's hard to tell it isn't built in.
 
 ## Alerts
 
@@ -26,15 +26,17 @@ Look at a ring without typing and it becomes a **TODO**; type into the pane to c
 
 [![Dormouse Pocket on a phone: a request typed to a coding agent, its question answered with two gestures, then the README it changed, with a 3D cheese wedge turning in it](images/pocket.gif)](https://dormouse.sh/playground/pocket)
 
-Your agent hits a permission prompt after you leave. Dormouse Pocket buzzes your phone, and one drag on its radial menu sends `y`, `n`, Esc, or Ctrl+C. The Relay is yours — one Node process behind `tailscale serve` — and sessions are end-to-end encrypted.
+Your agent hits a permission prompt four minutes after you leave, then sits there until you get back. The agent tells Dormouse it needs you, so Dormouse Pocket buzzes your phone. Tap it and keep going: every terminal and browser on your laptop is on your phone, full screen, and one drag on its gesture menu sends `y`, `n`, Esc, or Ctrl+C.
 
-The released extension connects through [Dormouse Hosted](https://dormouse.sh/hosted/?ref=readme); a self-hosted Relay takes a build from source. With no account, **Try Pocket** in Settings → Remote control shows a link that puts your terminals, pages, and Tools on your phone for one session, without push. Try the phone interface at [dormouse.sh/playground/pocket](https://dormouse.sh/playground/pocket).
+Pairing goes through a Relay: use [Dormouse Hosted](https://dormouse.sh/hosted/?ref=readme), or [self-host your own](https://dormouse.sh/self-host). The released extension connects through Hosted, with **Pair with Pocket** in Settings → Remote control; a self-hosted Relay takes a build from source. Sessions are end-to-end encrypted between your laptop and your phone, peer-to-peer over WebRTC whenever the network allows, no cloud service decides who gets in, and the whole application is audited every night, with a heavier pass every month ([security](https://dormouse.sh/security)).
+
+With no account, **Try Pocket** in Settings → Remote control shows a link that puts your terminals, pages, and Tools on your phone for one session, without push. Try the phone interface at [dormouse.sh/playground/pocket](https://dormouse.sh/playground/pocket).
 
 ## Terminals that know their ports
 
-Six panes running and something's serving `:3000`. Which one? Right-click a pane to list the ports it's listening on, and open one in a browser pane.
+Six dev servers running on different worktrees. Is your browser looking at the right port? Right-click a terminal pane and Dormouse reads its process tree for the ports it opened. One click sends a port to your system browser, a browser pane inside Dormouse, a Playwright or agent-browser instance, or your phone as a push notification.
 
-[![Two terminal panes in VS Code, the first showing its context: the port 127.0.0.1:3000, with buttons to open it in the system browser or a browser pane](images/ports.png)](https://dormouse.sh/playground)
+[![A dev server's terminal context open on where 127.0.0.1:3000 can go: an iframe embed, an agent-browser screencast or popout, or the system browser](images/ports.png)](https://dormouse.sh/playground)
 
 ## Browsers for you (and your agents)
 
@@ -57,7 +59,7 @@ Those editors are Dor Tools, and your agents can run `dor open` too. See the [`d
 
 ## Tools your agents build and improve
 
-A Dor Tool is a command that serves a page, shown as one pane: its terminal until it serves a port, then that page, and the terminal again when it exits. A few lines in your project's `dormouse.yml` declare one:
+A browser and a terminal in one pane: how was it ever so hard? A Dor Tool is a command that serves a page, shown as one pane: its terminal until it serves a port, then that page, and the terminal again when it exits. A few lines in your project's `dormouse.yml` declare one:
 
 ```yaml
 tools:
@@ -68,7 +70,7 @@ tools:
     prespawn_dedupe: [dev, $HERE]
 ```
 
-`dor tool dev` opens it, and running it again shows the pane that is already there. A project's `dormouse.yml` runs nothing until you approve it once. A dev server is the plainest Tool; a review board, a log viewer, or a form for the config you keep editing by hand is the same few lines around whatever small page your agent writes you.
+`dor tool dev` opens it, and running it again from the same folder shows the pane that is already there, so you never look at a server from the wrong worktree. A project's `dormouse.yml` runs nothing until you approve it once. A dev server is the plainest Tool; a review board, a log viewer, or a form for the config you keep editing by hand is the same few lines around whatever small page your agent writes you, with navigation, saving, and restore after a restart through the [Tool protocol](https://github.com/diffplug/dor-tools). Commit Tools to your project's `dormouse.yml`, or keep personal ones in `~/.config/dormouse/dormouse.yml`.
 
 When a Tool annoys you, open its context and press **improve tool**. It shows what Dormouse itself recorded about the Tool, its name and the file that declares it, and copies that as a prompt for your agent, ending where you type what you want changed. `dor skill tools` teaches the agent the rest.
 
@@ -78,11 +80,11 @@ Run `dor skill --install` once in the project and the [agent skill](https://dorm
 
 <!-- TODO: GIF of overriding a TUI's mouse capture and copying in Auto from the copy editor -->
 
-When a TUI grabs the mouse, one click in the pane header takes it back. Every selection opens a copy editor showing exactly what lands on the clipboard: **Auto** joins the hard wraps back into the line the program printed, **Exact** keeps them, and `e` expands a clipped selection to the whole URL, path, or paragraph. Paste a screenshot to hand your agent its path.
+In a terminal whose program grabbed the mouse, click and drag doesn't select text: it sends mouse escape codes to whatever's running. Dormouse notices, and one click in the pane header takes the mouse back. Every selection opens a copy editor showing exactly what lands on the clipboard: **Auto** joins the hard wraps back into the line the program printed, **Exact** keeps them, and `e` expands a clipped selection to the whole URL, path, or paragraph. Paste a screenshot to hand your agent its path.
 
 ## Getting started
 
-1. Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=diffplug.dormouse) or [Open VSX](https://open-vsx.org/extension/diffplug/dormouse). It also works in Cursor, Windsurf, and other VS Code forks.
+1. Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=diffplug.dormouse) or [Open VSX](https://open-vsx.org/extension/diffplug/dormouse). It also works in Cursor, Windsurf, Antigravity, and any other VS Code fork.
 2. Open the **Dormouse** tab in the Panel, or run **Dormouse: Focus**. **Dormouse: Open in Editor** opens more as editor tabs.
 
 ## Keyboard shortcuts
@@ -111,10 +113,10 @@ Optional and paid: the Hosted Relay, so Pocket works without running your own, a
 
 ## Standalone app
 
-Don't settle for your operating system's built-in terminal: Dormouse is also a desktop app for macOS, Windows, and Linux, at [dormouse.sh](https://dormouse.sh/#download).
+Don't settle for your operating system's built-in terminal: Dormouse is also a desktop app for macOS, Windows, and Linux that starts in a blink, with the same features, at [dormouse.sh](https://dormouse.sh/#download).
 
 [![Dormouse.sh, the multitasking terminal for mice](images/hero.jpg)](https://dormouse.sh/#download)
 
 ## Links
 
-[Changelog](https://dormouse.sh/changelog) · [Issues](https://github.com/diffplug/dormouse/issues) · [Source](https://github.com/diffplug/dormouse) · [Security](https://dormouse.sh/security) · [Supply chain](https://dormouse.sh/supply-chain) · by [DiffPlug](https://www.diffplug.com/)
+[Changelog](https://dormouse.sh/changelog) · [Issues](https://github.com/diffplug/dormouse/issues) · [Source](https://github.com/diffplug/dormouse) · [Security](https://dormouse.sh/security) · [Supply chain](https://dormouse.sh/supply-chain) · [@dormouse_sh on X](https://x.com/dormouse_sh) · [Dev log](https://nedshed.dev) · by [DiffPlug](https://www.diffplug.com/)

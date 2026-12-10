@@ -46,7 +46,11 @@
     "codex",
     "coding agents",
     "notifications",
-    "mobile"
+    "mobile",
+    "playwright",
+    "agent-browser",
+    "ports",
+    "worktrees"
   ],
   "activationEvents": [
     "onView:dormouse.view",
