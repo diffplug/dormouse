@@ -28,6 +28,7 @@ import { isPendingKillSession, pendingSurfaceRefusal } from '../../lib/pending-k
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
 import { readToolLaunch, toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
 import { buildShellCommandForKind, buildWindowsPortableCommand, hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
+import { buildToolShellCommand, windowsViewerArgs } from 'dor/commands/viewer-args';
 import {
   getDefaultShellOpts,
   getSessionInputVersion,
@@ -656,7 +657,7 @@ function dorCommandString(args: string[] | undefined): string | undefined {
 export function toolRunCommand(run: string | readonly string[], terminalId?: string): string {
   const kind = (terminalId ? getTerminalShellKind(terminalId) : null)
     ?? shellCommandKind(getDefaultShellOpts()?.shell, PLATFORM_STRING);
-  return typeof run === 'string' ? run : buildShellCommandForKind(kind, run);
+  return typeof run === 'string' ? run : buildToolShellCommand(kind, run);
 }
 
 /** The command a Tool types at a prompt it did not launch — a take-over's
@@ -667,7 +668,7 @@ export function toolRunCommand(run: string | readonly string[], terminalId?: str
 function promptToolCommand(run: string | readonly string[], terminalId: string): string | null {
   if (typeof run === 'string') return run;
   const kind = getTerminalShellKind(terminalId) ?? shellCommandKind(getDefaultShellOpts()?.shell, PLATFORM_STRING);
-  return kind === 'posix' ? buildShellCommandForKind(kind, run) : buildWindowsPortableCommand(run);
+  return kind === 'posix' ? buildShellCommandForKind(kind, run) : buildWindowsPortableCommand(windowsViewerArgs(run));
 }
 
 /**
