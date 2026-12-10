@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ModalContainerContext } from "dormouse-lib/components/design";
 import { terminalLeafMeta } from "dormouse-lib/components/wall/lath-wall-engine";
 import { Wall } from "dormouse-lib/components/Wall";
@@ -13,19 +13,23 @@ import "dormouse-lib/wall.css";
 import { APP_TYPE_SCALE, disposeDemoSessions, paintDemoTheme } from "../homepage-demos";
 import { DemoStopped, Finger, offsetWithin } from "../pocket-demo/finger";
 import { ran } from "../vscode-demo/scenes";
+import { Cursor } from "../vscode-demo/VsCodeDemoWall";
 import { COMMITS, FIRST_COMMIT_ROW, gitLogTui, SUBJECT_COLUMN } from "./git-log-tui";
 
 /** Its own surface id: the homepage's demos share the registry. */
 const ID = "surface:11";
+/** What the cursor wants to copy, in the second commit's subject. */
+const WORDS = "streak count";
 const COMMAND = "lazygit";
 
 /**
  * The copy-paste demo's Wall: the real one, on the fake PTY, its one terminal
  * running a git log TUI that has grabbed the mouse. While it is on screen a
- * cursor, a face riding with it, tries to select by clicking in the TUI (the
- * program takes each press and moves its highlight, and the face sours),
- * points at the header's mouse override, clicks it, and drags across a
- * commit, which now selects and opens the copy editor; the copy is confirmed.
+ * cursor drags across a few words of a commit to copy them, and the program
+ * takes each drag as a click on its row, so nothing selects; a face in the
+ * corner sours with every try. The cursor points at the header's mouse
+ * override, clicks it, and drags the same words again, which now select and
+ * open the copy editor; the copy is confirmed.
  * Every step is the product's own handling of the events the cursor sends;
  * the editor opens in the demo's own box (`ModalContainerContext`).
  */
@@ -111,23 +115,14 @@ export default function CopyPasteWall() {
       </WorkspaceVisibleContext.Provider>
       {/* Its transform holds the copy editor's fixed box to the Wall. */}
       <div ref={setFrame} className="pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
-      <MoodCursor ref={cursorRef} faceRef={faceRef} />
-    </div>
-  );
-}
-
-/** The demo's pointer, with a face beside it that says how the drag is going. */
-function MoodCursor({ ref, faceRef }: { ref: Ref<HTMLDivElement>; faceRef: Ref<HTMLSpanElement> }) {
-  return (
-    <div ref={ref} className="pointer-events-none absolute left-0 top-0 z-50 opacity-0 transition-opacity duration-150">
-      <svg width="20" height="28" viewBox="0 0 20 28" className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
-        <path d="M1.5 1.5v20.5l5.2-5 3.6 8.4 3.3-1.4-3.6-8.3h7.2z" fill="#000" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
-      </svg>
+      {/* How it is going, in a corner the commits' subjects never reach. */}
       <span
         ref={faceRef}
-        className="absolute -left-10 -top-8 text-[34px] leading-none opacity-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] transition-opacity duration-200"
+        aria-hidden
+        className="pointer-events-none absolute right-5 top-[84px] z-50 text-[76px] leading-none opacity-0 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)] transition-opacity duration-200"
         style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
       />
+      <Cursor ref={cursorRef} />
     </div>
   );
 }
@@ -194,12 +189,28 @@ async function demonstrate(
     face.style.opacity = "1";
     face.animate([{ transform: "scale(0.6)" }, { transform: "scale(1.18)" }, { transform: "scale(1)" }], { duration: 280, easing: "ease-out" });
   };
-  const click = async (at: Point, send: ReturnType<typeof mouse>, ms = 500) => {
-    await finger.moveTo(at, ms);
+  /** The words to copy and the events that reach them, measured as the drag
+   *  starts: a terminal still settling (its font, its fit) moves its cells. */
+  const measure = async () => {
+    const g = await find(() => grid(root, fake));
+    const row = FIRST_COMMIT_ROW + 1;
+    const first = SUBJECT_COLUMN + COMMITS[1].subject.indexOf(WORDS);
+    // The drag ends a cell past the last letter, which a release mid-cell
+    // would leave out.
+    return { from: g.cell(first, row), to: g.cell(first + WORDS.length, row), send: mouse(g.screen, g.at) };
+  };
+  const drag = async (approachMs = 500, dragMs = 650) => {
+    const { from, to, send } = await measure();
+    await finger.moveTo(from, approachMs);
     await finger.sleep(120);
-    send("mousedown", at, 1);
-    await finger.sleep(80);
-    send("mouseup", at, 0);
+    send("mousedown", from, 1);
+    await finger.moveTo(to, dragMs, (at) => send("mousemove", at, 1));
+    await finger.sleep(90);
+    send("mouseup", to, 0);
+  };
+  const failedDrag = async (approachMs?: number, dragMs?: number) => {
+    await drag(approachMs, dragMs);
+    setSelection(ID, null);
   };
   const center = (element: HTMLElement): Point => {
     const at = offsetWithin(element, root);
@@ -208,26 +219,22 @@ async function demonstrate(
 
   finger.show(true);
   for (;;) {
-    const g = await find(() => grid(root, fake));
-    const send = mouse(g.screen, g.at);
-    const row = (i: number) => FIRST_COMMIT_ROW + i;
-    const subjectEnd = (i: number) => SUBJECT_COLUMN + COMMITS[i].subject.length - 1;
-    tui()?.select(0);
+    tui()?.select(5);
     mood("🙂");
 
-    // 1. Clicks to start a selection: the program takes each one and moves
-    //    its highlight, and nothing selects.
-    await click(g.cell(SUBJECT_COLUMN + 4, row(2)), send, 650);
-    await finger.sleep(450);
+    // 1. Drags across a few words, to copy them: the program takes each as a
+    //    click on the row and moves its highlight there, and nothing selects.
+    //    (Dormouse would offer the program's drag to Cmd+C, §3.8; the demo
+    //    drops that offer, as any input to the program does.)
+    await failedDrag(650);
     mood("😐");
-    await finger.sleep(350);
-    await click(g.cell(SUBJECT_COLUMN + 12, row(5)), send);
-    await finger.sleep(350);
+    await finger.sleep(500);
+    await failedDrag();
     mood("😠");
-    await click(g.cell(SUBJECT_COLUMN + 2, row(3)), send, 350);
-    await finger.sleep(200);
+    await finger.sleep(400);
+    await failedDrag(400, 450);
     mood("🤬");
-    await finger.sleep(900);
+    await finger.sleep(1_000);
 
     // 2. The header's override: its tooltip says what is going on.
     mood("🤔");
@@ -243,16 +250,9 @@ async function demonstrate(
     mood("😮");
     await finger.sleep(800);
 
-    // 4. A drag selects now, hash to subject; its release opens the copy
-    //    editor, and the copy is confirmed.
-    const from = g.cell(2, row(1));
-    const to = g.cell(subjectEnd(1) + 1, row(1));
-    await finger.moveTo(from, 550);
-    await finger.sleep(120);
-    send("mousedown", from, 1);
-    await finger.moveTo(to, 800, (at) => send("mousemove", at, 1));
-    await finger.sleep(100);
-    send("mouseup", to, 0);
+    // 4. The same drag selects now; its release opens the copy editor, and
+    //    the copy is confirmed.
+    await drag();
     mood("😌");
     const copy = await find(() => root.querySelector<HTMLElement>(`[data-copy-editor-for="${ID}"] [data-copy-state]`));
     await finger.sleep(700);
