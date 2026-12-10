@@ -225,7 +225,7 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
  *  still working. */
 const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name: "api", working: true }, { name: "docs" }];
 /** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
-const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 270 };
+const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 310 };
 
 const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
 /** The product's account on X, where releases are announced. */

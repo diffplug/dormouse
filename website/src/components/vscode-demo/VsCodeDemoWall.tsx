@@ -17,7 +17,12 @@ import { CWD, ran, SCENES, type SceneName } from "./scenes";
  * scene from `./scenes.ts`. The window around it is `inert`, and the Wall is
  * mounted inactive so it never takes the homepage's keyboard or focus.
  */
-export default function VsCodeDemoWall({ scene: name }: { scene: SceneName }) {
+/** Which part of the window-wide Baseboard a Wall draws, as the standalone
+ *  window splits it beside a sidebar: the sidebar, at the window's far left,
+ *  has the command-mode hint and no controls; main, the reverse. */
+export type BaseboardPart = "whole" | "sidebar" | "main";
+
+export default function VsCodeDemoWall({ scene: name, baseboard = "whole" }: { scene: SceneName; baseboard?: BaseboardPart }) {
   useRestoredTheme(undefined, paintDemoTheme);
   const scene = SCENES[name];
   const rootRef = useRef<HTMLDivElement>(null);
@@ -151,6 +156,8 @@ export default function VsCodeDemoWall({ scene: name }: { scene: SceneName }) {
           initialDoors={scene.doors}
           initialMode="passthrough"
           active={false}
+          baseboardHint={baseboard !== "main"}
+          baseboardControls={baseboard !== "sidebar"}
         />
       </WorkspaceVisibleContext.Provider>
       {scene.contextTour ? <Cursor ref={cursorRef} /> : null}

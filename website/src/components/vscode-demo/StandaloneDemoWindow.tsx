@@ -130,7 +130,7 @@ export function StandaloneDemoWindow({
   const main = wall ? (
     <div className="relative flex min-h-0 min-w-0 flex-1">{wall(near)}</div>
   ) : scene ? (
-    <DemoWall scene={scene} near={near} background="var(--color-app-bg)" />
+    <DemoWall scene={scene} near={near} background="var(--color-app-bg)" baseboard={sidebar ? "main" : "whole"} />
   ) : null;
   return (
     <div ref={slotRef} className={`min-w-0 ${className}`} style={{ height: height * scale }}>
@@ -145,7 +145,7 @@ export function StandaloneDemoWindow({
           // Main's box starts a gutter inside the sidebar's, whose own gutter it overlaps.
           <div className="grid min-h-0 flex-1 grid-rows-1" style={{ gridTemplateColumns: `${sidebar.width - PANE_GUTTER_PX}px minmax(0, 1fr)` }}>
             <div className="flex min-h-0 [grid-area:1/1/2/-1]" style={{ width: sidebar.width, zIndex: 5 }}>
-              <DemoWall scene={sidebar.scene} near={near} background="var(--color-app-bg)" />
+              <DemoWall scene={sidebar.scene} near={near} background="var(--color-app-bg)" baseboard="sidebar" />
             </div>
             <div className="flex min-h-0 min-w-0 [grid-area:1/2]">{main}</div>
           </div>

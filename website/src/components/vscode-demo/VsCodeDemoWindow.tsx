@@ -27,6 +27,8 @@ import agentStill from "../../assets/demo-stills/agent.webp";
 import portsStill from "../../assets/demo-stills/ports.webp";
 import videoStill from "../../assets/demo-stills/video.webp";
 import type { SceneName as AnySceneName, VsCodeSceneName as SceneName } from "./scenes";
+// Type only: the Wall itself loads lazily.
+import type { BaseboardPart } from "./VsCodeDemoWall";
 
 /** The Walls' module, which the homepage also fetches ahead, once it has loaded. */
 export const loadVsCodeDemoWall = () => import("./VsCodeDemoWall");
@@ -208,14 +210,19 @@ function TabStrip({ children, actions }: { children: ReactNode; actions: ReactNo
 /** A Wall, mounted once the window is near the viewport. Memoized: the
  *  window's refits would otherwise re-render the whole Wall. `background`
  *  is what shows around it: the editor's in VS Code, the app's standalone. */
-export const DemoWall = memo(function DemoWall({ scene, near, background = KIMBIE.editor }: { scene: AnySceneName; near: boolean; background?: string }) {
+export const DemoWall = memo(function DemoWall({ scene, near, background = KIMBIE.editor, baseboard }: {
+  scene: AnySceneName;
+  near: boolean;
+  background?: string;
+  baseboard?: BaseboardPart;
+}) {
   const still = STILLS[scene];
   return (
     <div data-demo-scene={scene} className="relative min-h-0 flex-1" style={{ background }}>
       {still ? <img src={still} alt="" decoding="async" className="absolute inset-0 size-full" /> : null}
       {near ? (
         <Suspense fallback={null}>
-          <VsCodeDemoWall scene={scene} />
+          <VsCodeDemoWall scene={scene} baseboard={baseboard} />
         </Suspense>
       ) : null}
     </div>
