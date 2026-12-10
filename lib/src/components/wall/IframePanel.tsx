@@ -39,7 +39,7 @@ import { isSeenObserved } from '../../lib/surface-sight';
 import { useSurfaceSight } from './use-surface-visibility';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { changeNetworkPolicy, getNetworkPolicySnapshot, subscribeToNetworkPolicy } from '../../remote/burrow/network-policy-store';
-import { ALLOWED_NETWORK_REACH, activeAllowedNetworks, networkingOnLevel, withAllowedNetworks } from '../../remote/network-policy';
+import { ALLOWED_NETWORK_REACH, activeAllowedNetworks, networkingTurnedOn, withAllowedNetworks } from '../../remote/network-policy';
 import { useBusyAction } from '../remote-control-shared';
 
 // Uninstrumented documents (docs/specs/dor-browser.md → "Iframe Shim"). The
@@ -117,7 +117,8 @@ const networksOf = (key: string) => new Set(key.split(' ').filter(Boolean));
 async function allowNetworks(prefixes: readonly string[]): Promise<boolean> {
   let changed = false;
   await changeNetworkPolicy(({ policy, levels }) => {
-    const on = policy.level === 'nothing' ? { ...policy, level: networkingOnLevel(levels) } : policy;
+    // At the level networking was turned off from, so a phone restriction stays.
+    const on = networkingTurnedOn(policy, levels);
     const next = withAllowedNetworks(on, prefixes) ?? (on === policy ? null : on);
     changed = next !== null;
     return next;

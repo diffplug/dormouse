@@ -35,7 +35,10 @@ import {
   burrowUsesStun,
   checksForUpdates,
   holdsToAllowedNetworks,
+  levelWhenOn,
   networkingOnLevel,
+  networkingTurnedOff,
+  networkingTurnedOn,
   opensOneTimeLinks,
   phoneOnAnyNetwork,
   runsBurrow,
@@ -105,24 +108,15 @@ const RESTRICT_LABEL = 'Phones connect only from allowed networks';
 
 /**
  * The change the networking switch makes, or none when it already reads so.
- * Turning it off records the level in `last`, so turning it on again while the
- * panel is open keeps a phone restriction rather than widening it. It keeps
- * `allowed` as it is: Local networks allows no network until its switch is
- * turned on, since an interface's name cannot tell a VPN from a LAN.
+ * The policy remembers the level it was turned off from, so turning it on
+ * again keeps a phone restriction rather than widening it. It keeps `allowed`
+ * as it is: Local networks allows no network until its switch is turned on,
+ * since an interface's name cannot tell a VPN from a LAN.
  */
-const setNetworking = (on: boolean, last: { current: NetworkLevel | null }): NetworkChange => ({ policy, levels }) => {
-  if (on === (policy.level !== 'nothing')) return null;
-  if (!on) {
-    last.current = policy.level;
-    return { ...policy, level: 'nothing' };
-  }
-  return { ...policy, level: levelWhenOn(levels, last.current) };
+const setNetworking = (on: boolean): NetworkChange => ({ policy, levels }) => {
+  const next = on ? networkingTurnedOn(policy, levels) : networkingTurnedOff(policy);
+  return next === policy ? null : next;
 };
-
-/** The level the networking switch turns on at: `last`, where still offered. */
-function levelWhenOn(levels: readonly NetworkLevel[], last: NetworkLevel | null): NetworkLevel {
-  return last && levels.includes(last) ? last : networkingOnLevel(levels);
-}
 
 /** The change the phone restriction makes, under networking on alone. */
 const setRestricted = (restricted: boolean): NetworkChange => ({ policy, levels }) => {
@@ -268,7 +262,6 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
   const view = useNetworkView();
   const { error, save } = useSave();
   const managedVoice = useManagedVoiceConfigured();
-  const lastOnLevel = useRef<NetworkLevel | null>(null);
   // The Baseboard keeps the store subscribed for the window's life, so this is
   // what re-reads the interfaces and recovers a first read that failed.
   useEffect(() => void refreshNetworkPolicy(), []);
@@ -287,7 +280,7 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
   const { policy } = network;
   const rows = connectionsFor({ policy, status, managedVoice, updater: updatesItself(status) });
   const on = policy.level !== 'nothing';
-  const restricted = holdsToAllowedNetworks(on ? policy.level : levelWhenOn(network.levels, lastOnLevel.current));
+  const restricted = holdsToAllowedNetworks(on ? policy.level : levelWhenOn(policy, network.levels));
   return (
     <>
       <div className="flex items-center gap-3">
@@ -295,8 +288,8 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
         <OnOffSwitch
           on={on}
           label={NETWORKING_LABEL}
-          onEnable={() => void save(setNetworking(true, lastOnLevel))}
-          onDisable={() => void save(setNetworking(false, lastOnLevel))}
+          onEnable={() => void save(setNetworking(true))}
+          onDisable={() => void save(setNetworking(false))}
         />
       </div>
       {error ? <div className={ERROR}>{error}</div> : null}

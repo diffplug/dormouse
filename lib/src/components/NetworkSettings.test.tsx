@@ -448,7 +448,20 @@ describe('Settings → Network', () => {
     await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
     expect(sentPolicies().map((policy) => policy.level)).toEqual(['nothing', 'local']);
+    expect(sentPolicies()[0].offFrom).toBe('local');
     expect(isOn(RESTRICT)).toBe(true);
+  });
+
+  it('keeps a phone restriction turned off in another panel or window, from the policy alone', async () => {
+    link({
+      status: UNENROLLED_STATUS,
+      network: networkPolicyResult({ ...nothingPolicy(), offFrom: 'local' }, 'hosted', INTERFACES),
+    });
+    await render();
+    expect(isOn(RESTRICT)).toBe(true);
+    await act(async () => toggle(NETWORKING)!.click());
+    await act(async () => {});
+    expect(sentPolicies()).toEqual([{ level: 'local', allowed: [], autoUpdate: false }]);
   });
 
   it('shows a refused change where it was made', async () => {

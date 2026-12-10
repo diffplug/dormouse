@@ -1140,6 +1140,17 @@ describe('external origins', () => {
     expect(container.textContent).toContain('Page on another device');
   });
 
+  it('turns networking on at the level it was turned off from, so phones stay restricted', async () => {
+    const { command } = await renderGated(`${TAILNET_PAGE}/guide`, stubActions(), {
+      level: 'nothing', allowed: [], autoUpdate: false, offFrom: 'local',
+    });
+    await act(async () => { button(`Enable networking and allow Tailscale (${TAILNET})`)!.click(); });
+    await act(async () => {});
+    expect(command).toHaveBeenCalledWith('setNetworkPolicy', {
+      policy: { level: 'local', allowed: [TAILNET], autoUpdate: false },
+    });
+  });
+
   it('closes an open preview whose network is removed, and keeps one a change leaves allowed', async () => {
     const { createProxy, emit } = await renderGated(`${TAILNET_PAGE}/guide`, stubActions(), {
       level: 'local', allowed: [TAILNET], autoUpdate: false,
