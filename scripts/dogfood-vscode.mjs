@@ -13,12 +13,9 @@ const codeEnv = { ...process.env, NODE_NO_WARNINGS: '1' };
 
 // `code` and `pnpm` are `.cmd` shims on Windows, so run through a shell to
 // resolve them on PATH. Args are static and shell-safe.
-function run(command, { ignoreFailure = false, stdio = 'inherit', env = process.env } = {}) {
-  const result = spawnSync(command, { cwd: extDir, stdio, shell: true, env });
-  if (!ignoreFailure && result.status !== 0) {
-    process.exit(result.status ?? 1);
-  }
-  return result;
+function run(command) {
+  const result = spawnSync(command, { cwd: extDir, stdio: 'inherit', shell: true });
+  if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
 // Install the packaged VSIX. VS Code installs by renaming the extension folder,

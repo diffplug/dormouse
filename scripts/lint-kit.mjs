@@ -152,7 +152,7 @@ export const PHONE_DIRS = ['lib/src/remote/pocket-app/', 'lib/src/remote/one-tim
 /** Every JavaScript and TypeScript source extension tsc and Node accept. */
 export const SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 /** Tests, stories, and the helpers only they import, by the names this repo gives them. */
-const TEST_OR_HELPER =
+export const TEST_OR_HELPER =
   /(?:\.test\.|\.spec\.|\.stories\.|(?:^|\/)(?:tests?|stories|__tests__)\/|(?:^|\/)test-[^/]*$|test-utils\.|-test-mock\.|-fixtures\.)/;
 
 /** Whether `rel` is a tracked JavaScript or TypeScript source file that ships: under `SHIPPED_DIRS`, and no test or test helper. */
