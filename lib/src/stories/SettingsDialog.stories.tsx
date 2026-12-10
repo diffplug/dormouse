@@ -141,7 +141,7 @@ export const PushNotEnrolled: Story = {
   },
   play: async ({ canvasElement }) => {
     await selectTopic('Notifications')({ canvasElement });
-    await dialog(canvasElement).findByText(/Relay below to send push/);
+    await dialog(canvasElement).findByText(/Pair with Pocket in Remote control below to get push notifications/);
   },
 };
 

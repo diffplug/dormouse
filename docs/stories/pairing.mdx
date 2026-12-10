@@ -96,7 +96,7 @@ DORMOUSE_RELAY_ORIGIN=https://<laptop>.<tailnet>.ts.net pnpm dogfood:standalone
 DORMOUSE_RELAY_ORIGIN=https://<laptop>.<tailnet>.ts.net pnpm dogfood:vscode
 ```
 
-That makes it a self-host build, which contacts nothing of Dormouse's on its own: no one-time links, no managed voice, no update checks. Skipping this has a specific, recognizable symptom, and you will see it in the next section rather than as a mysterious failure: a stock build offers **Hosted Relay**, with only "Enroll remote control" and no setup password.
+That makes it a self-host build, which contacts nothing of Dormouse's on its own: no one-time links, no managed voice, no update checks. Skipping this has a specific, recognizable symptom, and you will see it in the next section rather than as a mysterious failure: a stock build offers **Pair with Pocket**, with only "Enroll remote control" and no setup password.
 
 ---
 
@@ -106,11 +106,11 @@ That makes it a self-host build, which contacts nothing of Dormouse's on its own
 
 <Canvas of={Network.SelfHostNothing} />
 
-**Settings → Remote control**, the next topic, then holds the remote-control choices. Because the Relay from section 1 is installed on this very laptop, pressing **Persistent Relay** leaves nothing to type:
+**Settings → Remote control**, the next topic, then holds the remote-control choices. Because the Relay from section 1 is installed on this very laptop, pressing **Pair with Pocket** leaves nothing to type:
 
 <Canvas of={RemoteControl.OfferAvailable} />
 
-> The other button, **One-time connection**, is disabled in a self-host build like this one: its links are made at `relay.dormouse.sh`. In a stock build, with networking on, it needs none of this walkthrough — no Relay, no enrollment, no passkey, no pairing. It shows a link good for one phone, for one session, confirmed with the same two digits and saving nothing; `docs/specs/one-time.md` owns it.
+> The other button, **Try Pocket**, is disabled in a self-host build like this one: its links are made at `relay.dormouse.sh`. In a stock build, with networking on, it needs none of this walkthrough — no Relay, no enrollment, no passkey, no pairing. It shows a link good for one phone, for one session, confirmed with the same two digits and saving nothing; `docs/specs/one-time.md` owns it.
 
 The installer left a `run/enroll-offer.json` next to its state — this install's origin plus a one-time token the Relay redeems in place of the setup password — and the Burrow reads that same file from the well-known path for the platform. It lasts for 24 hours or until the first Burrow enrolls, whichever comes first. Press **Enroll** and the machine is connected.
 
@@ -118,7 +118,7 @@ The one thing the card is careful about: **the token never reaches the webview.*
 
 ### The typed form, when there is no offer
 
-"Enroll with the setup password…" unfolds the typed form: the setup password and a name, sent to the origin the build was baked with. It is also what **Persistent Relay** unfolds to on a laptop with no local install — a second machine enrolling against the first one’s Relay — or with an offer already redeemed.
+"Enroll with the setup password…" unfolds the typed form: the setup password and a name, sent to the origin the build was baked with. It is also what **Pair with Pocket** unfolds to on a laptop with no local install — a second machine enrolling against the first one’s Relay — or with an offer already redeemed.
 
 <Canvas of={RemoteControl.Unenrolled} />
 

@@ -281,7 +281,7 @@ describe('SettingsDialog under Network → Nothing', () => {
     expect(text()).toContain(
       'Natural Voice is off while networking is, so alerts use your browser or system voice. Turn it on in Network.',
     );
-    expect(text()).not.toContain('Connect this machine to a Dormouse Relay');
+    expect(text()).not.toContain('to get push notifications on your phone');
 
     scrollTo.mockClear();
     const link = [...document.querySelectorAll<HTMLButtonElement>('[data-setting="push"] button')]

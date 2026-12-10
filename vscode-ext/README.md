@@ -28,7 +28,7 @@ Look at a ring without typing and it becomes a **TODO**; type into the pane to c
 
 Your agent hits a permission prompt after you leave. Dormouse Pocket buzzes your phone, and one drag on its radial menu sends `y`, `n`, Esc, or Ctrl+C. The Relay is yours — one Node process behind `tailscale serve` — and sessions are end-to-end encrypted.
 
-The released extension connects through [Dormouse Hosted](https://dormouse.sh/hosted/?ref=readme); a self-hosted Relay takes a build from source. With no account, **One-time connection** in Settings → Remote control shows a link that puts your terminals, pages, and Tools on your phone for one session, without push. Try the phone interface at [dormouse.sh/playground/pocket](https://dormouse.sh/playground/pocket).
+The released extension connects through [Dormouse Hosted](https://dormouse.sh/hosted/?ref=readme); a self-hosted Relay takes a build from source. With no account, **Try Pocket** in Settings → Remote control shows a link that puts your terminals, pages, and Tools on your phone for one session, without push. Try the phone interface at [dormouse.sh/playground/pocket](https://dormouse.sh/playground/pocket).
 
 ## Terminals that know their ports
 

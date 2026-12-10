@@ -345,12 +345,12 @@ Source of truth: `BurrowService` in `lib/src/host/remote/service.ts`; `FileBurro
 
 ### Remote control, in the Settings dialog
 
-The Settings dialog's **Remote control** topic holds, with networking on, the choices **One-time connection** (`docs/specs/one-time.md` -> "Laptop UI") and **Hosted Relay** (**Persistent Relay** in a self-host build), whose enroll view follows the build's `relayMode`; which network policy levels offer them is `docs/specs/remote-network.md` -> "Settings → Network". With networking off it points at the networking switch, and offers Disconnect for a held enrollment, which is local.
+The Settings dialog's **Remote control** topic holds, with networking on, the choices **Try Pocket**, a one-time connection (`docs/specs/one-time.md` -> "Laptop UI"), and **Pair with Pocket**, which unfolds the enroll view the build's `relayMode` picks and, once enrolled, shows a setup code under a **Hosted Relay** (**Persistent Relay** in a self-host build) heading; which network policy levels offer them is `docs/specs/remote-network.md` -> "Settings → Network". With networking off it points at the networking switch, and offers Disconnect for a held enrollment, which is local.
 
 - **The offer card shows only where it can be pressed**: an unexpired local offer file naming the baked origin, on an un-enrolled self-host Burrow.
 - **The offer's token never enters a webview**: `status` carries only whether there is one (`docs/specs/security-remote.md` -> "Credentials at rest"). **The click re-reads the file**, so an old card cannot reuse a spent offer; `enrollOffer` takes `{ label }` alone.
 - **The setup password is passed through, never held**, and cleared on success.
-- **"Set up a phone" mints only when its panel opens** and **reports which decision ended the code** (`docs/specs/remote-security-model.md` -> "Pairing"; rationale).
+- **Pair with Pocket mints only when its panel opens** and **reports which decision ended the code** (`docs/specs/remote-security-model.md` -> "Pairing"; rationale).
 - **A Hosted `removed` offers Enroll again**, which clears the enrollment and then begins a device-code enrollment under its name.
 - **An enrolled Burrow lists its paired phones, each with Revoke, and any revocation not saved yet, with a way to save it again, beside its access log**, and re-reads them on every `access` event (`docs/specs/remote-security-model.md` -> "Revocation", "Access log").
 

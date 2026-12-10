@@ -26,6 +26,7 @@ import {
   subscribeToOneTime,
 } from '../remote/burrow/one-time-store';
 import { phoneOnAnyNetwork } from '../remote/network-policy';
+import { TRY_BUTTON } from '../remote/setup-copy';
 
 /**
  * Why this build offers none, in fixed copy per reason; a reason this build
@@ -165,11 +166,11 @@ export function OneTimeConnection({ relayOrigin }: { relayOrigin: string }) {
           className={modalActionButton()}
           onClick={open}
         >
-          One-time connection
+          {TRY_BUTTON}
         </button>
         <div className={FIELD_HINT}>
           {unavailable === null
-            ? `Open a link on your phone for a one-off connection. ${phoneWhere(anyNetwork)} No account needed.`
+            ? `Scan a code to use Dormouse in your phone’s browser, until you close the tab. ${phoneWhere(anyNetwork)} No account needed.`
             : (own(UNAVAILABLE_COPY, unavailable) ?? 'Not available in this build.')}
         </div>
         {error ? (
@@ -198,7 +199,7 @@ export function OneTimeConnection({ relayOrigin }: { relayOrigin: string }) {
 
 /**
  * What to draw for a state under way or ended; {@link OneTimeConnection} owns
- * every action. The same framed panel as the Relay's "Set up a phone".
+ * every action. The same framed panel as the Relay's Pair with Pocket.
  */
 function OneTimePanel({
   state,
@@ -292,7 +293,7 @@ function OneTimePanel({
 
   return (
     <div ref={frame} className="mt-2 rounded border border-border p-2">
-      <div className={FIELD_LABEL}>One-time connection</div>
+      <div className={FIELD_LABEL}>{TRY_BUTTON}</div>
       {body}
       {error ? <div className="mt-1.5 text-sm leading-relaxed text-error">{error}</div> : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">{actions}</div>

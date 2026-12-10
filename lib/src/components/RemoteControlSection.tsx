@@ -500,8 +500,8 @@ export function RemoteControlSection() {
 }
 
 /**
- * The persistent choice's name: Hosted's own Relay is the Hosted Relay, the
- * product's name for it; a self-host build's is whatever its operator runs.
+ * What an enrolled machine is connected to: Hosted's own Relay is the Hosted
+ * Relay, the product's name for it; a self-host build's is whatever its operator runs.
  */
 function persistentRelayLabel(relayMode: BurrowConsoleStatus['relayMode']): string {
   return relayMode === 'self-host' ? 'Persistent Relay' : 'Hosted Relay';
@@ -589,7 +589,7 @@ function UnenrolledRelay({
   const [hint, choices] =
     status.relayMode === 'self-host'
       ? [
-          'Enroll this Dormouse with the Relay it was built for, so paired phones can reconnect any time.',
+          'Pair your phone through the Relay this Dormouse was built for, so it can reconnect any time and get push notifications.',
           <EnrollView
             relayOrigin={status.relayOrigin}
             offer={status.offer}
@@ -597,7 +597,7 @@ function UnenrolledRelay({
           />,
         ]
       : [
-          `Enroll this Dormouse with your ${accountHost(status.accountOrigin)} account, so paired phones can reconnect any time.`,
+          `Pair your phone through your ${accountHost(status.accountOrigin)} account, so it can reconnect any time and get push notifications.`,
           <>
             <HostedEnrollView
               enrollment={status.hostedEnrollment}
@@ -622,10 +622,11 @@ function UnenrolledRelay({
         className={modalActionButton()}
         onClick={() => setUnfolded((was) => !was)}
       >
-        {persistentRelayLabel(status.relayMode)}
+        {/* Enrolling is pairing's first step, so it unfolds under the same name. */}
+        {SETUP_BUTTON}
       </button>
       <div className={FIELD_HINT}>{hint}</div>
-      {/* The same framed panel as "Set up a phone", the other disclosure here. */}
+      {/* The same framed panel as the enrolled Pair with Pocket, the other disclosure here. */}
       <div className="mt-2 rounded border border-border p-2" hidden={!unfolded}>
         {choices}
       </div>
@@ -1034,7 +1035,7 @@ function SetupPhonePanel({
 
   return (
     <div ref={frame} className="mt-2 rounded border border-border p-2">
-      <div className={FIELD_LABEL}>Set up a phone</div>
+      <div className={FIELD_LABEL}>{SETUP_BUTTON}</div>
       {/* The report supersedes `finished`'s deliberately-vague sentence, which
           is the only reason the panel ever draws one (`EnrolledView`). */}
       {report ? (

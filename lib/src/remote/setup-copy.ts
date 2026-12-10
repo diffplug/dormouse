@@ -10,8 +10,14 @@
  * copy.
  */
 
-/** The laptop's button that shows a setup code. */
-export const SETUP_BUTTON = 'Set up a phone';
+/**
+ * The laptop's button that pairs a phone: it shows a setup code once this
+ * machine is enrolled, and unfolds the enrollment before that.
+ */
+export const SETUP_BUTTON = 'Pair with Pocket';
+
+/** The laptop's button for a one-time connection, the counterpart of {@link SETUP_BUTTON}. */
+export const TRY_BUTTON = 'Try Pocket';
 
 /** Where that button is, as the phone directs a person to it. */
 export const SETUP_PATH = `Settings → Remote control → ${SETUP_BUTTON}`;

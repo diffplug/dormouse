@@ -432,7 +432,7 @@ describe('Settings → Network', () => {
     ]);
     // Remote control now holds its choices, and the panel
     // says no phone can connect yet.
-    expect(text()).toContain('One-time connection');
+    expect(text()).toContain('Try Pocket');
     expect(text()).toContain('No network is allowed, so no phone can connect.');
     expect(isOn('Allow Local network en0')).toBe(false);
   });

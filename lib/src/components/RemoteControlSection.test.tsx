@@ -77,7 +77,7 @@ import { networkPolicyResult, type NetworkPolicy } from '../remote/network-polic
 import { refreshBurrowStatus } from '../remote/burrow/burrow-status-store';
 import { getOneTimeSnapshot, subscribeToOneTime } from '../remote/burrow/one-time-store';
 import { TEST_SETUP_PASSWORD } from '../remote/test-setup-password';
-import { SETUP_BUTTON } from '../remote/setup-copy';
+import { SETUP_BUTTON, TRY_BUTTON } from '../remote/setup-copy';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -212,7 +212,7 @@ async function openSetupPanel(
   const link = makeLink(async (cmd) => (cmd === 'setupQr' ? qr() : status()));
   platform = { burrow: link };
   await render();
-  await act(async () => buttonLabelled('Set up a phone')!.click());
+  await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
   await settleQrChunk();
   return link;
 }
@@ -257,9 +257,9 @@ function typedForm(): HTMLFormElement {
   return form;
 }
 
-/** The persistent choice's button: Hosted Relay in a stock build, Persistent Relay in a self-host one. */
+/** The persistent choice's button, un-enrolled: the enrollment unfolds under Pair with Pocket. */
 function persistentButton() {
-  return buttonLabelled('Persistent Relay') ?? buttonLabelled('Hosted Relay');
+  return buttonLabelled(SETUP_BUTTON);
 }
 
 /** Unfold the persistent choice the way a user does; un-enrolled with no offer, it starts folded. */
@@ -323,18 +323,19 @@ describe('RemoteControlSection', () => {
     const openExternal = vi.fn();
     platform = { burrow: makeLink(async () => NOT_ENROLLED), openExternal };
     await render();
-    expect(buttonLabelled('One-time connection')!.disabled).toBe(false);
+    expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(false);
     expect(text()).toContain(
-      'Open a link on your phone for a one-off connection. Your phone must be on an allowed ' +
-        'network. No account needed.',
+      'Scan a code to use Dormouse in your phone’s browser, until you close the tab. Your phone must be on an ' +
+        'allowed network. No account needed.',
     );
-    // Hosted's Relay goes by the product's name for it.
-    expect(buttonLabelled('Persistent Relay')).toBeUndefined();
-    expect(buttonLabelled('Hosted Relay')!.getAttribute('aria-expanded')).toBe('false');
+    expect(text()).toContain(
+      'Pair your phone through your hosted.dormouse.sh account, so it can reconnect any time and get push notifications.',
+    );
+    expect(persistentButton()!.getAttribute('aria-expanded')).toBe('false');
     expect(persistentPanel().hidden).toBe(true);
 
     await openPersistent();
-    expect(buttonLabelled('Hosted Relay')!.getAttribute('aria-expanded')).toBe('true');
+    expect(persistentButton()!.getAttribute('aria-expanded')).toBe('true');
     expect(persistentPanel().hidden).toBe(false);
     // Its one Relay is Hosted's (docs/specs/relay.md → "Relay origin"): no
     // password form, no offer card, and the self-host path named as a build.
@@ -546,7 +547,7 @@ describe('RemoteControlSection', () => {
   it('keeps Persistent Relay folded until clicked, even with an offer waiting', async () => {
     platform = { burrow: makeLink(async () => OFFER_STATUS) };
     await render();
-    expect(buttonLabelled('Persistent Relay')!.getAttribute('aria-expanded')).toBe('false');
+    expect(persistentButton()!.getAttribute('aria-expanded')).toBe('false');
     expect(persistentPanel().hidden).toBe(true);
 
     await openPersistent();
@@ -557,11 +558,13 @@ describe('RemoteControlSection', () => {
   it('shows the enrolled Relay without a click, still offering a one-time connection', async () => {
     platform = { burrow: makeLink(async () => enrolled()) };
     await render();
+    // Enrolled, the heading names the Relay, and Pair with Pocket shows a setup code.
     expect(buttonLabelled('Persistent Relay')).toBeUndefined();
+    expect(buttonLabelled(SETUP_BUTTON)).toBeTruthy();
     expect(text()).toContain('Persistent Relay');
-    expect(text()).not.toContain('Enroll this Dormouse');
-    expect(buttonLabelled('Set up a phone')).toBeTruthy();
-    expect(buttonLabelled('One-time connection')!.disabled).toBe(false);
+    expect(text()).not.toContain('Pair your phone through');
+    expect(buttonLabelled(SETUP_BUTTON)).toBeTruthy();
+    expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(false);
   });
 
   it('keeps what was typed through folding Persistent Relay', async () => {
@@ -588,7 +591,7 @@ describe('RemoteControlSection', () => {
     await act(async () => buttonLabelled('Disconnect')!.click());
     await act(async () => buttonLabelled('Disconnect')!.click());
 
-    expect(buttonLabelled('Persistent Relay')!.getAttribute('aria-expanded')).toBe('false');
+    expect(persistentButton()!.getAttribute('aria-expanded')).toBe('false');
     expect(persistentPanel().hidden).toBe(true);
   });
 
@@ -1020,7 +1023,7 @@ describe('RemoteControlSection', () => {
     // Nothing is minted until someone asks: a code is a credential with a clock
     // on it, and one nobody is looking at is one nobody can scan.
     expect(link.command).not.toHaveBeenCalledWith('setupQr');
-    await act(async () => buttonLabelled('Set up a phone')!.click());
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
     await settleQrChunk();
 
     expect(link.command).toHaveBeenCalledWith('setupQr');
@@ -1044,7 +1047,7 @@ describe('RemoteControlSection', () => {
     await act(async () => buttonLabelled('Reconnect')!.click());
     expect(text()).toContain('the relay refused this machine');
 
-    await act(async () => buttonLabelled('Set up a phone')!.click());
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
     expect(text()).toContain('could not mint a setup code (503)');
     expect(text()).toContain('the relay refused this machine');
     // Still enrolled, still offering the retry.
@@ -1065,7 +1068,7 @@ describe('RemoteControlSection', () => {
       // The code is known before the encoder lands; revealing then would leave
       // the panel to grow back below the fold when the QR arrives.
       const land = holdQrChunk();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       await settleQrChunk();
       expect(text()).toContain('Expires in');
       expect(reveals.drawnAtReveal).toEqual([]);
@@ -1276,7 +1279,7 @@ describe('RemoteControlSection', () => {
       burrow: makeStubBurrowLink({ status: enrolledStatus(), setupOutcome: 'paired' }),
     };
     await render();
-    await act(async () => buttonLabelled('Set up a phone')!.click());
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
     await settleQrChunk();
     await settleQrChunk();
 
@@ -1333,7 +1336,7 @@ describe('RemoteControlSection', () => {
       const link = mintingLink();
       platform = { burrow: link };
       await render();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       expect(mintCount(link)).toBe(1);
 
       // An older ceremony, answered after this panel had moved on — the
@@ -1419,7 +1422,7 @@ describe('RemoteControlSection', () => {
       platform = { burrow: link };
       await render();
 
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       await settleQrChunk();
       expect(container.querySelector('svg[role="img"]')).toBeTruthy();
 
@@ -1428,7 +1431,7 @@ describe('RemoteControlSection', () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
       expect(container.querySelector('svg[role="img"]')).toBeNull();
-      expect(buttonLabelled('Set up a phone')).toBeTruthy();
+      expect(buttonLabelled(SETUP_BUTTON)).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -1459,7 +1462,7 @@ describe('RemoteControlSection', () => {
       const link = mintingLink();
       platform = { burrow: link };
       await render();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       expect(mintCount(link)).toBe(1);
 
       // The panel can sit open while someone goes to find their phone, so it
@@ -1483,7 +1486,7 @@ describe('RemoteControlSection', () => {
     try {
       platform = { burrow: mintingLink() };
       await render();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       expect(text()).toContain('Expires in 5 min');
 
       // Half a minute in, there is nothing to repaint; the panel wakes on the
@@ -1509,7 +1512,7 @@ describe('RemoteControlSection', () => {
       const link = mintingLink();
       platform = { burrow: link };
       await render();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(100_000);
@@ -1543,7 +1546,7 @@ describe('RemoteControlSection', () => {
       const link = mintingLink(-600_000);
       platform = { burrow: link };
       await render();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       expect(mintCount(link)).toBe(1);
 
       await act(async () => {
@@ -1573,7 +1576,7 @@ describe('RemoteControlSection', () => {
       const link = mintingLink(900_000);
       platform = { burrow: link };
       await render();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(279_000);
@@ -1606,7 +1609,7 @@ describe('RemoteControlSection', () => {
       platform = { burrow: link };
       await render();
 
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       await settleQrChunk();
       const first = container.querySelector('svg[role="img"]');
       expect(first).toBeTruthy();
@@ -1648,7 +1651,7 @@ describe('RemoteControlSection', () => {
     platform = { burrow: link };
     await render();
 
-    await act(async () => buttonLabelled('Set up a phone')!.click());
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
     expect(text()).toContain('Getting a code…');
 
     // And the token exists on the Relay either way; what must not happen is a
@@ -1678,7 +1681,7 @@ describe('RemoteControlSection', () => {
     try {
       platform = { burrow: link };
       await render();
-      await act(async () => buttonLabelled('Set up a phone')!.click());
+      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
       await settleQrChunk();
 
       expect(text()).toContain('Couldn’t display the code');
@@ -2082,7 +2085,7 @@ describe('One-time connection', () => {
     const service = oneTimeService();
     await renderOneTime(service);
 
-    await act(async () => buttonLabelled('One-time connection')!.click());
+    await act(async () => buttonLabelled(TRY_BUTTON)!.click());
     await settleQrChunk();
 
     // The origin is this build's, never the webview's to name.
@@ -2093,18 +2096,18 @@ describe('One-time connection', () => {
     expect(buttonLabelled('Copy link')).toBeTruthy();
     expect(buttonLabelled('New link')).toBeTruthy();
     expect(buttonLabelled('Cancel')).toBeTruthy();
-    expect(buttonLabelled('One-time connection')).toBeUndefined();
+    expect(buttonLabelled(TRY_BUTTON)).toBeUndefined();
   });
 
-  it('opens the same panel on an enrolled machine, beside Set up a phone', async () => {
+  it('opens the same panel on an enrolled machine, beside Pair with Pocket', async () => {
     const service = oneTimeService({ status: 'idle' }, { status: enrolled() });
     await renderOneTime(service);
-    expect(buttonLabelled('Set up a phone')).toBeTruthy();
+    expect(buttonLabelled(SETUP_BUTTON)).toBeTruthy();
 
-    await act(async () => buttonLabelled('One-time connection')!.click());
+    await act(async () => buttonLabelled(TRY_BUTTON)!.click());
     await settleQrChunk();
     expect(oneTimeCode()).toBeTruthy();
-    expect(buttonLabelled('Set up a phone')).toBeTruthy();
+    expect(buttonLabelled(SETUP_BUTTON)).toBeTruthy();
   });
 
   it('shows a link another window opened, and keeps it when Settings closes', async () => {
@@ -2130,14 +2133,14 @@ describe('One-time connection', () => {
     platform = { burrow: link };
     await render();
 
-    await act(async () => buttonLabelled('One-time connection')!.click());
+    await act(async () => buttonLabelled(TRY_BUTTON)!.click());
     expect(text()).toContain('Getting a link…');
     expect(buttonLabelled('Cancel')!.disabled).toBe(false);
     await act(async () => buttonLabelled('Cancel')!.click());
     expect(oneTimeCalls(link, 'oneTimeEnd')).toHaveLength(1);
 
     await act(async () => release({ status: 'ended', reason: 'user-ended' }));
-    expect(buttonLabelled('One-time connection')).toBeTruthy();
+    expect(buttonLabelled(TRY_BUTTON)).toBeTruthy();
   });
 
   it.each([
@@ -2162,9 +2165,9 @@ describe('One-time connection', () => {
     });
     platform = { burrow: link };
     await render();
-    await act(async () => buttonLabelled('One-time connection')!.click());
+    await act(async () => buttonLabelled(TRY_BUTTON)!.click());
     await act(async () => buttonLabelled('Cancel')!.click());
-    if (retry) await act(async () => buttonLabelled('One-time connection')!.click());
+    if (retry) await act(async () => buttonLabelled(TRY_BUTTON)!.click());
     await act(async () => rejected ? failOld() : finishOld());
     expect(text()).not.toContain('obsolete open failed');
     if (retry) {
@@ -2174,7 +2177,7 @@ describe('One-time connection', () => {
       await settleQrChunk();
       expect(oneTimeCode()).toBeTruthy();
     } else {
-      expect(buttonLabelled('One-time connection')!.disabled).toBe(false);
+      expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(false);
     }
   });
 
@@ -2185,9 +2188,9 @@ describe('One-time connection', () => {
     );
     await renderOneTime(service);
 
-    await act(async () => buttonLabelled('One-time connection')!.click());
+    await act(async () => buttonLabelled(TRY_BUTTON)!.click());
     expect(text()).toContain('A phone is already connected through a one-time link.');
-    expect(buttonLabelled('One-time connection')!.disabled).toBe(false);
+    expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(false);
   });
 
   it('counts down on the minute and never opens another link on its own', async () => {
@@ -2236,7 +2239,7 @@ describe('One-time connection', () => {
 
       // A session's first open: the link is there before the encoder chunk.
       const land = holdQrChunk();
-      await act(async () => buttonLabelled('One-time connection')!.click());
+      await act(async () => buttonLabelled(TRY_BUTTON)!.click());
       await settleQrChunk();
       expect(text()).toContain('#link-1');
       expect(reveals.drawnAtReveal).toEqual([]);
@@ -2261,7 +2264,7 @@ describe('One-time connection', () => {
     expect(service.state).toEqual({ status: 'ended', reason: 'user-ended' });
     expect(oneTimeCode()).toBeNull();
     expect(oneTimeOutcome()).toBeNull();
-    expect(buttonLabelled('One-time connection')!.disabled).toBe(false);
+    expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(false);
   });
 
   it('copies the link, and says when the clipboard refuses', async () => {
@@ -2312,7 +2315,7 @@ describe('One-time connection', () => {
     await act(async () => buttonLabelled('End')!.click());
     expect(oneTimeCalls(service.link, 'oneTimeEnd')).toHaveLength(1);
     expect(text()).not.toContain('has full control');
-    expect(buttonLabelled('One-time connection')).toBeTruthy();
+    expect(buttonLabelled(TRY_BUTTON)).toBeTruthy();
   });
 
   it('cancels a pending confirmation, which dismisses the modal with it', async () => {
@@ -2321,7 +2324,7 @@ describe('One-time connection', () => {
 
     await act(async () => buttonLabelled('Cancel')!.click());
     expect(oneTimeCalls(service.link, 'oneTimeEnd')).toHaveLength(1);
-    expect(buttonLabelled('One-time connection')).toBeTruthy();
+    expect(buttonLabelled(TRY_BUTTON)).toBeTruthy();
   });
 
   it('reports every other ending in its own fixed sentence', async () => {
@@ -2370,9 +2373,9 @@ describe('One-time connection', () => {
     async (_, policy, where, directFailed) => {
       const service = oneTimeService({ status: 'idle' }, { policy });
       await renderOneTime(service);
-      expect(text()).toContain(`Open a link on your phone for a one-off connection. ${where} No account needed.`);
+      expect(text()).toContain(`Scan a code to use Dormouse in your phone’s browser, until you close the tab. ${where} No account needed.`);
 
-      await act(async () => buttonLabelled('One-time connection')!.click());
+      await act(async () => buttonLabelled(TRY_BUTTON)!.click());
       await settleQrChunk();
       expect(text()).toContain(`open the link below on it. ${where}`);
 
@@ -2409,7 +2412,7 @@ describe('One-time connection', () => {
     expect(oneTimeCalls(service.link, 'oneTimeEnd')).toHaveLength(1);
     expect(service.state).toEqual({ status: 'idle' });
     expect(oneTimeOutcome()).toBeNull();
-    expect(buttonLabelled('One-time connection')).toBeTruthy();
+    expect(buttonLabelled(TRY_BUTTON)).toBeTruthy();
   });
 
   it('opens another link from an ended one', async () => {
@@ -2426,20 +2429,20 @@ describe('One-time connection', () => {
     await renderOneTime(
       oneTimeService({ status: 'unavailable', reason: 'self-host' }, { status: SELF_HOST_NOT_ENROLLED }),
     );
-    expect(buttonLabelled('One-time connection')!.disabled).toBe(true);
+    expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(true);
     // Its own origin is its Relay; links are made at the stock build's.
     expect(text()).toContain(
       `Not available in a self-host build: one-time links are made at ${hostOf(DEFAULT_RELAY_ORIGIN)}, which`,
     );
-    expect(text()).not.toContain('Open a link on your phone');
+    expect(text()).not.toContain('Scan a code to use Dormouse');
   });
 
   it('renders a reason this build does not know with the fallback', async () => {
     // A newer VS Code broker in another window may name a reason this build lacks.
     await renderOneTime(oneTimeService({ status: 'unavailable', reason: 'a-newer-reason' } as never));
-    expect(buttonLabelled('One-time connection')!.disabled).toBe(true);
+    expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(true);
     expect(text()).toContain('Not available in this build.');
-    expect(text()).not.toContain('Open a link on your phone');
+    expect(text()).not.toContain('Scan a code to use Dormouse');
   });
 
   it('re-reads on open, past a first read the Baseboard is still holding', async () => {
@@ -2460,7 +2463,7 @@ describe('One-time connection', () => {
       booting = false;
       await render();
       expect(text()).not.toContain('the sidecar is not up yet');
-      expect(buttonLabelled('One-time connection')!.disabled).toBe(false);
+      expect(buttonLabelled(TRY_BUTTON)!.disabled).toBe(false);
     } finally {
       baseboard();
     }

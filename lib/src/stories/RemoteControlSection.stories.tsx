@@ -71,16 +71,16 @@ function settled(text: string | RegExp) {
 function setupPanel(text: string | RegExp) {
   return async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'Set up a phone' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Pair with Pocket' }));
     await canvas.findByText(text);
   };
 }
 
-/** Unfold the persistent choice the way a user does: Hosted Relay in a stock
- *  build, Persistent Relay in a self-host one; un-enrolled with no offer, it starts folded. */
+/** Unfold the persistent choice the way a user does: un-enrolled with no offer,
+ *  Pair with Pocket starts folded. */
 async function openPersistent(canvasElement: HTMLElement) {
   await userEvent.click(
-    await within(canvasElement).findByRole('button', { name: /^(Persistent|Hosted) Relay$/ }),
+    await within(canvasElement).findByRole('button', { name: 'Pair with Pocket' }),
   );
 }
 
@@ -93,7 +93,7 @@ export const Choices: Story = {
     primedBurrow: { status: UNENROLLED_STATUS },
     docs: { story: { height: '310px' } },
   },
-  play: settled('Hosted Relay'),
+  play: settled('Pair with Pocket'),
 };
 
 /**
@@ -458,7 +458,7 @@ export const SetupPhoneQr: Story = {
     // the panel's own import resolves from the module cache.
     await import('../components/QrCode');
     const canvas = within(context.canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'Set up a phone' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Pair with Pocket' }));
     await canvas.findByRole('img', { name: 'Setup code for this machine' });
   },
 };
@@ -624,7 +624,7 @@ export const OneTimeWaiting: Story = {
   play: async (context) => {
     await import('../components/QrCode');
     const canvas = within(context.canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'One-time connection' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Try Pocket' }));
     await canvas.findByRole('img', { name: 'One-time link for this machine' });
   },
 };

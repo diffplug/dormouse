@@ -225,7 +225,7 @@ describe.each([...releases, CURRENT])("%s", (tag) => {
     // Its own poll redeems it, and the relay socket opens and stays open.
     await dormouse.untilStatus((status) => status.enrolled && status.connection === "connected", "never connected");
 
-    // Set up a phone: the QR it shows, scanned by today's Pocket.
+    // Pair with Pocket: the QR it shows, scanned by today's Pocket.
     const qr = await dormouse.command("setupQr");
     const invitation = await parsePairingInvitationUrl(qr.url, origin);
     expect(invitation, qr.url).not.toBeNull();
