@@ -142,86 +142,86 @@ async function tour(
       bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: "mouse", isPrimary: true,
       button: type === "pointermove" ? -1 : 0, buttons, clientX: at.x, clientY: at.y,
     }));
-    const click = async (element: HTMLElement, ms = 650) => {
+    const click = async (element: HTMLElement, ms = 500) => {
       await finger.moveTo(pageCenter(element), ms);
       await finger.sleep(160);
       element.click();
-      await finger.sleep(220);
+      await finger.sleep(150);
     };
     const tool = (label: string) => find(() => doc.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`));
     const drag = async (from: Point, to: Point) => {
-      await finger.moveTo(fromPage(from), 600);
+      await finger.moveTo(fromPage(from), 450);
       await finger.sleep(140);
       pointer("pointerdown", from, 1);
       const a = fromPage(from);
-      await finger.moveTo(fromPage(to), 900, (at) => pointer("pointermove", { x: from.x + at.x - a.x, y: from.y + at.y - a.y }, 1));
+      await finger.moveTo(fromPage(to), 700, (at) => pointer("pointermove", { x: from.x + at.x - a.x, y: from.y + at.y - a.y }, 1));
       pointer("pointerup", to, 0);
       await finger.sleep(200);
     };
     const tap = async (at: Point) => {
-      await finger.moveTo(fromPage(at), 600);
+      await finger.moveTo(fromPage(at), 450);
       await finger.sleep(140);
       pointer("pointerdown", at, 1);
       pointer("pointerup", at, 0);
-      await finger.sleep(350);
+      await finger.sleep(250);
     };
 
     finger.show(true);
-    await finger.sleep(600);
+    await finger.sleep(300);
 
     // Circle the mousetrap's ":q!".
     await click(await tool("Ellipse"));
     await drag(onImage(600, 770), onImage(915, 1150));
-    await finger.sleep(500);
+    await finger.sleep(250);
 
     // Number the tablet and the cursor on the table.
     await click(await tool("Numbered callout"));
     await tap(onImage(470, 800));
     await tap(onImage(150, 880));
-    await finger.sleep(1_000);
+    await finger.sleep(500);
 
     // Apart: the page, and the terminal behind it that serves it.
     finger.show(false);
-    await finger.sleep(300);
+    await finger.sleep(150);
     setApart(true);
-    await finger.sleep(4_600);
+    await finger.sleep(3_200);
     setApart(false);
-    await finger.sleep(1_200);
+    await finger.sleep(800);
     finger.show(true);
 
     // The Tool's context, from its header, and "Improve this Tool".
     const header = await find(() => root.querySelector<HTMLElement>(`[data-pane-header-for="${IMAGE_TOOL_ID}"]`));
-    await finger.moveTo(headerPoint(root, header), 800);
+    await finger.moveTo(headerPoint(root, header), 600);
     await finger.sleep(180);
     rightClick(header, cursor);
-    await finger.sleep(2_200);
+    await finger.sleep(1_200);
     const improve = await find(() => root.querySelector<HTMLElement>('button[aria-label="Improve this Tool"]'));
-    await finger.moveTo(centerOf(improve), 600);
+    await finger.moveTo(centerOf(improve), 450);
     await finger.sleep(180);
     improve.click();
     setImproving(true);
     const dialog = await find(() => root.querySelector<HTMLElement>('[aria-labelledby="tool-improve-title"]'));
-    await finger.sleep(2_200);
+    await finger.sleep(1_300);
     // Its way to the Tool's source, where an agent can change it.
     const source = await find(() => [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Open terminal at source")));
-    await finger.moveTo(centerOf(source), 700);
-    await finger.sleep(2_200);
+    await finger.moveTo(centerOf(source), 550);
+    await finger.sleep(1_400);
     const close = await find(() => dialog.querySelector<HTMLElement>('button[aria-label="Close"]'));
-    await finger.moveTo(centerOf(close), 600);
+    await finger.moveTo(centerOf(close), 450);
     await finger.sleep(180);
     setImproving(false);
     root.querySelector<HTMLElement>('button[aria-label="Close terminal context"]')?.click();
-    await finger.sleep(600);
+    await finger.sleep(300);
 
     // Undo the marks, and go again.
     const undo = await tool("Undo");
-    await finger.moveTo(pageCenter(undo), 700);
+    await finger.moveTo(pageCenter(undo), 550);
     for (let i = 0; i < 3; i++) {
-      await finger.sleep(260);
+      await finger.sleep(180);
       undo.click();
     }
-    await finger.sleep(900);
+    await finger.sleep(400);
     finger.show(false);
-    await finger.sleep(1_200);
+    await finger.sleep(600);
   }
 }
