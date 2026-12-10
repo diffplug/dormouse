@@ -12,7 +12,6 @@ import {
   ModalCloseButton,
   ModalFrame,
   OVERLAY_MAX_HEIGHT,
-  UNDER_SWITCH_INDENT,
 } from './design';
 import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
@@ -517,7 +516,7 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
               <TopicSection id="labs" hidden={!visible('labs')}>
                 <section data-setting="delayedKill" hidden={!matches('delayedKill')}>
                   <SwitchRow label="No-confirm delayed kill" on={delayedKill} onChange={setDelayedKillSetting} />
-                  <div className={`${UNDER_SWITCH_INDENT} mt-1 text-sm leading-relaxed text-muted`}>
+                  <div className="mt-1 text-sm leading-relaxed text-muted">
                     Closing something that would ask first closes it at once instead, and keeps
                     it running for {PENDING_KILL_MS / 1000} seconds in the corner, where a click brings it back.
                   </div>
@@ -588,7 +587,7 @@ export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
         )}
       </AlarmSinkSection>
       {preview ? null : (
-        <div className={UNDER_SWITCH_INDENT}>
+        <div>
           <ManagedVoiceSection onShowNetwork={onShowNetwork} />
         </div>
       )}
@@ -659,7 +658,7 @@ function AlarmSinkSection({
     <section>
       {/* The preview's switch takes a click but never the keyboard, which stays with the terminal. */}
       <SwitchRow label={switchLabel} on={enabled} onChange={preview ? preview.onToggle : onToggle} tabIndex={preview ? -1 : undefined} />
-      <div className={UNDER_SWITCH_INDENT} inert={preview !== undefined}>
+      <div inert={preview !== undefined}>
         {/* Off greys the field alone: the explanation stays readable, since it
             is what decides whether to turn the switch on. */}
         <div className="mt-2">

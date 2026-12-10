@@ -11,7 +11,6 @@ import {
   SUBTLE_ACTION_COLOR_CLASS,
   SUBTLE_ACTION_INTERACTION_CLASS,
   TextInput,
-  UNDER_SWITCH_INDENT,
   modalActionButton,
 } from './design';
 import { NetworkTopicLink, useManagedVoiceConfigured } from './ManagedVoiceSection';
@@ -310,7 +309,7 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
             disabled={!on}
             onChange={(next) => void save(setRestricted(next))}
           />
-          <div className={`${UNDER_SWITCH_INDENT} ${HINT}`}>
+          <div className={HINT}>
             {restricted
               ? 'Directly, with both ends on an allowed network.'
               : 'From any network, relayed through Hosted when needed.'}
@@ -481,12 +480,12 @@ function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult
         })}
       </div>
       {on && phones && allowed.length === 0 ? (
-        <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>
+        <div className={ERROR}>
           No network is allowed, so no phone can connect.
         </div>
       ) : null}
       {/* Typing a range is rare; the switches above are the usual way. */}
-      <div className={UNDER_SWITCH_INDENT}>
+      <div>
         {adding ? (
           <>
             <form
@@ -516,13 +515,13 @@ function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult
             </div>
           </>
         ) : (
-          <button type="button" className={`mt-2 text-sm ${INLINE_ACTION_CLASS}`} onClick={() => setAdding(true)}>
+          <button type="button" className={`-mx-0.5 mt-2 text-sm ${INLINE_ACTION_CLASS}`} onClick={() => setAdding(true)}>
             Add a range…
           </button>
         )}
       </div>
       {/* A switch's refusal too, so it shows with the form folded. */}
-      {error ? <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>{error}</div> : null}
+      {error ? <div className={ERROR}>{error}</div> : null}
     </section>
   );
 }

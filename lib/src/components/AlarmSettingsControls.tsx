@@ -18,9 +18,8 @@ export function SwitchRow({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3">
-      <OnOffSwitch on={on} onEnable={() => onChange?.(true)} onDisable={() => onChange?.(false)} label={label} tabIndex={tabIndex} disabled={disabled} />
-      <span className={clsx('min-w-0 text-sm', disabled ? 'text-muted' : 'text-foreground')}>{label}</span>
+    <div className="flex">
+      <OnOffSwitch titled on={on} onEnable={() => onChange?.(true)} onDisable={() => onChange?.(false)} label={label} tabIndex={tabIndex} disabled={disabled} />
     </div>
   );
 }

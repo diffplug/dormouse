@@ -578,13 +578,6 @@ export function TextInput({ ref, value, onChange, className, ...props }: TextInp
 }
 
 /**
- * Left margin that lines content up under an `OnOffSwitch`'s label rather than
- * its control: the switch's `w-15` plus the usual `gap-3` between them. Lives here
- * so it moves with the switch's own geometry.
- */
-export const UNDER_SWITCH_INDENT = 'ml-18';
-
-/**
  * Quiet action tint and interaction treatment, shared by switches and context actions.
  * Hover is gated on `not-aria-disabled` as well as `:enabled`, because a button that
  * drops its clicks via `aria-disabled` (an in-flight `ContextAction`) is still `:enabled`.
@@ -598,7 +591,10 @@ export const INLINE_ACTION_CLASS = `rounded px-0.5 ${SUBTLE_ACTION_COLOR_CLASS} 
 
 /**
  * The app's boolean control: compact track (off left, on right) and one state
- * label. Keep its width fixed across states and in sync with UNDER_SWITCH_INDENT.
+ * label. Its width stays fixed across states. `titled` shows `label` before
+ * the track, inside the button, so the words take the hover and the click too.
+ * Disabled dims the track and state, and mutes the words, rather than fading
+ * the words with them.
  * Native button behavior handles Space/Enter and surrounding disabled fieldsets.
  */
 export function OnOffSwitch({
@@ -608,6 +604,7 @@ export function OnOffSwitch({
   label,
   tabIndex,
   disabled,
+  titled,
 }: {
   on: boolean;
   onEnable: () => void;
@@ -616,6 +613,7 @@ export function OnOffSwitch({
   label: string;
   tabIndex?: number;
   disabled?: boolean;
+  titled?: boolean;
 }) {
   return (
     <button
@@ -627,18 +625,21 @@ export function OnOffSwitch({
       aria-label={`${label} ${on ? 'on' : 'off'}`}
       onClick={() => (on ? onDisable() : onEnable())}
       className={clsx(
-        'inline-flex h-6 w-15 shrink-0 items-center gap-1.5 rounded px-1 font-mono text-sm font-normal disabled:cursor-not-allowed disabled:opacity-45',
+        'group inline-flex shrink-0 items-center gap-1.5 rounded px-1 font-mono text-sm font-normal disabled:cursor-not-allowed',
+        // Titled, it overhangs by its padding so the words sit flush with the text under them.
+        titled ? '-mx-1 min-h-6 max-w-full text-left' : 'h-6 w-15',
         SUBTLE_ACTION_COLOR_CLASS,
         SUBTLE_ACTION_INTERACTION_CLASS,
       )}
     >
+      {titled ? <span className="mr-0.5 min-w-0 text-foreground group-disabled:text-muted">{label}</span> : null}
       <span
         aria-hidden
-        className={clsx('relative h-3.5 w-6 shrink-0 rounded-full transition-colors', on ? 'bg-link/25' : 'bg-foreground/10')}
+        className={clsx('relative h-3.5 w-6 shrink-0 rounded-full transition-colors group-disabled:opacity-45', on ? 'bg-link/25' : 'bg-foreground/10')}
       >
         <span className={clsx('absolute top-0.5 h-2.5 w-2.5 rounded-full transition-[left,background-color] motion-reduce:transition-colors', on ? 'left-3 bg-link' : 'left-0.5 bg-muted')} />
       </span>
-      <span className={clsx('w-[3ch] shrink-0 text-left', !on && 'text-muted')}>{on ? 'On' : 'Off'}</span>
+      <span className={clsx('w-[3ch] shrink-0 text-left group-disabled:opacity-45', !on && 'text-muted')}>{on ? 'On' : 'Off'}</span>
     </button>
   );
 }
