@@ -26,7 +26,8 @@ export const COMMITS: readonly Commit[] = [
 ];
 
 const ESC = "\x1b";
-const ENTER = `${ESC}[?1049h${ESC}[?25l${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h`;
+// The shortcut legend at the bottom clips at the right edge on a narrow grid.
+const ENTER = `${ESC}[?1049h${ESC}[?7l${ESC}[?25l${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h`;
 const GREEN = fg(32);
 const YELLOW = fg(33);
 const BLUE = fg(34);

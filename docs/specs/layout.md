@@ -421,6 +421,7 @@ On cold restore, a terminal pane with a host-captured recovery invocation runs i
 - **Must fit a mounted pane from a task of its own, never inside an animation-frame callback** (rationale).
 - **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until the next remount (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
 - **Must preserve the addon's shared atlas cache** across compatible mounted terminals (rationale).
+- **Must align the rendered grid with mouse selection** even under device-pixel-ratio emulation (rationale).
 - **Every `@xterm/*` pin must be exact, every addon's core peer must equal `^<core pin>`, and each `standalone` pin must equal `lib`'s**: the packages share a repo but carry independent beta counters (rationale). `scripts/xterm-lint.mjs` owns the check list; `pnpm bump:xterm` writes the newest coherent set.
 
 Source of truth: `TerminalPane` in `lib/src/components/TerminalPane.tsx`; `TerminalWebglRenderer` in `lib/src/lib/terminal-webgl.ts`; `scripts/xterm-lint.mjs`; `scripts/xterm-bump.mjs`.

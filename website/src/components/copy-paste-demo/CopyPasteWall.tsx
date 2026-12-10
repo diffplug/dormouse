@@ -103,7 +103,7 @@ export default function CopyPasteWall() {
       <span
         ref={faceRef}
         aria-hidden
-        className="pointer-events-none absolute left-[28%] top-[28%] z-50 -translate-x-1/2 -translate-y-1/2 text-[68px] leading-none drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
+        className="pointer-events-none absolute left-[max(124px,28%)] top-[28%] z-50 -translate-x-1/2 -translate-y-1/2 text-[68px] leading-none drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
         style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
       >
         {EXPRESSIONS[0][1]}

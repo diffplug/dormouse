@@ -86,6 +86,8 @@ xterm.js paints only its own rendered surface, and integer row fitting leaves a 
 
 ## Renderer
 
+In a 452px Chromium screencast with an emulated device pixel ratio of 2 (2026-12), the copy-paste demo had a 1050×420 WebGL viewport. The addon's device-pixel observer snapped the drawing buffer to the host's 525×210 pixels. Only the lower-left quarter of the grid appeared, even though dragging across the fourth row still selected its hash.
+
 **Why the GL context follows the mount.** Creating a renderer for minimized terminals spends scarce context slots on content that never paints. The pinned addon deletes GPU objects and removes its canvas on disposal but does not call `WEBGL_lose_context`; explicit loss avoids waiting for garbage collection to reclaim a slot. Disposing before loss removes the old renderer’s loss listeners so they cannot affect a replacement.
 
 **Why the renderer waits for the first fit.** A new Session's xterm starts at the default 80×24 grid, and a split's entering pane fits only once its entrance settles. When its WebGL canvas was created at mount, that fit resized a brand-new canvas, and Chromium's TreesInViz compositor tripped its damage checks (`viz_damage_rect.Contains(root_layer_damage_rect_)` once, then `has_damage` every frame; crbug.com/454680865). Viz then skipped draws, so every other terminal canvas stayed blank — still rendering correctly into its drawing buffer — until an unrelated DOM change (a hover, a new element) forced a fully damaged frame. Creating the canvas after the fit shortened that to a flash rather than removing it (next paragraph); 1 s samples missed the flash. Device-metrics emulation masks it, so a reproduction needs a real window size.

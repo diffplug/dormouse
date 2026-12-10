@@ -298,7 +298,7 @@ function Panel({ scene, near }: { scene: VsCodeSceneName; near: boolean }) {
  * `minWidth`, scales it down whole to fit the slot, and reports `near` once
  * the slot is a screen away, when the window mounts its Walls.
  */
-export function useDemoSlot(aspect: number, minWidth = MIN_LAYOUT_WIDTH) {
+export function useDemoSlot(aspect: number, minWidth = MIN_LAYOUT_WIDTH, minHeight = 0) {
   const slotRef = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [available, setAvailable] = useState<number | null>(null);
@@ -322,8 +322,8 @@ export function useDemoSlot(aspect: number, minWidth = MIN_LAYOUT_WIDTH) {
     };
   }, []);
 
-  const width = Math.max(available ?? minWidth, minWidth);
-  const height = Math.round(width * aspect);
+  const width = Math.max(available ?? (minWidth || MIN_LAYOUT_WIDTH), minWidth, 1);
+  const height = Math.max(minHeight, Math.round(width * aspect));
   const scale = (available ?? width) / width;
   const windowStyle: CSSProperties = {
     width,

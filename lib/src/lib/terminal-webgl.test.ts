@@ -132,6 +132,28 @@ describe('mount-scoped terminal WebGL resources', () => {
     expect(terminal.resize).not.toHaveBeenCalled();
   });
 
+  it('keeps the full grid visible when device emulation resizes the GPU buffer at host density', async () => {
+    const refresh = vi.fn();
+    renderer.mount();
+    Object.assign(terminal, { rows: 14, dimensions: { device: { canvas: { width: 1050, height: 420 } } }, refresh });
+    const canvas = state.addons[0].canvas;
+    canvas.width = 525;
+    canvas.height = 210;
+    await Promise.resolve();
+    expect([canvas.width, canvas.height]).toEqual([1050, 420]);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(0, 13);
+
+    canvas.width = 1049;
+    await Promise.resolve();
+    expect(canvas.width).toBe(1049);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    renderer.unmount();
+    canvas.width = 525;
+    await Promise.resolve();
+    expect(canvas.width).toBe(525);
+  });
+
   it('falls back on context loss and retries only after another unmount/mount', () => {
     renderer.mount();
     const old = state.addons[0];
