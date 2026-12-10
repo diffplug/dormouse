@@ -30,6 +30,12 @@ export interface NetworkPolicy {
   allowed: string[];
   /** Whether Standalone checks for updates at launch, where the level is not `nothing`. */
   autoUpdate: boolean;
+  /**
+   * Under `nothing` alone, the level networking was turned off from, so
+   * turning it on again — from any window, or an iframe pane's prompt — keeps a
+   * phone restriction rather than widening it ({@link networkingTurnedOn}).
+   */
+  offFrom?: NetworkLevel;
 }
 
 const INTERFACE_KINDS = ['lan', 'vpn', 'virtual'] as const;
@@ -108,6 +114,24 @@ export function networkingOnLevel(levels: readonly NetworkLevel[]): NetworkLevel
   return levels.includes('anywhere') ? 'anywhere' : 'relay';
 }
 
+/** The level turning networking on goes to: the one it was turned off from, where still offered. */
+export function levelWhenOn(policy: NetworkPolicy, levels: readonly NetworkLevel[]): NetworkLevel {
+  const { offFrom } = policy;
+  return offFrom && offFrom !== 'nothing' && levels.includes(offFrom) ? offFrom : networkingOnLevel(levels);
+}
+
+/** `policy` with networking off, remembering the level it was on at. */
+export function networkingTurnedOff(policy: NetworkPolicy): NetworkPolicy {
+  if (policy.level === 'nothing') return policy;
+  return { level: 'nothing', allowed: policy.allowed, autoUpdate: policy.autoUpdate, offFrom: policy.level };
+}
+
+/** `policy` with networking on, at {@link levelWhenOn}. */
+export function networkingTurnedOn(policy: NetworkPolicy, levels: readonly NetworkLevel[]): NetworkPolicy {
+  if (policy.level !== 'nothing') return policy;
+  return { level: levelWhenOn(policy, levels), allowed: policy.allowed, autoUpdate: policy.autoUpdate };
+}
+
 /**
  * The allowed networks as iframe previews and pushed pages read them: none
  * while networking is off, the list itself kept for when it is turned on
@@ -180,16 +204,21 @@ export function networkPolicyResult(
 }
 
 /**
- * `value` as a fresh policy if it is one exactly — its three keys and no
- * others, a known level, at most {@link MAX_ALLOWED_NETWORKS} strings — else
+ * `value` as a fresh policy if it is one exactly — its three keys, plus
+ * `offFrom` (a level other than `nothing`) under `nothing` alone, and no
+ * others; a known level; at most {@link MAX_ALLOWED_NETWORKS} strings — else
  * `null`. Whether each string is a canonical CIDR, and whether this build
  * offers the level, are the service's checks.
  */
 export function parseNetworkPolicy(value: unknown): NetworkPolicy | null {
-  if (!isRecord(value) || Object.keys(value).length !== 3) return null;
-  const { level, allowed, autoUpdate } = value;
+  if (!isRecord(value)) return null;
+  const { level, allowed, autoUpdate, offFrom } = value;
+  const keys = Object.keys(value).length;
   if (!isLevel(level) || !isStringArray(allowed) || allowed.length > MAX_ALLOWED_NETWORKS) return null;
-  return typeof autoUpdate === 'boolean' ? { level, allowed: [...allowed], autoUpdate } : null;
+  if (typeof autoUpdate !== 'boolean') return null;
+  const policy = { level, allowed: [...allowed], autoUpdate };
+  if (!('offFrom' in value)) return keys === 3 ? policy : null;
+  return keys === 4 && level === 'nothing' && isLevel(offFrom) && offFrom !== 'nothing' ? { ...policy, offFrom } : null;
 }
 
 /**

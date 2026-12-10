@@ -12,6 +12,9 @@ import {
   holdsToAllowedNetworks,
   isNetworkPolicyResult,
   levelsFor,
+  networkingTurnedOff,
+  networkingTurnedOn,
+  nothingPolicy,
   opensOneTimeLinks,
   parseNetworkPolicy,
   phoneOnAnyNetwork,
@@ -79,9 +82,39 @@ describe('parseNetworkPolicy', () => {
       { ...LOCAL, allowed: [24] },
       { ...LOCAL, allowed: Array.from({ length: MAX_ALLOWED_NETWORKS + 1 }, () => 'x') },
       { ...LOCAL, autoUpdate: 1 },
+      { ...LOCAL, offFrom: 'anywhere' },
+      { ...LOCAL, level: 'nothing', offFrom: 'nothing' },
+      { ...LOCAL, level: 'nothing', offFrom: 'everywhere' },
+      { ...LOCAL, level: 'nothing', offFrom: undefined },
     ]) {
       expect(parseNetworkPolicy(value), JSON.stringify(value)).toBeNull();
     }
+  });
+
+  it('takes offFrom under nothing alone', () => {
+    const off = { ...LOCAL, level: 'nothing', offFrom: 'local' };
+    expect(parseNetworkPolicy(off)).toEqual(off);
+  });
+});
+
+describe('turning networking off and on', () => {
+  const levels = levelsFor('hosted');
+
+  it('comes back at the level it was turned off from', () => {
+    const off = networkingTurnedOff(LOCAL);
+    expect(off).toEqual({ ...LOCAL, level: 'nothing', offFrom: 'local' });
+    expect(networkingTurnedOn(off, levels)).toEqual(LOCAL);
+  });
+
+  it('comes back at the build’s default where that level is not offered, or none was remembered', () => {
+    expect(networkingTurnedOn({ ...LOCAL, level: 'nothing', offFrom: 'relay' }, levels).level).toBe('anywhere');
+    expect(networkingTurnedOn(nothingPolicy(), levelsFor('self-host')).level).toBe('relay');
+  });
+
+  it('leaves a policy already in that state alone', () => {
+    expect(networkingTurnedOn(LOCAL, levels)).toBe(LOCAL);
+    const off = nothingPolicy();
+    expect(networkingTurnedOff(off)).toBe(off);
   });
 });
 

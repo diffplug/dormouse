@@ -39,7 +39,7 @@ export const OnThisMachinesNetwork: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('alertdialog', { name: 'Page on another device' })).toBeVisible();
     await expect(canvas.getByText(args.origin)).toBeVisible();
-    await expect(canvas.getByText(/can reach services on this computer/)).toBeVisible();
+    await expect(canvas.getByText(/can reach this computer’s services/)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Allow Tailscale (100.64.0.0/10)' }));
     await expect(args.onAllow).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole('button', { name: 'Open in agent-browser' }));

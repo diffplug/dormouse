@@ -268,7 +268,7 @@ function requestedNetworkPolicy(value: unknown, relay: RelayBuild): NetworkPolic
   const policy = parseNetworkPolicy(value);
   if (!policy) {
     throw new Error(
-      `A network policy is { level, allowed (at most ${MAX_ALLOWED_NETWORKS} CIDRs), autoUpdate }, and nothing else.`,
+      `A network policy is { level, allowed (at most ${MAX_ALLOWED_NETWORKS} CIDRs), autoUpdate, and offFrom under nothing alone }, and nothing else.`,
     );
   }
   if (!levelsFor(relay.mode).includes(policy.level)) {
