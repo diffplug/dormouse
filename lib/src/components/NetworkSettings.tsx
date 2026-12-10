@@ -319,7 +319,9 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
  * Details for when and what, so the allowed networks stay beside the level.
  */
 function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean }) {
-  const [open, setOpen] = useState(false);
+  // Each opening's sequence, so a click while Details collapses opens a fresh
+  // dialog that the collapse's landing leaves open.
+  const [open, setOpen] = useState<number | null>(null);
   const details = useRef<HTMLButtonElement>(null);
   return (
     <div className="mt-2 text-sm leading-relaxed text-muted">
@@ -335,10 +337,12 @@ function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean })
           .
         </>
       )}{' '}
-      <button ref={details} type="button" aria-haspopup="dialog" className={INLINE_ACTION_CLASS} onClick={() => setOpen(true)}>
+      <button ref={details} type="button" aria-haspopup="dialog" className={INLINE_ACTION_CLASS} onClick={() => setOpen((shown) => (shown ?? 0) + 1)}>
         Details
       </button>
-      {open ? <ConnectionDetails rows={rows} anchorRef={details} onClosed={() => setOpen(false)} /> : null}
+      {open !== null ? (
+        <ConnectionDetails key={open} rows={rows} anchorRef={details} onClosed={() => setOpen((shown) => (shown === open ? null : shown))} />
+      ) : null}
     </div>
   );
 }
