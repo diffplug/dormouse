@@ -93,7 +93,7 @@ describe('ManagedVoiceSection', () => {
       makeStubManagedVoicePort(false),
       onShowNetwork,
     );
-    expect(text()).toContain('Choose Local networks or Anywhere in');
+    expect(text()).toContain('Turn on networking in');
     expect(button('Turn on Natural Voice')).toBeUndefined();
     await act(async () => button('Network')!.click());
     expect(onShowNetwork).toHaveBeenCalledOnce();

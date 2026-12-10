@@ -14,7 +14,7 @@ Start in the app, approve its request at Hosted, then return to the app and cont
 
 ## Choose the network policy in the app
 
-In Settings → Network, a new install starts at Nowhere. Choose the policy appropriate for the connections you want before enrolling. This walkthrough proceeds with Anywhere; Local networks only is also an enrollment path, with different limits on subsequent terminal connections.
+In Settings → Network, a new install starts with networking off. Turn it on before enrolling. This walkthrough leaves phones on any network; restricting them to allowed networks is also an enrollment path, with different limits on subsequent terminal connections.
 
 <Canvas of={Network.Nothing} />
 
@@ -60,7 +60,7 @@ When it finishes, the account confirms completion. The computer is registered; t
 
 Use **Set up a phone** in the enrolled app, then follow [“4. Scan it with the phone” and the remaining pairing steps](?path=/docs/pairing-self-hosted-walkthrough--docs#phone-setup) in `docs/stories/pairing.mdx`. That shared sequence covers Pocket setup, approving the phone, and connecting. Its earlier self-host installation and build steps do not apply here; Hosted uses `relay.dormouse.sh`.
 
-After pairing, Settings → Network shows the paths available to the phone under the policy chosen earlier:
+After pairing, Settings → Remote control shows the paths available to the phone under the policy chosen earlier:
 
 <Canvas of={Network.AnywhereEnrolled} />
 

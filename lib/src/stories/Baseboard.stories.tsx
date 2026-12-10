@@ -360,7 +360,7 @@ export const AlarmUpsellNoneEnrolled: Story = {
 };
 
 /** Press a story's line; Settings opens scrolled to `topic`. */
-function opensTopic(story: Story, topic: 'Notifications' | 'Network'): Story {
+function opensTopic(story: Story, topic: 'Notifications' | 'Remote control'): Story {
   return {
     ...story,
     play: async (context) => {
@@ -370,7 +370,11 @@ function opensTopic(story: Story, topic: 'Notifications' | 'Network'): Story {
       const dialog = within(document.body).getByRole('dialog', { name: 'Settings' });
       const section = within(dialog).getByRole('region', { name: topic });
       const content = section.parentElement!;
-      await waitFor(() => expect(Math.abs(section.getBoundingClientRect().top - content.getBoundingClientRect().top - TOPIC_GAP_PX)).toBeLessThan(1), { timeout: 3000 });
+      // At the top, or as near as the content's end lets a late topic come.
+      const arrived = () =>
+        Math.abs(section.getBoundingClientRect().top - content.getBoundingClientRect().top - TOPIC_GAP_PX) < 1 ||
+        (content.scrollTop > 0 && content.scrollTop >= content.scrollHeight - content.clientHeight - 1);
+      await waitFor(() => expect(arrived()).toBe(true), { timeout: 3000 });
     },
   };
 }
@@ -378,5 +382,5 @@ function opensTopic(story: Story, topic: 'Notifications' | 'Network'): Story {
 /** Turning managed voice on happens in Notifications. */
 export const AlarmUpsellOpensNotifications = opensTopic(AlarmUpsellTurnOnVoice, 'Notifications');
 
-/** Setting up a phone happens in Network. */
-export const AlarmUpsellOpensNetwork = opensTopic(AlarmUpsellSetUpPhone, 'Network');
+/** Setting up a phone happens in Remote control. */
+export const AlarmUpsellOpensRemoteControl = opensTopic(AlarmUpsellSetUpPhone, 'Remote control');

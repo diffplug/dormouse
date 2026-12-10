@@ -17,7 +17,7 @@ import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { decideEditorClose } from '../../lib/tool-editor';
 import { resetToolDirty } from '../../lib/tool-dirty-store';
 import type { BurrowLink } from '../../lib/platform/types';
-import { networkPolicyResult, type NetworkPolicy, type NetworkPolicyResult } from '../../remote/network-policy';
+import { activeAllowedNetworks, networkPolicyResult, type NetworkPolicy, type NetworkPolicyResult } from '../../remote/network-policy';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
 import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
 import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../../lib/command-mode-gesture';
@@ -1062,7 +1062,7 @@ describe('external origins', () => {
       const framed = { ok: true as const, url: `${PROXY}${pathname}` };
       if (hostname === 'localhost') return framed;
       if (hostname === '100.101.1.2') {
-        return network.policy.allowed.includes(TAILNET) ? framed
+        return activeAllowedNetworks(network.policy).includes(TAILNET) ? framed
           : { ok: false as const, reason: 'external' as const, offer: { label: 'Tailscale', prefixes: [TAILNET] } };
       }
       if (hostname === '192.168.50.7') return { ok: false as const, reason: 'external' as const };
@@ -1100,20 +1100,55 @@ describe('external origins', () => {
   }
 
   it('warns before framing a page on a network not allowed, then frames it once Allow adds that network', async () => {
-    const { command, createProxy } = await renderGated(`${TAILNET_PAGE}/guide`);
+    const { command, createProxy } = await renderGated(`${TAILNET_PAGE}/guide`, stubActions(), {
+      level: 'local', allowed: ['10.8.0.0/24'], autoUpdate: false,
+    });
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.textContent).toContain('Page on another device');
     expect(container.textContent).toContain(TAILNET_PAGE);
-    expect(container.textContent).toContain('Pages on a network you allow can reach services on this computer');
+    expect(container.textContent).toContain('Pages on an allowed network can reach this computer’s services');
     expect(createProxy).toHaveBeenLastCalledWith(`${TAILNET_PAGE}/guide`, expect.any(String));
 
     await act(async () => { button(`Allow Tailscale (${TAILNET})`)!.click(); });
     await act(async () => {});
     // Added to what the service last answered, its level left alone.
     expect(command).toHaveBeenCalledWith('setNetworkPolicy', {
-      policy: { level: 'nothing', allowed: ['10.8.0.0/24', TAILNET], autoUpdate: false },
+      policy: { level: 'local', allowed: ['10.8.0.0/24', TAILNET], autoUpdate: false },
     });
     expect(container.querySelector('iframe')?.getAttribute('src')).toBe(`${PROXY}/guide`);
+  });
+
+  it('with networking off, offers to turn it on with the network, and closes the preview when it goes off again', async () => {
+    const { command, emit } = await renderGated(`${TAILNET_PAGE}/guide`, stubActions(), {
+      level: 'nothing', allowed: [TAILNET], autoUpdate: false,
+    });
+    // The network is on the list, but previews read none while networking is off.
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.textContent).toContain('and networking is off');
+    expect(button(`Allow Tailscale (${TAILNET})`)).toBeFalsy();
+
+    await act(async () => { button(`Enable networking and allow Tailscale (${TAILNET})`)!.click(); });
+    await act(async () => {});
+    expect(command).toHaveBeenCalledWith('setNetworkPolicy', {
+      policy: { level: 'anywhere', allowed: [TAILNET], autoUpdate: false },
+    });
+    expect(container.querySelector('iframe')?.getAttribute('src')).toBe(`${PROXY}/guide`);
+
+    await act(async () => { emit({ level: 'nothing', allowed: [TAILNET], autoUpdate: false }); });
+    await act(async () => {});
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.textContent).toContain('Page on another device');
+  });
+
+  it('turns networking on at the level it was turned off from, so phones stay restricted', async () => {
+    const { command } = await renderGated(`${TAILNET_PAGE}/guide`, stubActions(), {
+      level: 'nothing', allowed: [], autoUpdate: false, offFrom: 'local',
+    });
+    await act(async () => { button(`Enable networking and allow Tailscale (${TAILNET})`)!.click(); });
+    await act(async () => {});
+    expect(command).toHaveBeenCalledWith('setNetworkPolicy', {
+      policy: { level: 'local', allowed: [TAILNET], autoUpdate: false },
+    });
   });
 
   it('closes an open preview whose network is removed, and keeps one a change leaves allowed', async () => {

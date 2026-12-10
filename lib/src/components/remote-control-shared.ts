@@ -11,7 +11,7 @@ import type { NetworkPolicy } from '../remote/network-policy';
  * dialog and its Network panels share with them.
  */
 
-export const FIELD_LABEL = 'text-xs text-muted';
+export const FIELD_LABEL = 'text-sm text-muted';
 export const FIELD_HINT = `${FIELD_LABEL} mt-1 block`;
 
 /** The network policy, or `null` before the service answers or without one. */

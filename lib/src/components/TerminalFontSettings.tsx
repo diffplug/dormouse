@@ -54,18 +54,19 @@ const inFont = (family: string) => ({ fontFamily: fontStack(family, 'monospace')
 /** "Other…" answers a key of its own, so it never moves with the fonts installed. */
 const OTHER_KEY = '0';
 
-/** Settings → General: the terminals' font family and size, showing the
- *  host's editor font until one is chosen. */
+/** Settings → General: the terminals' font family and size on one row,
+ *  showing the host's editor font until one is chosen. A label cell and a
+ *  control cell of the grid General lays its rows out on. */
 export function TerminalFontSettings() {
   const setting = useSyncExternalStore(subscribeToTerminalFontSetting, getTerminalFontSetting);
   return (
-    <div className="flex flex-col gap-2 text-sm text-foreground">
-      <div className="flex items-center gap-1.5">
-        <span className="shrink-0">Terminal font:</span>
+    <>
+      <span>Terminal font:</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
         <FontFamilyPicker family={setting.family} />
+        <FontSizeField size={setting.size ?? getHostTerminalFont().size} />
       </div>
-      <FontSizeField size={setting.size ?? getHostTerminalFont().size} />
-    </div>
+    </>
   );
 }
 
@@ -243,17 +244,15 @@ function FontSizeField({ size }: { size: number }) {
   };
   return (
     <div className="flex items-center gap-1.5">
-      <label className="flex items-center gap-1.5">
-        <span>Terminal font size:</span>
-        <NumericInput
-          value={draft ?? String(size)}
-          onChange={setDraft}
-          chars={3}
-          onBlur={commit}
-          onKeyDown={commitOnEnter(commit)}
-        />
-        <span className="text-muted">px</span>
-      </label>
+      <NumericInput
+        aria-label="Terminal font size"
+        value={draft ?? String(size)}
+        onChange={setDraft}
+        chars={3}
+        onBlur={commit}
+        onKeyDown={commitOnEnter(commit)}
+      />
+      <span className="text-muted">px</span>
       <button
         type="button"
         aria-label="Smaller terminal font"

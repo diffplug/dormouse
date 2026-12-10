@@ -14,7 +14,7 @@
 export const SETUP_BUTTON = 'Set up a phone';
 
 /** Where that button is, as the phone directs a person to it. */
-export const SETUP_PATH = `Settings → Network → ${SETUP_BUTTON}`;
+export const SETUP_PATH = `Settings → Remote control → ${SETUP_BUTTON}`;
 
 /**
  * Pocket's one way in, named for the thing the laptop is actually showing — the

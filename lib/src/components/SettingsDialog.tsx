@@ -1,24 +1,23 @@
-import { BellIcon, FlaskIcon, GearIcon, GlobeIcon, InfoIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { BellIcon, BroadcastIcon, FlaskIcon, GearIcon, GlobeIcon, InfoIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { AboutSettings } from './AboutSettings';
 import { SecondsField, SwitchRow } from './AlarmSettingsControls';
 import { ScrollFades } from './ScrollFades';
 import type { AlertSink } from '../lib/alert-delivery-model';
 import { useWorkspaceAlertPolicy } from './wall/use-workspace-alert-policy';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useAnchoredModalMotion } from './anchored-modal-motion';
 import {
   ELEVATED_PANE_SHADOW,
   MODAL_OVERLAY_INSET,
   ModalCloseButton,
   ModalFrame,
   OVERLAY_MAX_HEIGHT,
-  SETTINGS_SECTION,
-  UNDER_SWITCH_INDENT,
 } from './design';
 import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
 import { TerminalFontSettings } from './TerminalFontSettings';
 import { CommandModeGestureSettings } from './CommandModeGestureSettings';
-import { NetworkPhones, NetworkSettings, NetworkUpdates } from './NetworkSettings';
+import { NetworkSettings, RemoteControlSettings } from './NetworkSettings';
 import { hostOf, useNetworkPolicy } from './remote-control-shared';
 import { PushTestButton, SpeakTestButton } from './AlarmTestButtons';
 import { HostedPlansLink } from './HostedEnrollment';
@@ -45,7 +44,14 @@ import { motionIsInstant } from '../lib/ui-geometry';
 const TITLE_ID = 'settings-dialog-title';
 
 /** A picker row; `min-w-0` lets the picker's trigger truncate in a narrow dialog. */
-const PICKER_ROW = 'flex items-center gap-1.5 text-sm text-foreground';
+/**
+ * General's rows share one grid, labels in the first column and controls in
+ * the second, so every control starts at the same edge. A row is
+ * `display: contents` (`hidden` still hides it), its label and control the
+ * grid's cells; a hint under a control takes {@link GENERAL_HINT}.
+ */
+const GENERAL_GRID = 'grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-sm text-foreground';
+const PICKER_ROW = 'contents';
 
 /**
  * The "Push will be sent to …" line. Every state names a cause, because a push
@@ -103,7 +109,7 @@ function describePushTargets(
  * inert preview carries no plans link of its own; its live line may.
  */
 function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolean, preview: boolean): ReactNode {
-  const where = remoteControlBelow ? 'below' : 'in Settings → Network';
+  const where = remoteControlBelow ? 'below' : 'in Settings → Remote control';
   if (status.relayMode === 'self-host') {
     return `${hostOf(status.relayOrigin)} no longer accepts this computer, so no push is sent. ` +
       `Disconnect and enroll it again under Persistent Relay ${where}.`;
@@ -119,7 +125,8 @@ function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolea
 const TOPICS = [
   { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'font', 'shell', 'commandMode'] },
   { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
-  { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones', 'updates'] },
+  { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network'] },
+  { id: 'remote', label: 'Remote control', icon: BroadcastIcon, groups: ['phones'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
   { id: 'about', label: 'About', icon: InfoIcon, groups: ['about'] },
 ] as const;
@@ -169,7 +176,17 @@ function useSettingsSearch(content: React.RefObject<HTMLDivElement | null>) {
   return index;
 }
 
-function TopicSection({ id, hidden, children }: { id: TopicId; hidden: boolean; children: React.ReactNode }) {
+/** A topic and its heading; `children` given as a function places the heading itself. */
+function TopicSection({ id, hidden, children }: {
+  id: TopicId;
+  hidden: boolean;
+  children: React.ReactNode | ((heading: React.ReactNode) => React.ReactNode);
+}) {
+  const heading = (
+    <h3 id={`settings-heading-${id}`} className="text-sm font-semibold text-foreground">
+      {TOPICS.find((topic) => topic.id === id)!.label}
+    </h3>
+  );
   return (
     <section
       id={`settings-topic-${id}`}
@@ -177,18 +194,26 @@ function TopicSection({ id, hidden, children }: { id: TopicId; hidden: boolean; 
       data-settings-topic={id}
       aria-labelledby={`settings-heading-${id}`}
       hidden={hidden}
-      className="mb-6"
+      className="mb-10 last:mb-0"
     >
-      <h3 id={`settings-heading-${id}`} className="text-sm font-semibold text-foreground">
-        {TOPICS.find((topic) => topic.id === id)!.label}
-      </h3>
-      {children}
+      {/* No rules inside a topic: groups part by space alone. */}
+      {typeof children === 'function'
+        ? children(heading)
+        : <>{heading}<div className="mt-3 flex flex-col gap-6">{children}</div></>}
     </section>
   );
 }
 
-/** App-global settings, opened at `initialTopic` (the top by default). */
-export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void; initialTopic?: TopicId }) {
+/** App-global settings, opened at `initialTopic` (the top by default),
+ *  expanding out of `anchorRef` and collapsing back into it. */
+export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
+  onClose: () => void;
+  initialTopic?: TopicId;
+  anchorRef?: RefObject<HTMLElement | null>;
+}) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const noAnchor = useRef<HTMLElement>(null);
+  const onClose = useAnchoredModalMotion(surfaceRef, anchorRef ?? noAnchor, onClosed);
   const settings = useSyncExternalStore(subscribeToAlertSettings, getAlertSettings);
   const shellState = useSyncExternalStore(subscribeToShells, getShellsSnapshot);
   const delayedKill = useSyncExternalStore(subscribeToLabsSettings, getDelayedKillSetting);
@@ -270,8 +295,11 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     const step = (now: number) => {
       // Re-read the destination while animating: fonts and live settings can
       // move it. Once done, later layout changes must not pull the reader back.
+      // Rects shrink under the open's scale; scroll offsets do not.
+      const box = content.getBoundingClientRect();
+      const scale = box.height > 0 && content.offsetHeight > 0 ? content.offsetHeight / box.height : 1;
       const destination = section
-        ? content.scrollTop + section.getBoundingClientRect().top - content.getBoundingClientRect().top - TOPIC_GAP_PX
+        ? content.scrollTop + (section.getBoundingClientRect().top - box.top) * scale - TOPIC_GAP_PX
         : 0;
       const to = Math.max(0, Math.min(destination, content.scrollHeight - content.clientHeight));
       const progress = duration ? Math.min((now - started) / duration, 1) : 1;
@@ -338,6 +366,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
       className={`${OVERLAY_MAX_HEIGHT.modal} flex h-[36rem] w-full max-w-[48rem] flex-col overflow-hidden`}
       style={{ boxShadow: ELEVATED_PANE_SHADOW }}
       initialFocusRef={searchRef}
+      surfaceRef={surfaceRef}
       onOutsideClick={onClose}
       onEscape={onClose}
     >
@@ -359,7 +388,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               takeOverScroll();
               scrollToTopic(null);
             }}
-            className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none"
+            className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
           />
         </label>
         <ModalCloseButton onClick={onClose} />
@@ -367,7 +396,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label="Settings topics"
-          className="w-12 shrink-0 overflow-y-auto border-r border-border bg-app-bg px-1 py-3 sm:w-48 sm:px-3"
+          className="w-12 shrink-0 overflow-y-auto border-r border-border bg-app-bg px-1 py-3 sm:w-40 sm:px-2"
         >
           {visibleTopics.map(({ id, label, icon: Icon }, position) => (
             <button
@@ -427,63 +456,67 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               </div>
             )}
             <TopicSection id="general" hidden={!visible('general')}>
-              <div className="mt-4 flex flex-col gap-2">
+              <div className={GENERAL_GRID}>
                 {showTheme && (
                   <section data-setting="theme" hidden={!matches('theme')} className={PICKER_ROW}>
                     <span>Theme:</span>
-                    <ThemePicker variant="row" offerStore={getPlatform().offersThemeStore === true} />
+                    <div className="flex min-w-0">
+                      <ThemePicker variant="row" offerStore={getPlatform().offersThemeStore === true} />
+                    </div>
                   </section>
                 )}
-                <section data-setting="font" hidden={!matches('font')}>
+                <section data-setting="font" hidden={!matches('font')} className={PICKER_ROW}>
                   <TerminalFontSettings />
                 </section>
                 {showShell && (
                   <section data-setting="shell" hidden={!matches('shell')} className={PICKER_ROW}>
                     <span>Shell:</span>
-                    <ShellPicker onSelect={onClose} />
+                    <div className="flex min-w-0">
+                      <ShellPicker onSelect={onClose} />
+                    </div>
                   </section>
                 )}
+                <section data-setting="commandMode" hidden={!matches('commandMode')} className={PICKER_ROW}>
+                  <CommandModeGestureSettings />
+                </section>
               </div>
-              <section data-setting="commandMode" hidden={!matches('commandMode')} className={SETTINGS_SECTION}>
-                <CommandModeGestureSettings />
-              </section>
             </TopicSection>
             <TopicSection id="notifications" hidden={!visible('notifications')}>
-              {(matches('speech') || matches('push')) && <h3 className="mt-4 text-sm font-semibold text-foreground">Application defaults</h3>}
               <div data-setting="speech" hidden={!matches('speech')}>
                 <AlarmSettingsSection sink="speech" onShowNetwork={showNetwork} />
               </div>
               <div data-setting="push" hidden={!matches('push')}>
                 <AlarmSettingsSection sink="push" onShowNetwork={showNetwork} />
               </div>
-              <section data-setting="inactivity" hidden={!matches('inactivity')} className={SETTINGS_SECTION}>
+              <section data-setting="inactivity" hidden={!matches('inactivity')}>
                 <SecondsField
-                  label="Inactivity timeout:"
+                  label="Away after:"
                   valueMs={settings.inactivityTimeoutMs}
                   onCommit={(inactivityTimeoutMs) => updateAlertSettings({ inactivityTimeoutMs })}
                 />
                 <div className="mt-1 text-sm leading-relaxed text-muted">
-                  User has walked away after this much inactivity.
+                  With no typing, mouse, or scrolling in Dormouse for this long, you count as away.
                 </div>
               </section>
             </TopicSection>
-            {/* Network stays below push, whose `no-burrow` and refusal copy say "below". */}
             <TopicSection id="network" hidden={!visible('network')}>
-              <div data-setting="network" hidden={!matches('network')}>
-                <NetworkSettings />
-              </div>
+              {(heading) => (
+                <div data-setting="network" hidden={!matches('network')}>
+                  <NetworkSettings heading={heading} />
+                </div>
+              )}
+            </TopicSection>
+            {/* Remote control stays below push, whose `no-burrow` and refusal copy say "below". */}
+            <TopicSection id="remote" hidden={!visible('remote')}>
               <div data-setting="phones" hidden={!matches('phones')}>
-                <NetworkPhones />
-              </div>
-              <div data-setting="updates" hidden={!matches('updates')}>
-                <NetworkUpdates />
+                <RemoteControlSettings onShowNetwork={showNetwork} />
               </div>
             </TopicSection>
             {labsAvailable() && (
               <TopicSection id="labs" hidden={!visible('labs')}>
-                <section data-setting="delayedKill" hidden={!matches('delayedKill')} className="mt-4">
+                <section data-setting="delayedKill" hidden={!matches('delayedKill')}>
                   <SwitchRow label="No-confirm delayed kill" on={delayedKill} onChange={setDelayedKillSetting} />
-                  <div className={`${UNDER_SWITCH_INDENT} mt-1 text-sm leading-relaxed text-muted`}>
+                  <div className="mt-1 text-sm leading-relaxed text-muted">
                     Closing something that would ask first closes it at once instead, and keeps
                     it running for {PENDING_KILL_MS / 1000} seconds in the corner, where a click brings it back.
                   </div>
@@ -492,7 +525,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
             )}
             <TopicSection id="about" hidden={!visible('about')}>
               <section data-setting="about" hidden={!matches('about')}>
-                <AboutSettings />
+                <AboutSettings onShowNetwork={showNetwork} />
               </section>
             </TopicSection>
           </div>
@@ -508,13 +541,15 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
  * `onShowNetwork` is the dialog's way to its Network topic, which the lines
  * naming the network policy's Nothing link to.
  */
-export function AlarmSettingsSection({ sink, preview = false, onShowNetwork }: {
+export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
   sink: AlertSink;
-  preview?: boolean;
+  /** The baseboard preview: its switch draws `shownEnabled` and flips the setting as the baseboard button does. */
+  preview?: { shownEnabled: boolean; onToggle: () => void };
   onShowNetwork?: () => void;
 }) {
   // The dialog edits application defaults; only the baseboard preview shows the Workspace's effective value.
-  const { policy: settings } = useWorkspaceAlertPolicy(preview);
+  const isPreview = preview !== undefined;
+  const { policy: settings } = useWorkspaceAlertPolicy(isPreview);
   const hasBurrowService = getPlatform().burrow !== undefined;
   const managedVoiceOffered = useManagedVoiceOffered();
   // Under Nothing the service sends no push and managed voice asks nothing
@@ -524,16 +559,16 @@ export function AlarmSettingsSection({ sink, preview = false, onShowNetwork }: {
   // The brief preview uses the cached list: refreshing immediately publishes
   // loading, and the bridge reply may arrive after the preview has faded away.
   useEffect(() => {
-    if (sink === 'push' && !preview) refreshPushDevicesNow();
-  }, [sink, preview]);
+    if (sink === 'push' && !isPreview) refreshPushDevicesNow();
+  }, [sink, isPreview]);
 
   return sink === 'speech' ? (
     <>
       <AlarmSinkSection
-        className={preview ? '' : SETTINGS_SECTION}
         switchLabel="Speak out loud if not attended"
         delayLabel="Delay before speaking:"
-        enabled={settings.speakEnabled}
+        preview={preview}
+        enabled={preview?.shownEnabled ?? settings.speakEnabled}
         delayMs={settings.speakDelayMs}
         onToggle={(speakEnabled) => updateAlertSettings({ speakEnabled })}
         onCommitDelay={(speakDelayMs) => updateAlertSettings({ speakDelayMs })}
@@ -544,34 +579,34 @@ export function AlarmSettingsSection({ sink, preview = false, onShowNetwork }: {
           'Uses your browser or system voice.'
         ) : networkOff ? (
           <>
-            Natural Voice is off while <NetworkTopicLink onShow={onShowNetwork} /> is set to Nowhere,
-            so alerts use your browser or system voice.
+            Natural Voice is off while networking is, so alerts use your browser or system voice. Turn it
+            on in <NetworkTopicLink onShow={onShowNetwork} />.
           </>
         ) : (
           'Uses Natural Voice when turned on below, otherwise your browser or system voice.'
         )}
       </AlarmSinkSection>
       {preview ? null : (
-        <div className={UNDER_SWITCH_INDENT}>
+        <div>
           <ManagedVoiceSection onShowNetwork={onShowNetwork} />
         </div>
       )}
     </>
   ) : (
     <AlarmSinkSection
-      className={preview ? '' : SETTINGS_SECTION}
       switchLabel="Send push notification if not attended"
       delayLabel="Delay before push:"
-      enabled={settings.pushEnabled}
+      preview={preview}
+      enabled={preview?.shownEnabled ?? settings.pushEnabled}
       delayMs={settings.pushDelayMs}
       onToggle={(pushEnabled) => updateAlertSettings({ pushEnabled })}
       onCommitDelay={(pushDelayMs) => updateAlertSettings({ pushDelayMs })}
       action={preview ? null : <PushTestButton />}
     >
       {networkOff ? (
-        <>Push is off while <NetworkTopicLink onShow={onShowNetwork} /> is set to Nowhere.</>
+        <>Push is off while networking is. Turn it on in <NetworkTopicLink onShow={onShowNetwork} />.</>
       ) : (
-        <PushTargets remoteControlBelow={hasBurrowService && !preview} preview={preview} />
+        <PushTargets remoteControlBelow={hasBurrowService && !isPreview} preview={isPreview} />
       )}
     </AlarmSinkSection>
   );
@@ -593,7 +628,7 @@ function PushTargets({ remoteControlBelow, preview }: { remoteControlBelow: bool
  * and the dimming rule have one implementation rather than two that drift.
  */
 function AlarmSinkSection({
-  className,
+  preview,
   switchLabel,
   delayLabel,
   enabled,
@@ -603,7 +638,7 @@ function AlarmSinkSection({
   children,
   action,
 }: {
-  className: string;
+  preview?: { onToggle: () => void };
   switchLabel: string;
   delayLabel: string;
   enabled: boolean;
@@ -620,10 +655,13 @@ function AlarmSinkSection({
   action?: React.ReactNode;
 }) {
   return (
-    <section className={className}>
-      <SwitchRow label={switchLabel} on={enabled} onChange={onToggle} />
-      <div className={UNDER_SWITCH_INDENT}>
-        <div className={`mt-2 ${enabled ? '' : 'opacity-50'}`}>
+    <section>
+      {/* The preview's switch takes a click but never the keyboard, which stays with the terminal. */}
+      <SwitchRow label={switchLabel} on={enabled} onChange={preview ? preview.onToggle : onToggle} tabIndex={preview ? -1 : undefined} />
+      <div inert={preview !== undefined}>
+        {/* Off greys the field alone: the explanation stays readable, since it
+            is what decides whether to turn the switch on. */}
+        <div className="mt-2">
           <SecondsField
             label={delayLabel}
             valueMs={delayMs}

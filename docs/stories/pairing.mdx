@@ -102,15 +102,15 @@ That makes it a self-host build, which contacts nothing of Dormouse's on its own
 
 ## 3. Enroll the laptop
 
-**Settings → Network**, in the app-global Settings dialog (the sliders icon at the far right of the baseboard). A new install opens nothing on its own — Network starts at **Nowhere** — so first choose **Anywhere, through** your Relay's host, which lets this laptop reach the Relay it was built for and nothing else:
+**Settings → Network**, in the app-global Settings dialog (the sliders icon at the far right of the baseboard). A new install opens nothing on its own — networking starts off — so first turn on **Enable networking**, which in this build lets this laptop reach the Relay it was built for and nothing else:
 
 <Canvas of={Network.SelfHostNothing} />
 
-The Phones section below it then holds the remote-control choices. Because the Relay from section 1 is installed on this very laptop, pressing **Persistent Relay** leaves nothing to type:
+**Settings → Remote control**, the next topic, then holds the remote-control choices. Because the Relay from section 1 is installed on this very laptop, pressing **Persistent Relay** leaves nothing to type:
 
 <Canvas of={RemoteControl.OfferAvailable} />
 
-> The other button, **One-time connection**, is disabled in a self-host build like this one: its links are made at `relay.dormouse.sh`. In a stock build, under **Local networks only** or **Anywhere**, it needs none of this walkthrough — no Relay, no enrollment, no passkey, no pairing. It shows a link good for one phone, for one session, confirmed with the same two digits and saving nothing; `docs/specs/one-time.md` owns it.
+> The other button, **One-time connection**, is disabled in a self-host build like this one: its links are made at `relay.dormouse.sh`. In a stock build, with networking on, it needs none of this walkthrough — no Relay, no enrollment, no passkey, no pairing. It shows a link good for one phone, for one session, confirmed with the same two digits and saving nothing; `docs/specs/one-time.md` owns it.
 
 The installer left a `run/enroll-offer.json` next to its state — this install's origin plus a one-time token the Relay redeems in place of the setup password — and the Burrow reads that same file from the well-known path for the platform. It lasts for 24 hours or until the first Burrow enrolls, whichever comes first. Press **Enroll** and the machine is connected.
 
@@ -308,7 +308,7 @@ Four limits worth knowing before they surprise you:
 
 So nothing above reads as a promise:
 
-- **Revoking a machine is still editing a JSON file by hand.** Deleting a *machine* takes effect within a minute — the Relay re-reads the file and drops that machine's socket. Deleting a *passkey* from `account.json` takes effect on the same re-read: the Relay tells each machine, which revokes every phone paired with it (`docs/specs/remote-security-model.md` → Relay-named revocation). Withdrawing one *phone* is the laptop's own list, Settings → Network's Revoke, and takes effect at once (`docs/specs/remote-security-model.md` → Revocation). **Remove** on the phone is not that list: it forgets the machine locally, and a phone that pairs again arrives with a new per-Burrow key, which the laptop cannot match to the old record — so the list shows both until the old one is revoked.
+- **Revoking a machine is still editing a JSON file by hand.** Deleting a *machine* takes effect within a minute — the Relay re-reads the file and drops that machine's socket. Deleting a *passkey* from `account.json` takes effect on the same re-read: the Relay tells each machine, which revokes every phone paired with it (`docs/specs/remote-security-model.md` → Relay-named revocation). Withdrawing one *phone* is the laptop's own list, Settings → Remote control's Revoke, and takes effect at once (`docs/specs/remote-security-model.md` → Revocation). **Remove** on the phone is not that list: it forgets the machine locally, and a phone that pairs again arrives with a new per-Burrow key, which the laptop cannot match to the old record — so the list shows both until the old one is revoked.
 - **Approval is Approve/Deny only.** Choosing a standing grant at pairing time — observe-only versus interactive — is designed but not built. Every paired session today gets full input.
 - **Disconnecting a phone means revoking it.** The paired-phone list shows which phones are connected and when each was last seen, and Revoke ends a session, but a per-viewer disconnect that keeps the pairing is staged.
 - **Terminals only, through a self-host Relay.** Its Pocket declares no frames, so it lists no browser surfaces; there are no thumbnails or scrollback either.

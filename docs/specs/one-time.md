@@ -204,7 +204,7 @@ Source of truth: `BurrowService` in `lib/src/host/remote/service.ts`; `lib/src/h
 
 ## Laptop UI
 
-**`OneTimeConnection` sits in the Remote control choices of Settings → Network's Phones section, enrolled or not** (`docs/specs/remote-network.md` -> "Settings → Network"); `OneTimeIndicator` sits in the Baseboard (`docs/specs/layout.md` -> "Baseboard").
+**`OneTimeConnection` sits in Settings → Remote control, enrolled or not** (`docs/specs/relay.md` -> "Remote control, in the Settings dialog"); `OneTimeIndicator` sits in the Baseboard (`docs/specs/layout.md` -> "Baseboard").
 
 - **Must render service state and accept busy/error updates only from the latest panel action.** **Closing Settings changes nothing**: the link keeps waiting.
 - **Never open a link on a timer**: only New link replaces one (rationale).

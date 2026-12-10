@@ -43,11 +43,11 @@ const SCAN_LABEL = 'Scan a setup code';
 const SETUP_BUTTON = 'Set up a phone';
 
 /**
- * How Settings → Network titles the self-host level, ahead of the Relay's host.
- * Mirrors `RELAY_LEVEL_PREFIX` in `lib/src/components/NetworkSettings.tsx`;
- * pinned by `lib/src/lib/mirrored-constants.test.ts`.
+ * The label of Settings → Network's networking switch. Mirrors
+ * `NETWORKING_LABEL` in `lib/src/components/NetworkSettings.tsx`; pinned by
+ * `lib/src/lib/mirrored-constants.test.ts`.
  */
-const RELAY_LEVEL_PREFIX = 'Anywhere, through ';
+const NETWORKING_LABEL = 'Enable networking';
 
 /**
  * The harness line that says where the Burrow keeps its enrollment + ACL. The
@@ -146,11 +146,11 @@ const FOREIGN_ORIGIN = 'https://someone-elses-dormouse.example';
 const SETUP_QR = 'svg[aria-label="Setup code for this machine"]';
 
 /**
- * Settings → Network's Phones section, which holds the Remote control choices
- * every Burrow step reads — by the id its label carries
- * (`lib/src/components/NetworkSettings.tsx`), rather than by copy.
+ * Settings → Remote control, which holds the Remote control choices every
+ * Burrow step reads — by its topic id (`lib/src/components/SettingsDialog.tsx`),
+ * rather than by copy.
  */
-const REMOTE_SECTION = `document.querySelector('[role="dialog"] section[aria-labelledby="network-phones-label"]')`;
+const REMOTE_SECTION = `document.querySelector('[role="dialog"] [data-settings-topic="remote"]')`;
 
 /**
  * What a person types to prove the terminal is real, and where its answer lands.
@@ -362,8 +362,9 @@ async function stepBurrow(ctx) {
 }
 
 /**
- * Open Settings from the baseboard, choose Network → Anywhere, through <host>,
- * and scroll to the Phones section it opens. A fresh Burrow's network policy is Nowhere
+ * Open Settings from the baseboard, turn networking on, which a self-host build
+ * runs through its Relay, and scroll to the Remote control topic it opens. A fresh
+ * Burrow's network policy is `nothing`
  * (`docs/specs/remote-network.md` -> "Policy"), which refuses enrollment before
  * any request, so this click is what lets the next step reach the Relay.
  */
@@ -371,12 +372,12 @@ async function stepSettings(ctx) {
   const ab = ctx.state.burrowBrowser;
   await ab.run(['click', 'button[aria-label="Settings"]']);
   await ab.waitUntil(
-    `const radio = [...document.querySelectorAll('[role="dialog"] [role="radio"]')]
-       .find((el) => el.innerText.startsWith(${JSON.stringify(RELAY_LEVEL_PREFIX)}));
-     if (!radio) return null;
-     if (radio.getAttribute('aria-checked') !== 'true') radio.click();
+    `const toggle = [...document.querySelectorAll('[role="dialog"] [role="switch"]')]
+       .find((el) => el.getAttribute('aria-label').startsWith(${JSON.stringify(NETWORKING_LABEL + ' ')}));
+     if (!toggle) return null;
+     if (toggle.getAttribute('aria-checked') !== 'true') toggle.click();
      return true;`,
-    { what: `Settings → Network to offer ${RELAY_LEVEL_PREFIX}<host>` },
+    { what: `Settings → Network to offer ${NETWORKING_LABEL}` },
   );
   // The section is below the fold in a short window, and a screenshot is
   // viewport-only — so the wait scrolls it into view as it finds it, at once
@@ -386,7 +387,7 @@ async function stepSettings(ctx) {
      if (!section || !/Persistent Relay/.test(section.innerText)) return null;
      section.scrollIntoView({ block: 'center', behavior: 'instant' });
      return true;`,
-    { what: 'the Phones section to show the Remote control choices' },
+    { what: 'Settings → Remote control to show its choices' },
   );
   await ctx.shot('02-settings-open.png');
 }

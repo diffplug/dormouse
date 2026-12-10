@@ -140,13 +140,13 @@ export function ManagedVoiceSection({ onShowNetwork }: { onShowNetwork?: () => v
           />
           {underWay ? null : networkOff ? (
             <p className={HINT}>
-              Turning on Natural Voice reaches Dormouse Hosted. Choose Local networks or Anywhere in <NetworkTopicLink onShow={onShowNetwork} /> to turn it on.
+              Turning on Natural Voice reaches Dormouse Hosted. Turn on networking in <NetworkTopicLink onShow={onShowNetwork} /> first.
             </p>
           ) : (
             <button
               type="button"
               disabled={busy || voice === null}
-              className={modalActionButton({ tone: 'primary', className: 'mt-2' })}
+              className={modalActionButton({ className: 'mt-2' })}
               onClick={() => perform(() => port.beginEnrollment())}
             >
               Turn on Natural Voice

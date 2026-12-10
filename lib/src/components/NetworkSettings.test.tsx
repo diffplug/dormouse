@@ -24,16 +24,19 @@ import {
   type PrimedBurrow,
 } from '../host/remote/test-burrow-link';
 import {
+  ALLOWED_NETWORK_REACH,
   MAX_ALLOWED_NETWORKS,
   networkPolicyResult,
   nothingPolicy,
   type NetworkInterfaceInfo,
   type NetworkPolicy,
 } from '../remote/network-policy';
+import { AboutPanel } from './AboutSettings';
 import {
-  NetworkPhones,
+  AUTO_CHECK_LABEL,
+  RemoteControlSettings,
+  useUpdateChecks,
   NetworkSettings,
-  NetworkUpdates,
   PATH_REFUSAL_LABEL,
   connectionsFor,
   type NetworkFacts,
@@ -314,13 +317,19 @@ function intercept(answer: (cmd: string, params: unknown, stub: Command) => unkn
 const sentPolicies = () =>
   command.mock.calls.filter(([cmd]) => cmd === 'setNetworkPolicy').map(([, params]) => (params as { policy: NetworkPolicy }).policy);
 
+/** About's update checks alone, so a panel with nothing to show renders nothing. */
+function UpdateChecks() {
+  const updates = useUpdateChecks();
+  return updates ? <AboutPanel facts={{ stamp: null, relay: null }} updates={updates} /> : null;
+}
+
 async function render() {
   await act(async () =>
     root.render(
       <>
         <NetworkSettings />
-        <NetworkPhones />
-        <NetworkUpdates />
+        <RemoteControlSettings />
+        <UpdateChecks />
       </>,
     ),
   );
@@ -335,10 +344,14 @@ function button(label: string): HTMLButtonElement {
   return found;
 }
 
-/** The level picker's radio titled `name`. */
-function radio(name: string): HTMLElement {
-  return [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent?.startsWith(name))!;
+/** The switch labelled `label`, on or off; `null` where there is none. */
+function toggle(label: string): HTMLElement | null {
+  return container.querySelector<HTMLElement>(`[role="switch"][aria-label="${label} on"], [role="switch"][aria-label="${label} off"]`);
 }
+
+const NETWORKING = 'Enable networking';
+const RESTRICT = 'Phones connect only from allowed networks';
+const isOn = (label: string) => toggle(label)?.getAttribute('aria-checked') === 'true';
 
 beforeEach(() => {
   container = document.createElement('div');
@@ -359,76 +372,96 @@ describe('Settings → Network', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('offers the levels the service offers, in its order', async () => {
+  it('shows the phone restriction disabled with networking off, and a self-host build the networking switch alone', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
     await render();
-    const radios = [...container.querySelectorAll('[role="radio"]')].map((radio) => radio.textContent);
-    expect(radios).toEqual([
-      'NowhereDormouse opens no connections on its own, and phones can’t reach it.',
-      'Local networks onlyPhones reach your terminals only over networks you choose. Phone and spoken alerts send a pane’s name from any network.',
-      'AnywherePhones reach your terminals from any network, directly when they can, otherwise relayed through Hosted.',
-    ]);
+    expect(isOn(NETWORKING)).toBe(false);
+    expect(isOn(RESTRICT)).toBe(false);
+    expect(toggle(RESTRICT)).toHaveProperty('disabled', true);
+    expect(text()).toContain('Connects to nothing on its own, so phones can’t reach this computer.');
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(ANYWHERE, 'hosted', INTERFACES) });
+    await render();
+    expect(isOn(NETWORKING)).toBe(true);
+    expect(isOn(RESTRICT)).toBe(false);
+    expect(text()).toContain('From any network, relayed through Hosted when needed.');
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    link({ status: enrolledStatus(), network: networkPolicyResult(RELAY_ON, 'self-host', INTERFACES) });
+    await render();
+    expect(isOn(NETWORKING)).toBe(true);
+    expect(toggle(RESTRICT)).toBeNull();
   });
 
-  it('shows the allowed networks under every level, for phones only under Local networks', async () => {
-    link({ status: UNENROLLED_STATUS, network: networkPolicyResult({ ...LOCAL, allowed: [] }, 'hosted', INTERFACES) });
+  it('shows the allowed networks with networking off too, for phones only while they are restricted', async () => {
+    const kept = { ...nothingPolicy(), allowed: ['100.64.0.0/10'] };
+    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(kept, 'hosted', INTERFACES) });
     await render();
-    expect(text()).toContain('Allowed networks');
-    expect(text()).toContain('A phone connects only when both ends');
-    expect(text()).toContain('No network is allowed, so no phone can connect.');
-    await act(async () => radio('Anywhere').click());
+    expect(text()).toContain('Iframe panes preview pages on these networks once networking is on.');
+    expect(isOn('Allow Tailscale utun4')).toBe(true);
+
+    await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
-    expect(radio('Anywhere').getAttribute('aria-checked')).toBe('true');
     expect(text()).toContain('Allowed networks');
-    expect(text()).toContain('Browser panes preview pages on these networks.');
-    expect(text()).toContain('Pages on a network you allow can reach services on this computer');
+    expect(text()).toContain('Iframe panes preview pages on these networks.');
+    expect(text()).toContain(ALLOWED_NETWORK_REACH);
+    expect(isOn('Allow Tailscale utun4')).toBe(true);
     expect(text()).not.toContain('No network is allowed');
-  });
 
-  it('allows a network under Nothing, leaving the level alone', async () => {
-    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
-    await render();
-    await act(async () => (container.querySelector('[aria-label="Allow Tailscale utun4 off"]') as HTMLElement).click());
-    expect(command).toHaveBeenCalledWith('setNetworkPolicy', { policy: { ...nothingPolicy(), allowed: ['100.64.0.0/10'] } });
+    await act(async () => toggle(RESTRICT)!.click());
+    await act(async () => {});
+    expect(text()).toContain('Directly, with both ends on an allowed network.');
+    expect(text()).toContain('Phones connect only from these networks, and iframe panes preview pages on them.');
   });
 
   // An interface's name cannot tell a VPN from a LAN, so no switch turns on by itself.
-  it('chooses a level only when one is pressed, never by passing it with the arrows or by a number, allowing no network until one is switched on', async () => {
+  it('turns networking on at Anywhere and the restriction to Local networks, keeping the allowed networks and allowing none by itself', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
     await render();
-    expect(text()).toContain('Choose a level other than Nowhere above to connect a phone.');
-    const key = async (target: Element, init: KeyboardEventInit) => {
-      await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
-    };
-    radio('Nowhere').focus();
-    await key(radio('Nowhere'), { key: 'ArrowDown' });
-    await key(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(radio('Anywhere'));
-    // The levels take no numbers.
-    await key(document.activeElement!, { key: '2' });
-    expect(command).not.toHaveBeenCalledWith('setNetworkPolicy', expect.anything());
-    await key(document.activeElement!, { key: 'ArrowUp' });
-    await act(async () => (document.activeElement as HTMLElement).click());
-    expect(command).toHaveBeenCalledWith('setNetworkPolicy', {
-      policy: { level: 'local', allowed: [], autoUpdate: false },
-    });
-    // The Phones section now holds the Remote control choices, and the panel
-    // says no phone can connect yet.
+    expect(text()).toContain('Turn on networking in Settings → Network to connect a phone.');
+    await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
+    await act(async () => toggle(RESTRICT)!.click());
+    await act(async () => {});
+    expect(sentPolicies()).toEqual([
+      { level: 'anywhere', allowed: [], autoUpdate: false },
+      { level: 'local', allowed: [], autoUpdate: false },
+    ]);
+    // Remote control now holds its choices, and the panel
+    // says no phone can connect yet.
     expect(text()).toContain('One-time connection');
     expect(text()).toContain('No network is allowed, so no phone can connect.');
-    expect(container.querySelector('[role="switch"][aria-label="Allow Local network en0 off"]')).not.toBeNull();
+    expect(isOn('Allow Local network en0')).toBe(false);
   });
 
-  it('keeps the allowed networks as they are on every choice of level', async () => {
-    const panes = { ...nothingPolicy(), allowed: ['100.64.0.0/10'] };
-    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(panes, 'hosted', INTERFACES) });
+  it('keeps a phone restriction across turning networking off and on again', async () => {
+    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(LOCAL, 'hosted', INTERFACES) });
     await render();
-    await act(async () => radio('Local networks only').click());
-    expect(command).toHaveBeenCalledWith('setNetworkPolicy', { policy: { ...panes, level: 'local' } });
+    await act(async () => toggle(NETWORKING)!.click());
     await act(async () => {});
-    await act(async () => radio('Anywhere').click());
-    expect(command).toHaveBeenCalledWith('setNetworkPolicy', { policy: { ...panes, level: 'anywhere' } });
+    // Off, the restriction reads as turning networking on will restore it.
+    expect(isOn(RESTRICT)).toBe(true);
+    expect(toggle(RESTRICT)).toHaveProperty('disabled', true);
+    await act(async () => toggle(NETWORKING)!.click());
+    await act(async () => {});
+    expect(sentPolicies().map((policy) => policy.level)).toEqual(['nothing', 'local']);
+    expect(sentPolicies()[0].offFrom).toBe('local');
+    expect(isOn(RESTRICT)).toBe(true);
+  });
+
+  it('keeps a phone restriction turned off in another panel or window, from the policy alone', async () => {
+    link({
+      status: UNENROLLED_STATUS,
+      network: networkPolicyResult({ ...nothingPolicy(), offFrom: 'local' }, 'hosted', INTERFACES),
+    });
+    await render();
+    expect(isOn(RESTRICT)).toBe(true);
+    await act(async () => toggle(NETWORKING)!.click());
+    await act(async () => {});
+    expect(sentPolicies()).toEqual([{ level: 'local', allowed: [], autoUpdate: false }]);
   });
 
   it('shows a refused change where it was made', async () => {
@@ -437,8 +470,7 @@ describe('Settings → Network', () => {
       if (cmd === 'setNetworkPolicy') throw new Error('disk full');
     });
     await render();
-    const local = container.querySelector<HTMLElement>('[role="radio"][aria-checked="false"]')!;
-    await act(async () => local.click());
+    await act(async () => toggle(NETWORKING)!.click());
     expect(text()).toContain('disk full');
   });
 
@@ -476,19 +508,19 @@ describe('Settings → Network', () => {
       ]);
     });
 
-    it('lands on the level chosen last', async () => {
-      link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
+    it('lands on the change made last', async () => {
+      link({ status: UNENROLLED_STATUS, network: networkPolicyResult(ANYWHERE, 'hosted', INTERFACES) });
       const release = holdSets();
       await render();
-      const [local, nothing] = [radio('Local networks only'), radio('Nowhere')];
+      const [restrict, networking] = [toggle(RESTRICT)!, toggle(NETWORKING)!];
       await act(async () => {
-        local.click();
-        nothing.click();
+        restrict.click();
+        networking.click();
       });
       await release();
       await release();
       expect(sentPolicies().map((policy) => policy.level)).toEqual(['local', 'nothing']);
-      expect(radio('Nowhere').getAttribute('aria-checked')).toBe('true');
+      expect(isOn(NETWORKING)).toBe(false);
     });
   });
 
@@ -561,10 +593,28 @@ describe('Settings → Network', () => {
     expect(text()).not.toContain('couldn’t reach this computer');
   });
 
+  it('names each destination by the level, with when and what behind Details, and folds typing a range', async () => {
+    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(ANYWHERE, 'hosted', INTERFACES) });
+    await render();
+    const summary = button('Details').parentElement!;
+    expect(summary.textContent).toContain(`Connects to relay.dormouse.sh · ${CLOUDFLARE_STUN_HOST}`);
+    expect(text()).not.toContain('Only while a one-time link is open');
+    expect(container.querySelector('input[aria-label="Add an allowed network range"]')).toBeNull();
+
+    await act(async () => button('Details').click());
+    const details = document.querySelector('[role="dialog"]')!;
+    expect(details.textContent).toContain('What Dormouse connects to');
+    expect(details.textContent).toContain('Only while a one-time link is open');
+
+    await act(async () => button('Add a range…').click());
+    expect(document.activeElement).toBe(container.querySelector('input[aria-label="Add an allowed network range"]'));
+  });
+
   it('says how many ranges may be allowed rather than sending one too many', async () => {
     const full = Array.from({ length: MAX_ALLOWED_NETWORKS }, (_, i) => `10.${i}.0.0/16`);
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult({ ...LOCAL, allowed: full }, 'hosted', INTERFACES) });
     await render();
+    await act(async () => button('Add a range…').click());
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Add an allowed network range"]')!;
     await act(async () => setNativeFieldValue(input, '10.99.0.0/16'));
     await act(async () => button('Add').click());
@@ -577,7 +627,7 @@ describe('Settings → Network', () => {
     await render();
     intercept((cmd) => (cmd === 'status' ? Promise.reject(new Error('bridge timed out')) : undefined));
     await act(async () => refreshBurrowStatus());
-    expect(container.querySelectorAll('[role="radio"]')).toHaveLength(3);
+    expect(isOn(NETWORKING)).toBe(true);
     expect(text()).not.toContain('Could not reach');
   });
 
@@ -591,7 +641,7 @@ describe('Settings → Network', () => {
       expect(getNetworkPolicySnapshot().kind).toBe('error');
       up = true;
       await render();
-      expect(container.querySelectorAll('[role="radio"]')).toHaveLength(3);
+      expect(isOn(NETWORKING)).toBe(true);
     } finally {
       release();
     }
@@ -600,7 +650,10 @@ describe('Settings → Network', () => {
   it('lists the update check in a window without the updater’s port, which the build still runs', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult({ ...LOCAL, autoUpdate: true }, 'hosted', INTERFACES) });
     await render();
-    const listed = () => [...container.querySelectorAll('dt')].map((dt) => dt.textContent);
+    const listed = () => {
+      act(() => button('Details').click());
+      return [...document.querySelectorAll('dt')].map((dt) => dt.textContent);
+    };
     expect(listed()).toContain('dormouse.sh');
 
     // VS Code's Marketplace updates the extension, so nothing of Dormouse's checks.
@@ -621,6 +674,7 @@ describe('Settings → Network', () => {
     });
     await render();
 
+    await act(async () => button('Add a range…').click());
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Add an allowed network range"]')!;
     await act(async () => setNativeFieldValue(input, ' 10.8.0.7/24 '));
     await act(async () => button('Add').click());
@@ -642,43 +696,44 @@ describe('Settings → Network', () => {
       link(hosted({ ...LOCAL, autoUpdate: true }));
       platform.updates = makeStubUpdatesPort(null);
       await render();
-      expect(text()).toContain('Checked at each launch. Never checked on this computer.');
-      expect(text()).toContain('The bottom bar reminds you after a week without a successful check.');
+      expect(isOn(AUTO_CHECK_LABEL)).toBe(true);
+      expect(text()).toContain('Never checked on this computer. The bottom bar reminds you after a week without a successful check.');
       // Only the stub's `checkNow` records a check.
-      await act(async () => button('Check now').click());
+      await act(async () => button('Check for updates now').click());
       expect(text()).toContain('Last checked today.');
     });
 
-    it('checks only when asked under Nothing, which offers no switch', async () => {
+    it('checks only when asked under Nothing, its switch greyed', async () => {
       link(hosted({ ...nothingPolicy(), autoUpdate: true }));
       platform.updates = makeStubUpdatesPort(Date.now() - 9 * 86_400_000);
       await render();
-      expect(text()).toContain('Checked only when you ask. Last checked 9 days ago.');
-      expect(container.querySelector('[role="switch"][aria-label^="Check for updates"]')).toBeNull();
+      expect(text()).toContain('Networking is off in Settings → Network, so updates are checked only when you ask. Last checked 9 days ago.');
+      expect(isOn(AUTO_CHECK_LABEL)).toBe(false);
+      expect(toggle(AUTO_CHECK_LABEL)).toHaveProperty('disabled', true);
+      expect(button('Check for updates now')).toBeTruthy();
     });
 
     it('turns automatic checks on through the policy', async () => {
       link(hosted(LOCAL));
       await render();
-      const toggle = container.querySelector<HTMLElement>('[role="switch"][aria-label^="Check for updates automatically"]')!;
-      await act(async () => toggle.click());
+      await act(async () => toggle(AUTO_CHECK_LABEL)!.click());
       expect(command).toHaveBeenCalledWith('setNetworkPolicy', { policy: { ...LOCAL, autoUpdate: true } });
     });
 
-    it('offers no last check or Check now without the updater', async () => {
+    it('offers no last check or Check for updates now without the updater', async () => {
       link(hosted(LOCAL));
       await render();
-      expect(text()).toContain('Checked only when you ask.');
-      expect(text()).not.toContain('Check now');
+      expect(isOn(AUTO_CHECK_LABEL)).toBe(false);
+      expect(text()).not.toContain('Check for updates now');
       expect(text()).not.toContain('Never checked');
     });
 
-    it('names the Marketplace in VS Code, and the source in a self-host build', async () => {
+    it('names the Marketplace in VS Code, and leaves a self-host build’s to About', async () => {
       link(hosted(LOCAL));
       platform.hostOwnsUpdates = true;
       await render();
       expect(text()).toContain('VS Code installs Dormouse updates from the Marketplace');
-      expect(text()).not.toContain('Check for updates automatically');
+      expect(toggle(AUTO_CHECK_LABEL)).toBeNull();
 
       await act(async () => root.unmount());
       root = createRoot(container);
@@ -686,8 +741,8 @@ describe('Settings → Network', () => {
       link({ status: enrolledStatus(), network: networkPolicyResult(RELAY_ON, 'self-host', INTERFACES) });
       platform.updates = makeStubUpdatesPort(null);
       await render();
-      expect(text()).toContain('This build never updates itself. Rebuild it from source to update.');
-      expect(text()).not.toContain('Check now');
+      expect(text()).not.toContain('Check for updates now');
+      expect(toggle(AUTO_CHECK_LABEL)).toBeNull();
     });
   });
 });

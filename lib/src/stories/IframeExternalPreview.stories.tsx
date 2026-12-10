@@ -39,7 +39,7 @@ export const OnThisMachinesNetwork: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('alertdialog', { name: 'Page on another device' })).toBeVisible();
     await expect(canvas.getByText(args.origin)).toBeVisible();
-    await expect(canvas.getByText(/can reach services on this computer/)).toBeVisible();
+    await expect(canvas.getByText(/can reach this computer’s services/)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Allow Tailscale (100.64.0.0/10)' }));
     await expect(args.onAllow).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole('button', { name: 'Open in agent-browser' }));
@@ -48,6 +48,17 @@ export const OnThisMachinesNetwork: Story = {
     await expect(args.onOpenInBrowser).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
     await expect(args.onCancel).toHaveBeenCalledOnce();
+  },
+};
+
+/** Networking off: previews read no network, so allowing one turns networking on too, and the button says so. */
+export const NetworkingOff: Story = {
+  args: { networkingOff: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/which you haven’t allowed, and networking is off\./)).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Enable networking and allow Tailscale (100.64.0.0/10)' }));
+    await expect(args.onAllow).toHaveBeenCalledOnce();
   },
 };
 

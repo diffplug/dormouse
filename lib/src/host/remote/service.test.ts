@@ -3234,8 +3234,8 @@ describe('network policy', () => {
 
       await service.push('pty-1', 'build finished');
       expect((await command('pushDevices')).result).toBeNull();
-      expect((await command('pushTest')).error).toContain('set to Nowhere');
-      expect((await command('setupQr')).error).toContain('set to Nowhere');
+      expect((await command('pushTest')).error).toContain('Networking is off');
+      expect((await command('setupQr')).error).toContain('Networking is off');
       expect(requests).toEqual([]);
     });
 
@@ -3244,9 +3244,9 @@ describe('network policy', () => {
       createService({ network: NOTHING });
 
       expect((await command('enroll', { password: 'setup', label: 'Laptop' })).error).toContain(
-        'set to Nowhere',
+        'Networking is off',
       );
-      expect((await command('enrollOffer', { label: 'Laptop' })).error).toContain('set to Nowhere');
+      expect((await command('enrollOffer', { label: 'Laptop' })).error).toContain('Networking is off');
       expect(requests).toEqual([]);
       expect(offerReads).toBe(0);
       expect(store.enrollment).toBeNull();
@@ -3260,7 +3260,7 @@ describe('network policy', () => {
         status: 'unavailable',
         reason: 'network-off',
       });
-      expect((await command('oneTimeOpen')).error).toContain('set to Nowhere');
+      expect((await command('oneTimeOpen')).error).toContain('Networking is off');
       expect(rendezvous.rooms).toEqual([]);
     });
 
@@ -3273,8 +3273,8 @@ describe('network policy', () => {
       const answerers = vi.spyOn(network, 'createAnswerer');
 
       await setPolicy(NOTHING);
-      expect(() => createWebSocket!(`${ORIGIN.replace(/^http/, 'ws')}/ws/burrow`)).toThrow('set to Nowhere');
-      await expect(fetch!(`${ORIGIN}${API_ROUTES.pushDevices}`)).rejects.toThrow('set to Nowhere');
+      expect(() => createWebSocket!(`${ORIGIN.replace(/^http/, 'ws')}/ws/burrow`)).toThrow('Networking is off');
+      await expect(fetch!(`${ORIGIN}${API_ROUTES.pushDevices}`)).rejects.toThrow('Networking is off');
       // Its `null` declines the direct path, as a host without one does.
       expect(directPeering!.createPeer!()).toBeNull();
       expect(sockets).toHaveLength(1);
@@ -3292,8 +3292,10 @@ describe('network policy', () => {
 
     // A browser pane reads them at every level (docs/specs/dor-browser.md ->
     // "Iframe External Origins"), so Nothing still answers its list.
-    it('still answers the allowed networks, and none once disposed', async () => {
+    it('answers no allowed networks, keeping them for when networking turns on, and none once disposed', async () => {
       createHostedService({ network: { ...NOTHING, allowed: ['100.64.0.0/10'] } });
+      expect(await service.allowedNetworks()).toEqual([]);
+      await command('setNetworkPolicy', { policy: { ...NOTHING, level: 'anywhere', allowed: ['100.64.0.0/10'] } });
       expect(await service.allowedNetworks()).toEqual(['100.64.0.0/10']);
       service.dispose();
       expect(await service.allowedNetworks()).toEqual([]);
@@ -3397,7 +3399,7 @@ describe('network policy', () => {
   it('opens no one-time link under Local networks with no network allowed', async () => {
     createHostedService({ network: { ...LOCAL_ON, allowed: [] } });
     expect((await command('oneTimeStatus')).result).toEqual({ status: 'idle' });
-    expect((await command('oneTimeOpen')).error).toContain('No network is allowed');
+    expect((await command('oneTimeOpen')).error).toContain('none is allowed');
     expect(rendezvous.rooms).toEqual([]);
   });
 
@@ -3485,7 +3487,7 @@ describe('network policy', () => {
       saved();
       const open = command('oneTimeOpen');
       await set;
-      expect((await open).error).toContain('set to Nowhere');
+      expect((await open).error).toContain('Networking is off');
       expect(rendezvous.rooms).toEqual([]);
       expect(oneTimeStates().at(-1)).toEqual({ status: 'unavailable', reason: 'network-off' });
     });
@@ -3815,7 +3817,7 @@ describe('Hosted enrollment', () => {
     expect((await command('beginHostedEnrollment', { label: 'x' })).error).toContain('setup password');
 
     hosted({ network: NOTHING });
-    expect((await command('beginHostedEnrollment', { label: 'x' })).error).toContain('set to Nowhere');
+    expect((await command('beginHostedEnrollment', { label: 'x' })).error).toContain('Networking is off');
     expect(requests).toEqual([]);
   });
 

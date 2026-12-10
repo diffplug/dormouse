@@ -387,9 +387,8 @@ export const HostOwnsShells: Story = {
 };
 
 /**
- * The Network topic sits below the push settings whose `no-burrow` copy points
- * at it, its Phones section holding the Remote control choices under any level
- * but Nothing. Stories without `primedBurrow` represent a build with no Burrow
+ * The Remote control topic sits below the push settings whose `no-burrow` copy
+ * points at it, holding its choices while networking is on. Stories without `primedBurrow` represent a build with no Burrow
  * service behind the webview: the topic renders nothing at all rather than
  * offering a choice the build cannot honor (`docs/specs/remote-network.md` ->
  * "Settings → Network"). `NetworkSettings.stories` and
@@ -401,34 +400,34 @@ export const WithRemoteControl: Story = {
     primedAlertSettings: { pushEnabled: true },
   },
   play: async ({ canvasElement }) => {
-    await selectTopic('Network')({ canvasElement });
+    await selectTopic('Remote control')({ canvasElement });
     const body = dialog(canvasElement);
     await body.findByText('Paired phones');
-    await expect(body.getByRole('radio', { name: /^Anywhere, through / })).toHaveAttribute('aria-checked', 'true');
+    await expect(body.getByRole('switch', { name: 'Enable networking on' })).toBeInTheDocument();
   },
 };
 
-export const NetworkSetup: Story = {
+export const RemoteControlSetup: Story = {
   ...PushNotEnrolled,
-  play: selectTopic('Network'),
+  play: selectTopic('Remote control'),
 };
 
-export const SearchNetwork: Story = {
+export const SearchRemoteControl: Story = {
   ...WithRemoteControl,
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
     fireEvent.change(body.getByRole('searchbox'), { target: { value: 'relay' } });
-    await expect(body.getByRole('region', { name: 'Network' })).toHaveTextContent('Persistent Relay');
-    await expect(contentsButton(body, 'Network')).toBeVisible();
-    // Updates is its own group: a search for it leaves the rest of the topic out.
+    await expect(body.getByRole('region', { name: 'Remote control' })).toHaveTextContent('Persistent Relay');
+    await expect(contentsButton(body, 'Remote control')).toBeVisible();
+    // Updates live in About: a search for them leaves Remote control out.
     fireEvent.change(body.getByRole('searchbox'), { target: { value: 'never updates itself' } });
-    await waitFor(() => expect(body.getByText(/This build never updates itself/)).toBeVisible());
+    await waitFor(() => expect(body.getByText(/It never updates itself/)).toBeVisible());
     await expect(body.getByText('Paired phones')).not.toBeVisible();
   },
 };
 
 /**
- * Network set to Nowhere: push and managed voice say they are off, and why,
+ * Networking off: push and managed voice say they are off, and why,
  * each pointing at the Network topic, which the link scrolls to.
  */
 export const NotificationsUnderNothing: Story = {
@@ -486,8 +485,8 @@ export const SearchDescription: Story = {
   ...Default,
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'walked away' } });
-    await expect(body.getByRole('textbox', { name: /Inactivity timeout:/ })).toBeVisible();
+    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'count as away' } });
+    await expect(body.getByRole('textbox', { name: /Away after:/ })).toBeVisible();
   },
 };
 
@@ -542,7 +541,7 @@ export const ScrollFades: Story = {
     await waitFor(() => expect(edges()).toEqual(['above']));
     content.scrollTo({ top: (content.scrollHeight - content.clientHeight) / 2, behavior: 'instant' });
     await waitFor(() => expect(edges()).toEqual(['above', 'below']));
-    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'walked away' } });
+    fireEvent.change(body.getByRole('searchbox'), { target: { value: 'count as away' } });
     await waitFor(() => expect(edges()).toEqual([]));
     fireEvent.change(body.getByRole('searchbox'), { target: { value: '' } });
     await waitFor(() => expect(edges()).toEqual(['below']));
@@ -618,7 +617,8 @@ export const AboutOfficialVsCode: Story = {
 /** A local build — `pnpm dogfood:standalone`, `dev:standalone` — carries the commits past its tag. */
 export const AboutDevelopment: Story = {
   parameters: aboutParameters(DEVELOPMENT_STAMP),
-  play: aboutShows(/Dormouse version 1\.2\.0\+14Development build/),
+  // The update controls sit between the version and the build line.
+  play: aboutShows(/Dormouse version 1\.2\.0\+14\D.*Development build/),
 };
 
 export const AboutDevelopmentDirty: Story = {
@@ -669,9 +669,9 @@ export const CommandModeCustom: Story = {
     const body = dialog(canvasElement);
     const useDefault = body.getByRole('button', { name: /^Use the default/ });
     await expect(useDefault).toBeVisible();
-    // On the heading's line.
-    await expect(body.getByRole('heading', { name: 'Command mode' }).parentElement).toContainElement(useDefault);
     const first = body.getByRole('button', { name: /^First key:/ });
+    // At the end of the hint under the keys.
+    await expect(body.getByText(/^Leaves the terminal for command mode/)).toContainElement(useDefault);
     await expect(first).toHaveAccessibleName('First key: Left Ctrl');
     await userEvent.click(first);
     // The other key's row stays, numbered and disabled.
@@ -686,7 +686,7 @@ export const CommandModeTest: Story = {
   },
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    await userEvent.click(body.getByRole('button', { name: 'Test' }));
+    await userEvent.click(body.getByRole('button', { name: 'Click here to test' }));
     const test = await body.findByRole('dialog', { name: 'Test command mode' });
     const { first, second } = getLeaderGesture();
     const tap = (code: string) => fireEvent.keyDown(document.activeElement!, { key: code.replace(/Left|Right/, ''), code });
@@ -702,5 +702,62 @@ export const CommandModeTest: Story = {
       Date.now = now;
     }
     await waitFor(() => expect(within(test).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['2Faster', '1Good']));
+  },
+};
+
+const DAY = 86_400_000;
+
+/** About with update checks on: Check for updates now and the switch beside the version. */
+export const AboutUpdates: Story = {
+  args: { initialTopic: 'about' },
+  parameters: {
+    primedAlertSettings: {},
+    primedBurrow: {
+      status: UNENROLLED_STATUS,
+      network: networkPolicyResult({ level: 'local', allowed: [], autoUpdate: true }, 'hosted', []),
+    },
+    primedUpdates: { checkedAt: Date.now() },
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByRole('button', { name: 'Check for updates now' });
+    await expect(body.getByRole('switch', { name: 'Check automatically on' })).toBeVisible();
+    await body.findByText(/^Last checked today\./);
+  },
+};
+
+/** Networking off and nine days since the last check: the switch greyed, and Check for updates now still works. */
+export const AboutCheckDue: Story = {
+  args: { initialTopic: 'about' },
+  parameters: {
+    primedAlertSettings: {},
+    primedBurrow: { status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', []) },
+    primedUpdates: { checkedAt: Date.now() - 9 * DAY },
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByText(/Last checked 9 days ago\./);
+    // Greyed in place, as Network's restriction is.
+    await expect(body.getByRole('switch', { name: /^Check automatically/ })).toBeDisabled();
+    await userEvent.click(body.getByRole('button', { name: 'Check for updates now' }));
+    await body.findByText(/Last checked today\./);
+  },
+};
+
+/** VS Code: the Marketplace, not Dormouse, updates the extension, so About offers no checks. */
+export const AboutVsCode: Story = {
+  args: { initialTopic: 'about' },
+  parameters: {
+    primedAlertSettings: {},
+    primedBurrow: {
+      status: UNENROLLED_STATUS,
+      network: networkPolicyResult({ level: 'local', allowed: [], autoUpdate: false }, 'hosted', []),
+    },
+    hostOwnsUpdates: true,
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByText(/installs Dormouse updates from the Marketplace/);
+    await expect(body.queryByRole('switch', { name: /^Check automatically/ })).toBeNull();
   },
 };

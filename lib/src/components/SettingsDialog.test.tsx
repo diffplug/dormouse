@@ -11,7 +11,7 @@ import { LATH_EASING } from '../lib/lath/animator';
 import { cfg } from '../cfg';
 import { enrolledStatus, makeStubBurrowLink, UNENROLLED_STATUS } from '../host/remote/test-burrow-link';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
-import { makeStubManagedVoicePort } from '../lib/platform/test-ports';
+import { makeStubManagedVoicePort, makeStubUpdatesPort } from '../lib/platform/test-ports';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
 import { stubResizeObserver } from './wall/wall-test-utils';
 import { setNativeFieldValue } from '../lib/dom';
@@ -233,7 +233,7 @@ describe('SettingsDialog navigation and search', () => {
 
   it('keeps Tab focus out of search-filtered settings', async () => {
     await render();
-    await search('walked away');
+    await search('count as away');
     expect(document.activeElement).toBe(document.querySelector('input[type="search"]'));
     for (let i = 0; i < 8; i++) {
       await key(document.activeElement!, 'Tab');
@@ -277,9 +277,9 @@ describe('SettingsDialog under Network → Nothing', () => {
     });
     platform.managedVoice = makeStubManagedVoicePort(true);
     await render();
-    expect(text()).toContain('Push is off while Network is set to Nowhere.');
+    expect(text()).toContain('Push is off while networking is. Turn it on in Network.');
     expect(text()).toContain(
-      'Natural Voice is off while Network is set to Nowhere, so alerts use your browser or system voice.',
+      'Natural Voice is off while networking is, so alerts use your browser or system voice. Turn it on in Network.',
     );
     expect(text()).not.toContain('Connect this machine to a Dormouse Relay');
 
@@ -289,6 +289,20 @@ describe('SettingsDialog under Network → Nothing', () => {
     await act(async () => link.click());
     await advanceScroll();
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 900, behavior: 'instant' });
+  });
+
+  it('keeps update checks in About, saying networking is off', async () => {
+    platform.burrow = makeStubBurrowLink({
+      status: UNENROLLED_STATUS,
+      network: networkPolicyResult(nothingPolicy(), 'hosted', []),
+    });
+    platform.updates = makeStubUpdatesPort(null);
+    await render();
+    await search('check for updates');
+    const found = visible('[data-setting]');
+    expect(found.map((node) => node.dataset.setting)).toEqual(['about']);
+    expect(found[0].closest('[data-settings-topic]')?.getAttribute('data-settings-topic')).toBe('about');
+    expect(found[0].textContent).toContain('Networking is off in Network, so updates are checked only when you ask.');
   });
 
   it('clears a search that hides the Network topic before following the link to it', async () => {
@@ -356,11 +370,11 @@ describe('SettingsDialog push line', () => {
     expect(pushLine()).toContain('Could not reach the Relay to list phones.');
   });
 
-  it('points the brief preview, which has no Remote control below it, at Settings → Network', async () => {
+  it('points the brief preview, which has no Remote control below it, at Settings → Remote control', async () => {
     platform.burrow = makeStubBurrowLink({ status: hosted('removed') });
-    await act(async () => root.render(<AlarmSettingsSection sink="push" preview />));
+    await act(async () => root.render(<AlarmSettingsSection sink="push" preview={{ shownEnabled: true, onToggle: () => {} }} />));
     await act(async () => {});
-    expect(text()).toContain('Enroll it again under Hosted Relay in Settings → Network.');
+    expect(text()).toContain('Enroll it again under Hosted Relay in Settings → Remote control.');
   });
 });
 

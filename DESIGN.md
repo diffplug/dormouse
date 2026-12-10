@@ -203,6 +203,7 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 |---|---|---|
 | `--motion-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | The default: anything entering, leaving, pressed, hovered, or travelling (`LATH_EASING` in JS) |
 | `--motion-ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Something already on screen moving or pulsing in place: panes making room or swapping (`LATH_MOVE_EASING` in JS), the alarm pulse, the surface flash |
+| `--motion-ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | A collapse into a point: the terminal context into its pinhole, Settings into its button |
 | `--motion-ease-spring` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | State resolution only: the TODO check, the kill letter, the copy flash. Never on an exit or on layout |
 | `--motion-fast` | 150ms | Hover, press, small fades, every exit, focus travel |
 | `--motion-enter` | 200ms | A popover-sized entrance: the terminal context, its scrim, the preview ghost |
@@ -267,7 +268,7 @@ The system uses **raised surfaces**, not "cards." There are no nested cards. The
 - Used by the Settings search and the theme store search. Style: `bg-input-bg`, `border border-input-border`, `rounded`, `font-mono`, `text-sm`.
 - **Focus:** native browser focus outline; this is acceptable because the entire input lives inside a raised surface that already has `shadow-2xl` and a border.
 - **Form fields inside a dialog** use the underlined pair in `design.tsx` instead, so a form mixing them reads as one: `NumericInput` for a number (filtered at the keystroke, sized in `ch`) and `TextInput` for a string (full width, `type` passed through — `type="password"` for a credential). The app has no checkbox anywhere: a boolean is an `OnOffSwitch`.
-- **On/off switch:** a compact track with the thumb left when off and right when on, followed by only the current `On` / `Off` label. Off is neutral; on uses the host link accent. Its 60×24px button uses the subdued action tint and hover from `design.tsx`, with native keyboard and disabled-fieldset behavior. Nested settings text aligns through `UNDER_SWITCH_INDENT`.
+- **On/off switch:** a compact track with the thumb left when off and right when on, followed by only the current `On` / `Off` label. Off is neutral; on uses the host link accent. Its 60×24px button uses the subdued action tint and hover from `design.tsx`, with native keyboard and disabled-fieldset behavior. A settings row puts its words first, inside the same button (`titled`), so the words take the hover and the click; what it governs sits flush under them, never indented past the switch. A switch in a list of like rows, such as Allowed networks, leads its row instead, so the switches form a column.
 
 ### Navigation
 

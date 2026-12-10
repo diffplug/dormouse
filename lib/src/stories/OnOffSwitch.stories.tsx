@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { OnOffSwitch, UNDER_SWITCH_INDENT } from '../components/design';
+import { OnOffSwitch } from '../components/design';
 
 function SwitchExample({ label, initialOn, disabled = false }: { label: string; initialOn: boolean; disabled?: boolean }) {
   const [on, setOn] = useState(initialOn);
   return <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
-    <div className="flex items-center gap-3">
-      <OnOffSwitch on={on} onEnable={() => setOn(true)} onDisable={() => setOn(false)} label={label} />
+    <div className="flex items-center gap-2">
       <span>{label}</span>
+      <OnOffSwitch on={on} onEnable={() => setOn(true)} onDisable={() => setOn(false)} label={label} />
     </div>
-    <div className={`${UNDER_SWITCH_INDENT} text-xs text-muted`}>{disabled ? 'Disabled by the containing fieldset.' : 'Click, Space, or Enter to toggle.'}</div>
+    <div className="text-xs text-muted">{disabled ? 'Disabled by the containing fieldset.' : 'Click, Space, or Enter to toggle.'}</div>
   </fieldset>;
 }
 

@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { clsx } from 'clsx';
 import { SwitchRow } from './AlarmSettingsControls';
+import { useAnchoredModalMotion } from './anchored-modal-motion';
 import {
   INLINE_ACTION_CLASS,
+  MODAL_OVERLAY_INSET,
+  ModalCloseButton,
+  ModalFrame,
   OnOffSwitch,
-  SETTINGS_SECTION,
   SUBTLE_ACTION_COLOR_CLASS,
   SUBTLE_ACTION_INTERACTION_CLASS,
   TextInput,
-  UNDER_SWITCH_INDENT,
   modalActionButton,
 } from './design';
-import { stepFocus } from './focus-step';
-import { useManagedVoiceConfigured } from './ManagedVoiceSection';
+import { NetworkTopicLink, useManagedVoiceConfigured } from './ManagedVoiceSection';
 import { hostOf, pathRefusalSentence, useBusyAction } from './remote-control-shared';
 import { HeldEnrollment, RemoteControlSection } from './RemoteControlSection';
 import { relayRefuses, type BurrowConsoleStatus } from '../host/remote/service-protocol';
@@ -34,6 +35,10 @@ import {
   burrowUsesStun,
   checksForUpdates,
   holdsToAllowedNetworks,
+  levelWhenOn,
+  networkingOnLevel,
+  networkingTurnedOff,
+  networkingTurnedOn,
   opensOneTimeLinks,
   phoneOnAnyNetwork,
   runsBurrow,
@@ -46,12 +51,12 @@ import {
 
 /**
  * Settings → Network (`docs/specs/remote-network.md` -> "Settings → Network"):
- * one choice decides every connection Dormouse opens on its own, and
- * {@link connectionsFor} lists exactly those connections. Three parts, each its
- * own search group in the Settings dialog — {@link NetworkSettings} (the
- * choice, the list, the allowed networks), {@link NetworkPhones}, and
- * {@link NetworkUpdates} — and all three render nothing without a Burrow
- * service, which holds the policy.
+ * the networking switch and the phone restriction choose the level, and
+ * {@link connectionsFor} lists exactly the connections it opens. Three parts,
+ * each its own search group in the Settings dialog — {@link NetworkSettings}
+ * (the switches, the list, the allowed networks) and {@link RemoteControlSettings}
+ * under Remote control, {@link useUpdateChecks} for About — and all three render
+ * nothing without a Burrow service, which holds the policy.
  *
  * **The service is the only writer.** Every change goes out as a whole policy
  * through `changeNetworkPolicy`, made from the service's latest answer, and what
@@ -95,55 +100,29 @@ function useSave() {
   return { error, save };
 }
 
-/**
- * The change choosing `level` makes, or none when it is already the level. It
- * keeps `allowed` as it is: Local networks allows no network until its switch
- * is turned on, since an interface's name cannot tell a VPN from a LAN.
- */
-const chooseLevel = (level: NetworkLevel): NetworkChange => (network) =>
-  network.policy.level === level ? null : { ...network.policy, level };
+/** The networking switch's label, which the pairing walkthrough clicks. */
+export const NETWORKING_LABEL = 'Enable networking';
 
-interface LevelChoice {
-  level: NetworkLevel;
-  title: string;
-  detail: string;
-}
-
-/** How the self-host level's title opens, ahead of the Relay's host. */
-export const RELAY_LEVEL_PREFIX = 'Anywhere, through ';
+/** The phone restriction's label: Local networks when on, Anywhere when off. */
+const RESTRICT_LABEL = 'Phones connect only from allowed networks';
 
 /**
- * What the picker says for `level`: what the level is for. What it connects to
- * is {@link connectionsFor}'s alone.
+ * The change the networking switch makes, or none when it already reads so.
+ * The policy remembers the level it was turned off from, so turning it on
+ * again keeps a phone restriction rather than widening it. It keeps `allowed`
+ * as it is: Local networks allows no network until its switch is turned on,
+ * since an interface's name cannot tell a VPN from a LAN.
  */
-function choiceFor(level: NetworkLevel, relayOrigin: string): Omit<LevelChoice, 'level'> {
-  switch (level) {
-    case 'nothing':
-      return { title: 'Nowhere', detail: 'Dormouse opens no connections on its own, and phones can’t reach it.' };
-    case 'local':
-      return {
-        title: 'Local networks only',
-        detail:
-          'Phones reach your terminals only over networks you choose. Phone and spoken alerts send a pane’s ' +
-          'name from any network.',
-      };
-    case 'anywhere':
-      return {
-        title: 'Anywhere',
-        detail: 'Phones reach your terminals from any network, directly when they can, otherwise relayed through Hosted.',
-      };
-    case 'relay':
-      return {
-        title: `${RELAY_LEVEL_PREFIX}${hostOf(relayOrigin)}`,
-        detail: 'Directly when they can, otherwise through your Relay.',
-      };
-  }
-}
+const setNetworking = (on: boolean): NetworkChange => ({ policy, levels }) => {
+  const next = on ? networkingTurnedOn(policy, levels) : networkingTurnedOff(policy);
+  return next === policy ? null : next;
+};
 
-/** The choices the service offers, in its order. */
-function choicesFor(network: NetworkPolicyResult, status: BurrowConsoleStatus): LevelChoice[] {
-  return network.levels.map((level) => ({ level, ...choiceFor(level, status.relayOrigin) }));
-}
+/** The change the phone restriction makes, under networking on alone. */
+const setRestricted = (restricted: boolean): NetworkChange => ({ policy, levels }) => {
+  const level: NetworkLevel = restricted ? 'local' : networkingOnLevel(levels);
+  return policy.level === 'nothing' || policy.level === level ? null : { ...policy, level };
+};
 
 interface ConnectionRow {
   to: string;
@@ -274,8 +253,12 @@ const LABEL = 'text-sm text-foreground';
 const HINT = 'mt-1 text-sm leading-relaxed text-muted';
 const ERROR = 'mt-2 text-sm leading-relaxed text-error';
 
-/** The choice, what it connects to, and the allowed networks. */
-export function NetworkSettings() {
+/**
+ * The choice, what it connects to, and the allowed networks. The networking
+ * switch sits on `heading`'s line; with networking off, the restriction shows
+ * the level turning it on restores, and the allowed networks stay editable.
+ */
+export function NetworkSettings({ heading }: { heading?: ReactNode }) {
   const view = useNetworkView();
   const { error, save } = useSave();
   const managedVoice = useManagedVoiceConfigured();
@@ -283,99 +266,119 @@ export function NetworkSettings() {
   // what re-reads the interfaces and recovers a first read that failed.
   useEffect(() => void refreshNetworkPolicy(), []);
 
+  // Nothing, heading included: a topic shows only once its group renders text.
   if (view.kind === 'unsupported') return null;
-  if (view.kind === 'loading') return <div className={`mt-4 ${HINT}`}>Checking…</div>;
-  if (view.kind === 'error') return <div className={`mt-4 ${HINT}`}>{view.message}</div>;
+  if (view.kind !== 'ready') {
+    return (
+      <>
+        {heading}
+        <div className={`mt-4 ${HINT}`}>{view.kind === 'loading' ? 'Checking…' : view.message}</div>
+      </>
+    );
+  }
   const { network, status } = view;
   const { policy } = network;
   const rows = connectionsFor({ policy, status, managedVoice, updater: updatesItself(status) });
+  const on = policy.level !== 'nothing';
+  const restricted = holdsToAllowedNetworks(on ? policy.level : levelWhenOn(policy, network.levels));
   return (
-    <div className="mt-4">
-      <LevelPicker
-        choices={choicesFor(network, status)}
-        level={policy.level}
-        onLevel={(level) => void save(chooseLevel(level))}
-      />
-      {error ? <div className={ERROR}>{error}</div> : null}
-      <ConnectionList rows={rows} />
-      <AllowedNetworks network={network} />
-    </div>
-  );
-}
-
-function LevelPicker({ choices, level, onLevel }: {
-  choices: LevelChoice[];
-  level: NetworkLevel;
-  onLevel: (level: NetworkLevel) => void;
-}) {
-  const group = useRef<HTMLDivElement>(null);
-  // Arrows only move focus, so passing a level on the way never writes it;
-  // Enter, Space, or a click commits.
-  const move = (event: KeyboardEvent) => {
-    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
-      : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
-    stepFocus([...(group.current?.children ?? [])] as HTMLElement[], step);
-    event.preventDefault();
-  };
-  return (
-    <div>
-      <div id="network-level-label" className={LABEL}>End-to-end encrypted terminal data may travel</div>
-      <div ref={group} role="radiogroup" aria-labelledby="network-level-label" className="mt-1.5 flex flex-col gap-1">
-        {choices.map((choice) => {
-          const selected = choice.level === level;
-          return (
-            <button
-              key={choice.level}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              aria-labelledby={`network-level-${choice.level}`}
-              aria-describedby={`network-level-${choice.level}-detail`}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onLevel(choice.level)}
-              onKeyDown={move}
-              className="flex items-start gap-2 rounded px-1 py-1 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring"
-            >
-              <span
-                aria-hidden
-                className={clsx(
-                  'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full',
-                  selected ? 'bg-link/25' : 'bg-foreground/10',
-                )}
-              >
-                {selected ? <span className="h-2 w-2 rounded-full bg-link" /> : null}
-              </span>
-              <span className="min-w-0">
-                <span
-                  id={`network-level-${choice.level}`}
-                  className={clsx('block text-sm text-foreground', selected && 'font-semibold')}
-                >
-                  {choice.title}
-                </span>
-                <span id={`network-level-${choice.level}-detail`} className="block text-sm leading-relaxed text-muted">
-                  {choice.detail}
-                </span>
-              </span>
-            </button>
-          );
-        })}
+    <>
+      <div className="flex items-center gap-3">
+        {heading}
+        <OnOffSwitch
+          on={on}
+          label={NETWORKING_LABEL}
+          onEnable={() => void save(setNetworking(true))}
+          onDisable={() => void save(setNetworking(false))}
+        />
       </div>
+      {error ? <div className={ERROR}>{error}</div> : null}
+      <ConnectionSummary rows={rows} on={on} />
+      {network.levels.includes('local') ? (
+        <div className="mt-3">
+          <SwitchRow
+            label={RESTRICT_LABEL}
+            on={restricted}
+            disabled={!on}
+            onChange={(next) => void save(setRestricted(next))}
+          />
+          <div className={HINT}>
+            {restricted
+              ? 'Directly, with both ends on an allowed network.'
+              : 'From any network, relayed through Hosted when needed.'}
+          </div>
+        </div>
+      ) : null}
+      <AllowedNetworks network={network} on={on} phones={restricted} />
+    </>
+  );
+}
+
+/**
+ * Where the level sends things, at a glance: each destination by name, and
+ * Details for when and what, so the allowed networks stay beside the level.
+ */
+function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean }) {
+  const [open, setOpen] = useState(false);
+  const details = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="mt-2 text-sm leading-relaxed text-muted">
+      {rows.length === 0 ? `Connects to nothing on its own${on ? '' : ', so phones can’t reach this computer'}.` : (
+        <>
+          Connects to{' '}
+          {rows.map((row, position) => (
+            <Fragment key={position}>
+              {position > 0 ? ' · ' : null}
+              <span className="text-foreground">{row.to}</span>
+            </Fragment>
+          ))}
+          .
+        </>
+      )}{' '}
+      <button ref={details} type="button" aria-haspopup="dialog" className={INLINE_ACTION_CLASS} onClick={() => setOpen(true)}>
+        Details
+      </button>
+      {open ? <ConnectionDetails rows={rows} anchorRef={details} onClosed={() => setOpen(false)} /> : null}
     </div>
   );
 }
 
-function ConnectionList({ rows }: { rows: ConnectionRow[] }) {
+const CONNECTIONS_TITLE_ID = 'network-connections-title';
+
+/** Every connection the level opens: to where, when, and carrying what. */
+function ConnectionDetails({ rows, anchorRef, onClosed }: {
+  rows: ConnectionRow[];
+  anchorRef: RefObject<HTMLElement | null>;
+  onClosed: () => void;
+}) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const close = useAnchoredModalMotion(surfaceRef, anchorRef, () => {
+    onClosed();
+    anchorRef.current?.focus();
+  });
   return (
-    <section className={SETTINGS_SECTION} aria-labelledby="network-connections-label">
-      <div id="network-connections-label" className={LABEL}>What Dormouse connects to</div>
+    <ModalFrame
+      titleId={CONNECTIONS_TITLE_ID}
+      layer="app"
+      overlayClassName={MODAL_OVERLAY_INSET}
+      className="w-full max-w-lg"
+      surfaceRef={surfaceRef}
+      initialFocusRef={closeRef}
+      onEscape={close}
+      onOutsideClick={close}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 id={CONNECTIONS_TITLE_ID} className="text-sm font-semibold text-foreground">What Dormouse connects to</h2>
+        <ModalCloseButton ref={closeRef} onClick={close} />
+      </div>
       {rows.length === 0 ? (
         <div className={HINT}>
           Nothing. Terminals, browser panes, and agents still reach whatever you open in them,
           including those Dormouse restores at launch.
         </div>
       ) : (
-        <dl className="mt-1.5 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 text-sm">
+        <dl className="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 text-sm">
           {rows.map((row, position) => (
             <div key={position} className="col-span-2 grid grid-cols-subgrid border-t border-border py-1 first:border-t-0">
               <dt className="break-words text-foreground">{row.to}</dt>
@@ -384,7 +387,7 @@ function ConnectionList({ rows }: { rows: ConnectionRow[] }) {
           ))}
         </dl>
       )}
-    </section>
+    </ModalFrame>
   );
 }
 
@@ -398,8 +401,13 @@ function allOn(item: NetworkInterfaceInfo, allowed: readonly string[]): boolean 
   return item.prefixes.every((cidr) => allowed.includes(cidr));
 }
 
-function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
+/**
+ * `phones`: the allowed networks also hold phones, now or once networking is
+ * on; `on`: networking is on, so the list is in force.
+ */
+function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult; on: boolean; phones: boolean }) {
   const [draft, setDraft] = useState('');
+  const [adding, setAdding] = useState(false);
   const { error, save } = useSave();
   const { interfaces, policy: { allowed } } = network;
   // **Every allowed range is shown**: one no switch reading On covers — typed,
@@ -417,19 +425,17 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
   const switchOff = (item: NetworkInterfaceInfo) =>
     change((now) => now.filter((cidr) => !item.prefixes.includes(cidr)));
   const range = draft.trim().toLowerCase();
-  // Browser panes read the list under every level; phones only under Local networks.
-  const phones = holdsToAllowedNetworks(network.policy.level);
 
   return (
-    <section className={SETTINGS_SECTION} aria-labelledby="network-allowed-label">
+    <section className="mt-6" aria-labelledby="network-allowed-label">
       <div id="network-allowed-label" className={LABEL}>Allowed networks</div>
       <div className={HINT}>
         {phones
-          ? 'A phone connects only when both ends of its connection are on one of these, and iframe panes preview pages on them.'
-          : 'Browser panes preview pages on these networks. Under Local networks only, phones connect over them too.'}{' '}
-        {ALLOWED_NETWORK_REACH}
+          ? 'Phones connect only from these networks, and iframe panes preview pages on them'
+          : 'Iframe panes preview pages on these networks'}
+        {on ? '.' : ' once networking is on.'} {ALLOWED_NETWORK_REACH}
       </div>
-      {phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
+      {on && phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
       <div className="mt-2 flex flex-col gap-1.5">
         {interfaces.map((item) => (
           <NetworkRow
@@ -466,36 +472,49 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
           );
         })}
       </div>
-      <form
-        className={`${UNDER_SWITCH_INDENT} mt-2 flex items-center gap-2`}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!looksLikeCidr(range)) return;
-          void add([range]).then((saved) => {
-            if (saved) setDraft('');
-          });
-        }}
-      >
-        <TextInput
-          value={draft}
-          onChange={setDraft}
-          placeholder="Add a range, e.g. 10.8.0.0/24"
-          aria-label="Add an allowed network range"
-          className="text-sm"
-        />
-        <button type="submit" disabled={!looksLikeCidr(range)} className={modalActionButton()}>Add</button>
-      </form>
-      {error ? <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>{error}</div> : null}
-      {phones && allowed.length === 0 ? (
-        <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>
+      {on && phones && allowed.length === 0 ? (
+        <div className={ERROR}>
           No network is allowed, so no phone can connect.
         </div>
       ) : null}
-      <div className={`${UNDER_SWITCH_INDENT} ${HINT}`}>
-        A range matches any network using the same addresses, so another Wi-Fi on 192.168.1.x matches
-        192.168.1.0/24 too. Pairing still decides which phones may connect, and pages on the internet never
-        preview.
+      {/* Typing a range is rare; the switches above are the usual way. */}
+      <div>
+        {adding ? (
+          <>
+            <form
+              className="mt-2 flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!looksLikeCidr(range)) return;
+                void add([range]).then((saved) => {
+                  if (saved) setDraft('');
+                });
+              }}
+            >
+              <TextInput
+                value={draft}
+                onChange={setDraft}
+                placeholder="e.g. 10.8.0.0/24"
+                aria-label="Add an allowed network range"
+                className="text-sm"
+                autoFocus
+              />
+              <button type="submit" disabled={!looksLikeCidr(range)} className={modalActionButton()}>Add</button>
+            </form>
+            <div className={HINT}>
+              A range matches any network using the same addresses, so another Wi-Fi on 192.168.1.x matches
+              192.168.1.0/24 too. Pairing still decides which phones may connect, and pages on the internet never
+              preview.
+            </div>
+          </>
+        ) : (
+          <button type="button" className={`-mx-0.5 mt-2 text-sm ${INLINE_ACTION_CLASS}`} onClick={() => setAdding(true)}>
+            Add a range…
+          </button>
+        )}
       </div>
+      {/* A switch's refusal too, so it shows with the form folded. */}
+      {error ? <div className={ERROR}>{error}</div> : null}
     </section>
   );
 }
@@ -521,35 +540,34 @@ function NetworkRow({ control, name, prefixes }: { control: ReactNode; name: str
   return (
     <div className="flex items-start gap-3">
       {control}
-      <div className="min-w-0 pt-0.5 text-sm">
-        <div className="text-foreground">{name}</div>
-        <div className="break-all text-muted">{prefixes.join('  ')}</div>
+      <div className="flex min-w-0 flex-wrap gap-x-3 pt-0.5 text-sm">
+        <span className="text-foreground">{name}</span>
+        <span className="break-all text-muted">{prefixes.join('  ')}</span>
       </div>
     </div>
   );
 }
 
 /**
- * The ways a phone reaches this computer: under any level but Nothing, the
- * Remote control choices; under Nothing, a pointer to the level picker, and
- * Disconnect for an enrollment held meanwhile.
+ * Settings → Remote control: the ways a phone reaches this computer. With
+ * networking on, the Remote control choices; with it off, a pointer to the
+ * switch, and Disconnect for an enrollment held meanwhile.
  */
-export function NetworkPhones() {
+export function RemoteControlSettings({ onShowNetwork }: { onShowNetwork?: () => void }) {
   const view = useNetworkView();
   if (view.kind !== 'ready') return null;
   const { network, status } = view;
   return (
-    <section className={SETTINGS_SECTION} aria-labelledby="network-phones-label">
-      <div id="network-phones-label" className={LABEL}>Phones</div>
+    <div>
       {network.policy.level === 'nothing' ? (
         <>
-          <div className={HINT}>Choose a level other than Nowhere above to connect a phone.</div>
+          <div className={HINT}>Turn on networking in <NetworkTopicLink onShow={onShowNetwork} /> to connect a phone.</div>
           {status.enrolled ? <HeldEnrollment relayOrigin={status.relayOrigin} /> : null}
         </>
       ) : (
         <RemoteControlSection />
       )}
-    </section>
+    </div>
   );
 }
 
@@ -560,68 +578,71 @@ function useUpdates(port: UpdatesPort | undefined): UpdatesSnapshot | null {
   return useSyncExternalStore(subscribe, snapshot);
 }
 
+/** What About shows of update checks: controls beside the version, and a note under it. */
+export interface UpdateChecks {
+  controls: ReactNode;
+  note: ReactNode;
+}
+
 /**
- * Update checks: the switch under any level but Nothing, and — where this
- * window has the updater's port — the last check and Check now. A self-host
- * build and VS Code have no updater of Dormouse's to show.
+ * Update checks, for About: Check for updates now where this window has the
+ * updater's port, and the automatic switch with networking on. VS Code has no
+ * updater of Dormouse's to show, and a self-host build's About already says it
+ * never updates itself.
  */
-export function NetworkUpdates() {
+export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null {
   const view = useNetworkView();
   const { error, save } = useSave();
   const port = getPlatform().updates;
   const updates = useUpdates(port);
-  if (view.kind !== 'ready') return null;
-  const { policy } = view.network;
-
+  if (view.kind !== 'ready' || view.status.relayMode === 'self-host') return null;
   if (!updatesItself(view.status)) {
-    return (
-      <section className={SETTINGS_SECTION}>
-        <div className={LABEL}>Updates</div>
-        <div className={HINT}>
-          {view.status.relayMode === 'self-host'
-            ? 'This build never updates itself. Rebuild it from source to update.'
-            : 'VS Code installs Dormouse updates from the Marketplace, following its own extension update setting.'}
-        </div>
-      </section>
-    );
+    return {
+      controls: null,
+      note: 'VS Code installs Dormouse updates from the Marketplace, following its own extension update setting.',
+    };
   }
+  const { policy } = view.network;
   const off = policy.level === 'nothing';
-  const auto = checksForUpdates(policy);
-  return (
-    <section className={SETTINGS_SECTION}>
-      {off ? (
-        <div className={LABEL}>Updates</div>
-      ) : (
+  return {
+    controls: (
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+        {port && updates ? (
+          <button
+            type="button"
+            disabled={updates.checking}
+            className={modalActionButton({ tone: 'secondary' })}
+            onClick={() => port.checkNow()}
+          >
+            {/* Short beside the version; whole for search and screen readers. */}
+            {updates.checking ? 'Checking…' : <>Check<span className="sr-only"> for updates</span> now</>}
+          </button>
+        ) : null}
+        {/* Off, it stays where it is, greyed, as Network's restriction does. */}
         <SwitchRow
-          label="Check for updates automatically"
-          on={policy.autoUpdate}
+          label={AUTO_CHECK_LABEL}
+          on={policy.autoUpdate && !off}
+          disabled={off}
           onChange={(autoUpdate) => void save(({ policy: latest }) => ({ ...latest, autoUpdate }))}
         />
-      )}
-      <div className={off ? HINT : `${UNDER_SWITCH_INDENT} ${HINT}`}>
-        {auto ? 'Checked at each launch.' : 'Checked only when you ask.'}
+      </div>
+    ),
+    note: (
+      <>
+        {off ? <>Networking is off in <NetworkTopicLink onShow={onShowNetwork} />, so updates are checked only when you ask. </> : null}
         {port && updates ? (
           <>
-            {' '}
-            {updates.checkedAt === null
-              ? 'Never checked on this computer.'
-              : `Last checked ${daysAgo(updates.checkedAt)}.`}{' '}
-            <button
-              type="button"
-              disabled={updates.checking}
-              className={INLINE_ACTION_CLASS}
-              onClick={() => port.checkNow()}
-            >
-              {updates.checking ? 'Checking…' : 'Check now'}
-            </button>
-            <div>The bottom bar reminds you after a week without a successful check.</div>
+            {updates.checkedAt === null ? 'Never checked on this computer.' : `Last checked ${daysAgo(updates.checkedAt)}.`}{' '}
+            The bottom bar reminds you after a week without a successful check.
           </>
         ) : null}
         {error ? <div className={ERROR}>{error}</div> : null}
-      </div>
-    </section>
-  );
+      </>
+    ),
+  };
 }
+
+export const AUTO_CHECK_LABEL = 'Check automatically';
 
 function daysAgo(at: number): string {
   const days = Math.floor((Date.now() - at) / 86_400_000);

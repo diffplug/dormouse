@@ -569,7 +569,8 @@ export function NumericInput({ ref, value, onChange, chars = 4, className, style
       onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ''))}
       style={{ width: `calc(${chars}ch + 0.5rem)`, ...style }}
       className={clsx(
-        'border-0 border-b border-border bg-transparent px-0.5 py-0.5 font-mono text-foreground outline-none focus:border-focus-ring',
+        // Focus doubles the underline with an inset, which moves nothing.
+        'border-0 border-b border-border bg-transparent px-0.5 py-0.5 font-mono text-foreground outline-none focus:border-focus-ring focus:shadow-[inset_0_-1px_0_var(--color-focus-ring)] disabled:cursor-not-allowed disabled:border-dashed disabled:text-muted',
         className,
       )}
       {...props}
@@ -604,13 +605,6 @@ export function TextInput({ ref, value, onChange, className, ...props }: TextInp
 }
 
 /**
- * Left margin that lines content up under an `OnOffSwitch`'s label rather than
- * its control: the switch's `w-15` plus the usual `gap-3` between them. Lives here
- * so it moves with the switch's own geometry.
- */
-export const UNDER_SWITCH_INDENT = 'ml-18';
-
-/**
  * Quiet action tint and interaction treatment, shared by switches and context actions.
  * Hover is gated on `not-aria-disabled` as well as `:enabled`, because a button that
  * drops its clicks via `aria-disabled` (an in-flight `ContextAction`) is still `:enabled`.
@@ -622,12 +616,12 @@ export const SUBTLE_ACTION_INTERACTION_CLASS = 'enabled:not-aria-disabled:hover:
 /** A quiet action inside running text, such as a link to another Settings topic. */
 export const INLINE_ACTION_CLASS = `rounded px-0.5 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`;
 
-/** A Settings dialog group below another: a rule, and room on both sides of it. */
-export const SETTINGS_SECTION = 'mt-4 border-t border-border pt-3';
-
 /**
  * The app's boolean control: compact track (off left, on right) and one state
- * label. Keep its width fixed across states and in sync with UNDER_SWITCH_INDENT.
+ * label. Its width stays fixed across states. `titled` shows `label` before
+ * the track, inside the button, so the words take the hover and the click too.
+ * Disabled dims the track and state, and mutes the words, rather than fading
+ * the words with them.
  * Native button behavior handles Space/Enter and surrounding disabled fieldsets.
  */
 export function OnOffSwitch({
@@ -635,33 +629,44 @@ export function OnOffSwitch({
   onEnable,
   onDisable,
   label,
+  tabIndex,
+  disabled,
+  titled,
 }: {
   on: boolean;
   onEnable: () => void;
   onDisable: () => void;
   /** Describes what is being switched; announced with the current position. */
   label: string;
+  tabIndex?: number;
+  disabled?: boolean;
+  titled?: boolean;
 }) {
   return (
     <button
       type="button"
+      tabIndex={tabIndex}
+      disabled={disabled}
       role="switch"
       aria-checked={on}
       aria-label={`${label} ${on ? 'on' : 'off'}`}
       onClick={() => (on ? onDisable() : onEnable())}
       className={clsx(
-        'inline-flex h-6 w-15 shrink-0 items-center gap-1.5 rounded px-1 font-mono text-sm font-normal disabled:cursor-not-allowed disabled:opacity-45',
+        'group inline-flex shrink-0 items-center gap-1.5 rounded px-1 font-mono text-sm font-normal disabled:cursor-not-allowed',
+        // Titled, it overhangs by its padding so the words sit flush with the text under them.
+        titled ? '-mx-1 min-h-6 text-left' : 'h-6 w-15',
         SUBTLE_ACTION_COLOR_CLASS,
         SUBTLE_ACTION_INTERACTION_CLASS,
       )}
     >
+      {titled ? <span className="mr-0.5 min-w-0 text-foreground group-disabled:text-muted">{label}</span> : null}
       <span
         aria-hidden
-        className={clsx('relative h-3.5 w-6 shrink-0 rounded-full', on ? 'bg-link/25' : 'bg-foreground/10')}
+        className={clsx('relative h-3.5 w-6 shrink-0 rounded-full transition-colors group-disabled:opacity-45', on ? 'bg-link/25' : 'bg-foreground/10')}
       >
-        <span className={clsx('absolute top-0.5 h-2.5 w-2.5 rounded-full', on ? 'left-3 bg-link' : 'left-0.5 bg-muted')} />
+        <span className={clsx('absolute top-0.5 h-2.5 w-2.5 rounded-full transition-[left,background-color] motion-reduce:transition-colors', on ? 'left-3 bg-link' : 'left-0.5 bg-muted')} />
       </span>
-      <span className={clsx('w-[3ch] shrink-0 text-left', !on && 'text-muted')}>{on ? 'On' : 'Off'}</span>
+      <span className={clsx('w-[3ch] shrink-0 text-left group-disabled:opacity-45', !on && 'text-muted')}>{on ? 'On' : 'Off'}</span>
     </button>
   );
 }
@@ -789,6 +794,8 @@ export type ModalFrameProps = HTMLAttributes<HTMLDivElement> & ModalSurfaceVaria
   onEscape?: () => void;
   /** Opt-in dismissal; clicks within the surface (including menus) stay inside. */
   onOutsideClick?: () => void;
+  /** The dialog surface, for a caller that animates it. */
+  surfaceRef?: RefObject<HTMLDivElement | null>;
 };
 
 export function ModalFrame({
@@ -801,13 +808,15 @@ export function ModalFrame({
   initialFocusRef,
   onEscape,
   onOutsideClick,
+  surfaceRef: callerSurfaceRef,
   padding,
   align,
   elevation,
   className,
   ...props
 }: ModalFrameProps) {
-  const surfaceRef = useRef<HTMLDivElement>(null);
+  const ownSurfaceRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = callerSurfaceRef ?? ownSurfaceRef;
   const startedOnBackdrop = useRef(false);
   // An open menu or inline confirm inside, which Escape closes before the dialog.
   const [escapeLayers] = useState<EscapeLayer[]>([]);

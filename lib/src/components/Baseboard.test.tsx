@@ -38,6 +38,7 @@ import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import type { ManagedVoicePort } from '../lib/platform/managed-voice-types';
 import { makeStubManagedVoicePort } from '../lib/platform/test-ports';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
+import { FLIP_AFTER_MS } from './SettingsPreview';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -318,12 +319,15 @@ describe('Baseboard settings controls', () => {
     const preview = document.querySelector('[role="status"]');
     expect(preview?.textContent).toContain(label);
     expect(preview?.textContent).toContain(delay);
+    // It opens on the old position and flips in view.
+    expect(preview?.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    act(() => vi.advanceTimersByTime(FLIP_AFTER_MS));
     expect(preview?.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
     expect(preview?.querySelector('input')?.value).toBe(sink === 'speech' ? '10' : '20');
     expect(preview?.querySelector('[inert]')).not.toBeNull();
     expect(preview?.textContent).not.toContain('Theme:');
 
-    act(() => vi.advanceTimersByTime(2000));
+    act(() => vi.advanceTimersByTime(2000 - FLIP_AFTER_MS));
     expect(preview?.classList.contains('opacity-0')).toBe(true);
     act(() => vi.advanceTimersByTime(250));
     expect(document.querySelector('[role="status"]')).toBeNull();
@@ -331,7 +335,65 @@ describe('Baseboard settings controls', () => {
 
     act(() => button.click());
     expect(getAlertSettings()).toEqual(DEFAULT_ALERT_SETTINGS);
+    expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('true');
+    act(() => vi.advanceTimersByTime(FLIP_AFTER_MS));
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('flips at once on a toggle while open, from its button or its own switch', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    const button = container.querySelector<HTMLButtonElement>('[data-alarm-setting="push"]')!;
+    const terminalInput = document.createElement('textarea');
+    container.appendChild(terminalInput);
+    terminalInput.focus();
+    act(() => button.click());
+    const preview = document.querySelector('[role="status"]')!;
+    const shown = () => preview.querySelector('[role="switch"]')!.getAttribute('aria-checked');
+    // Even before its first flip.
+    act(() => vi.advanceTimersByTime(100));
+    expect(shown()).toBe('false');
+
+    act(() => button.click());
+    expect(document.querySelector('[role="status"]')).toBe(preview);
+    expect(getAlertSettings().pushEnabled).toBe(false);
+    expect(shown()).toBe('false');
+
+    const popupSwitch = preview.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(popupSwitch.tabIndex).toBe(-1);
+    expect(popupSwitch.closest('[inert]')).toBeNull();
+    const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    popupSwitch.dispatchEvent(mouseDown);
+    expect(mouseDown.defaultPrevented).toBe(true);
+    act(() => vi.advanceTimersByTime(1900));
+    act(() => popupSwitch.click());
+    expect(getAlertSettings().pushEnabled).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(shown()).toBe('true');
+    expect(document.activeElement).toBe(terminalInput);
+    // Each toggle restarts the countdown.
+    act(() => vi.advanceTimersByTime(1900));
+    expect(preview.classList.contains('opacity-100')).toBe(true);
+    act(() => vi.advanceTimersByTime(100));
+    expect(preview.classList.contains('opacity-0')).toBe(true);
+  });
+
+  it('holds the preview while the pointer is over it or its button', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    const button = container.querySelector<HTMLButtonElement>('[data-alarm-setting="push"]')!;
+    act(() => button.click());
+    const preview = document.querySelector('[role="status"]')!;
+    act(() => button.dispatchEvent(new PointerEvent('pointerenter')));
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(preview.classList.contains('opacity-100')).toBe(true);
+    act(() => button.dispatchEvent(new PointerEvent('pointerleave')));
+    act(() => preview.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(preview.classList.contains('opacity-100')).toBe(true);
+    act(() => preview.dispatchEvent(new PointerEvent('pointerout', { bubbles: true })));
+    act(() => vi.advanceTimersByTime(2000));
+    expect(preview.classList.contains('opacity-0')).toBe(true);
   });
 
   it('holds the preview while the window is hidden, then shows it its full time', () => {
@@ -371,8 +433,8 @@ describe('Baseboard settings controls', () => {
   });
 
   it.each([
-    ['push', 'Push is off while Settings → Network is set to Nowhere.', 'Connect this machine'],
-    ['speech', 'Natural Voice is off while Settings → Network is set to Nowhere', 'Uses Natural Voice'],
+    ['push', 'Push is off while networking is. Turn it on in Settings → Network.', 'Connect this machine'],
+    ['speech', 'Natural Voice is off while networking is', 'Uses Natural Voice'],
   ] as const)('previews %s under Nothing with its off line from the first frame', async (sink, off, on) => {
     const platform = await import('../lib/platform');
     vi.spyOn(platform, 'getPlatform').mockReturnValue({

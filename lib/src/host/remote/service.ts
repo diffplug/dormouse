@@ -76,6 +76,7 @@ import {
 } from '../../remote/burrow/one-time-runtime';
 import {
   MAX_ALLOWED_NETWORKS,
+  activeAllowedNetworks,
   levelsFor,
   networkPolicyResult,
   nothingPolicy,
@@ -230,11 +231,11 @@ function safeHostname(): string {
 
 /** What every command the `nothing` level refuses answers, before any request. */
 const NETWORK_OFF_REFUSAL =
-  'Settings → Network is set to Nowhere, so this computer opens no connections on its own.';
+  'Networking is off in Settings → Network, so this computer opens no connections on its own.';
 
 /** What `oneTimeOpen` answers under `local` with no network allowed. */
 const NO_NETWORK_ALLOWED_REFUSAL =
-  'No network is allowed under Local networks only, so no phone can connect. Allow one in Settings → Network.';
+  'Phones may connect only from allowed networks, and none is allowed. Allow one in Settings → Network.';
 
 /**
  * The policy this build reads (`docs/specs/remote-network.md` → "Policy"): the
@@ -267,7 +268,7 @@ function requestedNetworkPolicy(value: unknown, relay: RelayBuild): NetworkPolic
   const policy = parseNetworkPolicy(value);
   if (!policy) {
     throw new Error(
-      `A network policy is { level, allowed (at most ${MAX_ALLOWED_NETWORKS} CIDRs), autoUpdate }, and nothing else.`,
+      `A network policy is { level, allowed (at most ${MAX_ALLOWED_NETWORKS} CIDRs), autoUpdate, and offFrom under nothing alone }, and nothing else.`,
     );
   }
   if (!levelsFor(relay.mode).includes(policy.level)) {
@@ -1646,13 +1647,13 @@ export class BurrowService {
   }
 
   /**
-   * The policy's allowed networks, whatever the level — the iframe proxy's
-   * check on a pane's upstream off this machine (`sidecar-entry.ts`). None for
-   * a read that fails, and none once disposed.
+   * The policy's allowed networks while networking is on — the iframe proxy's
+   * check on a pane's upstream off this machine (`sidecar-entry.ts`). None
+   * under `nothing`, for a read that fails, and once disposed.
    */
   async allowedNetworks(): Promise<readonly string[]> {
     const policy = await this.#networkPolicy().catch(() => null);
-    return this.#disposed || !policy ? [] : policy.allowed;
+    return this.#disposed || !policy ? [] : activeAllowedNetworks(policy);
   }
 
   /**

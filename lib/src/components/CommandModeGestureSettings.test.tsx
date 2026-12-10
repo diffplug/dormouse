@@ -88,7 +88,7 @@ it('judges the gesture in force while the Wall behind it never sees a key', asyn
   const tap = (code: string, name = code.replace(/Left|Right/, '')) => key({ key: name, code });
   const tries = () => [...document.querySelectorAll('[role="dialog"] li')].map((item) => item.textContent);
   try {
-    const test = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Test')!;
+    const test = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Click here to test')!;
     await act(async () => test.click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Tap Left Alt, then Right Alt / AltGr.');
     await tap('AltLeft');

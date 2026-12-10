@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { clsx } from 'clsx';
 import { NumericInput, OnOffSwitch } from './design';
 import { clampAlertDelayMs } from '../lib/alert-settings-model';
 
@@ -6,16 +7,19 @@ export function SwitchRow({
   label,
   on,
   onChange,
+  tabIndex,
+  disabled,
 }: {
   label: string;
   on: boolean;
   /** Absent inside a disabled fieldset, where the switch can never fire. */
   onChange?: (next: boolean) => void;
+  tabIndex?: number;
+  disabled?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3">
-      <OnOffSwitch on={on} onEnable={() => onChange?.(true)} onDisable={() => onChange?.(false)} label={label} />
-      <span className="min-w-0 text-sm text-foreground">{label}</span>
+    <div className="flex">
+      <OnOffSwitch titled on={on} onEnable={() => onChange?.(true)} onDisable={() => onChange?.(false)} label={label} tabIndex={tabIndex} disabled={disabled} />
     </div>
   );
 }
@@ -51,7 +55,7 @@ export function SecondsField({
   };
 
   return (
-    <label className="flex items-center gap-1.5 text-sm text-foreground">
+    <label className={clsx('flex items-center gap-1.5 text-sm', disabled ? 'text-muted' : 'text-foreground')}>
       <span>{label}</span>
       <NumericInput
         value={draft ?? String(Math.round(valueMs / 1000))}

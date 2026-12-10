@@ -116,8 +116,9 @@ describe('motion tokens', () => {
     for (const t of [0.1, 0.3, 0.5, 0.8]) expect(LATH_EASING(t)).toBeCloseTo(css(t), 6);
   });
 
-  it('theme.css curves are wall.css\'s', () => {
+  it('theme.css and Web Animations curves are wall.css\'s', () => {
     const curves = [...wall.matchAll(/--motion-ease-[\w-]+: ([^;]+);/g)].map(([, curve]) => curve);
-    for (const [curve] of theme.matchAll(/cubic-bezier\([^)]*\)/g)) expect(curves).toContain(curve);
+    const spelled = [theme, read('./anchored-modal-motion.ts')].join('\n');
+    for (const [curve] of spelled.matchAll(/cubic-bezier\([^)]*\)/g)) expect(curves).toContain(curve);
   });
 });

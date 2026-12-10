@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { INLINE_ACTION_CLASS, MODAL_OVERLAY_INSET, ModalCloseButton, ModalFrame, modalActionButton } from './design';
+import { INLINE_ACTION_CLASS, MODAL_OVERLAY_INSET, ModalCloseButton, ModalFrame } from './design';
 import { MenuPicker } from './MenuPicker';
 import {
   judgeDualTap,
@@ -18,6 +18,9 @@ import {
   setCommandModeGestureSetting,
   subscribeToCommandModeGesture,
 } from '../lib/command-mode-gesture';
+
+/** An action inside the hint's prose: its hover box overhangs, so the words sit where plain text would. */
+const INLINE_LINK = `${INLINE_ACTION_CLASS} -mx-0.5`;
 
 /** Settings → General: the two keys that leave a terminal for command mode. */
 export function CommandModeGestureSettings() {
@@ -44,29 +47,27 @@ export function CommandModeGestureSettings() {
   );
   return (
     <>
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h3 className="text-sm font-semibold text-foreground">Command mode</h3>
-        {/* Picking a key leaves the default; only a press here goes back to it,
-            and the first key's picker takes the focus from the button it removes. */}
-        <span className="text-sm text-muted">
-          {setting.useDefault ? 'Using the default'
-            : <button type="button" className={INLINE_ACTION_CLASS} onClick={() => {
-              setCommandModeGestureSetting({ ...setting, useDefault: true });
-              keysRef.current?.querySelector('button')?.focus();
-            }}>
-              Use the default ({formatLeaderGesture(fallback)})
-            </button>}
-        </span>
-      </div>
-      <div ref={keysRef} className="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-foreground">
+      <span>Command mode:</span>
+      <div ref={keysRef} className="flex flex-wrap items-center gap-1.5">
         <span>Tap</span>
         {keyPicker('first', shown.second)}
         <span>then</span>
         {keyPicker('second', shown.first)}
-        <button ref={testRef} type="button" className={modalActionButton({ class: 'ml-1.5' })} onClick={() => setTesting(true)}>Test</button>
       </div>
-      <div className="mt-1 text-sm leading-relaxed text-muted">
-        Leaves the terminal for command mode. The second key must follow within half a second, with no other key between.
+      {/* Under the keys, in General's control column. */}
+      <div className="col-start-2 -mt-1 text-sm leading-relaxed text-muted">
+        Leaves the terminal for command mode. The second key must follow within half a second, with no other key between.{' '}
+        <button ref={testRef} type="button" className={INLINE_LINK} onClick={() => setTesting(true)}>Click here to test</button>.
+        {/* Picking a key leaves the default; only a press here goes back to it,
+            and the first key's picker takes the focus from the button it removes. */}
+        {' '}
+        {setting.useDefault ? 'Using the default.'
+          : <button type="button" className={INLINE_LINK} onClick={() => {
+            setCommandModeGestureSetting({ ...setting, useDefault: true });
+            keysRef.current?.querySelector('button')?.focus();
+          }}>
+            Use the default ({formatLeaderGesture(fallback)})
+          </button>}
       </div>
       {testing && <CommandModeTest onClose={() => { setTesting(false); testRef.current?.focus(); }} />}
     </>

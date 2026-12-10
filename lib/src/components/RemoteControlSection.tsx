@@ -92,6 +92,13 @@ const TONE_CLASS = {
   muted: 'text-muted',
 } as const;
 
+/** The status dot before the connection's words: filled when connected or failing, hollow while waiting. */
+const TONE_DOT = {
+  ok: 'bg-success',
+  warn: 'bg-error',
+  muted: 'shadow-[inset_0_0_0_1px_currentColor]',
+} as const;
+
 const SELF_HOST_URL = 'https://dormouse.sh/self-host/';
 
 /**
@@ -460,14 +467,13 @@ function useEnrollmentActions() {
 /**
  * The two ways a phone can reach this machine — a one-time connection, or a
  * persistent Relay this machine enrolls with so a phone running Dormouse Pocket
- * can pair with it — as Settings → Network's Phones section shows them under
- * any level but Nothing (`NetworkPhones` in `NetworkSettings.tsx`), which
- * labels them.
+ * can pair with it — as Settings → Remote control shows them under any level
+ * but Nothing (`RemoteControlSettings` in `NetworkSettings.tsx`).
  *
  * Renders nothing at all on a build with no Burrow service behind it (the
  * website, the lib dev server): there is no Burrow to enroll, and offering the
  * form would promise something the build cannot do. Nor before the first
- * status, which `NetworkPhones` already waited for.
+ * status, which `RemoteControlSettings` already waited for.
  *
  * This is the same `enroll` / `enrollOffer` / `beginHostedEnrollment` /
  * `cancelHostedEnrollment` / `status` / `reconnect` / `clearEnrollment`
@@ -517,7 +523,7 @@ function RelayChoices({ status }: { status: BurrowConsoleStatus }) {
   // never enrolled still logs its one-time connections.
   const access = useAccessRecords(status.burrowId);
   return (
-    <div className="mt-1.5 text-sm leading-relaxed">
+    <div className="text-sm leading-relaxed">
       <div className="text-muted">Control this Dormouse from your phone.</div>
 
       <OneTimeConnection relayOrigin={status.relayOrigin} />
@@ -613,7 +619,7 @@ function UnenrolledRelay({
       <button
         type="button"
         aria-expanded={unfolded}
-        className={modalActionButton({ tone: unfolded ? 'secondary' : 'primary' })}
+        className={modalActionButton()}
         onClick={() => setUnfolded((was) => !was)}
       >
         {persistentRelayLabel(status.relayMode)}
@@ -811,7 +817,7 @@ export function DisconnectConfirm({
 
 /**
  * An enrollment the network policy holds without running — under Nothing,
- * Settings → Network's Phones section shows no Remote control choices — so
+ * Settings → Remote control shows no choices — so
  * the one thing left to do with it, Disconnect, stays in reach without
  * choosing a level that opens the relay socket.
  */
@@ -822,7 +828,7 @@ export function HeldEnrollment({ relayOrigin }: { relayOrigin: string }) {
     <div className="mt-1.5 text-sm leading-relaxed">
       <div className="text-muted">
         Enrolled with <span className="font-mono break-all text-foreground">{relayOrigin}</span>, which
-        nothing reaches while Network is set to Nowhere. Paired phones stay paired.
+        nothing reaches while networking is off. Paired phones stay paired.
       </div>
       {error ? <div className="mt-1.5 text-error">{error}</div> : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -888,7 +894,10 @@ function EnrolledView({
   return (
     <div className="mt-1.5 text-sm leading-relaxed">
       <div className="font-mono break-all text-foreground">{relayOrigin}</div>
-      <div className={`mt-0.5 ${TONE_CLASS[described.tone]}`}>{described.text}</div>
+      <div className={`mt-0.5 flex items-start gap-1.5 ${TONE_CLASS[described.tone]}`}>
+        <span aria-hidden className={`mt-[0.45em] size-2 shrink-0 rounded-full ${TONE_DOT[described.tone]}`} />
+        <span>{described.text}</span>
+      </div>
       <UnsavedRevocationList revocations={access.unsavedRevocations} busy={busy} onRetry={revoke} />
       {access.devices ? <PairedDeviceList devices={access.devices} busy={busy} onRevoke={revoke} /> : null}
       {accountPageUrl ? (
