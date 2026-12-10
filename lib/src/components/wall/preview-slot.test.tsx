@@ -26,7 +26,7 @@ import { pendingShellOpts, registry, type TerminalEntry } from '../../lib/termin
 import { doubleClick, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall-test-utils';
 import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot } from '../../lib/external-link-confirmation';
 import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
-import { shellCommandKind } from 'dor/commands/shell-quote';
+import { quotePosixArg, shellCommandKind } from 'dor/commands/shell-quote';
 import { PLATFORM_STRING } from '../../lib/platform';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
@@ -1977,14 +1977,14 @@ describe('Back to a project Tool, through the real Tool host', () => {
     await writeFile(b, '# b');
     await useHost();
     await mountWall([{ id: 'surface:tool', params: {
-      surfaceType: 'tool', command: `view ${a}`, toolArgv: ['view', a], cwd: project, toolName: 'view',
+      surfaceType: 'tool', command: `view ${quotePosixArg(a)}`, toolArgv: ['view', a], cwd: project, toolName: 'view',
       toolRender: 'iframe', toolPort: 'announced', toolTarget: a, toolOrigin: { file: join(project, 'dormouse.yml') },
     } }]);
     shell('surface:a', null);
-    shell('surface:tool', `view ${a}`);
+    shell('surface:tool', `view ${quotePosixArg(a)}`);
     // A link in the project Tool's document goes through open dispatch.
     expect(await answer(await request({ file: b, link: 'current' }, 'surface:tool'))).toMatchObject({ status: 'retargeted' });
-    expect(typed['surface:tool']).toEqual(['\x03', `userview ${b}\r`]);
+    expect(typed['surface:tool']).toEqual(['\x03', `userview ${quotePosixArg(b)}\r`]);
   });
 
   afterEach(async () => {
@@ -1997,14 +1997,14 @@ describe('Back to a project Tool, through the real Tool host', () => {
     const toolControl = await useHost();
     expect(await answer(await back())).toMatchObject({ status: 'retargeted', surfaceId: 'surface:tool' });
     expect(toolControl).toHaveBeenCalledWith({ op: 'lookup', name: 'view', cwd: project, args: [a], global: false });
-    expect(typed['surface:tool'].slice(2)).toEqual(['\x03', `view ${a}\r`]);
+    expect(typed['surface:tool'].slice(2)).toEqual(['\x03', `view ${quotePosixArg(a)}\r`]);
     const params = await paramsOf('surface:tool');
     expect(params).toMatchObject({ toolName: 'view', toolTarget: a, toolArgv: ['view', a] });
     expect(params).not.toHaveProperty('toolScope');
     // The entry Back revisited keeps its scope for the next traversal.
     expect(await answer(await request({ history: 'forward', link: 'current' }, 'surface:tool'))).toMatchObject({ status: 'retargeted' });
     expect(await answer(await back())).toMatchObject({ status: 'retargeted' });
-    expect(typed['surface:tool'].slice(-1)).toEqual([`view ${a}\r`]);
+    expect(typed['surface:tool'].slice(-1)).toEqual([`view ${quotePosixArg(a)}\r`]);
   });
 
   it.each<[string, () => Promise<void>, string]>([

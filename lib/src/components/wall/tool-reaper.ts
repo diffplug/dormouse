@@ -4,7 +4,8 @@
  * `useToolReaper` decides when; this module is what a stop and a rehydrate do.
  */
 import { holdForHostInterrupt } from '../../lib/tool-run-hold';
-import { buildShellCommandForKind, shellCommandKind } from 'dor/commands/shell-quote';
+import { shellCommandKind } from 'dor/commands/shell-quote';
+import { buildToolShellCommand } from 'dor/commands/viewer-args';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import { getPlatform, PLATFORM_STRING } from '../../lib/platform';
 import { toolReapIdleMsOverride } from '../../lib/feature-flags';
@@ -138,7 +139,7 @@ export function rehydrateTool(lath: LathWallEngine, id: string): { command: stri
   if (!isToolReaped(id) || !isToolParams(params) || !registry.has(id)) return null;
   const shell = getDefaultShellOpts();
   const command = isToolCommandArgv(params.toolArgv)
-    ? buildShellCommandForKind(shellCommandKind(shell?.shell, PLATFORM_STRING), params.toolArgv)
+    ? buildToolShellCommand(shellCommandKind(shell?.shell, PLATFORM_STRING), params.toolArgv)
     : toolCommandFromParams(params);
   if (!command) return null;
   const record = takeToolReap(id);
