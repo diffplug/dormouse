@@ -50,7 +50,7 @@ export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {
     title: "Comparison — Dormouse",
     description:
-      "Dormouse beside cmux, herdr, Claude Desktop, and the Codex app: where each runs, how it handles agents, and what it costs.",
+      "Dormouse beside cmux, herdr, Rex, Claude Desktop, the Codex app, and tmux/zellij: where each runs, how it handles agents, browsers, and custom tools, and what it costs.",
   });
 }
 
@@ -377,7 +377,7 @@ export default function Comparison() {
   return (
     <DocsLayout
       activePath="/comparison"
-      intro="There are plenty of ways to run coding agents side by side. These are the ones we hear about most."
+      intro="There are plenty of ways to run coding agents side by side. Most stop at multiplexing terminals; Dormouse tracks your attention across terminals and browsers, and makes project-specific tools cheap to build and maintain."
       toc={COMPARISON_TOC}
     >
       <SuggestEdit />

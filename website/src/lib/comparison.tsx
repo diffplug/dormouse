@@ -7,7 +7,7 @@
  * a type error rather than a blank cell.
  */
 import type { ReactNode } from "react";
-import { LINK_CLASS } from "dormouse-lib/site/docs-tokens";
+import { CODE_CLASS, LINK_CLASS } from "dormouse-lib/site/docs-tokens";
 import { sitePath } from "dormouse-lib/site/site-paths";
 
 export type Support = "yes" | "partial" | "no" | "unknown";
@@ -35,8 +35,8 @@ export const COMPARISON_SOURCE_PATH = "website/src/lib/comparison.tsx";
 
 /** Columns, left to right. Dormouse first; the page highlights it. */
 export const TOOLS: readonly Tool[] = [
-  { id: "dormouse", name: "Dormouse", blurb: "Terminal for VS Code and desktop" },
-  { id: "cmux", name: "cmux", href: "https://github.com/manaflow-ai/cmux", blurb: "Native macOS terminal" },
+  { id: "dormouse", name: "Dormouse", blurb: "Terminal, browsers, and Tools for VS Code and desktop" },
+  { id: "cmux", name: "cmux", href: "https://github.com/manaflow-ai/cmux", blurb: "Native macOS app, plus a TUI" },
   { id: "herdr", name: "herdr", href: "https://herdr.dev", blurb: "Agent multiplexer, as a TUI or its own app" },
   { id: "rex", name: "Rex", href: "https://www.superlogical.com/rex", blurb: "Native terminal on a multiplexer server" },
   {
@@ -49,7 +49,7 @@ export const TOOLS: readonly Tool[] = [
     id: "codex-app",
     name: "Codex app",
     href: "https://developers.openai.com/codex/app",
-    blurb: "OpenAI's desktop app",
+    blurb: "OpenAI's desktop app (in ChatGPT)",
   },
 ];
 
@@ -72,7 +72,7 @@ export const COMPARISON: readonly ComparisonGroup[] = [
         label: "Windows",
         cells: {
           dormouse: "yes",
-          cmux: "no",
+          cmux: { support: "partial", note: "TUI only; desktop app is macOS only" },
           herdr: "yes",
           rex: { support: "partial", note: "App in alpha; server available" },
           "claude-desktop": "yes",
@@ -83,19 +83,19 @@ export const COMPARISON: readonly ComparisonGroup[] = [
         label: "Linux",
         cells: {
           dormouse: "yes",
-          cmux: "no",
+          cmux: { support: "partial", note: "TUI only; desktop app is macOS only" },
           herdr: "yes",
           rex: { support: "partial", note: "Server only" },
           "claude-desktop": { support: "partial", note: "Beta" },
-          "codex-app": "no",
+          "codex-app": { support: "partial", note: "Preview, in the ChatGPT app" },
         },
       },
       {
         label: "Inside VS Code",
         cells: {
           dormouse: "yes",
-          cmux: "no",
-          herdr: { support: "partial", note: "In the integrated terminal" },
+          cmux: { support: "partial", note: "TUI in the integrated terminal" },
+          herdr: { support: "partial", note: "TUI in the integrated terminal" },
           rex: "no",
           "claude-desktop": { support: "no", note: "Separate extension" },
           "codex-app": { support: "no", note: "Separate extension" },
@@ -104,7 +104,7 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Source available",
         cells: {
-          dormouse: { support: "yes", note: "FSL, MIT after two years" },
+          dormouse: { support: "yes", note: "FSL, MIT after two years; Dor Tools is MIT" },
           cmux: { support: "yes", note: "GPL-3.0; its server is BSL 1.1" },
           herdr: { support: "yes", note: "Apache-2.0" },
           rex: "no",
@@ -135,37 +135,37 @@ export const COMPARISON: readonly ComparisonGroup[] = [
           cmux: "yes",
           herdr: "yes",
           rex: "yes",
-          "claude-desktop": "no",
-          "codex-app": "no",
+          "claude-desktop": { support: "partial", note: "Drag-and-drop session panels, not arbitrary terminal splits" },
+          "codex-app": { support: "partial", note: "Side panels per thread, not arbitrary terminal splits" },
         },
       },
       {
         label: "Mouse-first selection and copy",
         cells: {
           dormouse: "yes",
-          cmux: "partial",
-          herdr: "partial",
+          cmux: { support: "partial", note: "Shift-drag where a program takes the mouse" },
+          herdr: { support: "partial", note: "Drag-to-copy; Shift bypasses mouse capture" },
           rex: { support: "partial", note: "Shift-drag where a program takes the mouse" },
-          "claude-desktop": "unknown",
-          "codex-app": "unknown",
+          "claude-desktop": { support: "partial", note: "GUI chat; standard selection in its terminal" },
+          "codex-app": { support: "partial", note: "GUI thread; standard selection in its terminal" },
         },
       },
       {
         label: "Sessions survive a restart",
         cells: {
-          dormouse: "yes",
-          cmux: "yes",
-          herdr: { support: "yes", note: "Background server" },
-          rex: { support: "yes", note: "Its server keeps them; programs can resume" },
-          "claude-desktop": "partial",
-          "codex-app": "partial",
+          dormouse: { support: "partial", note: "Restores layout, Tools, and 9 agents; live processes end on quit" },
+          cmux: { support: "partial", note: "Restores layout, scrollback, and agents; local processes end on quit" },
+          herdr: { support: "yes", note: "Background server keeps processes running" },
+          rex: { support: "yes", note: "Its server keeps processes running; programs can resume" },
+          "claude-desktop": { support: "partial", note: "Conversations persist; local shells end on quit" },
+          "codex-app": { support: "partial", note: "Threads persist; cloud tasks keep running" },
         },
       },
       {
         label: "A CLI the agent can script",
         cells: {
-          dormouse: { support: "yes", note: "dor" },
-          cmux: "yes",
+          dormouse: { support: "yes", note: "dor, staged on PATH" },
+          cmux: { support: "yes", note: "cmux + socket API" },
           herdr: "yes",
           rex: { support: "yes", note: "rex" },
           "claude-desktop": "no",
@@ -192,32 +192,32 @@ export const COMPARISON: readonly ComparisonGroup[] = [
         label: "Spoken alerts",
         cells: {
           dormouse: { support: "yes", note: "Opt-in; system voice is free" },
-          cmux: "unknown",
-          herdr: "unknown",
+          cmux: { support: "no", note: "A notification command can call say" },
+          herdr: { support: "no", note: "Third-party voice plugins exist" },
           rex: { support: "no", note: "Sounds only" },
-          "claude-desktop": "unknown",
-          "codex-app": "unknown",
+          "claude-desktop": "no",
+          "codex-app": { support: "no", note: "Voice chat, not spoken alerts" },
         },
       },
       {
         label: "Push notifications",
         cells: {
           dormouse: { support: "yes", note: "To your phone, through Pocket" },
-          cmux: { support: "partial", note: "iOS beta, with cmux Pro" },
-          herdr: { support: "partial", note: "A banner while its phone app is open" },
+          cmux: { support: "partial", note: "iOS TestFlight beta, with cmux Pro" },
+          herdr: { support: "partial", note: "In-app banner; push via third-party plugins" },
           rex: { support: "unknown", note: "None documented for its phone app" },
           "claude-desktop": { support: "yes", note: "To the Claude app, with Remote Control on" },
-          "codex-app": "unknown",
+          "codex-app": { support: "yes", note: "To the ChatGPT mobile app" },
         },
       },
       {
         label: "Tracks your attention to minimize interruptions",
         cells: {
           dormouse: { support: "yes", note: "Only alerts for what you haven't seen" },
-          cmux: "unknown",
-          herdr: "unknown",
+          cmux: { support: "partial", note: "Suppresses while the active workspace is focused" },
+          herdr: { support: "partial", note: "Tracks unread completions until a pane is focused" },
           rex: { support: "partial", note: "Notifies while Rex is in the background" },
-          "claude-desktop": "unknown",
+          "claude-desktop": { support: "partial", note: "Notifies when you aren't viewing the session" },
           "codex-app": "unknown",
         },
       },
@@ -230,11 +230,11 @@ export const COMPARISON: readonly ComparisonGroup[] = [
         label: "Browser panes beside your terminals",
         cells: {
           dormouse: "yes",
-          cmux: "yes",
+          cmux: { support: "yes", note: "macOS app" },
           herdr: { support: "partial", note: "Third-party plugin" },
           rex: { support: "partial", note: "In-app browser on iPhone and iPad only" },
           "claude-desktop": { support: "yes", note: "Browser pane, local sessions" },
-          "codex-app": { support: "partial", note: "In-app browser" },
+          "codex-app": { support: "yes", note: "In-app browser pane" },
         },
       },
       {
@@ -252,34 +252,34 @@ export const COMPARISON: readonly ComparisonGroup[] = [
         label: "Unmodified browser automation",
         cells: {
           dormouse: { support: "yes", note: "Playwright, agent-browser" },
-          cmux: { support: "no", note: "Private Chromium fork" },
-          herdr: "no",
+          cmux: { support: "no", note: "Built-in API (WebKit or Chromium fork)" },
+          herdr: { support: "partial", note: "Third-party plugin (CDP)" },
           rex: { support: "no", note: "No pane shows an automated browser" },
-          "claude-desktop": { support: "unknown", note: "Its own browser tools" },
-          "codex-app": "unknown",
+          "claude-desktop": { support: "no", note: "Uses its own browser tools" },
+          "codex-app": { support: "no", note: "Uses its own browser tools" },
         },
       },
       {
         label: "Feels native, no lag",
         cells: {
-          dormouse: { support: "partial", note: "Slight lag; the system browser has none" },
+          dormouse: { support: "partial", note: "Webview and iframe panes have none; agent-driven panes have slight lag" },
           cmux: "yes",
-          herdr: "no",
+          herdr: { support: "no", note: "Plugins stream frames" },
           rex: { support: "partial", note: "No desktop pane; an in-app browser on iPhone and iPad" },
-          "claude-desktop": "unknown",
-          "codex-app": "unknown",
+          "claude-desktop": { support: "yes", note: "Embedded Electron browser" },
+          "codex-app": { support: "yes", note: "Embedded in-app browser; cloud streams" },
         },
       },
     ],
   },
   {
-    title: "Files and dev servers",
+    title: "Files, dev servers, and tools",
     rows: [
       {
         label: "Opens Markdown, images, and source in a pane",
         cells: {
-          dormouse: { support: "yes", note: "Editors; no PDF or diff view" },
-          cmux: { support: "partial", note: "Markdown viewer (cmux open)" },
+          dormouse: { support: "yes", note: "Editors plus folder tree; no PDF or diff view" },
+          cmux: { support: "partial", note: "Markdown and diff viewers" },
           herdr: { support: "partial", note: "Third-party plugins only" },
           rex: { support: "partial", note: "Quick Look previews, not panes" },
           "claude-desktop": { support: "yes", note: "File, diff, and plan panes" },
@@ -289,7 +289,7 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Dev servers declared in a file you commit",
         cells: {
-          dormouse: { support: "yes", note: "dormouse.yml; detects the port, doesn't assign one" },
+          dormouse: { support: "yes", note: "dormouse.yml; detects or receives the port, doesn't assign one" },
           cmux: { support: "yes", note: ".cmux/\u200bcmux.json" },
           herdr: "no",
           rex: { support: "no", note: "Its config is per user (init.lua)" },
@@ -300,12 +300,12 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Add your own panes",
         cells: {
-          dormouse: { support: "yes", note: "Any command that serves a page; no gallery" },
+          dormouse: { support: "yes", note: "Dor Tools protocol (dormouse.yml); any language; no gallery" },
           cmux: { support: "partial", note: "Terminal and browser layouts, fixed URLs" },
-          herdr: { support: "yes", note: "Plugins and mods, with a marketplace" },
+          herdr: { support: "yes", note: "User-scoped plugins and mods, with a marketplace" },
           rex: { support: "no", note: "A pane is always a terminal; Lua adds actions" },
-          "claude-desktop": { support: "no", note: "MCP Apps render in chat, not as panes" },
-          "codex-app": { support: "unknown", note: "Plugins add panels to ChatGPT; unclear for Codex" },
+          "claude-desktop": { support: "no", note: "MCP Apps render in chat, not as layout panes" },
+          "codex-app": { support: "no", note: "Plugin panels (MCP Apps) live in chat, not layout panes" },
         },
       },
     ],
@@ -316,8 +316,8 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Drive it from your phone",
         cells: {
-          dormouse: { support: "yes", note: "Pocket" },
-          cmux: { support: "partial", note: "iOS beta, with cmux Pro" },
+          dormouse: { support: "yes", note: "Pocket (installable web app)" },
+          cmux: { support: "partial", note: "iOS TestFlight beta, with cmux Pro" },
           herdr: { support: "yes", note: "iPhone, iPad, and Android, over SSH" },
           rex: { support: "yes", note: "iPhone and iPad, over SSH or Tailscale" },
           "claude-desktop": { support: "yes", note: "Remote Control, in the Claude app" },
@@ -327,9 +327,9 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Self-hostable relay",
         cells: {
-          dormouse: "yes",
-          cmux: "no",
-          herdr: "no",
+          dormouse: { support: "yes", note: "Build from source; terminal-only" },
+          cmux: { support: "no", note: "No relay; iOS connects over LAN or Tailscale" },
+          herdr: { support: "no", note: "No relay; connects over SSH or Tailscale" },
           rex: { support: "no", note: "No relay; connects over SSH or Tailscale" },
           "claude-desktop": "no",
           "codex-app": "no",
@@ -343,12 +343,12 @@ export const COMPARISON: readonly ComparisonGroup[] = [
       {
         label: "Free to use",
         cells: {
-          dormouse: { support: "yes", note: "Hosted is paid" },
-          cmux: { support: "yes", note: "Its phone app needs cmux Pro" },
+          dormouse: { support: "yes", note: "Hosted Relay & Natural Voice are paid" },
+          cmux: { support: "yes", note: "Cloud VMs and iOS app need a paid plan" },
           herdr: "yes",
           rex: "yes",
-          "claude-desktop": { support: "partial", note: "Needs a Claude plan" },
-          "codex-app": { support: "partial", note: "Needs a ChatGPT plan" },
+          "claude-desktop": { support: "partial", note: "Code tab needs a paid Claude plan or API" },
+          "codex-app": { support: "partial", note: "Limited on Free; full access needs a plan or API" },
         },
       },
     ],
@@ -377,6 +377,10 @@ function Ext({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+function Code({ children }: { children: ReactNode }) {
+  return <code className={CODE_CLASS}>{children}</code>;
+}
+
 /** Tabs, left to right, ahead of the table. The first opens by default. */
 export const VERSUS: readonly Versus[] = [
   {
@@ -399,28 +403,34 @@ export const VERSUS: readonly Versus[] = [
       {
         lead: "Some reasons you might prefer cmux:",
         points: [
-          "Its terminal is native Zig (Ghostty's), while Dormouse's is xterm.js, the one inside VS Code.",
+          "Its macOS app is native Swift/AppKit on libghostty (Ghostty's Zig terminal engine), while Dormouse's terminal is xterm.js, the one inside VS Code.",
           <>
-            Its browser is a <Ext href="https://github.com/manaflow-ai/cmux-v2">private fork</Ext> of Chromium (it used to
-            be WebKit), which feels native and has an API agents can drive. Dormouse uses your unmodified system browser and
-            unmodified Playwright or agent-browser, so you choose between a native feel with no agent access (the system
-            browser) and agent access with a little streaming lag (Playwright or agent-browser streaming a headless
-            browser).
+            Its built-in browser pane (WebKit in cmux, and a <Ext href="https://github.com/manaflow-ai/cmux-v2">custom Chromium build</Ext> in
+            cmux-v2) gives you a zero-lag pane that agents can also drive. In Dormouse, you choose per pane between a
+            zero-lag native webview or iframe pane (no agent access) and an agent-driven Playwright or agent-browser
+            pane (slight streaming lag).
           </>,
-          "It makes orchestrating a fleet of remote SSH boxes easy. Dormouse has not built that yet; it assumes most of your work happens on one or two machines.",
+          "It makes orchestrating remote SSH machines (with mosh and automatic localhost routing) and optional cloud VMs straightforward. Dormouse has not built remote machines yet; it assumes most of your work happens on one or two.",
+          "It includes a built-in diff viewer alongside its Markdown viewer, and restores terminal scrollback across restarts. Dormouse has no built-in diff view yet and restores layout, Tools, and 9 coding agents rather than scrollback.",
         ],
       },
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "It drives real, unmodified Playwright or agent-browser rather than a private browser fork. This allows the agents on your machine to run many headless browsers at many resolutions, and you can optionally stream them at a convenient down-sampled or up-sampled resolution when you are supervising on a given task.",
-          "If you like VS Code (or one of its forks), Dormouse and all of its browser features run there.",
-          "If you prefer lightweight standalone apps, the Dormouse download is about 60MB against about 320MB for cmux.",
+          <>
+            If you use the same tools as everyone else, you stay inside the same workflows as everyone else. With the
+            MIT-licensed <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext>, any command that
+            serves a web page becomes a themed, save-aware, navigable pane declared in your repo's{" "}
+            <Code>dormouse.yml</Code>, and right-clicking a running Tool opens Improve this Tool so an agent can iterate
+            on it while you use it (<Code>dor skill tools</Code>).
+          </>,
+          "It drives real, unmodified Playwright or agent-browser rather than a custom browser API. Agents can run many headless browsers at different resolutions while you stream whichever one you are supervising, alongside zero-lag native webview and iframe panes for browsing yourself.",
+          "Full desktop apps on macOS, Windows, and Linux, plus a native VS Code extension (and forks like Cursor and Windsurf) with all the same browser and Tool features. cmux's desktop app (with browser panes) is macOS-only; Windows and Linux get cmux TUI.",
+          "Its alerts track presence, focus, and interaction per pane, so it only dings for what you have not seen. Step away and it speaks aloud (system voice is free); go for a walk and it pushes to Pocket on your phone (installable web app, Hosted or self-hostable, plus free one-time links). cmux's iOS app is in TestFlight beta and requires cmux Pro.",
           <>
             You can <a href={sitePath("/playground")} className={LINK_CLASS}>try Dormouse in your browser</a> without
             installing anything.
           </>,
-          "Its alerts track your attention: which panes you have interacted with, so it only dings for something you have not seen. Walk across the room to stretch and it speaks aloud; go for a walk and it can push a notification to your phone.",
         ],
       },
     ],
@@ -430,27 +440,37 @@ export const VERSUS: readonly Versus[] = [
     label: "vs Claude & Codex Desktop",
     sections: [
       {
-        lead: "Claude Desktop and the Codex app wrap one vendor's agent in a polished GUI. Dormouse runs the same agents' CLIs, Claude Code and Codex, in a terminal:",
+        lead: "Claude Desktop and the Codex app (now part of the unified ChatGPT desktop app) wrap one vendor's agent in a polished GUI. Dormouse runs the same agents' CLIs — Claude Code, Codex, and any other — in real terminals alongside browsers and your own project tools:",
         points: [
-          "A terminal coordinates multi-agent flows a chat window cannot, and any CLI agent can join.",
-          "Your workflow is not tied to one vendor's app.",
+          "A terminal coordinates multi-agent flows a single-vendor chat app cannot, and any CLI agent can join.",
+          "Your workflow and custom tools are not tied to one vendor's app.",
         ],
       },
       {
         lead: "Some reasons you might prefer a desktop app:",
         points: [
           "Nothing to set up: sign in and start.",
-          "Built-in diff review, worktrees, and cloud tasks, designed around that one agent.",
-          "You never have to touch a terminal.",
+          "Built-in diff review, Git worktrees, and cloud tasks, designed around that one agent.",
+          "Side-by-side GUI panels (diff, file or artifacts viewer, embedded zero-lag browser) without touching a terminal.",
+          "First-party mobile handoff and push notifications built into the Claude and ChatGPT mobile apps.",
         ],
       },
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "Claude Code, Codex, and any other CLI agent run side by side in one layout.",
-          "One alert model across all of them, which knows what you have already seen.",
-          "A browser pane any CLI agent can drive, not only the vendor's own.",
-          "It runs inside VS Code.",
+          <>
+            Claude Code, Codex, and any other CLI agent run side by side in one layout, with one CLI (<Code>dor</Code>)
+            and one attention-aware alert model across all of them.
+          </>,
+          <>
+            Both desktop apps keep you inside their fixed GUI (with MCP Apps confined to chat or plugin panels).
+            Dormouse's <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> turns any local web
+            page your agent writes into a repo-committed, themed pane in your layout, with a one-click Improve this Tool
+            loop so your project-specific tools evolve alongside your code.
+          </>,
+          "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview and iframe panes.",
+          "It runs natively inside VS Code (and forks) and ships as a full desktop app on Linux, where Claude Desktop is in beta and Codex is in preview.",
+          "Source available (FSL, MIT after two years) and free to use locally — no paid vendor plan required for the app itself.",
         ],
       },
     ],
@@ -460,24 +480,32 @@ export const VERSUS: readonly Versus[] = [
     label: "vs herdr",
     sections: [
       {
-        lead: "herdr and Dormouse agree that coding agents belong in real terminal panes, with a multiplexer that knows which agents need you.",
+        lead: "herdr and Dormouse both put coding agents in real terminal panes, track which agents need you, and treat extensibility as first-class — with very different bets on browsers and custom tools.",
         points: [],
       },
       {
         lead: "Some reasons you might prefer herdr:",
         points: [
-          "Its TUI runs inside the terminal you already use — Ghostty, kitty, WezTerm, even tmux — and over SSH.",
-          "Its background server keeps agents running when your client disconnects.",
-          "Its phone apps for iPhone, iPad, and Android come from the app stores and connect over SSH or Tailscale, with no account and no relay to set up.",
+          "Its TUI runs inside the terminal you already use — Ghostty, kitty, WezTerm, even tmux — and over SSH, alongside its native Rust desktop app.",
+          "Its background server keeps live agent processes and dev servers running when your client disconnects or quits. Dormouse restores layout, Tools, and 9 coding agents on restart, but ends live local processes on quit.",
+          "Its phone apps for iPhone, iPad, and Android come from the app stores and connect directly over SSH or Tailscale, with no account and no relay to set up.",
+          "A community marketplace of mods, layouts, and plugins that your agent can install and configure for you, under Apache-2.0.",
         ],
       },
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "Mouse-friendly: split, drag, select, and copy as you would in any app.",
-          "Browser panes next to your terminals, which your agents can drive.",
-          "It runs inside VS Code.",
-          "Alerts reach your phone as push notifications, even with Pocket closed. herdr's phone app shows a banner while it is open.",
+          "First-class browser panes next to your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright and agent-browser panes your agents can drive — built in rather than added through frame-streaming plugins.",
+          <>
+            herdr's mods live in your personal config (<Code>~/.config/herdr-app/</Code>) and target its own UI model. A
+            Dor Tool is any language serving a web page, declared in your project's <Code>dormouse.yml</Code> with the
+            MIT <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> (live theming, dirty/save
+            prompts, file navigation, idle dehydrate/rehydrate) and a one-click Improve this Tool loop — committed once
+            so every teammate, agent, VS Code window, and Pocket session gets it.
+          </>,
+          "Mouse-first selection and copy: scrollback drags work even in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
+          "It runs natively inside VS Code (and forks) with all of its browser and Tool panes intact, not only inside the integrated terminal.",
+          "Attention-aware alerts, built-in spoken alerts, and E2E-encrypted Web Push to Pocket even when closed. herdr's official phone app shows an in-app banner over SSH; background push takes third-party plugins.",
         ],
       },
     ],
@@ -487,7 +515,7 @@ export const VERSUS: readonly Versus[] = [
     label: "vs Rex",
     sections: [
       {
-        lead: "Rex and Dormouse are both terminals for running several coding agents at once, and they start from different places. Rex makes a terminal on any machine feel local. Dormouse stays on the machine in front of you and adds browsers, alerts, and your phone.",
+        lead: "Rex and Dormouse are both terminals for running several coding agents at once, and they start from different places. Rex makes a terminal on any machine feel local. Dormouse stays on the machine in front of you and focuses on attention, browsers, and project-specific tools.",
         points: [],
       },
       {
@@ -495,7 +523,7 @@ export const VERSUS: readonly Versus[] = [
         points: [
           "Its Mac app is native and built on libghostty, the core of Ghostty, while Dormouse's terminal is xterm.js, the one inside VS Code.",
           "Your sessions run on a Rex server, on your Mac or on a Linux, FreeBSD, or Windows machine, and one window shows them all. Dormouse has not built remote machines yet; it assumes most of your work happens on one or two.",
-          "The server keeps your sessions when you quit the app, and after a reboot it restarts programs that support it, such as Claude Code, where they left off.",
+          "The server keeps your live processes running when you quit the app, and after a reboot it restarts programs that support it, such as Claude Code, where they left off. Dormouse restores layout, Tools, and 9 coding agents on restart, but ends live local processes on quit.",
           "Its iPhone and iPad app is native, comes from the App Store, and connects over SSH or Tailscale, with no relay to set up.",
           "Clicking a localhost link in a remote terminal forwards the port and opens the page in your own browser.",
         ],
@@ -503,11 +531,17 @@ export const VERSUS: readonly Versus[] = [
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "Browser panes sit in the same layout as your terminals, and your agents can drive them with unmodified Playwright or agent-browser. In Rex a pane is always a terminal: a link opens in your system browser, or in an in-app browser on iPhone and iPad.",
+          <>
+            In Rex a pane is always a terminal and <Code>init.lua</Code> is per-user scripting. Dormouse's MIT{" "}
+            <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> lets you commit project-specific
+            web tools in <Code>dormouse.yml</Code> (in any language, with live theming, save prompts, file navigation,
+            and idle dehydrate/rehydrate) and refine them with Improve this Tool, right beside the built-in Markdown,
+            image, code, and folder panes.
+          </>,
+          "Browser panes sit in the same layout as your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright or agent-browser panes your agents can drive. In Rex a desktop pane is always a terminal: a link opens in your system browser, or in an in-app browser on iPhone and iPad.",
           "It runs inside VS Code, and its desktop app runs on Windows and Linux. Rex's Windows app is in alpha and Linux has its server only.",
-          "You can add your own panes: any command that serves a page, next to the built-in Markdown, image, and code editors.",
-          "Alerts reach your phone as push notifications, even with Pocket closed, and the phone needs neither SSH nor Tailscale. That takes a relay: one you host yourself, or Dormouse Hosted, which is paid.",
-          "You can read the source. Dormouse is source-available under the FSL, and each release becomes MIT after two years. Rex is closed source.",
+          "Attention-aware alerts, spoken alerts, and E2E-encrypted push notifications to Pocket even with Pocket closed, without needing SSH or Tailscale. That takes a relay: Dormouse Hosted (paid), or a self-hosted relay built from source (terminal-only); free one-time links work without an account or push.",
+          "You can read the source. Dormouse is source-available under the FSL, and each release becomes MIT after two years (Dor Tools is MIT). Rex is closed source.",
           <>
             You can <a href={sitePath("/playground")} className={LINK_CLASS}>try Dormouse in your browser</a> without
             installing anything.
@@ -521,24 +555,30 @@ export const VERSUS: readonly Versus[] = [
     label: "vs tmux & zellij",
     sections: [
       {
-        lead: "Dormouse borrows tmux's model — panes, splits, and its keybinds — and adds the mouse, browsers, and agent alerts.",
+        lead: "Dormouse borrows tmux's model — panes, splits, and its keybinds — and adds browsers, attention-aware alerts, and project-specific web tools.",
         points: [],
       },
       {
         lead: "Some reasons you might prefer tmux or zellij:",
         points: [
-          "They run anywhere a shell does, including over SSH, and sessions survive a disconnect.",
-          "Years of plugins, configuration, and muscle memory.",
-          "No GUI at all.",
+          "They run anywhere a shell does, including over SSH, and live processes survive disconnects and restarts.",
+          "Years of plugins, configuration, and muscle memory — and no GUI at all.",
+          "Zellij has built-in mouse support, a web client, and an Attention Inbox (OSC 7501) for tracking coding agents directly in the terminal.",
         ],
       },
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "Keep your tmux keybinds and use the mouse as well.",
-          "Alerts when an agent in any pane needs you.",
-          "Browser panes in the same layout as your terminals.",
-          "You can still run tmux inside a Dormouse pane.",
+          "Browser panes in the same layout as your terminals — native webview and iframe panes for yourself, and unmodified Playwright or agent-browser panes your agents can drive.",
+          <>
+            With the MIT-licensed <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext>, any local
+            web page declared in <Code>dormouse.yml</Code> becomes a themed, save-aware pane your coding agents can
+            build and iterate on (Improve this Tool + <Code>dor skill tools</Code>), beside built-in Markdown, image,
+            code, and folder panes — without fighting a character grid.
+          </>,
+          "Keep your tmux keybinds and get mouse-first selection and copy: scrollback drags work in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
+          "Attention-aware alerts beyond the terminal: tracks presence and per-pane interaction, speaks aloud when you step away, and pushes to Pocket on your phone.",
+          "It runs inside VS Code — and you can still run tmux inside a Dormouse pane whenever you want a persistent or remote PTY.",
         ],
       },
     ],
