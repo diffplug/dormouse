@@ -35,6 +35,7 @@ import {
 import {
   COMPARISON,
   COMPARISON_SOURCE_PATH,
+  COMPARISON_THESIS,
   TOOLS,
   VERSUS,
   type Cell,
@@ -50,7 +51,7 @@ export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {
     title: "Comparison — Dormouse",
     description:
-      "Dormouse beside cmux, herdr, Claude Desktop, and the Codex app: where each runs, how it handles agents, and what it costs.",
+      "Dormouse beside cmux, Claude Desktop, the Codex app, Rex, herdr, and tmux/zellij: where each runs, how it handles agents, browsers, and custom tools, and what it costs.",
   });
 }
 
@@ -381,6 +382,11 @@ export default function Comparison() {
       toc={COMPARISON_TOC}
     >
       <SuggestEdit />
+      <div className={`mt-6 space-y-3 ${BODY_TEXT_CLASS}`}>
+        {COMPARISON_THESIS.map((paragraph, i) => (
+          <p key={i}>{paragraph}</p>
+        ))}
+      </div>
       <ComparisonTabs />
     </DocsLayout>
   );
