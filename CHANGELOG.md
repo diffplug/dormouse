@@ -10,6 +10,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Release 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-09
+
+### Added
+
+- 🖥️ **Pin a Workspace as the sidebar** — a left column that stays beside whichever Workspace is in the main area. Toggle it with ⌘B (Ctrl+B elsewhere), drag its width, drag panes between the columns, and cross between them with the command-mode arrows ([#2206](https://github.com/diffplug/dormouse/pull/2206), [#2207](https://github.com/diffplug/dormouse/pull/2207), [#2214](https://github.com/diffplug/dormouse/pull/2214), [#2217](https://github.com/diffplug/dormouse/pull/2217)).
+- **Agents can arrange your panes** — `dor arrange` lays out a Workspace from one expression that `dor list` prints, `dor set` minimizes, restores, zooms, focuses, or renames existing panes, and `dor agent-browser` and `dor playwright` take `--minimize` ([#2210](https://github.com/diffplug/dormouse/pull/2210), [#2211](https://github.com/diffplug/dormouse/pull/2211), [#2212](https://github.com/diffplug/dormouse/pull/2212), [#2213](https://github.com/diffplug/dormouse/pull/2213)).
+- **Browser tab menu and navigation chords** — right-click a tab to reload, duplicate, or close it and its neighbors; ⌘[ / ⌘] (Alt+← / Alt+→) go back and forward; the selected tab wears the pane header's colors ([#2204](https://github.com/diffplug/dormouse/pull/2204)).
+
+### Changed
+
+- 🖥️ Pin as sidebar replaces Pin right on Workspace tabs, along with `dor workspace pin` / `unpin` ([#2200](https://github.com/diffplug/dormouse/pull/2200)).
+
+### Fixed
+
+- A pending kill's countdown keeps running when you switch away from the window with the pointer resting on it ([#2190](https://github.com/diffplug/dormouse/pull/2190)).
+- `dor kill` refused by aux terminal work no longer steals focus, and names the aux terminal for `dor read` and `dor kill` ([#2167](https://github.com/diffplug/dormouse/pull/2167)).
+- cmd prompts that Windows OpenSSH prefixes with `user@host` are recognized, and Enter works again in "Save changes?" after a failed save ([#2168](https://github.com/diffplug/dormouse/pull/2168), [#2187](https://github.com/diffplug/dormouse/pull/2187)).
+
 ## [2.2.0] - 2026-12-08
 
 ### Added
