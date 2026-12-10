@@ -3290,8 +3290,8 @@ describe('network policy', () => {
       expect(await service.networkAllowed()).toBe(true);
     });
 
-    // A browser pane reads them at every level (docs/specs/dor-browser.md ->
-    // "Iframe External Origins"), so Nothing still answers its list.
+    // While networking is off a browser pane reads no allowed networks; the
+    // list is kept for when networking turns on.
     it('answers no allowed networks, keeping them for when networking turns on, and none once disposed', async () => {
       createHostedService({ network: { ...NOTHING, allowed: ['100.64.0.0/10'] } });
       expect(await service.allowedNetworks()).toEqual([]);
