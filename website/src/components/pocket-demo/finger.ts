@@ -129,6 +129,12 @@ export class Finger {
     await this.press(false);
   }
 
+  /** Holds the button down, or lets it go, where the finger is: what its
+   *  dot or cursor draws, which the caller's own events go with. */
+  hold(down: boolean): void {
+    this.dot.dataset.pressed = String(down);
+  }
+
   private async press(down: boolean): Promise<void> {
     this.dot.dataset.pressed = String(down);
     await this.sleep(down ? 90 : 60);

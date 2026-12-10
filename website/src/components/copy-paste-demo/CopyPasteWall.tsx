@@ -179,15 +179,23 @@ async function demonstrate(
       await finger.sleep(60);
     }
   };
-  /** The face beside the cursor, which pops as it changes; none hides it. */
+  /** The face in the corner, which crossfades as it changes; none hides it. */
   const mood = (next: string | null) => {
     if (next === null) {
       face.style.opacity = "0";
       return;
     }
+    const shown = face.style.opacity === "1";
     face.textContent = next;
     face.style.opacity = "1";
-    face.animate([{ transform: "scale(0.6)" }, { transform: "scale(1.18)" }, { transform: "scale(1)" }], { duration: 280, easing: "ease-out" });
+    if (shown) face.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+  };
+  /** A press and release where the cursor is, around `act`. */
+  const press = async (act: () => void) => {
+    finger.hold(true);
+    await finger.sleep(110);
+    finger.hold(false);
+    act();
   };
   /** The words to copy and the events that reach them, measured as the drag
    *  starts: a terminal still settling (its font, its fit) moves its cells. */
@@ -203,9 +211,12 @@ async function demonstrate(
     const { from, to, send } = await measure();
     await finger.moveTo(from, approachMs);
     await finger.sleep(120);
+    finger.hold(true);
     send("mousedown", from, 1);
+    await finger.sleep(140);
     await finger.moveTo(to, dragMs, (at) => send("mousemove", at, 1));
-    await finger.sleep(90);
+    await finger.sleep(110);
+    finger.hold(false);
     send("mouseup", to, 0);
   };
   const failedDrag = async (approachMs?: number, dragMs?: number) => {
@@ -246,7 +257,7 @@ async function demonstrate(
 
     // 3. Click it: a temporary override, until the next mouse-up.
     button.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: root }));
-    button.click();
+    await press(() => button.click());
     mood("😮");
     await finger.sleep(800);
 
@@ -260,7 +271,7 @@ async function demonstrate(
     await finger.sleep(150);
     // Held as long as touch holds it: at the desktop's 500 ms it is gone
     // before it reads.
-    flashCopy(ID, TOUCH_COPY_FLASH_MS);
+    await press(() => flashCopy(ID, TOUCH_COPY_FLASH_MS));
     mood("😄");
     await finger.sleep(1_500);
 

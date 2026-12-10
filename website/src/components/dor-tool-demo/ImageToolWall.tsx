@@ -145,6 +145,9 @@ async function tour(
     const click = async (element: HTMLElement, ms = 500) => {
       await finger.moveTo(pageCenter(element), ms);
       await finger.sleep(160);
+      finger.hold(true);
+      await finger.sleep(110);
+      finger.hold(false);
       element.click();
       await finger.sleep(150);
     };
@@ -152,16 +155,23 @@ async function tour(
     const drag = async (from: Point, to: Point) => {
       await finger.moveTo(fromPage(from), 450);
       await finger.sleep(140);
+      finger.hold(true);
       pointer("pointerdown", from, 1);
+      await finger.sleep(120);
       const a = fromPage(from);
       await finger.moveTo(fromPage(to), 700, (at) => pointer("pointermove", { x: from.x + at.x - a.x, y: from.y + at.y - a.y }, 1));
+      await finger.sleep(80);
+      finger.hold(false);
       pointer("pointerup", to, 0);
       await finger.sleep(200);
     };
     const tap = async (at: Point) => {
       await finger.moveTo(fromPage(at), 450);
       await finger.sleep(140);
+      finger.hold(true);
       pointer("pointerdown", at, 1);
+      await finger.sleep(110);
+      finger.hold(false);
       pointer("pointerup", at, 0);
       await finger.sleep(250);
     };
