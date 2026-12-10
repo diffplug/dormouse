@@ -40,7 +40,7 @@ const SCAN_LABEL = 'Scan a setup code';
  * The laptop's button that shows a setup code. Mirrors `SETUP_BUTTON` in
  * `lib/src/remote/setup-copy.ts`; pinned by `lib/src/lib/mirrored-constants.test.ts`.
  */
-const SETUP_BUTTON = 'Set up a phone';
+const SETUP_BUTTON = 'Pair with Pocket';
 
 /**
  * The label of Settings → Network's networking switch. Mirrors
@@ -384,7 +384,7 @@ async function stepSettings(ctx) {
   // rather than at the dialog's smooth pace, which the shot would catch mid-way.
   await ab.waitUntil(
     `const section = ${REMOTE_SECTION};
-     if (!section || !/Persistent Relay/.test(section.innerText)) return null;
+     if (!section || !section.innerText.includes(SETUP_BUTTON)) return null;
      section.scrollIntoView({ block: 'center', behavior: 'instant' });
      return true;`,
     { what: 'Settings → Remote control to show its choices' },
@@ -403,8 +403,8 @@ async function stepEnroll(ctx) {
   const ab = ctx.state.burrowBrowser;
   const { opts } = ctx;
 
-  // A Burrow with no enrollment and no offer opens with Persistent Relay folded.
-  await ab.run(['find', 'role', 'button', 'click', '--name', 'Persistent Relay', '--exact']);
+  // A Burrow with no enrollment and no offer opens with its enrollment folded under Pair with Pocket.
+  await ab.run(['find', 'role', 'button', 'click', '--name', SETUP_BUTTON, '--exact']);
   await fillField(ctx, 'input[type="password"]', ctx.state.setupPassword);
   await fillField(ctx, 'input[placeholder="e.g. Work laptop"]', opts.machineName);
   await ctx.shot('03-enroll-form.png');

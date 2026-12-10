@@ -42,7 +42,7 @@ Evidence for `docs/specs/one-time.md`, keyed by its headings.
 
 ## Laptop UI
 
-**Why nothing re-opens on a timer.** The Relay's "Set up a phone" panel re-mints shortly before its code expires, because a setup code is replaced without anyone noticing. A one-time link cannot be: each open mints a room and a one-use key, and a link someone already sent to their phone would die under them. An expired link waits for New link instead, and the runtime ends it `expired` on its own clock.
+**Why nothing re-opens on a timer.** The Relay's Pair with Pocket panel re-mints shortly before its code expires, because a setup code is replaced without anyone noticing. A one-time link cannot be: each open mints a room and a one-use key, and a link someone already sent to their phone would die under them. An expired link waits for New link instead, and the runtime ends it `expired` on its own clock.
 
 **Why `ended {user-ended}` renders as idle.** Only this machine produces that reason — End, Cancel, or the service shutting down; a replaced runtime ends unannounced — so there is nothing to tell the person who did it. Reporting it would make Cancel two clicks, Cancel then Done, and sending that second `oneTimeEnd` on the user's behalf could, in VS Code, end a link another window opened between the two commands.
 

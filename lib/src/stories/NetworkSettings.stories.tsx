@@ -128,7 +128,7 @@ export const NothingTurnOn: Story = {
     await expect(canvas.getByRole('switch', { name: 'Allow Local network en0 off' })).toBeVisible();
     await expect(canvas.getByRole('switch', { name: 'Allow Tailscale utun4 off' })).toBeVisible();
     await expect(canvas.getByRole('switch', { name: 'Allow Virtual network bridge100 off' })).toBeVisible();
-    await canvas.findByRole('button', { name: 'One-time connection' });
+    await canvas.findByRole('button', { name: 'Try Pocket' });
   },
 };
 

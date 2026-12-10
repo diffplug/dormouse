@@ -40,6 +40,7 @@ import {
 } from '../lib/terminal-registry';
 import { LATH_EASING } from '../lib/lath/animator';
 import { motionIsInstant } from '../lib/ui-geometry';
+import { SETUP_BUTTON } from '../remote/setup-copy';
 
 const TITLE_ID = 'settings-dialog-title';
 
@@ -88,8 +89,9 @@ function describePushTargets(
   // `no-burrow`.
   if (push.status === 'no-burrow') {
     return remoteControlBelow
-      ? 'Connect this machine to a Dormouse Relay below to send push.'
-      : 'Connect this machine to a Dormouse Relay to send push.';
+      ? `${SETUP_BUTTON} in Remote control below to get push notifications on your phone.`
+      // The fact alone: the preview's live line below it carries the action.
+      : 'No phone is paired with this computer, so no push is sent.';
   }
   // Reached both before anything is paired and right after a pairing, so it
   // must read as true in each: not "nothing is paired" (the phone may well be
