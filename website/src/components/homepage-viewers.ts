@@ -3,7 +3,8 @@ import { installViewerHost } from "../lib/playground-fs/host";
 import { VirtualFs } from "../lib/playground-fs/vfs";
 import { TutorialShell } from "../lib/tutorial-shell";
 import comicUrl from "../assets/dor-tools-comic.jpg";
-import { COMIC_PATH, CWD, TODO_PATH, TODO_TEXT } from "./vscode-demo/scenes";
+import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
+import { COMIC_PATH, CWD, SUITE_DIR, TODO_PATH, TODO_TEXT } from "./vscode-demo/scenes";
 
 /**
  * The homepage demos' built-in Tools: the product's own file viewer, serving
@@ -38,7 +39,13 @@ export async function attachViewerTools(fake: FakePtyAdapter, ids: readonly stri
     if (shells.has(id)) return;
     const shell = new TutorialShell(
       (data) => fake.sendOutput(id, data),
-      (name, args, onExit, toolKey) => (name === "dor" ? host.startDor(id, args, CWD, onExit, toolKey) : null),
+      (name, args, onExit, toolKey) => {
+        if (name === "dor") return host.startDor(id, args, CWD, onExit, toolKey);
+        // The suite's user Tools, `node <suite>/dist/main.js <kind> <target>`,
+        // run the same viewer as the built-in of that kind.
+        const builtin = name === "node" && args[0] === `${SUITE_DIR}/dist/main.js` ? builtinHandler("kind", args[1]) : undefined;
+        return builtin ? host.startDor(id, [builtin.argv, ...args.slice(2)], CWD, onExit, toolKey) : null;
+      },
       { fs: host.shellFs.fs, cwd: CWD, redeemToolLaunch: (launch) => fake.redeemToolLaunch(id, launch) },
     );
     shells.set(id, shell);

@@ -10,6 +10,19 @@ import { IMAGE_TOOL_ID, SCENES } from "../vscode-demo/scenes";
 const FACTS = toolImproveFacts(IMAGE_TOOL_ID, SCENES.imageTool.layout.leafMeta?.[IMAGE_TOOL_ID]?.params)!;
 const noop = () => {};
 
+/** The improve modal opens from the context's "improve tool" row at the top
+ *  of the pane: it hangs just under the header rather than mid-card, and
+ *  drops in from that row as the veil fades up. */
+const MODAL_CSS = `
+.image-tool-modal > div { align-items: flex-start; padding-top: 44px; animation: image-tool-veil 240ms ease-out both; }
+.image-tool-modal [role="dialog"] { transform-origin: 18% 0; animation: image-tool-modal-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes image-tool-veil { from { background-color: transparent; } }
+@keyframes image-tool-modal-in { from { opacity: 0; transform: translateY(-18px) scale(0.92); } }
+@media (prefers-reduced-motion: reduce) {
+  .image-tool-modal > div, .image-tool-modal [role="dialog"] { animation: none; }
+}
+`;
+
 interface Point { x: number; y: number }
 
 /**
@@ -61,8 +74,9 @@ export default function ImageToolWall({ setApart }: { setApart(apart: boolean): 
   return (
     <div ref={rootRef} className="relative flex min-h-0 min-w-0 flex-1">
       <VsCodeDemoWall scene="imageTool" />
+      <style>{MODAL_CSS}</style>
       {/* Its transform holds the modal's fixed overlay to the card. */}
-      <div ref={modalRef} className="pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
+      <div ref={modalRef} className="image-tool-modal pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
       {improving && modalRef.current ? (
         <ModalContainerContext.Provider value={modalRef.current}>
           <ToolImproveModal facts={FACTS} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onClose={() => setImproving(false)} />
@@ -187,7 +201,11 @@ async function tour(
     improve.click();
     setImproving(true);
     const dialog = await find(() => root.querySelector<HTMLElement>('[aria-labelledby="tool-improve-title"]'));
-    await finger.sleep(4_200);
+    await finger.sleep(2_200);
+    // Its way to the Tool's source, where an agent can change it.
+    const source = await find(() => [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Open terminal at source")));
+    await finger.moveTo(centerOf(source), 700);
+    await finger.sleep(2_200);
     const close = await find(() => dialog.querySelector<HTMLElement>('button[aria-label="Close"]'));
     await finger.moveTo(centerOf(close), 600);
     await finger.sleep(180);

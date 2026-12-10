@@ -73,6 +73,30 @@ export const TODO_TEXT = `# TODO
 The web app is \`pnpm dev\` on 3000, the API \`wrangler dev\` on 8787.
 `;
 
+/** Where the reader keeps a clone of `dor-tools`, whose suite declares its
+ *  built-in Tools again as user Tools (`dor-tools/suite/dormouse.yml`). */
+export const SUITE_DIR = "/Users/you/dor-tools/suite";
+
+/** A Tool pane's params for the suite's user Tool `file` on `target`, its copy
+ *  of the built-in file viewer, run from the suite's own `dist/`: a Tool with
+ *  a source to improve, which "Improve this Tool" opens a terminal at. */
+export function suiteFileParams(target: string): Record<string, unknown> {
+  const run = ["node", `${SUITE_DIR}/dist/main.js`, "file", target];
+  return {
+    surfaceType: "tool",
+    cwd: CWD,
+    command: run.join(" "),
+    toolArgv: run,
+    toolRender: "iframe",
+    toolScope: "user",
+    toolPort: "announced",
+    toolKey: [target],
+    toolName: "file",
+    toolTarget: target,
+    toolOrigin: { file: `${SUITE_DIR}/dormouse.yml` },
+  };
+}
+
 /** A Tool pane's params for the built-in file viewer on `target`, as
  *  `dor open` lays one out (`builtinOpenResult`). */
 export function builtinFileParams(target: string): Record<string, unknown> {
@@ -292,16 +316,16 @@ export const IMAGE_TOOL_ID = V.image;
  *  Session shows in one Wall; its launch line without the key it exports. */
 const IMAGE_TERMINAL_ID = "surface:14";
 const IMAGE_TERMINAL_SESSIONS: Record<string, DemoSession> = {
-  [IMAGE_TERMINAL_ID]: { command: `dor ${builtinHandler("tool", "builtin:file")!.argv} ${COMIC_PATH}`, data: "" },
+  [IMAGE_TERMINAL_ID]: { command: (suiteFileParams(COMIC_PATH).toolArgv as string[]).join(" "), data: "" },
 };
 
-const viewerScene = (workspaceId: string, id: string, path: string): DemoScene => ({
+const viewerScene = (workspaceId: string, id: string, path: string, params = builtinFileParams(path)): DemoScene => ({
   workspaceId,
   sessions: {},
   layout: {
     version: 1,
     tree: { root: { kind: "leaf", id } },
-    leafMeta: { [id]: toolLeafMeta(path.slice(path.lastIndexOf("/") + 1), builtinFileParams(path)) },
+    leafMeta: { [id]: toolLeafMeta(path.slice(path.lastIndexOf("/") + 1), params) },
   },
   viewers: true,
 });
@@ -312,7 +336,7 @@ export const SCENES: Record<SceneName, DemoScene> = {
   ports: PORTS,
   standalone: STANDALONE,
   notes: viewerScene("standalone-demo-notes", V.notes, TODO_PATH),
-  imageTool: viewerScene("homepage-demo-image", V.image, COMIC_PATH),
+  imageTool: viewerScene("homepage-demo-image", V.image, COMIC_PATH, suiteFileParams(COMIC_PATH)),
   imageToolTerminal: {
     workspaceId: "homepage-demo-image-terminal",
     sessions: IMAGE_TERMINAL_SESSIONS,

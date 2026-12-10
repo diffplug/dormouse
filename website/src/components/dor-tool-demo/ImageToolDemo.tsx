@@ -106,7 +106,7 @@ export function ImageToolDemo({ className = "" }: { className?: string }) {
           className="dor-tool-stage absolute"
           style={{ width: CARD_WIDTH, height: CARD_HEIGHT, left: (DEMO_WIDTH - CARD_WIDTH) / 2, top: (DEMO_HEIGHT - CARD_HEIGHT) / 2 }}
         >
-          <Layer face="terminal" callout="terminal · dor __view-file">
+          <Layer face="terminal" callout="terminal · node dist/main.js file">
             {near ? <DemoWall scene="imageToolTerminal" /> : null}
           </Layer>
           {CORNERS.map(([x, y]) => (
