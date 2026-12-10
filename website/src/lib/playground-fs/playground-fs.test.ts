@@ -8,7 +8,7 @@ import { stateSequence } from "@dor-tools/api/osc";
 /** The run's key each viewer here tells its host under. */
 const KEY = "Kx7_-Kx7_-Kx7_-Kx7_-Kx";
 import { parseToolFile } from "dormouse-lib/host/tool-registry";
-import { createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
+import { BANNER, createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
 import { CLOSED_MESSAGE, respond, type RelayMessage } from "./sw-relay";
 import { playgroundIframeUrl, playgroundToolControl } from "./tool-control";
 import { listenerUrlsByPort } from "dormouse-lib/components/wall/port-url";
@@ -94,6 +94,26 @@ describe("VirtualFs", () => {
     const fresh = new VirtualFs(stock);
     expect(fresh.data("/home/demo/p/a.md")).toBe("a");
     expect(fresh.files("/home/demo/p")).toEqual(["a.md", "b.png"]);
+  });
+
+  it("hides a removed stock file from its own overlay alone, and drops a written one", () => {
+    const fs = createPlaygroundFs();
+    fs.remove(README);
+    expect(fs.kind(README)).toBeNull();
+    expect(fs.list(PLAYGROUND_CWD)!.map(({ name }) => name)).not.toContain("README.md");
+    expect(createPlaygroundFs().kind(README)).toBe("file");
+    fs.write(README, "# back");
+    expect(fs.data(README)).toBe("# back");
+    fs.write(`${PLAYGROUND_CWD}/new.md`, "x");
+    fs.remove(`${PLAYGROUND_CWD}/new.md`);
+    expect(fs.kind(`${PLAYGROUND_CWD}/new.md`)).toBeNull();
+    expect(() => fs.remove(PLAYGROUND_CWD)).toThrow();
+  });
+
+  it("puts the tutorial banner, a JPEG, at the snapshot's root", () => {
+    const bytes = createPlaygroundFs().bytes(BANNER)!;
+    expect([...bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    expect(BANNER).toBe(`${PLAYGROUND_CWD}/tutorial-banner.jpg`);
   });
 
   it("gives each playground filesystem its own overlay on the one snapshot", () => {
