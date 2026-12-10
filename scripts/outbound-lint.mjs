@@ -231,6 +231,10 @@ const OUTBOUND_SITES = {
     class: 'user:link-click',
     reason: 'The source repository: the View on GitHub page opened only when the user clicks it, and the clone command a click copies.',
   },
+  'lib/src/components/wall/ToolImproveModal.tsx': {
+    class: 'user:link-click',
+    reason: 'A built-in Tool\'s improve dialog opens the issue for replacing the built-ins only when the user clicks it.',
+  },
   'lib/src/components/wall/tool-improve-prompt.ts': {
     class: 'user:printed-link',
     reason: 'The improve prompt a Tool\'s context copies on a click names the issue tracker for the agent reading it; Dormouse never requests it.',
@@ -384,6 +388,10 @@ const REMOTE_LITERALS = {
   'lib/src/components/wall/ImproveDormouseModal.tsx': {
     hosts: ['github.com'],
     reason: 'The source repository\'s View on GitHub link and clone command.',
+  },
+  'lib/src/components/wall/ToolImproveModal.tsx': {
+    hosts: ['github.com'],
+    reason: 'The replace-the-built-ins issue link.',
   },
   'lib/src/components/wall/tool-improve-prompt.ts': {
     hosts: ['github.com'],
