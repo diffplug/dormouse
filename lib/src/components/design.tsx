@@ -654,7 +654,7 @@ export function OnOffSwitch({
       className={clsx(
         'group inline-flex shrink-0 items-center gap-1.5 rounded px-1 font-mono text-sm font-normal disabled:cursor-not-allowed',
         // Titled, it overhangs by its padding so the words sit flush with the text under them.
-        titled ? '-mx-1 min-h-6 max-w-full text-left' : 'h-6 w-15',
+        titled ? '-mx-1 min-h-6 text-left' : 'h-6 w-15',
         SUBTLE_ACTION_COLOR_CLASS,
         SUBTLE_ACTION_INTERACTION_CLASS,
       )}
