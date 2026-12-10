@@ -14,10 +14,10 @@ import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../../lib/youtube";
  */
 
 /** The scenes a VS Code window shows. */
-export type VsCodeSceneName = "video" | "agent" | "ports";
+export type VsCodeSceneName = "video" | "agent";
 /** The standalone window's scenes: main, its sidebar, and the Dor Tools
  *  demo's image editor. */
-export type StandaloneSceneName = "standalone" | "notes" | "imageTool" | "imageToolTerminal";
+export type StandaloneSceneName = "standalone" | "notes" | "imageTool" | "imageToolTerminal" | "ports";
 export type SceneName = VsCodeSceneName | StandaloneSceneName;
 
 export interface DemoSession {
@@ -38,9 +38,6 @@ export interface DemoScene {
   sessions: Record<string, DemoSession>;
   layout: LathPersistedLayout;
   doors?: PersistedDoor[];
-  /** Panes whose headers a cursor right-clicks in turn, on a loop while the
-   *  window is on screen, each opening its terminal context. */
-  contextTour?: string[];
   /** Its browser panes' pages take the pointer (to play, to go fullscreen);
    *  the rest of the window stays inert. */
   playable?: boolean;
@@ -250,54 +247,30 @@ const STANDALONE: DemoScene = {
   playable: true,
 };
 
-// --- "Terminals that know their ports": two dev servers, one above the other, each
-// right-clicked in turn to show the ports its own process tree listens on. ---
+// --- "Terminals that know their ports": one dev server, whose context lists
+// the port its process tree opened, and opens that page beside it. ---
 
-const P = {
-  web: "surface:4",
-  api: "surface:5",
-};
+/** The ports demo's one terminal. */
+export const PORTS_ID = "surface:4";
+/** The port its dev server listens on, whose page the homepage's viewer host
+ *  frames as the music video (`../homepage-viewers.ts`). */
+export const DEMO_DEV_PORT = 3000;
 
 const PORTS_SESSIONS: Record<string, DemoSession> = {
-  [P.web]: {
+  [PORTS_ID]: {
     command: "pnpm dev",
-    data: vite(3000, hmr("10:14:52 AM", "/src/pages/Login.tsx"), hmr("10:15:06 AM", "/src/pages/Login.tsx")),
-    ports: [listening(3000, 5120), listening(24678, 5120)],
-  },
-  [P.api]: {
-    command: "wrangler dev",
-    data: lines(
-      "",
-      ` ${BOLD}⛅️ wrangler${RESET} 4.38.0`,
-      `${DIM}───────────────────${RESET}`,
-      "Your Worker has access to the following bindings:",
-      `- D1 Databases:`,
-      `  - DB: acorn-db ${DIM}(local)${RESET}`,
-      `${GREEN}[wrangler:info]${RESET} Ready on ${CYAN}http://localhost:8787${RESET}`,
-      `${GREEN}[wrangler:info]${RESET} GET /api/habits ${GREEN}200${RESET} OK ${DIM}(12ms)${RESET}`,
-    ),
-    ports: [listening(8787, 5288), listening(9229, 5288)],
+    data: vite(DEMO_DEV_PORT, hmr("10:14:52 AM", "/src/App.tsx"), hmr("10:15:06 AM", "/src/theme.ts")),
+    ports: [listening(DEMO_DEV_PORT, 5120)],
   },
 };
 
 const PORTS: DemoScene = {
-  workspaceId: "vscode-demo-ports",
+  workspaceId: "homepage-demo-ports",
   sessions: PORTS_SESSIONS,
-  layout: {
-    version: 1,
-    tree: {
-      root: {
-        kind: "split",
-        dir: "col",
-        children: [
-          { node: { kind: "leaf", id: P.web }, weight: 0.5 },
-          { node: { kind: "leaf", id: P.api }, weight: 0.5 },
-        ],
-      },
-    },
-    leafMeta: metaFor(PORTS_SESSIONS, P.web, P.api),
-  },
-  contextTour: [P.web, P.api],
+  layout: { version: 1, tree: { root: { kind: "leaf", id: PORTS_ID } }, leafMeta: metaFor(PORTS_SESSIONS, PORTS_ID) },
+  // The page it opens plays, and the viewer host frames it.
+  playable: true,
+  viewers: true,
 };
 
 // --- The product's own viewers, each a built-in Tool on one of the homepage's

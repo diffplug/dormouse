@@ -24,7 +24,6 @@ import {
 } from "@phosphor-icons/react";
 import tinyIconUrl from "dormouse-lib/site/icon-tiny-dark.png";
 import agentStill from "../../assets/demo-stills/agent.webp";
-import portsStill from "../../assets/demo-stills/ports.webp";
 import videoStill from "../../assets/demo-stills/video.webp";
 import type { SceneName as AnySceneName, VsCodeSceneName as SceneName } from "./scenes";
 // Type only: the Wall itself loads lazily.
@@ -38,7 +37,7 @@ const VsCodeDemoWall = lazy(loadVsCodeDemoWall);
  *  load looks like the app rather than an empty window. Screenshots of the
  *  real scenes, at the window's layout size: retake them when a scene or the
  *  Wall's look changes. */
-const STILLS: Partial<Record<AnySceneName, string>> = { video: videoStill, agent: agentStill, ports: portsStill };
+const STILLS: Partial<Record<AnySceneName, string>> = { video: videoStill, agent: agentStill };
 
 /** VS Code's workbench in Kimbie Dark, the theme the Walls inside wear
  *  (`../homepage-demos.ts`): the theme file's own colors, and VS Code's dark

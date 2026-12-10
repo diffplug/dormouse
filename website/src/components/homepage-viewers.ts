@@ -4,7 +4,9 @@ import { VirtualFs } from "../lib/playground-fs/vfs";
 import { TutorialShell } from "../lib/tutorial-shell";
 import comicUrl from "../assets/dor-tools-comic.jpg";
 import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
-import { COMIC_PATH, CWD, SUITE_DIR, TODO_PATH, TODO_TEXT } from "./vscode-demo/scenes";
+import { isLoopbackHostname } from "dor-lib-common/ip-literal";
+import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../lib/youtube";
+import { COMIC_PATH, CWD, DEMO_DEV_PORT, SUITE_DIR, TODO_PATH, TODO_TEXT } from "./vscode-demo/scenes";
 
 /**
  * The homepage demos' built-in Tools: the product's own file viewer, serving
@@ -22,7 +24,24 @@ let users = 0;
 async function startHost(fake: FakePtyAdapter): Promise<Host> {
   const comic = new Uint8Array(await (await fetch(comicUrl)).arrayBuffer());
   const fs = new VirtualFs({ [TODO_PATH]: TODO_TEXT, [COMIC_PATH]: comic });
-  return installViewerHost(fake, fs, CWD);
+  const host = installViewerHost(fake, fs, CWD);
+  // The ports demo's dev server serves nothing: a browser opening it gets the
+  // music video, as the playground's do (`servesDevServer`).
+  const framed = fake.createIframeProxyUrl;
+  if (framed) {
+    const video = youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO);
+    fake.createIframeProxyUrl = async (url, lease) => (isDemoDevServer(url) ? { ok: true, url: video } : framed(url, lease));
+  }
+  return host;
+}
+
+function isDemoDevServer(uri: string): boolean {
+  try {
+    const url = new URL(uri);
+    return isLoopbackHostname(url.hostname) && Number(url.port) === DEMO_DEV_PORT;
+  } catch {
+    return false;
+  }
 }
 
 /**

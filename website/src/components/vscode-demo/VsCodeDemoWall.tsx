@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type Ref } from "react";
-import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { Wall } from "dormouse-lib/components/Wall";
 import { WorkspaceVisibleContext } from "dormouse-lib/components/wall/wall-context";
 import { initPlatform } from "dormouse-lib/lib/platform";
@@ -8,7 +7,7 @@ import { seedLaunchedCommand, seedTerminalManualCwd } from "dormouse-lib/lib/ter
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
 import "dormouse-lib/wall.css";
 import { APP_TYPE_SCALE, disposeDemoSessions, paintDemoTheme } from "../homepage-demos";
-import { DemoStopped, Finger, offsetWithin } from "../pocket-demo/finger";
+import { offsetWithin } from "../pocket-demo/finger";
 import { attachViewerTools } from "../homepage-viewers";
 import { CWD, ran, SCENES, type SceneName } from "./scenes";
 
@@ -26,7 +25,6 @@ export default function VsCodeDemoWall({ scene: name, baseboard = "whole" }: { s
   useRestoredTheme(undefined, paintDemoTheme);
   const scene = SCENES[name];
   const rootRef = useRef<HTMLDivElement>(null);
-  const cursorRef = useRef<HTMLDivElement>(null);
   // Set up before the Wall mounts, so its terminals spawn onto their scenarios.
   const [ready, setReady] = useState(false);
 
@@ -79,38 +77,6 @@ export default function VsCodeDemoWall({ scene: name, baseboard = "whole" }: { s
     };
   }, [scene]);
 
-  // The cursor's tour: right-click each header in turn, holding on each
-  // context, while the window is on screen. Reduced motion opens the first
-  // one and stays.
-  useEffect(() => {
-    const root = rootRef.current;
-    const cursor = cursorRef.current;
-    const tour = scene.contextTour;
-    if (!ready || !root || !cursor || !tour?.length) return;
-    let controller: AbortController | null = null;
-    const stop = () => {
-      controller?.abort(new DemoStopped());
-      controller = null;
-    };
-    const play = () => {
-      if (controller) return;
-      const run = new AbortController();
-      controller = run;
-      tourContexts(root, cursor, tour, run.signal).catch((error: unknown) => {
-        if (!(error instanceof DemoStopped)) console.error(error);
-      });
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio >= 0.35) play();
-      else if (!entry.isIntersecting) stop();
-    }, { threshold: [0, 0.35] });
-    observer.observe(root);
-    return () => {
-      observer.disconnect();
-      stop();
-    };
-  }, [ready, scene]);
-
   // A playable scene's window is not inert, so its pages take clicks. Everything
   // off the path from the window to each frame is made inert instead, again as
   // the Wall renders, and only the frames take the pointer.
@@ -160,7 +126,6 @@ export default function VsCodeDemoWall({ scene: name, baseboard = "whole" }: { s
           baseboardControls={baseboard !== "sidebar"}
         />
       </WorkspaceVisibleContext.Provider>
-      {scene.contextTour ? <Cursor ref={cursorRef} /> : null}
     </div>
   );
 }
@@ -179,33 +144,6 @@ export function rightClick(header: HTMLElement, cursor: HTMLElement): void {
   setTimeout(() => { cursor.dataset.pressed = "false"; }, 140);
   const tip = cursor.getBoundingClientRect();
   header.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: tip.left, clientY: tip.top }));
-}
-
-async function tourContexts(root: HTMLElement, cursor: HTMLElement, tour: readonly string[], signal: AbortSignal): Promise<void> {
-  const finger = new Finger(root, cursor, signal);
-  const header = async (id: string) => {
-    for (;;) {
-      const found = root.querySelector<HTMLElement>(`[data-pane-header-for="${id}"]`);
-      if (found) return found;
-      await finger.sleep(50);
-    }
-  };
-  if (prefersReducedMotion()) {
-    const first = await header(tour[0]);
-    await finger.moveTo(headerPoint(root, first), 0);
-    rightClick(first, cursor);
-    return;
-  }
-  finger.show(true);
-  for (;;) {
-    for (const id of tour) {
-      const target = await header(id);
-      await finger.moveTo(headerPoint(root, target), 700);
-      await finger.sleep(150);
-      rightClick(target, cursor);
-      await finger.sleep(3_200);
-    }
-  }
 }
 
 /** A pointer arrow, its tip at its position. */

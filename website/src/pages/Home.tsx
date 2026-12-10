@@ -26,6 +26,7 @@ import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/
 import { StandaloneDemoWindow, type StandaloneSidebar, type StandaloneTab } from "../components/vscode-demo/StandaloneDemoWindow";
 import { WindowCarousel } from "../components/WindowCarousel";
 import { CopyPasteDemo, loadCopyPasteWall } from "../components/copy-paste-demo/CopyPasteDemo";
+import { loadPortsWall, PortsDemo } from "../components/ports-demo/PortsDemo";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
@@ -385,7 +386,7 @@ export default function Home() {
   // The demos' modules are most of the page's weight. Fetch them once the page
   // has loaded and the browser is idle, rather than when a demo nears the
   // viewport, so a reader who scrolls finds them ready.
-  useEffect(() => preloadWhenIdle([loadVsCodeDemoWall, loadPocketDemo, loadCopyPasteWall, loadImageToolWall]), []);
+  useEffect(() => preloadWhenIdle([loadVsCodeDemoWall, loadPocketDemo, loadCopyPasteWall, loadImageToolWall, loadPortsWall]), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -931,7 +932,7 @@ export default function Home() {
           </div>
         </section>
 
-        {/* 3. Port awareness — text left, the real terminal context right */}
+        {/* 3. Port awareness — text left, a dev server opening its page right */}
         <section className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-8 md:gap-12 items-center`}>
           <div>
             <h2 className="font-display text-xl mb-6">Terminals that know their ports</h2>
@@ -951,9 +952,7 @@ export default function Home() {
               <li>your phone as a push notification</li>
             </ul>
           </div>
-          {/* Drawn wider than the column, so each pane's context lists its ports
-              rather than folding them into a count. */}
-          <VsCodeDemoWindow tab="ports" otherTab="Login.tsx" aspect={0.8} minWidth={740} />
+          <PortsDemo />
         </section>
 
         {/* 4. Dor Tools — the image editor at work left, text right (text first on a phone) */}

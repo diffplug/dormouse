@@ -24,7 +24,7 @@ Then look at every image it wrote, on a white background and on a dark one, and 
 
 - the terminals show their text, and no pane is still the blurred placeholder a demo shows while it loads;
 - the video pane in `window.png` shows YouTube's poster, whose title is whatever the video is called today;
-- `ports.png` has a pane's context open on its port;
+- `ports.png` has the dev server's context open on its port's destinations, `system browser` among them;
 - `pocket.gif` plays the script once through, from the agent's empty prompt to leaving the README, and starts over without a jump;
 - `pocket.gif` is near 1 MB: several times that means its frames stopped sharing what does not change.
 
