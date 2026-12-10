@@ -7,7 +7,7 @@ import { BOLD, DIM, RESET, fg } from "dormouse-lib/lib/ansi";
  * terminal's size and again on each resize.
  */
 
-export interface Commit {
+interface Commit {
   hash: string;
   author: string;
   when: string;

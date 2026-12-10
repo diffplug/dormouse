@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ComponentType, type ReactNode } from "react";
 import { PlusIcon, SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
 import {
   APP_BAR_HEIGHT_PX,
@@ -116,8 +116,9 @@ export function StandaloneDemoWindow({
   className = "",
 }: {
   scene?: SceneName;
-  /** Drawn in place of `scene`'s Wall; given whether the window is near. */
-  wall?: (near: boolean) => ReactNode;
+  /** Drawn in place of `scene`'s Wall, once the window is near: a lazy one
+   *  loads then. */
+  wall?: ComponentType;
   tabs: readonly StandaloneTab[];
   sidebar?: StandaloneSidebar;
   playable?: boolean;
@@ -127,8 +128,11 @@ export function StandaloneDemoWindow({
   className?: string;
 }) {
   const { slotRef, near, height, scale, windowStyle } = useDemoSlot(aspect, minWidth);
-  const main = wall ? (
-    <div className="relative flex min-h-0 min-w-0 flex-1">{wall(near)}</div>
+  const Own = wall;
+  const main = Own ? (
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      {near ? <Suspense fallback={null}><Own /></Suspense> : null}
+    </div>
   ) : scene ? (
     <DemoWall scene={scene} near={near} background="var(--color-app-bg)" baseboard={sidebar ? "main" : "whole"} />
   ) : null;

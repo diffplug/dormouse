@@ -74,29 +74,9 @@ The web app is \`pnpm dev\` on 3000, the API \`wrangler dev\` on 8787.
  *  built-in Tools again as user Tools (`dor-tools/suite/dormouse.yml`). */
 export const SUITE_DIR = "/Users/you/dor-tools/suite";
 
-/** A Tool pane's params for the suite's user Tool `file` on `target`, its copy
- *  of the built-in file viewer, run from the suite's own `dist/`: a Tool with
- *  a source to improve, which "Improve this Tool" opens a terminal at. */
-export function suiteFileParams(target: string): Record<string, unknown> {
-  const run = ["node", `${SUITE_DIR}/dist/main.js`, "file", target];
-  return {
-    surfaceType: "tool",
-    cwd: CWD,
-    command: run.join(" "),
-    toolArgv: run,
-    toolRender: "iframe",
-    toolScope: "user",
-    toolPort: "announced",
-    toolKey: [target],
-    toolName: "file",
-    toolTarget: target,
-    toolOrigin: { file: `${SUITE_DIR}/dormouse.yml` },
-  };
-}
-
-/** A Tool pane's params for the built-in file viewer on `target`, as
- *  `dor open` lays one out (`builtinOpenResult`). */
-export function builtinFileParams(target: string): Record<string, unknown> {
+/** A Tool pane's params for the file viewer on `target`, as `dor open` lays
+ *  one out (`builtinOpenResult`): the built-in's, run by `dor`. */
+function builtinFileParams(target: string): Record<string, unknown> {
   const builtin = builtinHandler("tool", "builtin:file")!;
   const run = ["dor", builtin.argv, target];
   return {
@@ -112,6 +92,23 @@ export function builtinFileParams(target: string): Record<string, unknown> {
     toolTarget: target,
   };
 }
+
+/** The suite's user Tool `file` on `target`, its copy of the built-in, run
+ *  from the suite's own `dist/`: a Tool with a source to improve, which
+ *  "Improve this Tool" opens a terminal at. */
+function suiteFileParams(target: string): Record<string, unknown> {
+  const run = ["node", `${SUITE_DIR}/dist/main.js`, "file", target];
+  return {
+    ...builtinFileParams(target),
+    command: run.join(" "),
+    toolArgv: run,
+    toolScope: "user",
+    toolName: "file",
+    toolOrigin: { file: `${SUITE_DIR}/dormouse.yml` },
+  };
+}
+
+const IMAGE_PARAMS = suiteFileParams(COMIC_PATH);
 
 const GREEN = fg(32);
 const RED = fg(31);
@@ -289,7 +286,7 @@ export const IMAGE_TOOL_ID = V.image;
  *  Session shows in one Wall; its launch line without the key it exports. */
 const IMAGE_TERMINAL_ID = "surface:14";
 const IMAGE_TERMINAL_SESSIONS: Record<string, DemoSession> = {
-  [IMAGE_TERMINAL_ID]: { command: (suiteFileParams(COMIC_PATH).toolArgv as string[]).join(" "), data: "" },
+  [IMAGE_TERMINAL_ID]: { command: IMAGE_PARAMS.command as string, data: "" },
 };
 
 const viewerScene = (workspaceId: string, id: string, path: string, params = builtinFileParams(path)): DemoScene => ({
@@ -309,7 +306,7 @@ export const SCENES: Record<SceneName, DemoScene> = {
   ports: PORTS,
   standalone: STANDALONE,
   notes: viewerScene("standalone-demo-notes", V.notes, TODO_PATH),
-  imageTool: viewerScene("homepage-demo-image", V.image, COMIC_PATH, suiteFileParams(COMIC_PATH)),
+  imageTool: viewerScene("homepage-demo-image", V.image, COMIC_PATH, IMAGE_PARAMS),
   imageToolTerminal: {
     workspaceId: "homepage-demo-image-terminal",
     sessions: IMAGE_TERMINAL_SESSIONS,

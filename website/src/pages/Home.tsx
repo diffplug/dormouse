@@ -890,7 +890,7 @@ export default function Home() {
           <WindowCarousel
             className="mt-8"
             slides={[
-              { label: "VS Code", content: <VsCodeDemoWindow tab="video" panel="agent" readme playable aspect={0.66} /> },
+              { label: "VS Code", content: <VsCodeDemoWindow tab="video" panel="agent" playable aspect={0.66} /> },
               { label: "Standalone", content: <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} /> },
             ]}
           />

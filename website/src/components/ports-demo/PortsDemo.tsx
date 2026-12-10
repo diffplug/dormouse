@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 import { StandaloneDemoWindow } from "../vscode-demo/StandaloneDemoWindow";
 
 /** The demo's module, which the homepage also fetches ahead, once it has loaded. */
@@ -16,11 +16,7 @@ export function PortsDemo({ className = "" }: { className?: string }) {
       minWidth={700}
       playable
       className={className}
-      wall={(near) => (near ? (
-        <Suspense fallback={null}>
-          <PortsWall />
-        </Suspense>
-      ) : null)}
+      wall={PortsWall}
     />
   );
 }

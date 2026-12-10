@@ -8,12 +8,12 @@ import { initPlatform } from "dormouse-lib/lib/platform";
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import { initAlertStateReceiver } from "dormouse-lib/lib/terminal-registry";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
-import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import "dormouse-lib/wall.css";
 import { APP_TYPE_SCALE, disposeDemoSessions, paintDemoTheme } from "../homepage-demos";
-import { DemoStopped, Finger, offsetWithin } from "../pocket-demo/finger";
+import { Cursor } from "../demo-cursor";
+import { useDemoTour } from "../demo-tour";
+import { offsetWithin, type Finger, type Point } from "../pocket-demo/finger";
 import { ran } from "../vscode-demo/scenes";
-import { Cursor } from "../vscode-demo/VsCodeDemoWall";
 import { COMMITS, FIRST_COMMIT_ROW, gitLogTui, SUBJECT_COLUMN } from "./git-log-tui";
 
 /** Its own surface id: the homepage's demos share the registry. */
@@ -71,34 +71,12 @@ export default function CopyPasteWall() {
     };
   }, []);
 
-  useEffect(() => {
-    const root = rootRef.current;
-    const cursor = cursorRef.current;
-    const face = faceRef.current;
-    if (!ready || !root || !cursor || !face || prefersReducedMotion()) return;
-    let controller: AbortController | null = null;
-    const stop = () => {
-      controller?.abort(new DemoStopped());
-      controller = null;
-    };
-    const play = () => {
-      if (controller) return;
-      const run = new AbortController();
-      controller = run;
-      demonstrate(root, cursor, face, initPlatform("fake") as FakePtyAdapter, () => tuiRef.current, run.signal).catch((error: unknown) => {
-        if (!(error instanceof DemoStopped)) console.error(error);
-      });
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio >= 0.4) play();
-      else if (!entry.isIntersecting) stop();
-    }, { threshold: [0, 0.4] });
-    observer.observe(root);
-    return () => {
-      observer.disconnect();
-      stop();
-    };
-  }, [ready]);
+  useDemoTour(
+    rootRef,
+    cursorRef,
+    (finger) => demonstrate(rootRef.current!, faceRef.current!, initPlatform("fake") as FakePtyAdapter, () => tuiRef.current, finger),
+    { threshold: 0.4, enabled: ready },
+  );
 
   if (!ready) return null;
   return (
@@ -127,8 +105,6 @@ export default function CopyPasteWall() {
   );
 }
 
-interface Point { x: number; y: number }
-
 /** The terminal's grid, in the root's layout pixels (a scale on the window
  *  around it does not change them). */
 function grid(root: HTMLElement, fake: FakePtyAdapter) {
@@ -144,11 +120,12 @@ function grid(root: HTMLElement, fake: FakePtyAdapter) {
 }
 
 /** Mouse events at the cursor's point, in the client pixels the terminal
- *  reads: its offset from the screen, at the scale the page draws it. */
+ *  reads: its offset from the screen, at the scale the page draws it, as it
+ *  stands when the drag starts. */
 function mouse(screen: HTMLElement, screenAt: Point) {
+  const box = screen.getBoundingClientRect();
+  const scale = box.width / screen.offsetWidth || 1;
   return (type: string, at: Point, buttons: number) => {
-    const box = screen.getBoundingClientRect();
-    const scale = box.width / screen.offsetWidth || 1;
     screen.dispatchEvent(new MouseEvent(type, {
       bubbles: true,
       cancelable: true,
@@ -165,20 +142,11 @@ function mouse(screen: HTMLElement, screenAt: Point) {
 
 async function demonstrate(
   root: HTMLElement,
-  cursor: HTMLElement,
   face: HTMLElement,
   fake: FakePtyAdapter,
   tui: () => ReturnType<typeof gitLogTui> | null,
-  signal: AbortSignal,
+  finger: Finger,
 ): Promise<void> {
-  const finger = new Finger(root, cursor, signal);
-  const find = async <T,>(get: () => T | null | undefined): Promise<T> => {
-    for (;;) {
-      const found = get();
-      if (found) return found;
-      await finger.sleep(60);
-    }
-  };
   /** The face in the corner, which crossfades as it changes; none hides it. */
   const mood = (next: string | null) => {
     if (next === null) {
@@ -190,17 +158,10 @@ async function demonstrate(
     face.style.opacity = "1";
     if (shown) face.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
   };
-  /** A press and release where the cursor is, around `act`. */
-  const press = async (act: () => void) => {
-    finger.hold(true);
-    await finger.sleep(110);
-    finger.hold(false);
-    act();
-  };
   /** The words to copy and the events that reach them, measured as the drag
    *  starts: a terminal still settling (its font, its fit) moves its cells. */
   const measure = async () => {
-    const g = await find(() => grid(root, fake));
+    const g = await finger.find(() => grid(root, fake));
     const row = FIRST_COMMIT_ROW + 1;
     const first = SUBJECT_COLUMN + COMMITS[1].subject.indexOf(WORDS);
     // The drag ends a cell past the last letter, which a release mid-cell
@@ -222,10 +183,6 @@ async function demonstrate(
   const failedDrag = async (approachMs?: number, dragMs?: number) => {
     await drag(approachMs, dragMs);
     setSelection(ID, null);
-  };
-  const center = (element: HTMLElement): Point => {
-    const at = offsetWithin(element, root);
-    return { x: at.x + element.offsetWidth / 2, y: at.y + element.offsetHeight / 2 };
   };
 
   finger.show(true);
@@ -249,15 +206,15 @@ async function demonstrate(
 
     // 2. The header's override: its tooltip says what is going on.
     mood("🤔");
-    const button = await find(() => root.querySelector<HTMLButtonElement>('button[aria-label="Override mouse capture"]'));
-    await finger.moveTo(center(button), 750);
+    const button = await finger.find(() => root.querySelector<HTMLButtonElement>('button[aria-label="Override mouse capture"]'));
+    await finger.moveTo(finger.center(button), 750);
     button.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: null }));
     mood("🧐");
     await finger.sleep(1_500);
 
     // 3. Click it: a temporary override, until the next mouse-up.
     button.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: root }));
-    await press(() => button.click());
+    await finger.tap(button, 0);
     mood("😮");
     await finger.sleep(800);
 
@@ -265,13 +222,16 @@ async function demonstrate(
     //    the copy is confirmed.
     await drag();
     mood("😌");
-    const copy = await find(() => root.querySelector<HTMLElement>(`[data-copy-editor-for="${ID}"] [data-copy-state]`));
+    const copy = await finger.find(() => root.querySelector<HTMLElement>(`[data-copy-editor-for="${ID}"] [data-copy-state]`));
     await finger.sleep(700);
-    await finger.moveTo(center(copy), 550);
+    await finger.moveTo(finger.center(copy), 550);
     await finger.sleep(150);
+    finger.hold(true);
+    await finger.sleep(110);
+    finger.hold(false);
     // Held as long as touch holds it: at the desktop's 500 ms it is gone
     // before it reads.
-    await press(() => flashCopy(ID, TOUCH_COPY_FLASH_MS));
+    flashCopy(ID, TOUCH_COPY_FLASH_MS);
     mood("😄");
     await finger.sleep(1_500);
 

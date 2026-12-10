@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ModalContainerContext } from "dormouse-lib/components/design";
 import { ToolImproveModal } from "dormouse-lib/components/wall/ToolImproveModal";
 import { toolImproveFacts } from "dormouse-lib/components/wall/tool-improve-prompt";
-import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
-import { DemoStopped, Finger, offsetWithin } from "../pocket-demo/finger";
-import VsCodeDemoWall, { Cursor, headerPoint, rightClick } from "../vscode-demo/VsCodeDemoWall";
+import { Cursor, headerPoint } from "../demo-cursor";
+import { useDemoTour } from "../demo-tour";
+import { offsetWithin, type Finger, type Point } from "../pocket-demo/finger";
+import VsCodeDemoWall from "../vscode-demo/VsCodeDemoWall";
 import { IMAGE_TOOL_ID, SCENES } from "../vscode-demo/scenes";
 
 const FACTS = toolImproveFacts(IMAGE_TOOL_ID, SCENES.imageTool.layout.leafMeta?.[IMAGE_TOOL_ID]?.params)!;
@@ -23,8 +24,6 @@ const MODAL_CSS = `
 }
 `;
 
-interface Point { x: number; y: number }
-
 /**
  * The Dor Tools demo's Wall: the product's image editor, the built-in file
  * Tool, open on the Dor Tools cartoon. While it is on screen a cursor marks
@@ -37,54 +36,34 @@ interface Point { x: number; y: number }
 export default function ImageToolWall({ setApart }: { setApart(apart: boolean): void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
-  const modalRef = useRef<HTMLDivElement>(null);
+  const [modalBox, setModalBox] = useState<HTMLDivElement | null>(null);
   const [improving, setImproving] = useState(false);
-
-  useEffect(() => {
-    const root = rootRef.current;
-    const cursor = cursorRef.current;
-    if (!root || !cursor || prefersReducedMotion()) return;
-    let controller: AbortController | null = null;
-    const stop = () => {
-      controller?.abort(new DemoStopped());
-      controller = null;
+  useDemoTour(rootRef, cursorRef, (finger) => tour(rootRef.current!, finger, setImproving, setApart), {
+    onStop: () => {
       setImproving(false);
       setApart(false);
-      root.querySelector<HTMLElement>('button[aria-label="Close terminal context"]')?.click();
-    };
-    const play = () => {
-      if (controller) return;
-      const run = new AbortController();
-      controller = run;
-      tour(root, cursor, run.signal, setImproving, setApart).catch((error: unknown) => {
-        if (!(error instanceof DemoStopped)) console.error(error);
-      });
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio >= 0.35) play();
-      else if (!entry.isIntersecting) stop();
-    }, { threshold: [0, 0.35] });
-    observer.observe(root);
-    return () => {
-      observer.disconnect();
-      stop();
-    };
-  }, [setApart]);
+      closeContext(rootRef.current);
+    },
+  });
 
   return (
     <div ref={rootRef} className="relative flex min-h-0 min-w-0 flex-1">
       <VsCodeDemoWall scene="imageTool" />
       <style>{MODAL_CSS}</style>
       {/* Its transform holds the modal's fixed overlay to the card. */}
-      <div ref={modalRef} className="image-tool-modal pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
-      {improving && modalRef.current ? (
-        <ModalContainerContext.Provider value={modalRef.current}>
+      <div ref={setModalBox} className="image-tool-modal pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
+      {improving && modalBox ? (
+        <ModalContainerContext.Provider value={modalBox}>
           <ToolImproveModal facts={FACTS} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onClose={() => setImproving(false)} />
         </ModalContainerContext.Provider>
       ) : null}
       <Cursor ref={cursorRef} />
     </div>
   );
+}
+
+function closeContext(root: HTMLElement | null) {
+  root?.querySelector<HTMLElement>('button[aria-label="Close terminal context"]')?.click();
 }
 
 /** The editor's page, once it has drawn its image. */
@@ -98,23 +77,11 @@ function editorPage(root: HTMLElement) {
 
 async function tour(
   root: HTMLElement,
-  cursor: HTMLElement,
-  signal: AbortSignal,
+  finger: Finger,
   setImproving: (on: boolean) => void,
   setApart: (apart: boolean) => void,
 ): Promise<void> {
-  const finger = new Finger(root, cursor, signal);
-  const find = async <T,>(get: () => T | null | undefined): Promise<T> => {
-    for (;;) {
-      const found = get();
-      if (found) return found;
-      await finger.sleep(80);
-    }
-  };
-  const centerOf = (element: HTMLElement): Point => {
-    const at = offsetWithin(element, root);
-    return { x: at.x + element.offsetWidth / 2, y: at.y + element.offsetHeight / 2 };
-  };
+  const find = <T,>(get: () => T | null | undefined) => finger.find(get, 80);
 
   for (;;) {
     const page = await find(() => editorPage(root));
@@ -203,10 +170,10 @@ async function tour(
     const header = await find(() => root.querySelector<HTMLElement>(`[data-pane-header-for="${IMAGE_TOOL_ID}"]`));
     await finger.moveTo(headerPoint(root, header), 600);
     await finger.sleep(180);
-    rightClick(header, cursor);
+    await finger.rightClick(header);
     await finger.sleep(1_200);
     const improve = await find(() => root.querySelector<HTMLElement>('button[aria-label="Improve this Tool"]'));
-    await finger.moveTo(centerOf(improve), 450);
+    await finger.moveTo(finger.center(improve), 450);
     await finger.sleep(180);
     improve.click();
     setImproving(true);
@@ -214,13 +181,13 @@ async function tour(
     await finger.sleep(1_300);
     // Its way to the Tool's source, where an agent can change it.
     const source = await find(() => [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Open terminal at source")));
-    await finger.moveTo(centerOf(source), 550);
+    await finger.moveTo(finger.center(source), 550);
     await finger.sleep(1_400);
     const close = await find(() => dialog.querySelector<HTMLElement>('button[aria-label="Close"]'));
-    await finger.moveTo(centerOf(close), 450);
+    await finger.moveTo(finger.center(close), 450);
     await finger.sleep(180);
     setImproving(false);
-    root.querySelector<HTMLElement>('button[aria-label="Close terminal context"]')?.click();
+    closeContext(root);
     await finger.sleep(300);
 
     // Undo the marks, and go again.

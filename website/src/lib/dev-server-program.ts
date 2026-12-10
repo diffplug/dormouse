@@ -69,11 +69,21 @@ class DevServerProgram implements InteractiveProgram {
   }
 }
 
+/** Ports a scripted dev server holds: a homepage demo's, which runs no program. */
+const scriptedPorts = new Set<number>();
+
+/** Has `port` serve as a running dev server's does, until the returned function. */
+export function serveScriptedDevServer(port: number): () => void {
+  scriptedPorts.add(port);
+  return () => scriptedPorts.delete(port);
+}
+
 /** Whether `uri` names a running dev server's port on this machine. */
 export function servesDevServer(uri: string): boolean {
   try {
     const url = new URL(uri);
-    return isLoopbackHostname(url.hostname) && portsInUse.has(Number(url.port));
+    const port = Number(url.port);
+    return isLoopbackHostname(url.hostname) && (portsInUse.has(port) || scriptedPorts.has(port));
   } catch {
     return false;
   }

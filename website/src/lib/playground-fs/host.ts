@@ -26,6 +26,8 @@ export function installViewerHost(adapter: FakePtyAdapter, fs: VirtualFs, cwd: s
     startDor: (terminalId: string, args: string[], cwd: string, onExit: (exitCode?: number) => void, toolKey?: string): InteractiveProgram =>
       startPlaygroundDor({ adapter, terminalId, args, cwd, fs, viewers, relay: connect, onExit, toolKey }),
     subscribeToPastes: (listener: () => void) => viewers.subscribeToPastes(listener),
+    /** Registers the service worker now, rather than when the first viewer starts. */
+    connect,
     dispose: () => {
       delete adapter.toolControl;
       delete adapter.createIframeProxyUrl;
