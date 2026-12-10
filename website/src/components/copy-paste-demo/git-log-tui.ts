@@ -35,8 +35,8 @@ const SELECTED = `${ESC}[44m${ESC}[97m`;
 
 /** The screen row (0-based) the first commit is drawn on. */
 export const FIRST_COMMIT_ROW = 1;
-/** Where each commit's subject starts, in columns. */
-export const SUBJECT_COLUMN = 2 + 7 + 1 + 2 + 1 + 3 + 1;
+/** Where each commit's hash starts, in columns. */
+export const HASH_COLUMN = 2;
 
 const pad = (text: string, width: number) => (text.length >= width ? text.slice(0, width) : text + " ".repeat(width - text.length));
 
