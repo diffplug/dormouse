@@ -24,7 +24,7 @@ export type Tool = {
   blurb: string;
 };
 
-export type ToolId = "dormouse" | "cmux" | "herdr" | "rex" | "claude-desktop" | "codex-app";
+export type ToolId = "dormouse" | "cmux" | "claude-desktop" | "codex-app" | "rex" | "herdr";
 
 export type ComparisonRow = { label: string; cells: Record<ToolId, Cell> };
 
@@ -37,8 +37,6 @@ export const COMPARISON_SOURCE_PATH = "website/src/lib/comparison.tsx";
 export const TOOLS: readonly Tool[] = [
   { id: "dormouse", name: "Dormouse", blurb: "Terminal, browsers, and Tools for VS Code and desktop" },
   { id: "cmux", name: "cmux", href: "https://github.com/manaflow-ai/cmux", blurb: "Native macOS app, plus a TUI" },
-  { id: "herdr", name: "herdr", href: "https://herdr.dev", blurb: "Agent multiplexer, as a TUI or its own app" },
-  { id: "rex", name: "Rex", href: "https://www.superlogical.com/rex", blurb: "Native terminal on a multiplexer server" },
   {
     id: "claude-desktop",
     name: "Claude Desktop",
@@ -51,6 +49,8 @@ export const TOOLS: readonly Tool[] = [
     href: "https://developers.openai.com/codex/app",
     blurb: "OpenAI's desktop app (in ChatGPT)",
   },
+  { id: "rex", name: "Rex", href: "https://www.superlogical.com/rex", blurb: "Native terminal on a multiplexer server" },
+  { id: "herdr", name: "herdr", href: "https://herdr.dev", blurb: "Agent multiplexer, as a TUI or its own app" },
 ];
 
 export const COMPARISON: readonly ComparisonGroup[] = [
@@ -437,7 +437,7 @@ export const VERSUS: readonly Versus[] = [
   },
   {
     id: "vs-desktop-apps",
-    label: "vs Claude & Codex Desktop",
+    label: "vs Claude & Codex",
     sections: [
       {
         lead: "Claude Desktop and the Codex app (now part of the unified ChatGPT desktop app) wrap one vendor's agent in a polished GUI. Dormouse runs the same agents' CLIs — Claude Code, Codex, and any other — in real terminals alongside browsers and your own project tools:",
@@ -471,41 +471,6 @@ export const VERSUS: readonly Versus[] = [
           "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview and iframe panes.",
           "It runs natively inside VS Code (and forks) and ships as a full desktop app on Linux, where Claude Desktop is in beta and Codex is in preview.",
           "Source available (FSL, MIT after two years) and free to use locally — no paid vendor plan required for the app itself.",
-        ],
-      },
-    ],
-  },
-  {
-    id: "vs-herdr",
-    label: "vs herdr",
-    sections: [
-      {
-        lead: "herdr and Dormouse both put coding agents in real terminal panes, track which agents need you, and treat extensibility as first-class — with very different bets on browsers and custom tools.",
-        points: [],
-      },
-      {
-        lead: "Some reasons you might prefer herdr:",
-        points: [
-          "Its TUI runs inside the terminal you already use — Ghostty, kitty, WezTerm, even tmux — and over SSH, alongside its native Rust desktop app.",
-          "Its background server keeps live agent processes and dev servers running when your client disconnects or quits. Dormouse restores layout, Tools, and 9 coding agents on restart, but ends live local processes on quit.",
-          "Its phone apps for iPhone, iPad, and Android come from the app stores and connect directly over SSH or Tailscale, with no account and no relay to set up.",
-          "A community marketplace of mods, layouts, and plugins that your agent can install and configure for you, under Apache-2.0.",
-        ],
-      },
-      {
-        lead: "Some reasons you might prefer Dormouse:",
-        points: [
-          "First-class browser panes next to your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright and agent-browser panes your agents can drive — built in rather than added through frame-streaming plugins.",
-          <>
-            herdr's mods live in your personal config (<Code>~/.config/herdr-app/</Code>) and target its own UI model. A
-            Dor Tool is any language serving a web page, declared in your project's <Code>dormouse.yml</Code> with the
-            MIT <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> (live theming, dirty/save
-            prompts, file navigation, idle dehydrate/rehydrate) and a one-click Improve this Tool loop — committed once
-            so every teammate, agent, VS Code window, and Pocket session gets it.
-          </>,
-          "Mouse-first selection and copy: scrollback drags work even in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
-          "It runs natively inside VS Code (and forks) with all of its browser and Tool panes intact, not only inside the integrated terminal.",
-          "Attention-aware alerts, built-in spoken alerts, and E2E-encrypted Web Push to Pocket even when closed. herdr's official phone app shows an in-app banner over SSH; background push takes third-party plugins.",
         ],
       },
     ],
@@ -546,6 +511,41 @@ export const VERSUS: readonly Versus[] = [
             You can <a href={sitePath("/playground")} className={LINK_CLASS}>try Dormouse in your browser</a> without
             installing anything.
           </>,
+        ],
+      },
+    ],
+  },
+  {
+    id: "vs-herdr",
+    label: "vs herdr",
+    sections: [
+      {
+        lead: "herdr and Dormouse both put coding agents in real terminal panes, track which agents need you, and treat extensibility as first-class — with very different bets on browsers and custom tools.",
+        points: [],
+      },
+      {
+        lead: "Some reasons you might prefer herdr:",
+        points: [
+          "Its TUI runs inside the terminal you already use — Ghostty, kitty, WezTerm, even tmux — and over SSH, alongside its native Rust desktop app.",
+          "Its background server keeps live agent processes and dev servers running when your client disconnects or quits. Dormouse restores layout, Tools, and 9 coding agents on restart, but ends live local processes on quit.",
+          "Its phone apps for iPhone, iPad, and Android come from the app stores and connect directly over SSH or Tailscale, with no account and no relay to set up.",
+          "A community marketplace of mods, layouts, and plugins that your agent can install and configure for you, under Apache-2.0.",
+        ],
+      },
+      {
+        lead: "Some reasons you might prefer Dormouse:",
+        points: [
+          "First-class browser panes next to your terminals — zero-lag native webview and iframe panes for browsing, plus unmodified Playwright and agent-browser panes your agents can drive — built in rather than added through frame-streaming plugins.",
+          <>
+            herdr's mods live in your personal config (<Code>~/.config/herdr-app/</Code>) and target its own UI model. A
+            Dor Tool is any language serving a web page, declared in your project's <Code>dormouse.yml</Code> with the
+            MIT <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext> (live theming, dirty/save
+            prompts, file navigation, idle dehydrate/rehydrate) and a one-click Improve this Tool loop — committed once
+            so every teammate, agent, VS Code window, and Pocket session gets it.
+          </>,
+          "Mouse-first selection and copy: scrollback drags work even in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
+          "It runs natively inside VS Code (and forks) with all of its browser and Tool panes intact, not only inside the integrated terminal.",
+          "Attention-aware alerts, built-in spoken alerts, and E2E-encrypted Web Push to Pocket even when closed. herdr's official phone app shows an in-app banner over SSH; background push takes third-party plugins.",
         ],
       },
     ],
