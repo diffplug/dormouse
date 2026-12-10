@@ -188,8 +188,8 @@ const AGENT: DemoScene = {
   doors: doorsFor(AGENT_SESSIONS, W.dev),
 };
 
-// --- The same two, standalone: the video and the agent side by side in one
-// Workspace, its dev server a Door. ---
+// --- The same two, standalone: the video over the agent in one Workspace,
+// its dev server a Door. ---
 
 const S = {
   video: "surface:8",
@@ -197,8 +197,8 @@ const S = {
   dev: "surface:10",
 };
 
-/** The agent's pane is about this wide in columns, beside the video and the sidebar. */
-const STANDALONE_AGENT_COLUMNS = 42;
+/** The agent's pane is about this wide in columns, under the video and beside the sidebar. */
+const STANDALONE_AGENT_COLUMNS = 80;
 
 const STANDALONE_SESSIONS = agentSessions(S.agent, S.dev, STANDALONE_AGENT_COLUMNS);
 
@@ -210,10 +210,10 @@ const STANDALONE: DemoScene = {
     tree: {
       root: {
         kind: "split",
-        dir: "row",
+        dir: "col",
         children: [
-          { node: { kind: "leaf", id: S.video }, weight: 0.5 },
-          { node: { kind: "leaf", id: S.agent }, weight: 0.5 },
+          { node: { kind: "leaf", id: S.video }, weight: 0.6 },
+          { node: { kind: "leaf", id: S.agent }, weight: 0.4 },
         ],
       },
     },
