@@ -594,6 +594,36 @@ describe('Baseboard settings controls', () => {
     expect(getActiveThemeId()).toBe(KIMBIE_DARK);
     expect(document.querySelector('[aria-label="Theme: Kimbie Dark"]')).not.toBeNull();
   });
+
+  it('reopens Settings from the gear while its collapse is still playing', () => {
+    vi.useFakeTimers();
+    // jsdom lays out nothing and has no Web Animations: give every element a
+    // box and make `animate` a no-op, so the close collapses on a timer.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      { left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) } as DOMRect,
+    );
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: () => ({ cancel() {} }) });
+    try {
+      act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+      const gear = container.querySelector<HTMLButtonElement>('[data-open-settings]')!;
+      act(() => gear.click());
+      const backdrop = document.querySelector<HTMLElement>('[role="dialog"]')!.parentElement!;
+      act(() => {
+        backdrop.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        backdrop.click();
+      });
+      // The collapsing overlay lets clicks through, so the gear takes this one.
+      expect(backdrop.style.pointerEvents).toBe('none');
+      act(() => gear.click());
+      act(() => vi.runAllTimers());
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      expect(dialog!.parentElement!.style.pointerEvents).not.toBe('none');
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+    }
+  });
 });
 
 describe('Baseboard alarm upsell', () => {
