@@ -9,10 +9,10 @@
  *      its bolded, backticked path.
  *   2. `## Future` (or `## N. Future`), when present, is the LAST section of
  *      its spec — the fold convention.
- *   3. Every relative markdown link in AGENTS.md + external specs + docs/specs
+ *   3. Every relative markdown link in AGENTS.md + SECURITY.md + external specs + docs/specs
  *      resolves: the target file exists, and a `#fragment` matches a real
  *      heading anchor.
- *   4. Every backticked repo path mentioned in AGENTS.md + external specs +
+ *   4. Every backticked repo path mentioned in AGENTS.md + SECURITY.md + external specs +
  *      docs/specs exists on disk — catches `Source of truth:` pointers
  *      rotting on renames.
  *      Conservative: only tokens that start with a known top-level directory
@@ -36,8 +36,8 @@
  *   9. A spec navigates by one form: a `Files` / `Code Map` heading (any
  *      level, any case) or section-local `Source of truth` pointers, never
  *      both. Check 4 validates a map's repo paths, check 12 the pointers.
- *  10. Word-budget ratchet: every spec, plus AGENTS.md and SECURITY.md, stays
- *      under its budget in scripts/spec-word-budgets.json. A budget is the
+ *  10. Word-budget ratchet: every spec, plus AGENTS.md, SECURITY.md, and the
+ *      external specs, stays under its budget in scripts/spec-word-budgets.json. A budget is the
  *      file's size rounded up to the nearest BUDGET_STEP words. Growth past
  *      it fails; cut to fit, or add what is needed and re-baseline with
  *      `--ratchet <file>` in the same PR. A file this change leaves alone
@@ -432,7 +432,7 @@ if (ratchetAt !== -1) {
   const named = process.argv.slice(ratchetAt + 1).filter((a) => !a.startsWith('-'));
   for (const rel of named) {
     if (!budgetedFiles.includes(rel)) {
-      console.error(`spec-lint: --ratchet ${rel}: not a budgeted file (specs, AGENTS.md, SECURITY.md, SELF_HOST.md)`);
+      console.error(`spec-lint: --ratchet ${rel}: not a budgeted file (${budgetedFiles.filter((f) => !specFiles.includes(f)).join(', ')}, or a spec)`);
       process.exit(2);
     }
   }

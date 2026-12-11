@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { AGENT_BROWSER_SOCKET_DIR_ENV, sessionForKey } from 'dor-lib-common/browser-providers';
+import { AGENT_BROWSER_SOCKET_DIR_ENV, BROWSER_REQUEST_TIMEOUT_MS, sessionForKey } from 'dor-lib-common/browser-providers';
 import { treeKillCommand } from 'dor-lib-common';
 // cross-spawn, not node:child_process: this script spawns `dor` and
 // `agent-browser`, which are `.cmd` shims on Windows that a bare-name spawn
@@ -288,8 +288,7 @@ const fireAndForget = {
 };
 
 const invokeMap = {
-  // BROWSER_REQUEST_TIMEOUT_MS in dor-lib-common/src/browser-providers.ts.
-  browser_request: ({ request }) => requestSidecar('browser:request', { request }, 'browser:result', (data) => data.result, 40000),
+  browser_request: ({ request }) => requestSidecar('browser:request', { request }, 'browser:result', (data) => data.result, BROWSER_REQUEST_TIMEOUT_MS),
   get_available_shells: (_args) => requestSidecar('pty:getShells', {}, 'pty:shells', (data) => data.shells ?? []),
   pty_send_input: ({ id, events, inputId }) => requestSidecar('pty:sendInput', { id, events, inputId }, 'pty:inputDone', data => data, 24 * 60 * 60 * 1000),
   pty_get_cwds: ({ ids }) => requestSidecar('pty:getCwds', { ids }, 'pty:cwds', (data) => data.cwds ?? {}),
