@@ -610,7 +610,7 @@ jobs:
         env:
           DORMOUSE_REQUIRE_SHELLS: pwsh,powershell,cmd,git-bash
           DORMOUSE_CONFORMANCE_WRITE_PROFILE: '1'
-        run: pnpm exec node --test --test-force-exit standalone/sidecar/graceful-kill-windows.test.js standalone/sidecar/pty-host-wiring.test.js standalone/sidecar/pty-core.test.js standalone/sidecar/shell-conformance.test.js
+        run: pnpm exec node --test --test-force-exit standalone/sidecar/graceful-kill-windows.test.js standalone/sidecar/pty-host-wiring.test.js standalone/sidecar/pty-core.test.js standalone/sidecar/shell-conformance.test.js standalone/sidecar/shell-integration.test.js
 
       # Output flow control on real ConPTY: a paused PTY blocks its program,
       # resumes for input, and still delivers its tail and exit. The package

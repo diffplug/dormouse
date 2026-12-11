@@ -165,8 +165,8 @@ function interactiveBash(profile) {
       onPrompt();
     }
   });
-  const nextPrompt = (count) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no prompt ${count}; tail: ${JSON.stringify(output.slice(-300))}`)), 15_000);
+  const nextPrompt = (count, timeoutMs = 15_000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no prompt ${count}; tail: ${JSON.stringify(output.slice(-300))}`)), timeoutMs);
     onPrompt = () => {
       if (prompts >= count) {
         clearTimeout(timer);
@@ -178,11 +178,11 @@ function interactiveBash(profile) {
   const decode = (field) => field.replace(/\\(?:x([0-9a-fA-F]{2})|\\)/g, (_, hex) => (hex ? String.fromCharCode(parseInt(hex, 16)) : '\\'));
   let ready = nextPrompt(1);
   return {
-    async run(line) {
+    async run(line, timeoutMs) {
       await ready;
       const start = output.length;
       shell.write(`${line}\r`);
-      ready = nextPrompt(prompts + 1);
+      ready = nextPrompt(prompts + 1, timeoutMs);
       await ready;
       const chunk = output.slice(start);
       return {
@@ -190,6 +190,10 @@ function interactiveBash(profile) {
         starts: chunk.split('\x1b]633;C\x07').length - 1,
         printed: chunk,
       };
+    },
+    /** End the shell now, for a test whose shell can no longer take `exit`. */
+    kill() {
+      shell.kill();
     },
     async close() {
       // `exit`, not a signal: SIGHUP intermittently left bash (5.2, in a Linux
@@ -265,6 +269,28 @@ test('bash: E is the whole submitted line, and never a stale history entry', { t
     assert.ok(!afterHook.includes('cd / && echo hi'), `the previous line was re-reported: ${JSON.stringify(afterHook)}`);
   } finally {
     await bash.close();
+  }
+});
+
+const OSTYPE = execFileSync(BASH, ['-c', 'echo "$OSTYPE"'], { encoding: 'utf8' }).trim();
+
+// A native program that sets the console's win32-input-mode and exits without
+// clearing it (Codex does) leaves MSYS bash's next keystroke re-encoding the
+// input queue until the pane is dead. The prompt hook must clear it before the
+// line is typed.
+test('bash: a native program leaking win32-input-mode leaves the next line typeable', { timeout: 60_000, skip: !/^(msys|cygwin)/.test(OSTYPE) }, async () => {
+  const bash = interactiveBash();
+  let wedged = true;
+  try {
+    const node = process.execPath.replace(/\\/g, '/');
+    await bash.run(`"${node}" -e "process.stdout.write('\\x1b[?9001h')"`);
+    // Short: a regression grows by gigabytes a second, so it is killed early.
+    const { printed } = await bash.run('echo still-typeable', 3_000);
+    assert.match(printed, /still-typeable/);
+    wedged = false;
+  } finally {
+    if (wedged) bash.kill();
+    else await bash.close();
   }
 });
 
