@@ -95,9 +95,8 @@ __dormouse_633_status() { return "$1"; }
 # each prompt. A native program that set it (`ESC[?9001h`; Codex does) and exited
 # without clearing it leaves the console encoding every key record as text,
 # which the MSYS runtime writes back as key records: the next keystroke grows
-# the input queue by orders of magnitude a second until the pane is dead
-# (docs/specs/terminal-escapes.md -> "Supported CSI"). The console host takes
-# the reset and never forwards it to the terminal.
+# the input queue by orders of magnitude a second until the pane is dead. The
+# console host takes the reset and never forwards it to the terminal.
 case ${OSTYPE-} in
   msys*|cygwin*) __dormouse_633_unleak() { printf '\033[?9001l'; } ;;
   *) __dormouse_633_unleak() { :; } ;;
