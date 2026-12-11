@@ -317,7 +317,7 @@ function FollowCard() {
             <span>
               protips on <svg viewBox="0 0 24 24" aria-hidden="true" className="inline-block size-[1em] align-[-0.1em] fill-current">
                 <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932zM17.61 20.644h2.039L6.487 3.24H4.299z" />
-              </svg><span className="sr-only">X</span> @dormouse.sh
+              </svg><span className="sr-only">X</span> @dormouse_sh
             </span>
           </Peek>
         </a>
