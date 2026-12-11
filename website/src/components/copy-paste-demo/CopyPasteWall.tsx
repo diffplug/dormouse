@@ -55,11 +55,13 @@ export default function CopyPasteWall() {
     initAlertStateReceiver();
     fake.setScenario(ID, { name: COMMAND, chunks: [{ delay: 0, data: ran(COMMAND) }] });
     const tui = gitLogTui((data) => fake.sendOutput(ID, data, { skipActivity: true }));
+    let startTimer: ReturnType<typeof setTimeout> | undefined;
     const stopSpawn = fake.onPtySpawn(({ id }) => {
       if (id !== ID) return;
       fake.setInputHandler(ID, (data) => tui.input(data));
       // After the scenario's prompt, which plays on the next tick.
-      setTimeout(() => {
+      clearTimeout(startTimer);
+      startTimer = setTimeout(() => {
         const { cols, rows } = fake.getPtySize(ID);
         tui.start(cols, rows);
       }, 30);
@@ -72,6 +74,7 @@ export default function CopyPasteWall() {
     return () => {
       stopSpawn();
       stopResize();
+      clearTimeout(startTimer);
       tuiRef.current = null;
       dispose();
     };

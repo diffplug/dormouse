@@ -980,7 +980,7 @@ export default function Home() {
           </div>
         </section>
 
-        {/* 5. Selection and copy/paste — text left, video right */}
+        {/* 5. Selection and copy/paste — text left, the copy-paste demo right */}
         <section className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[2fr_3fr] gap-8 md:gap-12 items-start`}>
           <CopyPasteDemo className="order-2" />
           <div className="order-1">
