@@ -523,6 +523,36 @@ const GUARDS = [
     'builds no wry webview',
     'the pane webview file out of sight',
   ],
+  [
+    LINT,
+    replace("  'lib/src/site/PlanCards.tsx': {\n    class: 'site',", "  'lib/src/site/NoSuchFile.tsx': {\n    class: 'site',"),
+    'OUTBOUND_SITES entry names a file that does not exist',
+    'an OUTBOUND_SITES file that no longer exists',
+  ],
+  [
+    LINT,
+    replace("class: 'dev-only',", "class: 'bogus',"),
+    'unknown class bogus',
+    'an OUTBOUND_SITES class the lint does not define',
+  ],
+  [
+    'standalone/src-tauri/tauri.conf.json',
+    replace('"csp": "', '"devCsp": "default-src \'self\' https:",\n      "csp": "'),
+    'app.security.devCsp: default-src admits https:',
+    'a scheme source in the Standalone devCsp',
+  ],
+  [
+    PANE,
+    (path) => writeFileSync(path, readFileSync(path, 'utf8').replaceAll('WebViewBuilder::', 'WebViewMaker::')),
+    'found no `WebViewBuilder::new`',
+    'the pane webview builders out of sight',
+  ],
+  [
+    PANE,
+    replace('#[cfg(windows)]\nmod imp {', '#[cfg(windows)]\nmod win_imp {'),
+    'found no `#[cfg(windows)] mod imp`',
+    'the pane webview Windows module out of sight',
+  ],
 ];
 
 for (const [relative, mutate, expected, label] of [...STRUCTURAL, ...CSP, ...TAURI, ...GUARDS]) {
