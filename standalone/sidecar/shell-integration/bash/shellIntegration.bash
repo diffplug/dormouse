@@ -91,6 +91,18 @@ fi
 # Set $? to $1 without the fork of `( exit "$1" )`.
 __dormouse_633_status() { return "$1"; }
 
+# Under MSYS2/Cygwin (Git Bash), turn off the console's win32-input-mode before
+# each prompt. A native program that set it (`ESC[?9001h`; Codex does) and exited
+# without clearing it leaves the console encoding every key record as text,
+# which the MSYS runtime writes back as key records: the next keystroke grows
+# the input queue by orders of magnitude a second until the pane is dead
+# (docs/specs/terminal-escapes.md -> "Supported CSI"). The console host takes
+# the reset and never forwards it to the terminal.
+case ${OSTYPE-} in
+  msys*|cygwin*) __dormouse_633_unleak() { printf '\033[?9001l'; } ;;
+  *) __dormouse_633_unleak() { :; } ;;
+esac
+
 # The previous command's exit (D) if one ran, with $1 its status; the cwd (P);
 # and the prompt start (A). A Tool's run is over, so its key goes too.
 __dormouse_633_report() {
@@ -109,6 +121,7 @@ __dormouse_633_report() {
 __dormouse_633_prompt() {
   local exit_code=$?
   __dormouse_633_armed=
+  __dormouse_633_unleak
   __dormouse_633_report "$exit_code"
   local __dormouse_633_pc
   for __dormouse_633_pc in "${__dormouse_633_user_pcs[@]}"; do
