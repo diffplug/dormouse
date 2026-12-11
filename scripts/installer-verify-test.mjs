@@ -30,12 +30,12 @@
  * copy — and driven under the same `set -euo pipefail` those scripts run
  * under. Extraction takes the LAST definition of a name, so it keeps working
  * if a helper ever exists twice — once in the installer body and once inside
- * the `MANAGE_EOF` heredoc. Today `env_file_value` and `serve_origin_root`
- * are defined twice, and each pair is checked identical. `owner_only`,
- * `has_off_loopback`, `names_credential`, `serve_proxies_root`,
- * `check_tailscale_plaintext`, `atomic_symlink`, `cmd_rollback` and
- * `cmd_purge` are in the heredoc (the `manage` copy); `create_release_stage`,
- * `env_missing_keys`, `json_query`, `serve_state`, `rollback_release`,
+ * the `MANAGE_EOF` heredoc. Today `env_file_value`, `serve_origin_root` and
+ * `atomic_symlink` are defined twice, and each pair is checked identical.
+ * `owner_only`, `has_off_loopback`, `names_credential`, `serve_proxies_root`,
+ * `check_tailscale_plaintext`, `cmd_rollback` and `cmd_purge` are in the
+ * heredoc (the `manage` copy); `create_release_stage`, `env_missing_keys`,
+ * `json_query`, `serve_state`, `restore_workspace_state`, `rollback_release`,
  * `cleanup` and the runtime resolution are in the installer body.
  *
  * Windows is not run here: `installer-windows-rollback-test.ps1` runs its
@@ -464,7 +464,7 @@ export function run() {
         const parser = text.match(/while IFS= read -r line[^]*?done < "\$ENV_FILE"/);
         if (!parser) throw new Error('missing wrapper env parser');
         helpers += `\nload_runtime_env() {\n${parser[0]}\n}\n`;
-        for (const name of ['env_file_value', 'serve_origin_root']) {
+        for (const name of ['env_file_value', 'serve_origin_root', 'atomic_symlink']) {
           const copies = [...text.matchAll(new RegExp(`\\n${name}\\(\\) \\{[^]*?\\n\\}`, 'g'))];
           if (copies.length !== 2 || copies[0][0] !== copies[1][0]) {
             throw new Error(`installer and manage copies of ${name}() differ`);
