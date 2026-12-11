@@ -9,9 +9,9 @@
 //
 // Only a package that declares `exports` — a `dist` others import — is built
 // or walked through; `dormouse-lib` and `dor` are read as source or staged by
-// their own steps. Each package it builds runs its own `prebuild`, which calls
-// this script again; the variable below makes that nested call a no-op, since
-// the outer run already selected the whole closure and pnpm orders it.
+// their own steps. If a package it builds ever calls this script from its own
+// `pre*` script, the variable below makes that nested call a no-op, since the
+// outer run already selected the whole closure and pnpm orders it.
 // `scripts/test-packages.mjs` sets it too, once every dist is already built.
 
 import { spawnSync } from 'node:child_process';
