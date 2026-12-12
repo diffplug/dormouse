@@ -3180,3 +3180,17 @@ test('resolveSpawnConfig stops a Windows pane running a program from its working
   const posix = resolveSpawnConfig(undefined, { platform: 'darwin', env: { SHELL: '/bin/zsh', HOME: '/Users/t' }, osModule: { homedir: () => '/Users/t', tmpdir: () => '/tmp' }, fsModule: integrationFsModule });
   assert.equal(posix.env.NoDefaultCurrentDirectoryInExePath, undefined);
 });
+
+test('the removed-directory notice is kept in the replay a reconnecting webview reads', () => {
+  const events = [];
+  const mgr = create((event, data) => events.push({ event, data }), {
+    spawn() { return { pid: 1, onData() {}, onExit() {}, resize() {}, write() {}, kill() {} }; },
+  }, { replay: true, platform: 'linux' });
+  const missing = path.join(__dirname, 'no-such-directory-for-this-test');
+  mgr.spawn('pane-1', { cwd: missing });
+  const notice = `\r\nunable to restore because directory ${missing} was removed\r\n`;
+  assert.deepEqual(events.filter((e) => e.event === 'data').map((e) => e.data.data), [notice]);
+  mgr.list(['pane-1']);
+  assert.equal(events.find((e) => e.event === 'replay').data.data, notice);
+  assert.equal(mgr.receivedChars('pane-1'), notice.length);
+});

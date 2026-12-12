@@ -1919,9 +1919,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       ptyShells.delete(id);
     });
 
-    if (config.cwdWarning) {
-      send('data', { id, data: `\r\n${config.cwdWarning}\r\n` });
-    }
+    if (config.cwdWarning) output(`\r\n${config.cwdWarning}\r\n`, p);
 
     console.error(`[pty-core] spawned: ${id} (${config.shell}, ${config.cols}x${config.rows})`);
   }
