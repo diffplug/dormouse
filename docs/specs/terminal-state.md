@@ -32,7 +32,7 @@ CWD, sourced `osc7`, `osc9_9`, `osc633` (`P ; Cwd=`), `osc1337` (`CurrentDir=`):
 - **A path opening with two separators in either spelling is remote**, OSC 7's `file:////host/share` included (`isUncOrDevicePath` in `dor-lib-common/src/browser-providers.ts`).
 - **Must preserve native CWD text, including percent signs, semicolons and edge spaces; percent-decode only OSC 7 file URIs** (rationale).
 - `process` — the adapter polled the PTY's process for its working directory.
-- **Must seed a manual directory only when the pane has no CWD**, at spawn or on restore.
+- `manual` — a spawn or restore seed, or a cmd prompt ([Keystroke fallback](#keystroke-fallback)).
 
 Command lifecycle, for both `OSC 133` and `OSC 633`, as `ShellActivity` (from `unknown`); any event applies in any state:
 
@@ -139,7 +139,7 @@ Source of truth: `recordTerminalUserInput` / `recordTerminalOutput` / `seedPromp
 |---|---|
 | `osc7`, `osc9_9`, `osc633`, `osc1337` | Wins over everything. **Once an OSC has reported a directory, only a later OSC can replace it.** |
 | `process` | Updates only when the current source is `null`, `manual`, or another `process` reading — **source-based, never time-based**; fills the gap when the shell emits no CWD OSC. |
-| `manual` | Initial seed only; replaceable by any later source. |
+| `manual` | **Must seed only a pane without a CWD.** A cmd prompt can update an existing directory. Any later source can replace a manual reading. |
 | (none) | Default `null`. |
 
 **Must scope process-CWD answers to their originating PTY run**, discarding them after exit, disposal, or respawn (pinned by `lib/src/lib/terminal-lifecycle.cwd.test.ts`).
