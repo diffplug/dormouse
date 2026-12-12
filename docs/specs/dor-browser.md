@@ -21,7 +21,7 @@ Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/sr
 
 - **Must treat `renderMode` as canonical, resolving an absent one to `iframe`, never to a live agent-browser.** Only params may omit it; a live `ScreenSnapshot` always carries one.
 - `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview, and its `views`: `docs/specs/webview-pane.md` -> "Lifetime".
-- `tabs` and `activeTab` name a tabbed browser's tabs for a relaunch ([Tabs](#tabs)): the http(s) tabs in strip order, and the active one's index among them (a blank active tab's left neighbour). Absent below two such tabs and for a Tool.
+- `tabs` and `activeTab` name the http(s) tabs in strip order and the active index for relaunch ([Tabs](#tabs)). Omit both below two pages and for Tools. **For a blank active tab, align the relaunch URL and index with its nearest http(s) tab on the left, else the first page.**
 - **Must keep persisted browser params flat** — `browserViewport` stores resolved sizing, `launchFallback` may carry restore params — and derive popped-out presentation from `renderMode`, never a separate flag.
 - **Never carry a stream in params**: the stream a launch, `attach`, or `dor` hands over goes straight to the Surface's controller (rationale).
 - `contextPortKey` is persisted, carried only by a Surface the pane context menu opened for a port. **Must keep agent-browser's provider suffix `agent`**, the value persisted before Playwright existed, so a restored pane still matches.

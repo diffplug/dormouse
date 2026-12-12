@@ -2024,8 +2024,8 @@ describe('tabs across relaunches (docs/specs/dor-browser.md → "Tabs")', () => 
     tabsMessage(1111, [{ tabId: 't1', url: A, active: true }]);
     expect(tabWrites(sink)).toEqual([
       { url: C, tabs: [A, C], activeTab: 1 },
-      { tabs: [A, C], activeTab: 0 },
-      { url: A, tabs: undefined, activeTab: undefined },
+      { url: A, tabs: [A, C], activeTab: 0 },
+      { tabs: undefined, activeTab: undefined },
     ]);
     expect(sink.updateParameters).not.toHaveBeenCalledWith({ url: C });
   });
@@ -2037,6 +2037,18 @@ describe('tabs across relaunches (docs/specs/dor-browser.md → "Tabs")', () => 
     await flushMicrotasks();
     tabsMessage(1111, [{ tabId: 't1', url: A, active: true }, { tabId: 't2', url: B }]);
     expect(tabWrites(sink)).toEqual([]);
+  });
+
+  it('pops out both pages when a blank tab opens after an inactive page', async () => {
+    const host = installBrowserHost({ launch: async () => ({ ok: true, stream: 3456 }) });
+    const controller = withPort('id', { session: 'sess', url: A }, 1111);
+    controller.attachView(makeSink());
+    await flushMicrotasks();
+    tabsMessage(1111, [{ tabId: 't1', url: A, active: true }, { tabId: 't2', url: B }]);
+    tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't2', url: B }, { tabId: 't3', url: 'about:blank', active: true }]);
+    getAgentBrowserScreenController('id')!.actions.setRenderMode?.('agent-browser-popout');
+    await flushMicrotasks();
+    expect(host.requests('launch')).toEqual([expect.objectContaining(onSess({ op: 'launch', url: B, tabs: { urls: [A, B], active: 1 }, headed: true }))]);
   });
 
   it('a restored pane asks its attach to reopen the tabs params name, opening none itself', async () => {

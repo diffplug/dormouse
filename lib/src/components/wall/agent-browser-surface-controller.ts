@@ -1406,12 +1406,16 @@ export class AgentBrowserSurfaceController {
   private recordPage(url: string | null | undefined, tabs?: readonly StreamTab[]): void {
     if (this.phase.k === 'relaunching') return;
     const patch: Record<string, unknown> = {};
+    // A blank active tab disappears on relaunch. Keep the URL aligned with
+    // the surviving selection so launchTabs cannot overwrite its neighbour.
+    const pages = tabs && !this.isTool ? tabPages(tabs) : null;
+    if (tabs && !this.isTool && !isBrowsableUrl(url)) {
+      url = pages ? pages.urls[pages.active] : tabs.find(tab => isBrowsableUrl(tab.url))?.url;
+    }
     if (isBrowsableUrl(url)) {
       this.latestRestorableUrl = url;
       if (url !== this.paramsUrl) patch.url = this.paramsUrl = url;
     }
-    // A Tool's page is one document.
-    const pages = tabs && !this.isTool ? tabPages(tabs) : null;
     if (tabs && JSON.stringify(pages) !== JSON.stringify(this.savedTabs)) {
       this.savedTabs = pages;
       Object.assign(patch, tabsToParams(pages));
