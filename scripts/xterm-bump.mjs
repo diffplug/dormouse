@@ -65,7 +65,7 @@ function repin(rel, pins) {
   return true;
 }
 
-// --- default mode: newest coherent set for lib + standalone ------------------
+// --- the newest coherent set for lib + standalone ----------------------------
 
 const packuments = new Map(
   await Promise.all([CORE, ...ADDONS].map(async (n) => [n, await betas(n)])),
