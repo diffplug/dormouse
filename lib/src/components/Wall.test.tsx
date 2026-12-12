@@ -550,13 +550,13 @@ describe('Wall on the Lath engine', () => {
     });
     await flush();
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
-    const ensure = async () => {
+    const ensure = async (cwd = '/repo') => {
       let response: { ok: boolean; result?: { status: string; surfaceId: string } } | undefined;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
           detail: {
             method: SURFACE_CONTROL_METHODS.ensure,
-            params: { command: ['pnpm', 'dev'], cwd: '/repo', surface: 'surface:a' },
+            params: { command: ['pnpm', 'dev'], cwd, surface: 'surface:a' },
             respond: (r: typeof response) => { response = r; },
           },
         }));
@@ -571,6 +571,9 @@ describe('Wall on the Lath engine', () => {
     expect(second.result?.status).toBe('existing');
     expect(second.result?.surfaceId).toBe(first.result?.surfaceId);
     expect(leafCount()).toBe(2);
+    const sibling = await ensure('/repo ');
+    expect(sibling.result?.status).toBe('created');
+    act(() => terminalRegistry.removeTerminalPaneState(sibling.result!.surfaceId));
     act(() => terminalRegistry.removeTerminalPaneState(first.result!.surfaceId));
   });
 

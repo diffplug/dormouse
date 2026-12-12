@@ -494,8 +494,8 @@ describe('dor tool reads', () => {
       await vi.waitFor(() => expect(detail.respond).toHaveBeenCalled());
       return detail.respond.mock.calls[0][0];
     };
-    expect(await ask({ cwd: '/repo', target: 'a.md', preview: true })).toEqual({ ok: true, result: handlers });
-    expect(toolControl).toHaveBeenCalledWith({ op: 'open-handlers', target: 'a.md', cwd: '/repo', preview: true });
+    expect(await ask({ cwd: '/repo ', target: 'a.md', preview: true })).toEqual({ ok: true, result: handlers });
+    expect(toolControl).toHaveBeenCalledWith({ op: 'open-handlers', target: 'a.md', cwd: '/repo ', preview: true });
     expect(await ask({ cwd: '/repo' })).toEqual({ ok: false, error: 'cwd and target are required' });
     release();
   });
