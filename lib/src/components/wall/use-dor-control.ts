@@ -53,7 +53,7 @@ import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../..
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { auxParentOf, getAux, killAux } from '../../lib/aux-terminal';
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
-import { stringParam } from './dor-control-shared';
+import { nonblankParam, stringParam } from './dor-control-shared';
 import { describeRenameRejection } from './IllegalRenameWarning';
 import { getAgentBrowserSurfaceController, handOverBrowserStream } from './agent-browser-surface-controller';
 import {
@@ -1350,7 +1350,7 @@ export function useDorControl({
         // A link resolves from its document's directory; a Tool with no
         // document opens from where a plain `open` would.
         const sourceTarget = sourceParams?.toolTarget;
-        const cwd = documentLink && typeof sourceTarget === 'string' ? historical?.cwd ?? directoryOf(sourceTarget) : stringParam(params.cwd)?.trim();
+        const cwd = documentLink && typeof sourceTarget === 'string' ? historical?.cwd ?? directoryOf(sourceTarget) : nonblankParam(params.cwd);
         if (!cwd) {
           detail.respond({ ok: false, error: 'cwd is required' });
           return;
@@ -1359,7 +1359,7 @@ export function useDorControl({
         // that project's grant: open dispatch reaches only user Tools, and would
         // run a same-named one instead.
         const projectEntry = historical?.scope === 'project' && historical.handler !== undefined ? historical : undefined;
-        let toolName = projectEntry?.handler ?? stringParam(params.name)?.trim();
+        let toolName = projectEntry?.handler ?? nonblankParam(params.name);
         const openFile = projectEntry ? undefined : historical?.target ?? stringParam(params.file);
         const toolArgs = projectEntry ? [projectEntry.target] : stringArrayParam(params.args) ?? [];
         const opening = openFile !== undefined;
@@ -2081,7 +2081,7 @@ export function useDorControl({
         detail.respond({ ok: false, error: 'command cannot be empty' });
         return;
       }
-      const cwd = stringParam(params.cwd)?.trim();
+      const cwd = nonblankParam(params.cwd);
       if (!cwd) {
         detail.respond({ ok: false, error: 'cwd is required' });
         return;

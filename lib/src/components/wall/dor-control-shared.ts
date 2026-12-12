@@ -11,6 +11,11 @@ import { getWallHandle, type WallHandle } from './wall-handles';
 import type { WorkspaceId } from '../../lib/session-types';
 import type { DorControlRequest } from './use-dor-control';
 
+// Directory and Tool names can end in spaces. Validate without renaming them.
+export function nonblankParam(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
 /** A param as it crossed the control socket: whatever is not a string is absent. */
 export function stringParam(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
