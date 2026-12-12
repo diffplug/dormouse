@@ -632,7 +632,11 @@ async function detectWindowsShells(runtime = {}) {
   ];
   for (const dir of pwshDirs) {
     try {
-      const versions = fsModule.readdirSync(dir).sort().reverse();
+      // A stable install before a preview beside it (`7` before `7-preview`),
+      // then the highest version by number (`10` before `7`).
+      const preview = (ver) => Number(/-preview$/i.test(ver));
+      const versions = fsModule.readdirSync(dir)
+        .sort((a, b) => preview(a) - preview(b) || b.localeCompare(a, 'en', { numeric: true }));
       for (const ver of versions) {
         const pwshPath = path.win32.join(dir, ver, 'pwsh.exe');
         if (fileExists(pwshPath, fsModule)) {
