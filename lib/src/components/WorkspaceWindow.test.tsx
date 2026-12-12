@@ -1609,6 +1609,18 @@ describe('arrows between the sidebar and main', () => {
     expect(at()).toEqual([main, 'm2']);
   });
 
+  it('forgets the crossing when the selected pane becomes a Door and comes back', async () => {
+    await columns();
+    await press('ArrowDown');
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    await press('m');
+    await press('m');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm1']);
+  });
+
   it('lands in command mode in a column left in passthrough', async () => {
     await columns();
     await act(async () => { setActiveWorkspace(SIDEBAR); });

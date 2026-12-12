@@ -557,24 +557,26 @@ export function Wall({
 
   /** Select a pane: the Wall state is the sole selection authority (Lath has no
    *  concept of selection/activation). */
+  const setSelection = useCallback((id: string | null, type: WallSelectionKind) => {
+    if (type !== 'pane' || navHistory.current?.at !== id) navHistory.current = null;
+    selectedIdRef.current = id;
+    selectedTypeRef.current = type;
+    setSelectedId(id);
+    setSelectedType(type);
+  }, []);
+
   const selectPane = useCallback((id: string) => {
     if (doorKillReturnRef.current?.id !== id) doorKillReturnRef.current = null;
     releaseZoomExcept(id);
     lastPaneIdRef.current = id;
-    selectedIdRef.current = id;
-    selectedTypeRef.current = 'pane';
-    setSelectedId(id);
-    setSelectedType('pane');
-  }, [releaseZoomExcept]);
+    setSelection(id, 'pane');
+  }, [releaseZoomExcept, setSelection]);
 
   const selectDoor = useCallback((id: string) => {
     if (doorKillReturnRef.current?.id !== id) doorKillReturnRef.current = null;
     releaseZoomExcept();
-    selectedIdRef.current = id;
-    selectedTypeRef.current = 'door';
-    setSelectedId(id);
-    setSelectedType('door');
-  }, [releaseZoomExcept]);
+    setSelection(id, 'door');
+  }, [releaseZoomExcept, setSelection]);
 
   /** The last selected pane while it is still live, else the first live pane. */
   const livePaneId = useCallback((): string | undefined => {
@@ -592,12 +594,9 @@ export function Wall({
     const element = workspaceTabElement(id);
     if (workspaceId === undefined || !element) return;
     releaseZoomExcept();
-    selectedIdRef.current = id ?? '+';
-    selectedTypeRef.current = id === null ? 'workspace-new' : 'workspace';
-    setSelectedId(selectedIdRef.current);
-    setSelectedType(selectedTypeRef.current);
+    setSelection(id ?? '+', id === null ? 'workspace-new' : 'workspace');
     revealWorkspaceTab(element);
-  }, [workspaceId, releaseZoomExcept]);
+  }, [workspaceId, releaseZoomExcept, setSelection]);
 
   useEffect(() => subscribeToWorkspaces(() => {
     if (selectedTypeRef.current === 'workspace'
@@ -699,8 +698,8 @@ export function Wall({
     if (nextDoor) { selectDoor(nextDoor); return; }
     const survivorId = lath.listPanes()[0]?.id ?? null;
     if (survivorId) selectPane(survivorId);
-    else setSelectedId(null);
-  }, [selectDoor, selectPane, lath]);
+    else setSelection(null, selectedTypeRef.current);
+  }, [selectDoor, selectPane, setSelection, lath]);
 
   /** Kill a Surface with no pane: a Door, or a pending kill. */
   const disposeDetached = useCallback((id: string): void => {
@@ -1977,8 +1976,7 @@ export function Wall({
       movingSurfaceRef.current = true;
       doorsRef.current = savedDoors; setDoors(savedDoors);
       lath.store.restoreSnapshot(snapshot);
-      selectedIdRef.current = selected; setSelectedId(selected);
-      selectedTypeRef.current = type; setSelectedType(type);
+      setSelection(selected, type);
       lastPaneIdRef.current = last;
       modeRef.current = savedMode; setMode(savedMode);
       setTerminalContext(context);
@@ -2015,7 +2013,7 @@ export function Wall({
             enterCommandMode();
             const nextId = livePaneId();
             if (nextId) selectPane(nextId);
-            else { selectedIdRef.current = null; setSelectedId(null); lastPaneIdRef.current = null; }
+            else { setSelection(null, selectedTypeRef.current); lastPaneIdRef.current = null; }
           }
           publishMembership();
           return rollback;

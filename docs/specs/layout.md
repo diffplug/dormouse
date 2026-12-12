@@ -344,13 +344,13 @@ Source of truth: `resolvePaneElement` in `lib/src/components/wall/resolve-pane-e
 
 **Must resolve arrow navigation through the engine-neutral `WallNav` seam to Lath's `neighborOf`, never a DOM rect scan.** Neighbor eligibility: `docs/specs/tiling-engine.md` → "Layout".
 
-**The opposite arrow must return to the pane a move left** (its breadcrumb), so asymmetric layouts navigate reversibly; any other selection change voids the breadcrumb.
+**Must return to the previous pane on the opposite arrow** (its breadcrumb). Any other selection change clears it, including selecting the same Surface as a Door.
 
 Pane↔door: Down from a pane with no pane below it selects the first door; Up from a door selects the last pane; Left/Right moves along the ordered Doors, with no spatial query.
 
 **Must carry `←` / `→` past the facing edges of main and the expanded sidebar into the other, which takes the keyboard in command mode.** A pane lands by the neighbor rule over both Walls' panes in window coordinates, a zoomed pane filling its Wall; the breadcrumb spans the crossing. Main's first Door and the sidebar's last cross likewise, stopping where the other Baseboard has none. Swap chords never cross.
 
-**Must let Up from a top-edge pane highlight the active Workspace tab when a strip is mounted.** Left/Right traverses tabs and `+` in strip order ([Workspace tabs](#workspace-tabs)), stopping at either end; Down returns to the originating live pane, else the first. Clear pane backtracking on entry to either chrome row. Highlighting changes neither the active Workspace nor DOM focus.
+**Must let Up from a top-edge pane highlight the active Workspace tab when a strip is mounted.** Left/Right traverses tabs and `+` in strip order ([Workspace tabs](#workspace-tabs)), stopping at either end; Down returns to the originating live pane, else the first. Highlighting changes neither the active Workspace nor DOM focus.
 
 **Must keep Workspace tabs and `+` command-mode-only selection targets.** `Enter` on an inactive tab activates it and retains tab selection in command mode; on the active tab it enters the last live pane in passthrough, falling back to the first. `Enter` on `+` creates a Workspace ([Workspace tabs](#workspace-tabs)). Other pane actions and terminal clipboard operations are inert there. Every passthrough entry selects a live pane.
 
