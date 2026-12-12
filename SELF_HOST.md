@@ -47,18 +47,25 @@ Keep a worksheet, filled in as values become known: laptop OS; its Tailscale DNS
   ```
 - **On Linux, decide the availability shape before installing.** The default is per-login like macOS and Windows: up from login to logout. A machine reached over SSH, or serving with nobody logged in, needs `--linger`. Switching later is `loginctl enable-linger $USER` / `disable-linger`, not a reinstall.
 - **On Windows, one signed-in user at a time owns Tailscale.** A second signed-in profile fails every `tailscale` call with `401 Unauthorized: Tailscale already in use by <user>`, and elevating does not bypass it; that user must sign out or quit the tray app (`quser` lists the sessions). Preflight detects it and names the account.
-- **Must build the Burrow with this Relay's origin.** The shipped apps use Dormouse Hosted. In Bash (Git Bash on Windows), replace the example with the exact `DORMOUSE_ORIGIN` from `config/relay.env`. Run the setup commands and choose one build.
+- **Must build the Burrow with this Relay's origin.** In Bash (Git Bash on Windows), replace the example with `config/relay.env`’s exact `DORMOUSE_ORIGIN`. Choose one build.
 
   ```sh
   git submodule update --init
   pnpm install
   origin=https://laptop.tailnet.ts.net
-  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:standalone --no-install  # build and launch
-  # or
-  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:vscode                 # build and install
+  # Existing macOS or Windows install (replaces it, stops Dormouse on Windows)
+  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:standalone
+  # Linux or no existing install (launches in the foreground)
+  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:standalone --no-install
+  # VS Code
+  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:vscode
   ```
 
-  Standalone launches from the build directory on all three platforms. Omitting `--no-install` replaces an existing macOS or Windows installation and stops the running app on Windows.
+  Relaunch replaced apps normally. Shipped builds reach only Hosted. After `--no-install`, relaunch from the checkout (append `.exe` on Windows).
+
+  ```sh
+  ./standalone/src-tauri/target/release/dormouse
+  ```
 
   That self-host build has no one-time connection, no managed voice, and no auto-update — update it by rebuilding (`docs/specs/relay.md` → "Relay origin").
 
