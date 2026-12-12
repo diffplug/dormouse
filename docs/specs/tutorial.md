@@ -130,7 +130,7 @@ Hooks in `dormouse-lib` / `MobileTerminalUi` that exist for tutorial observabili
 - **`resolveAlertDeliveryPolicy`** (`lib/src/lib/alert-delivery-model.ts`) — the active Workspace's speech policy; **must credit `al-speak` only on a turn from off to on**, so a setting saved on an earlier visit grants nothing.
 - **`MobileTerminalUi.onGestureInput`** — optional, reports radial-menu input only; **must fire before the input is sent**, so the final Escape is credited before it leaves the tutorial screen. Pinned by `lib/src/components/MobileTerminalUi.test.tsx`.
 - **`MobileTerminalUi.onGestureScroll`** — optional, reports signed line counts only for edge scrolling.
-- **`subscribeToActiveTheme` / `getActiveThemeId`** (`lib/src/lib/themes/`) — the active theme, watched to credit `th-theme`. **Must credit `th-theme` only on a theme change after the detector starts**, so boot-time restore cannot grant the item and choosing the startup theme after a reset still can. Pinned by `website/src/lib/tut-detector.test.ts` (rationale).
+- **Must credit `th-theme` on a change of applied theme after the detector starts**, even if persistence fails. See [theme.md](./theme.md) for `subscribeToActiveTheme` (rationale).
 
 Source of truth: `WallEvent` in `lib/src/components/wall/wall-types.ts`, emitted from `lib/src/components/Wall.tsx`; `FakePtyAdapter` in `lib/src/lib/platform/fake-adapter.ts`; `MobileTerminalUi` in `lib/src/components/MobileTerminalUi.tsx`.
 
