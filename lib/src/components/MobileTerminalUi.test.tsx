@@ -1090,6 +1090,19 @@ describe('MobileTerminalUi edge scroll', () => {
     expect(wheels).toHaveLength(4);
   });
 
+  it('cancels a compass gesture when Pocket falls back to another Session', () => {
+    const { pointer, props, renderWith, onSendInput, onGestureInput } = setup();
+    pointer('pointerdown', 100, 200);
+    renderWith({ ...props, sessions: [{ id: 'other', title: 'other', active: true, episode: null }] });
+    pointer('pointermove', 380, 200);
+    pointer('pointerup', 380, 200);
+    expect(onGestureInput).not.toHaveBeenCalled();
+    expect(onSendInput).not.toHaveBeenCalled();
+    pointer('pointerdown', 100, 200);
+    pointer('pointerup', 380, 200);
+    expect(onSendInput).toHaveBeenCalledExactlyOnceWith('\x1b[C');
+  });
+
   it('keeps a drag starting away from the edge in the compass, reporting the gesture before sending it', () => {
     const { pointer, scrollLines, onSendInput, onGestureInput } = setup();
     pointer('pointerdown', 100, 200);

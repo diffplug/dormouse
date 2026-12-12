@@ -67,7 +67,7 @@ Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts
 
 Each diagonal group carries three options — its primary and two secondaries.
 
-**Must confirm `Paste` in an in-pane modal before reading the clipboard**, since iOS lets a page read it only from a tap and a rose option is picked by a drag; a press outside the modal cancels it and starts nothing. **Never confirm `⌃C`**: it is often sent twice quickly to stop an agent. **Must drop that confirmation, and close the composer and forget its draft, when the active Session changes**, so neither reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
+**Must confirm `Paste` in an in-pane modal before reading the clipboard**, since iOS lets a page read it only from a tap and a rose option is picked by a drag; a press outside the modal cancels it and starts nothing. **Never confirm `⌃C`**: it is often sent twice quickly to stop an agent. **Must cancel gestures and Paste confirmation, close the composer and forget its draft on Session change.** **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
 
 Source of truth: `MOBILE_GESTURE_GROUPS` and `MOBILE_GESTURE_QUIT_GROUP` in `lib/src/lib/mobile-gesture-menu.ts`; `MOBILE_TERMINAL_KEY_SEQUENCES` in `lib/src/components/MobileTerminalUi.tsx`.
 
