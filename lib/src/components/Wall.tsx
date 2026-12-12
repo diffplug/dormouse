@@ -78,7 +78,7 @@ import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
 import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
-import { closeKind, type CloseKind } from './wall/close-kind';
+import { closeKind, isReplaceableShell, type CloseKind } from './wall/close-kind';
 import { registerWallHandle, type WallHandle } from './wall/wall-handles';
 import { mintSurfaceId, seedSurfaceIds } from '../lib/surface-ids';
 import { prepareWorkspaceTransfer } from './wall/workspace-transfer';
@@ -341,8 +341,7 @@ export function Wall({
    *  trivial close: input to either of its capabilities is input to the Tool
    *  (docs/specs/dor-tool.md → The tool capability set). */
   const closeKindOf = (id: string): CloseKind => closeKind(id, lath.getMeta(id)?.params);
-  /** A blank shell may be replaced in place; one that owns an aux terminal is not blank. */
-  const isReplaceableShell = (id: string): boolean => closeKindOf(id) === 'trivial' && !getAux(id);
+  const canReplaceShell = (id: string) => isReplaceableShell(id, lath.getMeta(id)?.params);
   // One reference-counted lease per open dialog: overlapping dialogs each hold
   // their own, so the one closing cannot release the other's suppression.
   const dialogKeyboardActiveRef = useRef(false);
@@ -1674,12 +1673,7 @@ export function Wall({
 
     const newId = preparedId ?? mintSurfaceId();
     const browserMeta = browserLeafMeta(title, params);
-    // Replace-in-place is reserved for a reference with no browser — a blank
-    // untouched shell. Anything holding web content (a browser surface today, a
-    // tool that has both later) must split beside it instead of being destroyed.
-    const replaceUntouchedShell = !preserveSource && !hasBrowser(reference.kind) && isReplaceableShell(reference.id);
-
-    if (replaceUntouchedShell) {
+    if (!preserveSource && canReplaceShell(reference.id)) {
       // Whether the user's current selection sits on the pane being replaced.
       const selectionReplaced = selectedTypeRef.current === 'pane' && selectedIdRef.current === reference.id;
       // Atomic identity swap in place; then dispose the old terminal session.
@@ -1746,7 +1740,7 @@ export function Wall({
       const shouldReplaceUntouched =
         detail.replaceUntouched === true &&
         selectedPaneVisible &&
-        isReplaceableShell(selectedPaneId!);
+        canReplaceShell(selectedPaneId!);
       const shellName = detail.name?.trim() || 'terminal';
 
       if (shouldReplaceUntouched) {
@@ -1758,7 +1752,7 @@ export function Wall({
         return;
       }
 
-      if (detail.replaceUntouched === true && selectedDoor && isReplaceableShell(selectedDoor.id)) {
+      if (detail.replaceUntouched === true && selectedDoor && canReplaceShell(selectedDoor.id)) {
         handleReattachRef.current(selectedDoor, {
           enterPassthrough: false,
           afterRestore: {

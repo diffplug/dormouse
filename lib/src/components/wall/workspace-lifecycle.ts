@@ -2,6 +2,7 @@ import { randomKillChar } from '../KillConfirm';
 import { flushSync } from 'react-dom';
 import { awaitWallHandle, mountingRefusal } from './dor-control-shared';
 import { getWallHandle } from './wall-handles';
+import { isReplaceableShell } from './close-kind';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
 import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, setSidebarCollapsed, unpinSidebar } from '../../lib/workspace-store';
@@ -308,9 +309,16 @@ function pendWorkspace(id: WorkspaceId): void {
     // Back on the strip: its record is written again.
     void getWallHandle(id)?.flushPersistence();
     if (focus) getWallHandle(id)?.selectWorkspaceTab();
-    // A replacement nobody has used goes again, as if it never came.
-    const unused = replacement !== null ? getWallHandle(replacement) : null;
-    if (unused && unused.surfaceIds().length <= 1 && !unused.needsCloseConfirmation()) void closeWorkspaceWithSurfaces(replacement!, 'silent', { record: false });
+    // A browser or Tool can close without asking but still belongs to the user.
+    if (replacement === null) return;
+    const workspace = getWorkspace(replacement);
+    const wall = getWallHandle(replacement);
+    if (!workspace?.nameIsAuto || workspace.alertDelivery || !wall) return;
+    const members = wall.surfaceIds();
+    const [shell] = members;
+    if (members.length === 1 && isReplaceableShell(shell, wall.surfaceMeta(shell)?.params)) {
+      void closeWorkspaceWithSurfaces(replacement, 'silent', { record: false });
+    }
   };
   addPendingKill({ kind: 'workspace', id, workspaceId: id, title: meta.name, label: 'Workspace' }, {
     restore,
