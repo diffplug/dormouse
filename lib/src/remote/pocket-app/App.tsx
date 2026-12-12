@@ -378,19 +378,23 @@ export default function App({
    * so it can say nothing about that one. **A Burrow with no
    * record is not shown** — the Relay's list is discovery, and a row for a
    * computer this phone holds no key for would offer an action that cannot
-   * exist. Answers the rows it painted.
+   * exist.
    */
-  const loadBurrows = useCallback(async (): Promise<BurrowView[]> => {
+  const readBurrows = useCallback(async (): Promise<BurrowView[]> => {
     const account = client.accountId;
     const [records, enrolled] = await Promise.all([client.listKnownBurrows(), client.listBurrows()]);
     const online = new Map(enrolled.map((burrow) => [burrow.burrowId, burrow.online]));
-    const views = records.map((record) => {
+    return records.map((record) => {
       const ours = account !== null && record.accountId === account;
       return toBurrowView(record, online.get(record.burrowId) ?? false, {
         removed: ours && !online.has(record.burrowId),
         otherAccount: !ours,
       });
     });
+  }, [client]);
+
+  const loadBurrows = useCallback(async (): Promise<BurrowView[]> => {
+    const views = await readBurrows();
     setBurrows(views);
     setPhase({ at: 'burrows' });
     // Owed deletions retry here: this runs after every sign-in and on every
@@ -399,7 +403,7 @@ export default function App({
     // it just painted depends on it — a backlog is N serial DELETEs.
     void client.retirePendingDeletions();
     return views;
-  }, [client]);
+  }, [client, readBurrows]);
 
   /** `loadBurrows` from another screen, for `run`: a 401 drops to sign-in
    *  through `run`; any other failure still lands on the list, saying why,
@@ -424,11 +428,11 @@ export default function App({
   useEffect(() => {
     client.setOnBurrowGone(() => {
       teardownAdapter();
-      void run('refresh', enterBurrows);
       setError('The connection to the computer ended.');
+      setPhase({ at: 'burrows' });
     });
     return () => client.setOnBurrowGone(null);
-  }, [client, teardownAdapter, run, enterBurrows]);
+  }, [client, teardownAdapter]);
 
   /**
    * Which path carries the live session, and why. Subscribed rather than read on
@@ -484,17 +488,11 @@ export default function App({
 
   const onConnect = (burrow: BurrowView) => run('connect', () => connectTo(burrow));
 
-  // A signed-out scan can go straight to the wall without ever loading
-  // this account's list. Read it on the way back, off the pairing path.
-  const leaveWall = useCallback(() => {
-    endSession();
-    void run('refresh', enterBurrows);
-  }, [endSession, run, enterBurrows]);
-
   const onWallError = useCallback((error: unknown) => {
-    leaveWall();
+    endSession();
     setError(error instanceof Error ? error.message : String(error));
-  }, [leaveWall]);
+    setPhase({ at: 'burrows' });
+  }, [endSession]);
 
   /**
    * A scanned or pasted invitation, from the moment it parses to the moment the
@@ -517,9 +515,9 @@ export default function App({
         // A stored session the Relay no longer honors — a self-host Relay
         // restarted — is refused at the session gate before the code is spent,
         // so the scan carries on through sign-in with the same code.
-        let spent =
-          client.sessionToken !== null && (await retireUnlessExpired(client, invitation.setupToken));
-        if (!spent) {
+        const fromList = client.sessionToken !== null && (await retireUnlessExpired(client, invitation.setupToken));
+        let spent = fromList;
+        if (!fromList) {
           // A browser with no usable passkey registers one with the scanned
           // token; anything else signs in with what it already holds.
           let mustRegister = !hasPriorUseNow(client, passkeyAlreadyRegistered);
@@ -603,7 +601,18 @@ export default function App({
           // Approving on the laptop should land the phone in a terminal, not back
           // on a list. Re-labelling busy keeps the screen showing progress.
           setBusy('connect');
-          await connectTo(toBurrowView(result.record, true));
+          const view = toBurrowView(result.record, true);
+          const firstList = [view];
+          setBurrows((prev) => fromList ? withRecord(prev, view) : firstList);
+          await connectTo(view);
+          // A scan that signed in skipped the account's list. Fill it in
+          // without holding up Back or a disconnect. A subsequent Refresh
+          // or Remove owns its newer list even if this read answers last.
+          if (!fromList) {
+            void readBurrows().then((views) => {
+              setBurrows((current) => current === firstList ? views : current);
+            }).catch(() => {}); // Keep the paired row. Refresh retries.
+          }
         } catch (err) {
           // Leave first, then re-read, so a failed re-read cannot strand them
           // either. Both are no-ops once a successful connect has moved on.
@@ -621,7 +630,7 @@ export default function App({
           throw err;
         }
       }),
-    [client, connectTo, loadBurrows, passkeyAlreadyRegistered, requireDeployment, run],
+    [client, connectTo, loadBurrows, passkeyAlreadyRegistered, readBurrows, requireDeployment, run],
   );
 
   const onCancelPairing = () => {
@@ -701,6 +710,11 @@ export default function App({
   // A config retry deliberately stops after caching the key. The next Enable
   // tap is the fresh user gesture the iOS permission prompt requires.
   const onRetryPushConfig = () => run('push-config', () => loadPushConfig(() => true));
+
+  const leaveWall = () => {
+    endSession();
+    setPhase({ at: 'burrows' });
+  };
 
   // Local only: the pinned Burrows and push registration stay, as on expiry.
   const signOut = () => {
@@ -801,15 +815,8 @@ export default function App({
             salt: frameSalt,
             transport,
             onReconnect: () => {
-              endSession();
-              void run('connect', async () => {
-                try {
-                  await connectTo(phase.burrow);
-                } catch (err) {
-                  await enterBurrows().catch(() => undefined);
-                  throw err;
-                }
-              });
+              leaveWall();
+              onConnect(phase.burrow);
             },
           } : undefined}
         />
@@ -908,6 +915,13 @@ function toBurrowView(
     ...(removed ? { removed } : {}),
     ...(otherAccount ? { otherAccount } : {}),
   };
+}
+
+/** Splice a freshly paired record into the list without waiting for a re-read. */
+function withRecord(burrows: BurrowView[], view: BurrowView): BurrowView[] {
+  const index = burrows.findIndex((burrow) => burrow.burrowId === view.burrowId);
+  if (index < 0) return [...burrows, view];
+  return burrows.map((burrow, at) => (at === index ? view : burrow));
 }
 
 /**
