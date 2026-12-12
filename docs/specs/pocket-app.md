@@ -66,7 +66,9 @@ flowchart TD
 * **An absent `terminal.closed` exit code maps to `-1`, not `0`** — the local path's sentinel.
 * **Exited surfaces stay in the directory** with `alive:false`, so the wall filters them out of selectable sessions and the active-pane default.
 
-**Must return from the wall immediately**, showing the newly paired computer even if the list read fails. A scan that signs in also loads all pinned Burrows, stamped online from `GET /api/burrows`. Each pin offers Connect or **Pair again**. **Nothing asks the Burrow**: only an authenticated `pairing-required` outcome moves a row, dropping local authorization without discarding the pin (rationale).
+**Must list only pinned `KnownBurrowV1` records**, stamped online from `GET /api/burrows`. Unless removed, each row offers exactly one primary action, Connect or **Pair again**. **Nothing asks the Burrow**: only an authenticated `pairing-required` outcome moves a row, dropping local authorization without discarding the pin (rationale).
+
+**Must return from the wall immediately.** A scan that signs in loads the list after connecting, keeping the paired row even if that read fails.
 
 **A record of the signed-in account the Relay's list no longer names is removed**, marked only off a `GET /api/burrows` that succeeded; a listed offline Burrow, and another account's record, keep the offline row. **Must bind removal checks to the account that started the list read.** Its row reads `BURROW_REMOVED_COPY` for the deployment Pocket read (`docs/specs/remote-network.md` -> "Anywhere") and offers **Forget** alone, which is Remove without its question. **Remove asks first**: only the computer can undo it. **A Connect answered `BURROW_UNAVAILABLE_MESSAGE` re-reads the list**, showing that copy instead where the Burrow is gone; a failed re-read keeps the original.
 
