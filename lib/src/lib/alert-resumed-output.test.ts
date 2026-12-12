@@ -69,6 +69,17 @@ describe('owed alerts during resumed output', () => {
     expect(manager.getState(ID)).toMatchObject({ status: 'ALERT_RINGING', episode: kept.episode });
   });
 
+  it('shows and saves the remaining exit when an await consumes the richer report', async () => {
+    armCommandExit(manager, ID, AGENT);
+    manager.notifyFromProtocol(ID, REPORT);
+    const episode = manager.getState(ID).episode;
+    finishCommand(manager, ID, 2);
+    expect(await manager.awaitCompletion(ID, { until: 'rest', timeoutMs: 60_000 }).promise).toMatchObject({ cause: 'bell' });
+    const state = manager.getState(ID);
+    expect(state).toMatchObject({ status: 'ALERT_RINGING', episode, notification: { source: 'COMMAND_EXIT' } });
+    expect(toPersistedAlertState(state)).toMatchObject({ todo: true, notification: { source: 'COMMAND_EXIT' } });
+  });
+
   it('keeps a report ringing once an await consumes the exit beside it', async () => {
     armCommandExit(manager, ID, AGENT);
     manager.notifyFromProtocol(ID, REPORT);

@@ -392,7 +392,7 @@ Source of truth: `dispatchCompletion` in `lib/src/lib/alert-manager.ts`; `resolv
 
 `todo` is a boolean reminder. **A ring must never set it**; only a hold (Completion events) and the verbs below do (rationale). `notification` is the unresolved ring's detail, unless blocked over a TODO, else the TODO's.
 
-Detail follows one richness order: `OSC 7501` > a text report (`OSC 9`, `OSC 99`, `OSC 777`) > `COMMAND_EXIT` > `BEL`. A new ring shows its own detail; a source joining an active ring or a hold replaces the detail only at an equal or higher rank (rationale), `status` deriving its own (Program status).
+**Show the richest remaining source after withdrawal.** Detail ranks `OSC 7501` > a text report (`OSC 9`, `OSC 99`, `OSC 777`) > `COMMAND_EXIT` > `BEL`. A source joining a ring or hold replaces its detail only at equal or higher rank (rationale), `status` deriving its own (Program status).
 
 | Verb | Effect |
 |---|---|
