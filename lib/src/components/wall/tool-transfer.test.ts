@@ -42,6 +42,14 @@ describe('Tool Workspace transfer', () => {
     expect(plan.lathLayout!.leafMeta.tool.params).toMatchObject(identity);
   });
 
+  it('keeps a launch in its source Workspace until the shell receives the command', () => {
+    const lath = engine({ surfaceType: 'tool', command: 'view a.md', toolUnstarted: true });
+    expect(lath.serializeLayout().leafMeta.tool.component).toBe('terminal');
+    expect(() => captureToolParams(lath, ['tool'])).toThrow('Wait for the Tool to start');
+    lath.store.updateParams('tool', { toolUnstarted: undefined });
+    expect(captureToolParams(lath, ['tool']).tool.command).toBe('view a.md');
+  });
+
   it('refuses while approval or browser startup still owns work in the source', () => {
     const lath = engine();
     lath.store.updateParams('tool', { session: undefined });
