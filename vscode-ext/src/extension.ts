@@ -12,7 +12,7 @@ import { initSurfaceIds } from './surface-ids';
 import { discardUnreadableSessionState, initRecoveryStore, mergeAlertStates, takeRecoveryCommands } from './session-state';
 import { readPersistedSession } from '../../lib/src/lib/session-types';
 import { workspaceTitle } from './workspace-chrome';
-import { resolveSelectedShell, setSelectedShellPath, getSelectedShellPath } from './shell-selection';
+import { resolveSelectedShell, setSelectedShell } from './shell-selection';
 import type { ExtensionMessage } from './message-types';
 import { initBurrow } from './burrow';
 import { initManagedVoice } from './managed-voice';
@@ -207,20 +207,15 @@ export function activate(context: vscode.ExtensionContext) {
         void vscode.window.showWarningMessage('Dormouse: no shells detected.');
         return;
       }
-      const currentPath = getSelectedShellPath(context) ?? shells[0].path;
-      const items: (vscode.QuickPickItem & { path: string; args: string[] })[] = shells.map((s) => ({
-        label: s.name,
-        description: s.path,
-        picked: s.path === currentPath,
-        path: s.path,
-        args: s.args,
+      const current = resolveSelectedShell(context, shells);
+      const items = shells.map(shell => ({
+        label: shell.name, description: shell.path, picked: shell === current, shell,
       }));
       const picked = await vscode.window.showQuickPick(items, {
         title: 'Select default shell for Dormouse',
         placeHolder: 'Changing this opens a matching terminal; new panes reuse it.',
       });
       if (!picked) return;
-      const changed = picked.path !== currentPath;
 
       const hasWorkspace = (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
       let scope: 'workspace' | 'global' = 'global';
@@ -235,12 +230,12 @@ export function activate(context: vscode.ExtensionContext) {
         if (!scopeChoice) return;
         scope = scopeChoice.value;
       }
-      await setSelectedShellPath(context, picked.path, scope);
-      applyShell({ name: picked.label, path: picked.path, args: picked.args });
-      if (changed) {
+      await setSelectedShell(context, picked.shell, scope);
+      applyShell(picked.shell);
+      if (picked.shell !== current) {
         const posted = await postNewTerminal({
-          shell: picked.path,
-          args: picked.args,
+          shell: picked.shell.path,
+          args: picked.shell.args,
           name: picked.label,
           replaceUntouched: true,
           announce: true,
