@@ -97,14 +97,16 @@ export class PickerList {
       case 'down': this.move(1); return true;
       case 'pageUp': this.move(-Math.max(1, this.rows - 1)); return true;
       case 'pageDown': this.move(Math.max(1, this.rows - 1)); return true;
-      case 'home': this.move(-this.ranker.count); return true;
-      case 'end': this.move(this.ranker.count); return true;
+      case 'home': this.move(-Infinity); return true;
+      case 'end': this.move(Infinity); return true;
       default: return false;
     }
   }
 
   private move(delta: number): void {
     const { ranker } = this;
+    // A query and an arrow can arrive in one read, before the first paint.
+    if (!ranker.count) ranker.seed();
     if (ranker.count > 0) ranker.select(Math.max(0, Math.min(ranker.count - 1, ranker.cursor + delta)));
   }
 
