@@ -40,7 +40,6 @@ import {
   indexedDbKnownBurrowStore,
   indexedDbPendingDeletionStore,
   requirePocketKeyStorage,
-  type KnownBurrowV1,
   type KnownBurrowSummary,
 } from '../client/pocket-db';
 import {
@@ -425,11 +424,11 @@ export default function App({
   useEffect(() => {
     client.setOnBurrowGone(() => {
       teardownAdapter();
+      void run('refresh', enterBurrows);
       setError('The connection to the computer ended.');
-      setPhase({ at: 'burrows' });
     });
     return () => client.setOnBurrowGone(null);
-  }, [client, teardownAdapter]);
+  }, [client, teardownAdapter, run, enterBurrows]);
 
   /**
    * Which path carries the live session, and why. Subscribed rather than read on
@@ -485,11 +484,17 @@ export default function App({
 
   const onConnect = (burrow: BurrowView) => run('connect', () => connectTo(burrow));
 
-  const onWallError = useCallback((error: unknown) => {
+  // A signed-out scan can go straight to the wall without ever loading
+  // this account's list. Read it on the way back, off the pairing path.
+  const leaveWall = useCallback(() => {
     endSession();
+    void run('refresh', enterBurrows);
+  }, [endSession, run, enterBurrows]);
+
+  const onWallError = useCallback((error: unknown) => {
+    leaveWall();
     setError(error instanceof Error ? error.message : String(error));
-    setPhase({ at: 'burrows' });
-  }, [endSession]);
+  }, [leaveWall]);
 
   /**
    * A scanned or pasted invitation, from the moment it parses to the moment the
@@ -598,7 +603,6 @@ export default function App({
           // Approving on the laptop should land the phone in a terminal, not back
           // on a list. Re-labelling busy keeps the screen showing progress.
           setBusy('connect');
-          setBurrows((prev) => withRecord(prev, result.record));
           await connectTo(toBurrowView(result.record, true));
         } catch (err) {
           // Leave first, then re-read, so a failed re-read cannot strand them
@@ -697,11 +701,6 @@ export default function App({
   // A config retry deliberately stops after caching the key. The next Enable
   // tap is the fresh user gesture the iOS permission prompt requires.
   const onRetryPushConfig = () => run('push-config', () => loadPushConfig(() => true));
-
-  const leaveWall = () => {
-    endSession();
-    setPhase({ at: 'burrows' });
-  };
 
   // Local only: the pinned Burrows and push registration stay, as on expiry.
   const signOut = () => {
@@ -802,8 +801,15 @@ export default function App({
             salt: frameSalt,
             transport,
             onReconnect: () => {
-              leaveWall();
-              onConnect(phase.burrow);
+              endSession();
+              void run('connect', async () => {
+                try {
+                  await connectTo(phase.burrow);
+                } catch (err) {
+                  await enterBurrows().catch(() => undefined);
+                  throw err;
+                }
+              });
             },
           } : undefined}
         />
@@ -902,14 +908,6 @@ function toBurrowView(
     ...(removed ? { removed } : {}),
     ...(otherAccount ? { otherAccount } : {}),
   };
-}
-
-/** Splice a freshly paired record into the list without waiting for a re-read. */
-function withRecord(burrows: BurrowView[], record: KnownBurrowV1): BurrowView[] {
-  const view = toBurrowView(record, true);
-  const index = burrows.findIndex((burrow) => burrow.burrowId === record.burrowId);
-  if (index < 0) return [...burrows, view];
-  return burrows.map((burrow, at) => (at === index ? view : burrow));
 }
 
 /**

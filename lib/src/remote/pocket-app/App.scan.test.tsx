@@ -418,6 +418,22 @@ describe('a first run, from the scan to the terminal', () => {
     expect(buttonNamed(container, `‹ ${BURROWS_TITLE}`)).not.toBeNull();
   });
 
+  it('lists both computers after a signed-out scan connects straight to the second', async () => {
+    fake.hasPriorUse = true;
+    const { url, invitation } = await invitationUrl();
+    const first = await knownBurrow('older', 'Old laptop');
+    const second = await knownBurrow(invitation.burrowId, 'New laptop');
+    fake.pair.mockResolvedValue({ ok: true, record: second });
+    fake.listKnownBurrows.mockResolvedValue([first, second]);
+    fake.listBurrows.mockResolvedValue([first, second].map(({ burrowId, label }) => ({ burrowId, label, online: true })));
+    await boot();
+    await pasteCode(url);
+    expect(fake.connect).toHaveBeenCalledWith(invitation.burrowId);
+    await click(container, `‹ ${BURROWS_TITLE}`);
+    expect(container.textContent).toContain('Old laptop');
+    expect(container.textContent).toContain('New laptop');
+  });
+
   it('reports a pairing the laptop refused, and lands on the Burrows list', async () => {
     const { url } = await invitationUrl();
     fake.pair.mockResolvedValue({
