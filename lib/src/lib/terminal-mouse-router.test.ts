@@ -1,3 +1,4 @@
+import { Terminal } from '@xterm/xterm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachTerminalMouseRouter, TERMINAL_TAP_EVENT } from './terminal-mouse-router';
 import {
@@ -144,6 +145,36 @@ describe('terminal-mouse-router: override suppression', () => {
     expect(ev.stopImmediatePropagation).toHaveBeenCalledOnce();
     expect(terminal.focus).toHaveBeenCalledOnce();
     cleanup();
+  });
+
+  it.each([
+    ['the pressed link, with no hover', 5, true],
+    ['a different cell', 245, false],
+  ] as const)('claims a reporting program’s link press and releases on %s', async (_, clientX, activates) => {
+    const activate = vi.fn();
+    const terminal = new Terminal({ linkHandler: { activate } });
+    const uri = 'https://github.com/diffplug/dormouse';
+    await new Promise<void>(done => terminal.write(`\x1b[?1003h\x1b]8;;${uri}\x07Dormouse on GitHub\x1b]8;;\x07`, done));
+    const element = new FakeElement();
+    const screen = new FakeElement();
+    element.querySelector.mockReturnValue(screen);
+    const cleanup = attachTerminalMouseRouter({ id: 't1', terminal, element: element as never, getOverlayDims: () => dims, shiftClaimsMouse: true });
+    setMouseReporting('t1', 'any');
+
+    const down = mouseEvent({ detail: 1 });
+    element.emit('mousedown', down);
+    screen.emit('mousedown', down);
+    expect(down.stopPropagation).toHaveBeenCalledOnce();
+    expect(activate).not.toHaveBeenCalled();
+
+    const up = mouseEvent({ clientX, composedPath: () => [screen as unknown as HTMLElement] });
+    windowHost.emit('mouseup', up);
+    expect(up.stopPropagation).toHaveBeenCalledOnce();
+    if (activates) expect(activate).toHaveBeenCalledExactlyOnceWith(up, uri, { start: { x: 1, y: 1 }, end: { x: 18, y: 1 } });
+    else expect(activate).not.toHaveBeenCalled();
+    expect(getMouseSelectionState('t1').selection).toBeNull();
+    cleanup();
+    terminal.dispose();
   });
 
   it('does not suppress live-region mouse events while reporting is active without an override', () => {
