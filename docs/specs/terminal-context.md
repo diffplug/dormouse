@@ -11,6 +11,7 @@
 - **Never write to an aux terminal's PTY on its own**: an aux terminal starts its shell and runs nothing.
 - **Must keep an aux terminal as the user left it across reopening**, its shell, scrollback, and directory, whether or not it has been used; only Reset replaces it.
 - **Must hide a retained aux terminal without terminating its PTY**; revealing or promoting reuses the same xterm element. Renderer resource lifetime follows `docs/specs/layout.md` → "Renderer".
+- **Must anchor confirmed links and paste notices to the source Pane.** Keep the aux terminal as caller and paste destination.
 - **Must keep an aux terminal's directory independent of its source**, showing both locations prominently when they differ. Unknown directory state is not evidence of a match.
 - **Must retain exited output**, offer Reset, and avoid automatic restart loops.
 - **Must pause exit and process-inspection polling while the aux terminal is not shown**, its Workspace out of view included. Reopening publishes an aux terminal's exit; source closure inspects work on demand.

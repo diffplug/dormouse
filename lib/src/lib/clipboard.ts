@@ -1,4 +1,5 @@
 import { hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
+import { auxParentOf } from './aux-terminal';
 import { wallHandleOwning } from '../components/wall/wall-handles';
 import { getMouseSelectionState } from './mouse-selection';
 import { getPlatform, PLATFORM_STRING } from './platform';
@@ -24,6 +25,11 @@ function writePasteToPty(terminalId: string, text: string): void {
   writeUserInput(terminalId, payload);
 }
 
+function pasteNotice(terminalId: string, message: string): void {
+  const pane = auxParentOf(terminalId) ?? terminalId;
+  wallHandleOwning(pane)?.showNotice(message, pane);
+}
+
 export const CONTROL_PATH_NOTICE = 'Nothing pasted: a file name has a control character';
 export const UNQUOTABLE_PATH_NOTICE = 'Nothing pasted: a file name has a character cmd or PowerShell would expand';
 export const CLIPBOARD_READ_NOTICE = 'Nothing pasted: the clipboard could not be read';
@@ -37,7 +43,7 @@ export const CLIPBOARD_READ_NOTICE = 'Nothing pasted: the clipboard could not be
 export function pasteFilePaths(terminalId: string, paths: string[]): void {
   if (paths.length === 0) return;
   if (paths.some(hasShellInputControls)) {
-    wallHandleOwning(terminalId)?.showNotice(CONTROL_PATH_NOTICE, terminalId);
+    pasteNotice(terminalId, CONTROL_PATH_NOTICE);
     return;
   }
   // A Session keeps the shell family it launched with even after the user picks
@@ -47,7 +53,7 @@ export function pasteFilePaths(terminalId: string, paths: string[]): void {
     ?? shellCommandKind(getDefaultShellOpts()?.shell, PLATFORM_STRING);
   const escaped = paths.map((path) => shellEscapePath(path, shellKind));
   if (escaped.some((path) => path === null)) {
-    wallHandleOwning(terminalId)?.showNotice(UNQUOTABLE_PATH_NOTICE, terminalId);
+    pasteNotice(terminalId, UNQUOTABLE_PATH_NOTICE);
     return;
   }
   writePasteToPty(terminalId, escaped.join(' ') + ' ');
@@ -103,6 +109,6 @@ export async function doPaste(terminalId: string, suppliedText?: string): Promis
   if (imagePath) {
     pasteFilePaths(terminalId, [imagePath]);
   } else if (failed) {
-    wallHandleOwning(terminalId)?.showNotice(CLIPBOARD_READ_NOTICE, terminalId);
+    pasteNotice(terminalId, CLIPBOARD_READ_NOTICE);
   }
 }

@@ -3,6 +3,7 @@ import { SURFACE_CONTROL_METHODS, TOOL_CONTROL_METHODS } from 'dor/protocol';
 import type { ExternalLinkSource } from '../../lib/external-link-confirmation';
 import { getPlatform } from '../../lib/platform';
 import { requestDorControl } from '../../lib/platform/dor-control-dispatch';
+import { auxParentOf } from '../../lib/aux-terminal';
 import { wallHandleOwning } from './wall-handles';
 
 /**
@@ -26,16 +27,20 @@ export async function fileLinkViewers(uri: string, source: FileLinkSource): Prom
 
 /** Opens `uri` with `tool`, or by default dispatch when it is undefined. */
 export async function openFileLink(uri: string, source: FileLinkSource, tool: string | undefined): Promise<void> {
-  // The router serves an unknown caller from the active Workspace, which is
-  // not where a closed Session's link belongs.
-  if (!wallHandleOwning(source.surfaceId)) throw new Error('The originating terminal is no longer available.');
-  await control(source, SURFACE_CONTROL_METHODS.tool, { file: uri, surface: source.surfaceId, cwd: source.cwd, ...(tool ? { tool } : {}) });
+  await control(source, SURFACE_CONTROL_METHODS.tool, { file: uri, surface: linkAnchor(source), cwd: source.cwd, ...(tool ? { tool } : {}) });
 }
 
 /** A confirmed http(s) link, opened as the `dor webview` its originating Session would run. */
 export async function openWebLink(uri: string, source: ExternalLinkSource): Promise<void> {
-  if (!wallHandleOwning(source.surfaceId)) throw new Error('The originating terminal is no longer available.');
-  await control(source, SURFACE_CONTROL_METHODS.webview, { url: uri, surface: source.surfaceId });
+  await control(source, SURFACE_CONTROL_METHODS.webview, { url: uri, surface: linkAnchor(source) });
+}
+
+// A closed caller must not fall back to the active Workspace. Only the
+// placement uses the parent. The request keeps its actual caller.
+function linkAnchor(source: ExternalLinkSource): string {
+  const id = auxParentOf(source.surfaceId) ?? source.surfaceId;
+  if (!wallHandleOwning(id)) throw new Error('The originating terminal is no longer available.');
+  return id;
 }
 
 function control<T>(source: ExternalLinkSource, method: string, params: Record<string, unknown>): Promise<T> {
