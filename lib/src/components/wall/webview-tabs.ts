@@ -170,12 +170,15 @@ export class WebviewTabs implements BrowserTabs {
   }
 
   /** The params that name these tabs (docs/specs/dor-browser.md -> "Tabs")
-   *  and their views: nothing while no tab has a page. */
+   *  and their views. When only blank tabs remain, clear the closed pages. */
   params(): Record<string, unknown> {
     const named = tabPages(this.tabs.map((tab) => ({ url: tab.target, active: tab.active })));
     const pages = this.tabs.filter((tab) => isBrowsableUrl(tab.target));
     const shown = pages[named?.active ?? 0];
-    if (!shown) return {};
+    if (!shown) {
+      const blank = this.tabs.find(tab => tab.active && tab.target === 'about:blank');
+      return blank ? { ...tabsToParams(null), url: blank.target, views: [blank.n] } : {};
+    }
     return { ...tabsToParams(named), url: shown.target, views: pages.map((tab) => tab.n) };
   }
 

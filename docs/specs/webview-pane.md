@@ -33,7 +33,7 @@ Each tab (`docs/specs/dor-browser.md` -> "Tabs") has its own pane webview, which
 - A move between Workspaces reloads nothing; one to another window reparents each tab's view as the tab is first shown there, so a background tab keeps its live page (rationale).
 - **Only closing its tab, `closeBrowserSurface` from any window, the end of its window, a reload of that window's app webview, a first load that fails, its page's process ending, or, on Windows, its page closing itself destroys one** (rationale); on Windows a failed load shows the engine's error page, and only a view that cannot be built is destroyed. A background tab whose page ended reloads once selected.
 
-`url` in params is the newest top-level `http(s)` URL the host reports for the active tab, and `tabs` each tab's. A restart is a cold load there; the profile's cookies and storage survive it.
+`url` in params is the newest top-level `http(s)` URL the host reports for the active tab, and `tabs` each tab's. **Restore one blank if all are blank.** Restart keeps profile cookies and storage.
 
 Source of truth: `WebviewTabs` in `lib/src/components/wall/webview-tabs.ts`; `WebviewPanel` in `lib/src/components/wall/WebviewPanel.tsx`; `closeBrowserSurface` in `lib/src/components/wall/agent-browser-surface-controller.ts`; `forget_window` in `standalone/src-tauri/src/pane_webview.rs`.
 
