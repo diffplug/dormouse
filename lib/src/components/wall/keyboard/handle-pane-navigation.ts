@@ -39,7 +39,6 @@ export function handlePaneNavigation(
   const currentDoors = ctx.doorsRef.current;
 
   if (isWorkspaceSelection(currentType)) {
-    navHistory.current = null;
     if (dir === 'ArrowDown') ctx.returnToPane();
     else if (dir === 'ArrowLeft' || dir === 'ArrowRight') {
       const ids = [...getWorkspacesSnapshot().workspaces.map(workspace => workspace.id), null];
@@ -86,10 +85,8 @@ export function handlePaneNavigation(
     navHistory.current = { direction: dir, fromId: sid, at: targetId };
     ctx.selectPane(targetId);
   } else if (dir === 'ArrowDown' && currentDoors.length > 0) {
-    navHistory.current = null;
     ctx.selectDoor(currentDoors[0].id);
   } else if (dir === 'ArrowUp' && ctx.workspaceId !== undefined) {
-    navHistory.current = null;
     ctx.selectWorkspace(getWorkspacesSnapshot().activeId);
   }
   return true;
