@@ -153,6 +153,13 @@ test('--json at a terminal prints the JSON listing; a placement flag beside it f
   assert.equal(terminal.output, '');
 });
 
+test('a query, Down and Enter in one read launch the second match', async () => {
+  const { terminal, client, result } = await startPicker([]);
+  terminal.send('ok\x1b[B\r');
+  await result;
+  assert.deepEqual(launch(client), launch(await typed(['--global'], 'storybook')));
+});
+
 test('the query and highlighted Tool survive resizes', async () => {
   const { terminal, client, result } = await startPicker([], { terminal: fakeTerminal({ columns: 120, rows: 12 }) });
   terminal.send('ok');
