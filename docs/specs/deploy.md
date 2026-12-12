@@ -101,9 +101,7 @@ Dispatches `security-audit.yaml` on the release tag and waits for it (`docs/spec
 
 ### Job: `publish-vscode`
 
-Runs in CI because Marketplace publishing uses PAT tokens, no hardware key. **The `vscode-extension-publish` environment must require reviewer approval and admit deployments only from `v*` tags**, and **`VSCE_PAT` / `OVSX_PAT` must be environment secrets there**, never broad repository secrets.
-
-Those three, and the `Tag operations` ruleset behind `v*`, are GitHub repository settings: nothing in the tree carries them and no lint can read them, so a checkout cannot prove the release path is gated. Verify them in the repository's settings when auditing it.
+**Must admit only `v*` tags to `vscode-extension-publish`.** The release audit [checks live GitHub settings](./security-audit.md#deterministic-checks) for [reviewers](./security-ci.md#vs-code-extension-releases), [admin gates and secret placement](./security-ci.md#automated-maintainer-tend). Verify the exact tag pattern separately when reviewing deployment policies.
 
 ## Stage 2: Local script
 
