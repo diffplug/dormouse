@@ -2326,6 +2326,34 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     expect(_reopenRecordsForTesting()).toHaveLength(0);
   });
 
+  it.each(['renamed', 'iframe'])('keeps a replacement the user used during the countdown (%s)', async use => {
+    const only = getActiveWorkspaceId();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { requestWorkspaceClose(only); });
+    await flush();
+    const replacement = getActiveWorkspaceId();
+    const handle = getWallHandle(replacement)!;
+    const [shell] = handle.surfaceIds();
+    vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation(id => id === shell);
+    if (use === 'renamed') {
+      await act(async () => { workspaceStore.renameWorkspace(replacement, 'debug'); });
+    } else {
+      const respond = vi.fn();
+      await act(async () => {
+        await handle.handleDorControl({
+          requestId: 'frame', method: SURFACE_CONTROL_METHODS.iframe,
+          params: { url: 'http://localhost:5173/' }, respond,
+        });
+      });
+      expect(respond).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'replaced' }) }));
+    }
+    const members = handle.surfaceIds();
+    await act(async () => { restorePendingKill(pendingKillKey('workspace', only)); });
+    await flush();
+    expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only, replacement]);
+    expect(getWallHandle(replacement)?.surfaceIds()).toEqual(members);
+  });
+
   it('takes back the unused replacement for a pended last Workspace beside the sidebar', async () => {
     const only = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', activate: false });
