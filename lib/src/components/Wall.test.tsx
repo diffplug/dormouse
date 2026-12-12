@@ -2852,7 +2852,7 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('drags a parked browser out with its current metadata', async () => {
+  it.each([false, true])('drops only a live browser Door with its current metadata (killed mid-drag: %s)', async killed => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = () => ({
       x: 0,
@@ -2905,14 +2905,18 @@ describe('Wall on the Lath engine', () => {
         window.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: 300 }));
       });
       await flushFrame();
+      if (killed) expect((await dispatchKill(browserId))?.ok).toBe(true);
       act(() => {
         window.dispatchEvent(new MouseEvent('pointerup'));
       });
       await flush();
       expect(container.querySelector(`[data-door-id="${browserId}"]`)).toBeNull();
-      expect(container.querySelector(`[data-lath-leaf="${browserId}"]`)?.hasAttribute('data-lath-parked')).toBe(false);
-
-      await dispatchKill(browserId);
+      const dropped = container.querySelector(`[data-lath-leaf="${browserId}"]`);
+      if (killed) expect(dropped).toBeNull();
+      else {
+        expect(dropped?.hasAttribute('data-lath-parked')).toBe(false);
+        await dispatchKill(browserId);
+      }
       expect(requests('close')).toContainEqual({
         provider: 'agent-browser', binding: { session: 'browser-session', binaryPath: '/new/agent-browser' }, op: 'close',
       });

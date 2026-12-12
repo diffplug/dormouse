@@ -2724,10 +2724,9 @@ export function Wall({
     setDoorDrag(null);
     if (!dd || !target) return;
     const item = dd.item;
-    // Every Door has store meta (minimize retains it, `addDoor` registers a
-    // born-minimized one, `seed` restores it); the fallback matches `handleReattach`
-    // so a drop can never be silently swallowed.
-    const meta = lath.getMeta(item.id) ?? terminalLeafMeta();
+    // A kill or move during the drag can retire this Door before release.
+    const meta = lath.getMeta(item.id);
+    if (!meta || !doorsRef.current.some(door => door.id === item.id)) return;
     const r = lath.store.insertLeaf(item.id, meta, target);
     if (!r.ok) return; // insert failed (unexpected) → the Door stays put
     removeDoor(item.id);
