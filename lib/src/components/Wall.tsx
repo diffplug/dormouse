@@ -1999,7 +1999,6 @@ export function Wall({
       if (closingWorkspaceRef.current || lath.isDying(id) || isClosingSurface(id)) throw new Error('The Surface is closing');
       if (getAux(id)?.promoting) throw new Error('Wait for aux terminal promotion before moving this Surface');
       if (isToolDirty(id, meta.params)) throw new Error('Save or discard Tool edits before moving this Surface');
-      if (meta.params?.toolUnstarted === true) throw new Error('Wait for the Tool to start before moving this Surface');
       captureToolParams(lath, [id]);
       if ((meta.params?.launchSession && !meta.params?.session) || getAgentBrowserSurfaceController(id)?.snapshot().phase === 'launching') throw new Error('Wait for the browser to connect before moving this Surface');
       const params = { ...meta.params };
