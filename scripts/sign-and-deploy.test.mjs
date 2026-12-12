@@ -288,6 +288,20 @@ sign_windows 1.2.3`));
   assert.equal(readFileSync(join(root, 'jsign-calls'), 'utf8').trim().split('\n').length, 2);
 });
 
+test('a missing NSIS plugin stops the installer rebuild before it rewrites the script', t => {
+  const root = fixture(t);
+  const release = 'release-signed/work/standalone-win-x64/src-tauri/target/x86_64-pc-windows-msvc/release';
+  const nsi = `${release}/nsis/x64/installer.nsi`;
+  put(root, nsi, '!define MAINBINARYSRCPATH "D:\\a\\dormouse\\dormouse\\standalone\\src-tauri\\target\\dormouse.exe"\n'
+    + '!addplugindir "C:\\hostedtoolcache\\NSIS-plugins\\x64"\n');
+  const result = shell(root, `
+check_command() { :; }
+rebuild_windows_installer "$REPO_ROOT/installer.exe"`);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /NSIS Tauri plugin not found/);
+  assert.match(readFileSync(join(root, nsi), 'utf8'), /^!addplugindir "[^"]*NSIS-plugins/m);
+});
+
 test('CI records original executable paths, including app files and dotfiles, in its hashed inventory', t => {
   const root = fixture(t);
   const standalone = join(root, 'standalone');
