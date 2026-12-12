@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -1018,15 +1019,16 @@ export function MobileTerminalUi({
     setConfirmingPaste(false);
   }, [clearGestureCompletionTimer, commitGestureState, terminalInteractive, touchMode, stopEdgeScroll]);
 
-  // The consumer may change the active Session on its own (Pocket falls back to
-  // another when the active one closes). A Paste confirmation or a draft was
-  // meant for the Session it opened on, so neither is sent to the next, nor
-  // kept to come back when Type opens on it.
-  useEffect(() => {
+  // Pocket can fall back to another Session mid-drag. Retire input for the
+  // old Session before another pointer event can reach the new one.
+  useLayoutEffect(() => {
+    clearGestureCompletionTimer();
+    completedGesturePointerIdRef.current = null;
+    commitGestureState(MOBILE_GESTURE_IDLE_STATE);
     setConfirmingPaste(false);
     closeComposer();
     keptDraftRef.current = '';
-  }, [activeSessionId, closeComposer]);
+  }, [activeSessionId, clearGestureCompletionTimer, closeComposer, commitGestureState]);
 
   useEffect(() => clearGestureCompletionTimer, [clearGestureCompletionTimer]);
 
