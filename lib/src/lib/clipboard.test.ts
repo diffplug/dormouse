@@ -23,6 +23,8 @@ vi.mock('./platform', () => ({
   }),
 }));
 
+vi.mock('./aux-terminal', () => ({ auxParentOf: (id: string) => id === 'aux' ? 't1' : undefined }));
+
 vi.mock('./mouse-selection', () => ({
   getMouseSelectionState: () => ({ bracketedPaste: mocks.bracketedPaste }),
 }));
@@ -208,18 +210,18 @@ describe('doPaste three-tier fallthrough', () => {
     expect(showNotice).toHaveBeenCalledWith(UNQUOTABLE_PATH_NOTICE, 't1');
   });
 
-  it('says so when a native read fails and nothing else pastes, but not for an empty clipboard', async () => {
+  it.each(['t1', 'aux'])('shows a failed native read on the owning pane of %s, but stays silent for an empty clipboard', async id => {
     mocks.readClipboardFilePaths.mockResolvedValue([]);
     mocks.readClipboardImageAsFilePath.mockResolvedValue(null);
     const showNotice = vi.fn();
     const unregister = registerWallHandle(stubWallHandle('ws', { ownsSurface: (id) => id === 't1', showNotice }));
     try {
       mocks.nativeText = vi.fn(async () => { throw new Error('the clipboard did not answer'); });
-      await doPaste('t1');
+      await doPaste(id);
       expect(showNotice).toHaveBeenCalledExactlyOnceWith(CLIPBOARD_READ_NOTICE, 't1');
       showNotice.mockClear();
       mocks.nativeText = vi.fn(async () => '');
-      await doPaste('t1');
+      await doPaste(id);
       expect(showNotice).not.toHaveBeenCalled();
     } finally {
       unregister();

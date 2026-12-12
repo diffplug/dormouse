@@ -8,7 +8,8 @@ import { clearExternalLinkConfirmation, confirmLinkOpen, getExternalLinkConfirma
 
 const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined }));
 vi.mock('../lib/platform', () => ({ getPlatform: () => ({ openExternal: mocks.open, toolControl: mocks.toolControl, opensOtherApps: mocks.opensOtherApps, paneWebview: mocks.paneWebview }) }));
-vi.mock('./wall/wall-handles', () => ({ wallHandleOwning: () => ({}) }));
+vi.mock('./wall/wall-handles', () => ({ wallHandleOwning: (id: string) => id === 'aux' ? null : {} }));
+vi.mock('../lib/aux-terminal', () => ({ auxParentOf: (id: string) => id === 'aux' ? 'pane-a' : undefined }));
 vi.mock('./ExternalLinkModal', async (original) => {
   const real = await original<typeof import('./ExternalLinkModal')>();
   return {
@@ -181,6 +182,14 @@ const requestFile = async (lookup: DorControlResult = { ok: true, result: viewer
   act(() => clickLink(fileUri, '[Image #2]', source));
   await answer(requests[0], lookup);
 };
+
+it('opens an aux link beside its parent with the original caller and directory', async () => {
+  act(() => clickLink(fileUri, '[Image #2]', { surfaceId: 'aux', cwd: '/other' }));
+  await answer(requests[0], { ok: true, result: viewers });
+  await act(async () => { press('1'); });
+  expect(requests[1]).toMatchObject({ surfaceId: 'aux', method: 'surface.tool', params: { file: fileUri, surface: 'pane-a', cwd: '/other' } });
+  await answer(requests[1], { ok: true });
+});
 
 it('loads the picker candidates without opening, then opens the default in the originating Session', async () => {
   act(() => clickLink(fileUri, '[Image #2]', source));
