@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as themes from "dormouse-lib/lib/themes";
 import { DEFAULT_MOUSE_SELECTION_STATE, type CopyEditorState, type MouseSelectionState } from "dormouse-lib/lib/mouse-selection";
 import type { ActivityState } from "dormouse-lib/lib/terminal-registry";
 import { DESKTOP_SECTIONS } from "./tut-items";
@@ -23,8 +25,6 @@ function makeDetectorHarness(initialActivitySnapshot = new Map<string, ActivityS
   let speechListener: (() => void) | null = null;
   let speechOn = speechOnAtStart;
   let mouseSnapshot = new Map<string, MouseSelectionState>();
-  let themeListener: (() => void) | null = null;
-  let activeThemeId = "vscode.theme-defaults.dark_vs";
   let pasteListener: (() => void) | null = null;
   const state = new TutorialState(DESKTOP_SECTIONS);
   const detector = new TutDetector({
@@ -47,15 +47,7 @@ function makeDetectorHarness(initialActivitySnapshot = new Map<string, ActivityS
         };
       },
     },
-    themeStore: {
-      getActiveThemeId: () => activeThemeId,
-      subscribeToActiveTheme: (listener) => {
-        themeListener = listener;
-        return () => {
-          themeListener = null;
-        };
-      },
-    },
+    themeStore: themes,
     pasteStore: {
       subscribeToPastes: (listener) => {
         pasteListener = listener;
@@ -76,6 +68,7 @@ function makeDetectorHarness(initialActivitySnapshot = new Map<string, ActivityS
   });
 
   detector.start();
+  onTestFinished(() => detector.dispose());
 
   return {
     state,
@@ -98,10 +91,6 @@ function makeDetectorHarness(initialActivitySnapshot = new Map<string, ActivityS
       mouseListener?.();
     },
     paste: () => pasteListener?.(),
-    setActiveThemeId: (id: string) => {
-      activeThemeId = id;
-      themeListener?.();
-    },
     // Arrow navigation / clicks surface as a pane `selectionChange` WallEvent (what
     // Wall.selectPane fires on both engines); the detector reads kb-arrows from it.
     selectPane: (id: string) =>
@@ -110,6 +99,8 @@ function makeDetectorHarness(initialActivitySnapshot = new Map<string, ActivityS
 }
 
 describe("TutDetector", () => {
+  beforeEach(() => localStorage.clear());
+
   it("credits op-paste when the playground viewers report a pasted image, until disposed", () => {
     const { state, detector, paste } = makeDetectorHarness();
     expect(state.isComplete("op-paste")).toBe(false);
@@ -278,32 +269,25 @@ describe("TutDetector", () => {
     expect(state.isComplete("al-speak")).toBe(true);
   });
 
-  it("does not credit th-theme for the boot-time theme restore", () => {
-    const { state, setActiveThemeId } = makeDetectorHarness();
-
-    // A restore of the already-active theme still notifies in some paths; the
-    // seed read in start() is what keeps it from granting the item.
-    setActiveThemeId("vscode.theme-defaults.dark_vs");
+  it("credits applied changes even when storage is full, ignoring boot and repeat picks", () => {
+    const [initial, other] = themes.getBundledThemes();
+    const pick = (theme: themes.DormouseTheme) => {
+      themes.setActiveThemeId(theme.id);
+      themes.applyTheme(theme);
+    };
+    pick(initial!);
+    const { state } = makeDetectorHarness();
+    pick(initial!);
     expect(state.isComplete("th-theme")).toBe(false);
-  });
 
-  it("credits th-theme when the user picks a different theme", () => {
-    const { state, setActiveThemeId } = makeDetectorHarness();
-
-    setActiveThemeId("vscode.theme-kimbie-dark.kimbie-dark");
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    onTestFinished(() => { write.mockRestore(); });
+    pick(other!);
     expect(state.isComplete("th-theme")).toBe(true);
-  });
-
-  it("credits a return to the startup theme after reset, but ignores duplicate notifications", () => {
-    const { state, setActiveThemeId, detector } = makeDetectorHarness();
-    setActiveThemeId("vscode.theme-kimbie-dark.kimbie-dark");
     state.reset();
-    setActiveThemeId("vscode.theme-kimbie-dark.kimbie-dark");
+    pick(other!);
     expect(state.isComplete("th-theme")).toBe(false);
-    setActiveThemeId("vscode.theme-defaults.dark_vs");
+    pick(initial!);
     expect(state.isComplete("th-theme")).toBe(true);
-    detector.dispose();
   });
-
-
 });
