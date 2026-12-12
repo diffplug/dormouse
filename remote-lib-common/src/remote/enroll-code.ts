@@ -5,11 +5,12 @@
  * from the device code; and the two confirmation digits Dormouse shows and the
  * user types there, derived from the user code.
  *
- * Imports only `bytes.ts`, so the account frontend takes it without the rest of
- * this package.
+ * Imports only `bytes.ts` and `webcrypto.ts`, so the account frontend takes it
+ * without the rest of this package.
  */
 
 import { concatBytes, constantTimeEqual, utf8Encode } from '../security/bytes.js';
+import { getWebCrypto, type SubtleCryptoLike } from '../security/webcrypto.js';
 
 /**
  * Crockford base32 without `0`, `1` (nor the `O`, `I`, `L`, `U` Crockford
@@ -45,20 +46,6 @@ export function isEnrollConfirmDigits(value: unknown): value is string {
   return typeof value === 'string' && CONFIRM_DIGITS.test(value);
 }
 
-/** The slice of `SubtleCrypto` {@link enrollUserCode} uses. */
-interface HmacSubtle {
-  importKey(
-    format: 'raw',
-    keyData: Uint8Array,
-    algorithm: { name: 'HMAC'; hash: 'SHA-256' },
-    extractable: false,
-    keyUsages: readonly ['sign'],
-  ): Promise<unknown>;
-  sign(algorithm: 'HMAC', key: unknown, data: Uint8Array): Promise<ArrayBuffer>;
-}
-
-const defaultSubtle = () => (globalThis as unknown as { crypto: { subtle: HmacSubtle } }).crypto.subtle;
-
 /** A device code's trailing bytes, the {@link enrollDeviceCodeTag} of the rest. */
 const DEVICE_CODE_TAG_BYTES = 12;
 /** A different length than any device code, so a tag's MAC is never a user code's. */
@@ -67,7 +54,7 @@ const DEVICE_CODE_TAG_LABEL = 'enroll-device-code:';
 /** The tag of `deviceCode`, over all but its trailing {@link DEVICE_CODE_TAG_BYTES}. */
 async function enrollDeviceCodeTag(secret: string, deviceCode: Uint8Array): Promise<Uint8Array> {
   const signed = deviceCode.subarray(0, deviceCode.length - DEVICE_CODE_TAG_BYTES);
-  const mac = await hmac(secret, concatBytes(utf8Encode(DEVICE_CODE_TAG_LABEL), signed), defaultSubtle());
+  const mac = await hmac(secret, concatBytes(utf8Encode(DEVICE_CODE_TAG_LABEL), signed), getWebCrypto().subtle);
   return mac.subarray(0, DEVICE_CODE_TAG_BYTES);
 }
 
@@ -98,7 +85,7 @@ export async function isSignedEnrollDeviceCode(
 export async function enrollUserCode(
   secret: string,
   deviceCode: Uint8Array,
-  subtle: HmacSubtle = defaultSubtle(),
+  subtle: SubtleCryptoLike = getWebCrypto().subtle,
 ): Promise<string> {
   const mac = await hmac(secret, deviceCode, subtle);
   let code = '';
@@ -123,7 +110,7 @@ export async function enrollUserCode(
 export async function enrollConfirmDigits(
   secret: string,
   userCode: string,
-  subtle: HmacSubtle = defaultSubtle(),
+  subtle: SubtleCryptoLike = getWebCrypto().subtle,
 ): Promise<string> {
   const mac = await hmac(secret, new TextEncoder().encode(`confirm:${userCode}`), subtle);
   for (let byte = 0; byte + 1 < mac.length; byte += 2) {
@@ -134,7 +121,7 @@ export async function enrollConfirmDigits(
   throw new Error('No confirmation digits in this MAC');
 }
 
-async function hmac(secret: string, data: Uint8Array, subtle: HmacSubtle): Promise<Uint8Array> {
+async function hmac(secret: string, data: Uint8Array, subtle: SubtleCryptoLike): Promise<Uint8Array> {
   const key = await subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
@@ -142,5 +129,5 @@ async function hmac(secret: string, data: Uint8Array, subtle: HmacSubtle): Promi
     false,
     ['sign'],
   );
-  return new Uint8Array(await subtle.sign('HMAC', key, data));
+  return new Uint8Array(await subtle.sign({ name: 'HMAC' }, key, data));
 }
