@@ -18,6 +18,11 @@ export interface ShellEntry {
   args?: string[];
 }
 
+/** Identity shared by the standalone and VS Code shell pickers. */
+export function shellIdentityKey(shell: Pick<ShellEntry, 'path' | 'args'>): string {
+  return JSON.stringify([shell.path, shell.args ?? []]);
+}
+
 let defaultShellOpts: { shell?: string; args?: string[] } | null = null;
 
 export function setDefaultShellOpts(opts: { shell?: string; args?: string[] } | null): void {
