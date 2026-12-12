@@ -2,7 +2,7 @@ import { randomKillChar } from '../KillConfirm';
 import { flushSync } from 'react-dom';
 import { awaitWallHandle, mountingRefusal } from './dor-control-shared';
 import { getWallHandle } from './wall-handles';
-import { closeKind } from './close-kind';
+import { isReplaceableShell } from './close-kind';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
 import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, setSidebarCollapsed, unpinSidebar } from '../../lib/workspace-store';
@@ -316,7 +316,7 @@ function pendWorkspace(id: WorkspaceId): void {
     if (!workspace?.nameIsAuto || workspace.alertDelivery || !wall) return;
     const members = wall.surfaceIds();
     const [shell] = members;
-    if (members.length === 1 && !getAux(shell) && closeKind(shell, wall.surfaceMeta(shell)?.params) === 'trivial') {
+    if (members.length === 1 && isReplaceableShell(shell, wall.surfaceMeta(shell)?.params)) {
       void closeWorkspaceWithSurfaces(replacement, 'silent', { record: false });
     }
   };
