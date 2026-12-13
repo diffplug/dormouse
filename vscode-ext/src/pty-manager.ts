@@ -514,12 +514,13 @@ export function terminalContext(request: TerminalContextRequest): Promise<Termin
 }
 
 export function cancelSendInput(id: string, inputId: string): void {
-  sendToChild({ type: 'cancelInput', id, inputId });
+  sendToLiveChild({ type: 'cancelInput', id, inputId });
 }
 
 let inputSequence = 0;
 export async function sendInput(id: string, events: readonly PtyInputEvent[], inputId: string): Promise<void> {
   outputFlow.input(id);
+  if (!child?.connected) throw new Error('PTY host exited');
   const requestId = `input-${++inputSequence}`;
   const result = await requestChild<{ delivered?: boolean; error?: string }>(
     { type: 'sendInput', id, events, inputId, requestId }, msg => msg.type === 'inputDone' && msg.requestId === requestId, SEND_INPUT_TIMEOUT_MS,
@@ -549,7 +550,7 @@ export function getOpenPortsMany(ids: string[]): Promise<Record<string, OpenPort
 export function write(id: string, data: string): void {
   // On Windows a paused PTY must be read for its input to arrive.
   outputFlow.input(id);
-  sendToChild({ type: 'input', id, data });
+  sendToLiveChild({ type: 'input', id, data });
 }
 
 export function resize(id: string, cols: number, rows: number, repaint?: boolean): void {
