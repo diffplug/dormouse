@@ -20,6 +20,13 @@ test('refuses a share or device path before any filesystem call', async () => {
   }
 });
 
+test('refuses a rooted Windows path that inherits a share from the working directory', async () => {
+  const fs = fakeFs({});
+  const path = { ...win32, resolve: (...parts) => win32.resolve('\\\\host\\share\\work', ...parts) };
+  await assert.rejects(localRealpath('\\docs', { fs, path }), NonLocalPathError);
+  assert.deepEqual(fs.reached, []);
+});
+
 test('refuses a relative path, which would resolve against an unknown cwd', async () => {
   const fs = fakeFs({});
   for (const input of ['x', 'C:x', '.\\x']) await assert.rejects(localRealpath(input, { fs, path: win32 }), NonLocalPathError, input);
@@ -44,6 +51,20 @@ test('with Windows semantics, never follows a link to a share, wherever in the p
   assert.equal(fs.reached.filter(isShare).length, 0);
 });
 
+test('refuses cross-drive and drive-relative links before touching the target, even through another link', async () => {
+  for (const target of ['Z:\\docs', 'z:/docs', 'Z:\\', 'Z:docs', 'C:docs']) {
+    const fs = fakeFs({
+      'C:\\work': dir,
+      'C:\\work\\first': link('second'),
+      'C:\\work\\second': link(target),
+      'Z:\\': dir,
+      'Z:\\docs': dir,
+    }, { 'Z:\\docs': '\\\\host\\share\\docs' });
+    await assert.rejects(localRealpath('C:\\work\\first', { fs, path: win32 }), NonLocalPathError, target);
+    assert.deepEqual(fs.reached.filter(p => !p.startsWith('C:\\work')), [], target);
+  }
+});
+
 test('with Windows semantics, resolves relative and absolute links to the canonical path and its own stats', async () => {
   const fs = fakeFs({
     'C:\\': dir,
@@ -51,14 +72,13 @@ test('with Windows semantics, resolves relative and absolute links to the canoni
     'C:\\work\\real': dir,
     'C:\\work\\real\\doc.md': file('# doc'),
     'C:\\work\\relative': link('real'),
-    'C:\\work\\absolute': link('C:\\work\\relative'),
-    'D:\\': dir,
-    'D:\\docs': link('C:\\work\\real'),
+    'C:\\work\\absolute': link('c:/work/relative'),
+    'C:\\docs': link('\\work\\real'),
   });
   const doc = await localRealpath('C:\\work\\absolute\\doc.md', { fs, path: win32 });
   assert.equal(doc.path, 'C:\\work\\real\\doc.md');
   assert.equal(doc.stats.isFile(), true);
-  assert.equal((await localRealpath('D:\\docs\\..\\docs', { fs, path: win32 })).path, 'C:\\work\\real');
+  assert.equal((await localRealpath('C:\\docs\\..\\docs', { fs, path: win32 })).path, 'C:\\work\\real');
   assert.equal(await canonicalLocalDirectory('C:/work/relative', { fs, path: win32 }), 'C:\\work\\real');
   assert.equal(await canonicalLocalDirectory('C:\\work\\real\\doc.md', { fs, path: win32 }), null);
   assert.equal(await localRealpathIfExists('C:\\work\\missing\\x', { fs, path: win32 }), null);
@@ -112,11 +132,16 @@ test('on this machine, agrees with realpath on a link target whose `..` follows 
   }
 });
 
-test('takes the stored spelling from the native realpath, run once no link is left, unless it is a share', async () => {
-  const stored = { 'Z:\\docs': '\\\\server\\share\\docs', 'C:\\PROGRA~1': 'C:\\Program Files', 'C:\\NOTES': 'C:\\Notes' };
-  const fs = { ...fakeFs({ 'Z:\\': dir, 'Z:\\docs': dir, 'C:\\': dir, 'C:\\PROGRA~1': dir, 'C:\\NOTES': dir }), realpath: async (path) => stored[path] ?? path };
-  // A mapped drive's share keeps the drive the walk resolved; an 8.3 name takes its long form.
-  assert.equal((await localRealpath('Z:\\docs', { fs, path: win32 })).path, 'Z:\\docs');
+test('refuses a share or device path returned by native realpath', async () => {
+  for (const stored of SHARES) {
+    const fs = fakeFs({ 'Z:\\docs': dir }, { 'Z:\\docs': stored });
+    await assert.rejects(localRealpath('Z:\\docs', { fs, path: win32 }), NonLocalPathError, stored);
+  }
+});
+
+test('takes the stored case and long spelling from native realpath', async () => {
+  const stored = { 'C:\\PROGRA~1': 'C:\\Program Files', 'C:\\NOTES': 'C:\\Notes' };
+  const fs = fakeFs({ 'C:\\': dir, 'C:\\PROGRA~1': dir, 'C:\\NOTES': dir }, stored);
   assert.equal((await localRealpath('C:\\PROGRA~1', { fs, path: win32 })).path, 'C:\\Program Files');
   assert.equal((await localRealpath('C:\\NOTES', { fs, path: win32 })).path, 'C:\\Notes');
 });

@@ -1,7 +1,5 @@
 /**
- * Resolving a path someone else named — a terminal-reported directory, a
- * planted file or link, a document's reference — without reaching another
- * machine.
+ * Resolving a path someone else named without following links to a share.
  *
  * `realpath` cannot do this: it reaches each link's target while resolving it
  * (the native one opens it, the JS one `stat`s it), so a local symlink or
@@ -41,8 +39,7 @@ export interface LocalPath {
   stats: Stats;
 }
 
-/** Refused before any filesystem call reached it: a share or device path, a
- *  link to one, or a relative input. Carries no path, which may hold controls. */
+/** Carries no path, which may hold controls. */
 export class NonLocalPathError extends Error {
   readonly code = 'ENONLOCAL';
   constructor() {
@@ -61,7 +58,9 @@ function* walkLocal(input: string, path: LocalPathModule): Generator<WalkStep, L
   if (!path.isAbsolute(input) || isUncOrDevicePath(input)) throw new NonLocalPathError();
   // The input's own `..` is resolved lexically first, as `realpath` does.
   const start = path.resolve(input);
-  let current = path.parse(start).root;
+  if (isUncOrDevicePath(start)) throw new NonLocalPathError();
+  const startRoot = path.parse(start).root;
+  let current = startRoot;
   let pending = components(start.slice(current.length), path.sep);
   let stats: Stats | undefined;
   let links = 0;
@@ -83,27 +82,30 @@ function* walkLocal(input: string, path: LocalPathModule): Generator<WalkStep, L
     if (++links > MAX_LINKS) throw Object.assign(new Error('too many symbolic links'), { code: 'ELOOP' });
     const target = (yield ['readlink', next]) as string;
     if (isUncOrDevicePath(target)) throw new NonLocalPathError();
-    // A rooted target is walked from its drive's root, a relative one from
-    // the link's own directory, `current`; its `..` stay components.
+    // Even lstat on another drive can reach a mapped share. Resolve only
+    // the root, keeping the target's `..` for the walk. A drive-relative
+    // target such as Z:dir would depend on that drive's working directory.
     const root = path.parse(target).root;
-    if (root) current = path.parse(path.resolve(current, root)).root;
+    if (root) {
+      if (!path.isAbsolute(target) || path.resolve(startRoot, root).toLowerCase() !== startRoot.toLowerCase()) throw new NonLocalPathError();
+      current = startRoot;
+    }
     pending = [...components(target.slice(root.length), path.sep), ...pending];
     stats = undefined;
   }
   stats ??= (yield ['lstat', current]) as Stats;
-  // With no link left on the path, the native `realpath` follows nothing: it
-  // only answers the spelling the volume stores (case, an 8.3 name's long
-  // form), as `realpath` always did here. A mapped drive, which it answers as
-  // its share, keeps the walked spelling.
+  // Native realpath supplies stored case and long names, and can reveal
+  // that the input drive itself maps to a share.
   const stored = (yield ['realpath', current]) as string;
-  return { path: isUncOrDevicePath(stored) ? current : stored, stats };
+  if (isUncOrDevicePath(stored)) throw new NonLocalPathError();
+  return { path: stored, stats };
 }
 
 /**
- * `realpath` that never reaches another machine: the canonical, link-free
- * spelling of the existing absolute `input`. Rejects with
- * `NonLocalPathError` for a share or device path or a link to one, and as
- * `lstat` does (`ENOENT`, `ENOTDIR`) for a missing component.
+ * The canonical, link-free spelling of the existing absolute `input`.
+ * Rejects share and device paths and cross-drive links with
+ * `NonLocalPathError`, and missing components as `lstat` does.
+ * The input drive itself is accessed before its mapping is known.
  */
 export async function localRealpath(input: string, { fs = NODE_FS, path = nodePath }: LocalPathOptions = {}): Promise<LocalPath> {
   const walk = walkLocal(input, path);

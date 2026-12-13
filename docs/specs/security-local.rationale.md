@@ -98,6 +98,8 @@ Why a document cannot loosen mermaid (mermaid 11.17.2, read 2026-10). Its config
 
 ## Terminal context directory actions
 
+The host and viewer cannot tell from a Windows drive letter whether it maps to a share. Even the first `lstat` on another drive can contact that share. Both resolvers therefore keep a link on its starting drive, even when both drives are local. A drive-relative target also depends on a working directory outside the walk.
+
 Explore's availability uses the directory text the terminal reported; the webview cannot resolve local links. The host resolves each component with `lstat` and `readlink` and refuses a share or device target before following it. A local-looking link can therefore offer Explore and receive an unavailable-directory error. A separate availability probe would still need that validation when opening, because a link can change between the probe and the action.
 
 ## Spawned programs

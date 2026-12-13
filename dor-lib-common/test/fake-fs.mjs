@@ -1,6 +1,6 @@
 // An in-memory filesystem keyed by exact path, recording every path a call
 // reaches, so a test can show a share was refused before anything touched it.
-export function fakeFs(entries) {
+export function fakeFs(entries, stored = {}) {
   const reached = [];
   const find = (path) => {
     reached.push(path);
@@ -16,6 +16,10 @@ export function fakeFs(entries) {
   return {
     reached,
     lstat: async (path) => stats(find(path)),
+    realpath: async (path) => {
+      find(path);
+      return stored[path] ?? path;
+    },
     readlink: async (path) => {
       const entry = find(path);
       if (!('link' in entry)) throw Object.assign(new Error(`EINVAL: ${path}`), { code: 'EINVAL' });
