@@ -1507,17 +1507,6 @@ const RECLAIM_VERIFY_MS = 250;
 /** Spread over which a stampede of orphaned clients clears one corpse. */
 const RECLAIM_JITTER_MS = 250;
 
-/**
- * Whether the socket path still names the filesystem object we just bound.
- *
- * Two windows can find the same corpse, and one's unlink can still land after
- * the other has published — the publisher keeps serving a socket no client can
- * reach. Unlinking only the file that refused ({@link unlinkIfStill}) narrows
- * that to a few microseconds; this catches what is left.
- *
- * A path that has *gone* is the same failure: somebody unlinked it after our
- * bind, so every window dialing it will miss us.
- */
 interface SocketFileIdentity {
   dev: bigint;
   ino: bigint;
@@ -1572,6 +1561,17 @@ function unlinkIfStill(path: string, expected: SocketFileIdentity): void {
   }
 }
 
+/**
+ * Whether the socket path still names the filesystem object we just bound.
+ *
+ * Two windows can find the same corpse, and one's unlink can still land after
+ * the other has published — the publisher keeps serving a socket no client can
+ * reach. Unlinking only the file that refused ({@link unlinkIfStill}) narrows
+ * that to a few microseconds; this catches what is left.
+ *
+ * A path that has *gone* is the same failure: somebody unlinked it after our
+ * bind, so every window dialing it will miss us.
+ */
 async function stillOurs(path: string): Promise<boolean> {
   const mine = boundSocketFile;
   if (!mine) return false;
