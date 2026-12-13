@@ -393,7 +393,11 @@ const outputFlow = createPtyFlowControl({
   resume: (id) => sendToLiveChild({ type: 'resume', id }),
 });
 
-function sendToLiveChild(msg: { type: string; id: string }): void {
+/**
+ * Send a message about one existing PTY. A child that is gone owns none, so
+ * one is never forked just to deliver it.
+ */
+function sendToLiveChild(msg: { type: string; id: string; [field: string]: unknown }): void {
   if (!child?.connected) return;
   if (childReady) child.send(msg);
   else pendingMessages.push(msg);
@@ -549,7 +553,7 @@ export function write(id: string, data: string): void {
 }
 
 export function resize(id: string, cols: number, rows: number, repaint?: boolean): void {
-  sendToChild({ type: 'resize', id, cols, rows, repaint });
+  sendToLiveChild({ type: 'resize', id, cols, rows, repaint });
 }
 
 export function kill(id: string): void {
@@ -557,7 +561,7 @@ export function kill(id: string): void {
   killedPtyIds.add(id);
   ptyBuffers.delete(id);
   outputFlow.forget(id);
-  sendToChild({ type: 'kill', id });
+  sendToLiveChild({ type: 'kill', id });
 }
 
 let ackRequestSeq = 0;

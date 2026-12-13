@@ -307,4 +307,12 @@ describe('output flow control', () => {
     manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
     expect(mocks.fork).toHaveBeenCalledTimes(1);
   });
+
+  it('never forks a child just to kill or resize a PTY in one that is gone', async () => {
+    const { manager, child } = await startManager();
+    child.emit('exit', 1);
+    manager.resize('pane-a', 100, 30);
+    manager.kill('pane-a');
+    expect(mocks.fork).toHaveBeenCalledTimes(1);
+  });
 });
