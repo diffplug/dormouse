@@ -195,7 +195,7 @@ Source of truth: `WindowEvent::Destroyed` in `standalone/src-tauri/src/lib.rs`.
 
 1. Rust prevents the close and emits `dormouse://window-close-requested`.
 2. The webview acks; failing that, a watchdog destroys the window, **keeping its snapshot**.
-3. It asks when any of *its own* Workspaces' closes would (`docs/specs/reopen.md` → "Workspaces and windows"), and hands Rust a reopen record when it asked nothing.
+3. It asks when any of *its own* Workspaces' closes would (`docs/specs/reopen.md` → "Workspaces and windows"), and hands Rust a reopen record unless one of those would.
 4. It removes its snapshot, kills its PTYs, and calls back `close_window`.
 
 - **Must attempt to remove the blob, geometry and temp sibling included, before killing this Window's PTYs** (`docs/specs/transport.md` → "The governing rule"). A removal failure is logged and the close proceeds.

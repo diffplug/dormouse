@@ -18,7 +18,8 @@ import { listenToWindow } from "./window-label";
  * A close is **deliberate**: unlike a quit it takes the window's snapshot off
  * disk, so the next launch does not reopen it. It runs no agent-recovery
  * capture for the same reason — nothing resumes; Reopen rebuilds a window
- * whose close asked nothing from the record it leaves the host.
+ * none of whose Workspaces' closes would ask from the record it leaves the
+ * host; an approved update alone asks, and still leaves one.
  *
  * The ack / confirm half is `createTeardownFlow`, shared with the quit; what is
  * close-specific is the teardown below.
