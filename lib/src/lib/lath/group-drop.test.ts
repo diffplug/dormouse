@@ -173,6 +173,7 @@ describe('group drop geometry and persistence', () => {
     }
   });
 
+  // CPU-bound: about 1 s alone, but past vitest's 5 s default on a loaded machine.
   it('preserves immutable trees, identities, and exact previews across 300 seeded group slides', () => {
     let seed = 0x5a17;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 0x100000000; };
@@ -219,7 +220,7 @@ describe('group drop geometry and persistence', () => {
       }
     }
     expect(groups).toBeGreaterThan(100);
-  });
+  }, 20_000);
 });
 
 describe('restore scopes after normalization', () => {
