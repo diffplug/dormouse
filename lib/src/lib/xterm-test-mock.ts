@@ -17,7 +17,7 @@ export class Terminal {
   rows = 24;
   options: Record<string, unknown> = {};
   /** What a renderer measured; none until a test sets it. */
-  dimensions: { css: { cell: { width: number; height: number } } } | undefined;
+  dimensions: Record<'css' | 'device', { cell: { width: number; height: number } }> | undefined;
   /** Everything written to the screen, in order. */
   writes: string[] = [];
   addons: unknown[] = [];
@@ -54,6 +54,12 @@ export class Terminal {
 
   onResize(listener: Listener<{ cols: number; rows: number }>): { dispose: () => void } {
     return listen(this.resizeListeners, listener);
+  }
+
+  resize(cols: number, rows: number): void {
+    if (cols === this.cols && rows === this.rows) return;
+    Object.assign(this, { cols, rows });
+    this.resizeListeners.forEach((listener) => listener({ cols, rows }));
   }
 
   onWriteParsed(): { dispose: () => void } {

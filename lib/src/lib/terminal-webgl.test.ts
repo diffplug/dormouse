@@ -155,10 +155,13 @@ describe('mount-scoped terminal WebGL resources', () => {
   });
 
   it('falls back on context loss and retries only after another unmount/mount', () => {
-    renderer.mount();
+    const fallback = vi.fn();
+    renderer.mount(fallback);
     const old = state.addons[0];
     old.lost = true;
+    expect(fallback).not.toHaveBeenCalled();
     old.fireLoss();
+    expect(fallback).toHaveBeenCalledOnce();
     expect(old.dispose).toHaveBeenCalledOnce();
     expect(state.order).toEqual(['dispose']);
     expect(host.dataset.renderer).toBe('dom');
@@ -168,12 +171,17 @@ describe('mount-scoped terminal WebGL resources', () => {
     renderer.mount();
     expect(state.addons).toHaveLength(2);
     expect(host.dataset.renderer).toBe('webgl');
+    renderer.unmount();
+    expect(fallback).toHaveBeenCalledOnce();
   });
 
   it.each(['disabled', 'unavailable'])('keeps DOM when WebGL is %s', reason => {
     if (reason === 'disabled') cfg.terminal.webglRenderer = false;
     else vi.stubGlobal('WebGL2RenderingContext', undefined);
-    renderer.mount();
+    const fallback = vi.fn();
+    renderer.mount(fallback);
+    // The first fit was already on the DOM renderer's cell.
+    expect(fallback).not.toHaveBeenCalled();
     expect(state.addons).toHaveLength(0);
     expect(getContext).not.toHaveBeenCalled();
     expect(host.dataset.renderer).toBe('dom');
@@ -182,7 +190,9 @@ describe('mount-scoped terminal WebGL resources', () => {
   it('releases a context created before activation fails and does not retry in place', () => {
     state.failLoad = true;
     state.disposeThrows = true;
-    expect(() => renderer.mount()).not.toThrow();
+    const fallback = vi.fn();
+    expect(() => renderer.mount(fallback)).not.toThrow();
+    expect(fallback).toHaveBeenCalledOnce();
     expect(state.order).toEqual(['dispose', 'lose']);
     expect(host.dataset.renderer).toBe('dom');
     renderer.mount();
