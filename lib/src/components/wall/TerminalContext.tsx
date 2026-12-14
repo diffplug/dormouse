@@ -18,6 +18,7 @@ import { offeredRenderModes } from './browser-automation';
 import { ToolNavigationButtons } from './ToolNavigationButtons';
 import { browserUrlFromParams, isToolParams } from './browser-surface';
 import { useAgentBrowserScreenController, useAgentBrowserScreenSnapshot } from './agent-browser-screen';
+import { useScreencastSize } from './BrowserContext';
 
 /** Whether the host can open `cwd` in its file manager. On Windows a POSIX
  *  directory opens only where it names a drive (WSL's `/mnt/c`, Git Bash's
@@ -51,6 +52,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const screen = useAgentBrowserScreenController(id);
   const showing = useAgentBrowserScreenSnapshot(tool ? screen : null)?.renderMode;
   const setRenderMode = screen?.actions.setRenderMode;
+  const size = useScreencastSize(tool ? screen : null, showing, context.close);
   const display = (location: CwdState) => cwdDisplay(location, { style: 'full', homePath: home });
   const auxMode = contextMode === 'aux';
   // Each focus request focuses the terminal once it shows; the aux terminal may still be starting.
@@ -102,7 +104,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
     offered={offeredRenderModes(false, null).filter(mode => mode !== 'iframe' || !!platform.createIframeProxyUrl)}
-    display={showing && setRenderMode && { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') setRenderMode(mode); } }}
+    display={showing && setRenderMode && { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') setRenderMode(mode); }, size }}
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
     onBreak={tool && actions.onBreakTool ? () => actions.onBreakTool!(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}

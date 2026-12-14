@@ -1,15 +1,16 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { pressKeyed, stepFocus } from '../focus-step';
-import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
+import { activateContextKey, BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { BROWSER_DISPLAY_LABEL } from './BrowserDisplayIcon';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { preferredBrowserProvider, rememberBrowserProvider } from './BrowserProviderSwitch';
+import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 import type { PortUrlEntry } from './port-url';
 import type { RenderMode } from './agent-browser-screen';
 import { usePhoneUrls } from './push-to-phone';
@@ -85,8 +86,8 @@ export interface TerminalContextViewProps {
   warning?: string;
   /** The renderers a port's page can open in on this host. */
   offered: readonly RenderMode[];
-  /** Present only while a Tool serves: where its page shows, the renders it declares, and the swap. */
-  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void> };
+  /** Present only while a Tool serves: where its page shows, the renders it declares, the swap, and a screencast's size. */
+  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void>; size?: BrowserContextSize };
   explorerLabel: string; canExplore: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
@@ -328,6 +329,42 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
       <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={CONTEXT_KEYS.openIn} /></ActionFace>
     </ContextChoices>
   </>;
+}
+
+/** A screencast's viewport: Resize with pane, or a Fixed size. */
+export interface BrowserContextSize {
+  resize: boolean;
+  /** The preset the Fixed size matches. */
+  preset?: string;
+  presets: Record<string, FixedBrowserViewport>;
+  /** The Fixed size when no preset matches it. */
+  custom?: FixedBrowserViewport;
+  onResize(): void | Promise<void>;
+  onPreset(name: string): void | Promise<void>;
+  /** Opens the Display modal, which edits any size. */
+  onCustom(): void;
+}
+
+/** The presets offered by name, each keyed in `BROWSER_CONTEXT_KEYS`; any other size is in the list after them. */
+const NAMED_SIZES = ['desktop', 'phone'] as const;
+const dimensions = ({ width, height }: FixedBrowserViewport) => `${width} × ${height}`;
+
+export function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(action: () => void | Promise<void>): Promise<boolean> }) {
+  const K = BROWSER_CONTEXT_KEYS;
+  const named = NAMED_SIZES.filter(name => name in size.presets);
+  const isNamed = (name: string) => (named as readonly string[]).includes(name);
+  // The size shown now when no button names it: another preset, or a custom one.
+  const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
+  const choose = (name: string) => void attempt(() => size.onPreset(name));
+  return <div data-context-size className="flex h-6 min-w-0 items-center gap-1">
+    <ArrowsOutSimpleIcon size={14} className="shrink-0 text-muted" />
+    {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
+    <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><span><Mnemonic text="resize" k={K.resize} /><span className={WIDE_HINT_CLASS}> with pane</span></span></ContextAction>
+    <ContextChoices label="Other sizes" shortcut={K.size} pressed={!!other} choices={[
+      ...Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => ({ text: `${name} ${dimensions(viewport)}`, current: !size.resize && size.preset === name, onChoose: () => choose(name) })),
+      { text: 'custom…', onChoose: size.onCustom },
+    ]}>{other ?? 'more'}…</ContextChoices>
+  </div>;
 }
 
 /** Every program status record as name, state, message, and tag; nothing while there are none. */
@@ -673,10 +710,13 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             <DirRow cwd={p.cwd} explorerLabel={p.explorerLabel} canExplore={p.canExplore} onExplore={() => attempt(p.onExplore)} onCopyPath={() => attempt(p.onCopyPath)} />
             {/* A Tool's page is its browser, swapped in place; it has no port row. */}
-            {isTool ? p.display && <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
-              {DISPLAY_ICON}
-              <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
-            </div> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
+            {isTool ? p.display && <>
+              <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
+                {DISPLAY_ICON}
+                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
+              </div>
+              {p.display.size && <SizeRow size={p.display.size} attempt={attempt} />}
+            </> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
               {PORT_ICON}
               {p.scan.status === 'scanning' ? <span className="truncate text-muted">Scanning ports…</span> : p.scan.status === 'failed' ? <span className="truncate text-error">Port scan failed · Reopen to try again</span> : !selected ? <span className="truncate text-muted">No listening ports</span> : <>
                 <span className="min-w-0 truncate" title={portText(selected)}>{/* A narrow row keeps the port, never ellipsized down to a letter. */}<span className={WIDE_HINT_CLASS}>{selected.host}</span>:{selected.port}<span className={`text-muted ${WIDE_HINT_CLASS}`}> {selected.processName}</span></span>
