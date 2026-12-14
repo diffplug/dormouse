@@ -6500,6 +6500,29 @@ it('focuses a pane entered while a context was already open, as one its port lau
   expect(focus).toHaveBeenCalledWith('surface:b', true);
 });
 
+it('focuses the fresh aux terminal after a reset, not the bar the reset was chosen from', async () => {
+  let aux: auxTerminals.AuxTerminal = { id: 'surface:reset-aux-1', parentId: 'surface:reset' };
+  vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:reset' ? aux : undefined);
+  vi.spyOn(auxTerminals, 'openAux').mockImplementation(async () => aux);
+  vi.spyOn(auxTerminals, 'resetAux').mockImplementation(async () => { aux = { id: 'surface:reset-aux-2', parentId: 'surface:reset' }; });
+  const focus = vi.spyOn(terminalRegistry, 'focusSession');
+  await act(async () => root.render(<Wall initialPaneIds={['surface:reset']} initialMode="command" />));
+  await flush();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '!', bubbles: true, cancelable: true })); });
+  await flush();
+  await flushFrame();
+  expect(focus).toHaveBeenCalledWith('surface:reset-aux-1', true);
+  const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
+  const click = async (label: string) => {
+    await act(async () => context.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+    await flush();
+  };
+  await click('Reset aux terminal');
+  await click('Discard and reset');
+  await flushFrame();
+  expect(focus).toHaveBeenLastCalledWith('surface:reset-aux-2', true);
+});
+
 it('labels the properties\' keys for every opening, and takes `!` into the aux terminal, focus there meaning passthrough', async () => {
   const aux: auxTerminals.AuxTerminal = { id: 'surface:keys-aux', parentId: 'surface:keys' };
   vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:keys' ? aux : undefined);

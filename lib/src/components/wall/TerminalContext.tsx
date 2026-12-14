@@ -109,7 +109,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     onTodo={() => toggleSessionTodo(id)}
     onPort={(entry, mode) => context.openPort(id, entry, mode)}
     resetAsks={!isDelayedKillEnabled()}
-    onReset={async () => { await resetAux(id, { workspaceId: source?.workspaceId ?? DEFAULT_WORKSPACE_ID, title: deriveSurfaceLabel(state, title ?? id) }); await openAux(id); }} onPromote={() => context.promote(id)}
+    onReset={async () => { await resetAux(id, { workspaceId: source?.workspaceId ?? DEFAULT_WORKSPACE_ID, title: deriveSurfaceLabel(state, title ?? id) }); await openAux(id); context.setMode('aux', true); }} onPromote={() => context.promote(id)}
     onKeepPreview={preview ? () => actions.onPinPreview?.(id) : undefined}>
     {/* The Tool's xterm itself: `focusSession` would reach its browser Surface's focus handle. */}
     {auxMode && tool && <div data-context-terminal={id} className="h-full px-3 py-2" onFocus={context.terminalFocused} onMouseDown={() => getTerminalInstance(id)?.focus()}><TerminalPane id={id} isFocused={false} /></div>}
