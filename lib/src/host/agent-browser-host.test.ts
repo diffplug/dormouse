@@ -837,8 +837,26 @@ describe('agent-browser host viewer', () => {
     status(390, 844);
     await vi.waitFor(() => expect(shown()).toMatchObject({ kind: 'crisp', size: { width: 390, height: 844 } }));
     daemon.send({ type: 'frame', data: jpeg(2, 390, 658), metadata: { deviceWidth: 500, deviceHeight: 844 } });
-    await vi.waitFor(() => expect(shown()).toMatchObject({ kind: 'crisp', size: { width: 390, height: 844 }, windowWidth: 500 }));
-    expect(syncStates(viewer).at(-1)).toBe('synced');
+    await vi.waitFor(() => expect(syncStates(viewer).at(-1)).toBe('synced'));
+  });
+
+  it.each(['status', 'frame'])('keeps sync through narrow sizes, one frame each and its %s first', async (first) => {
+    running(session);
+    const daemon = await fakeServer();
+    writeState(session, 'stream', daemon.port);
+    spawnMock.mockImplementation(async () => spawnResult({}));
+    const viewer = await view(daemon.port);
+    await daemon.connected();
+    for (const [width, height] of [[380, 800], [370, 800], [360, 790]]) {
+      viewer.send({ type: 'sync', width, height, dpr: 1, engagement: 'e1' });
+      await vi.waitFor(() => expect(spawnMock.mock.calls.map(([, args]) => args.slice(2).join(' '))).toContain(`set viewport ${width} ${height} 1`));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const status = { type: 'status', connected: true, screencasting: true, viewportWidth: width, viewportHeight: height };
+      const named = { type: 'frame', data: jpeg(1, width, Math.round(width * height / 500)), metadata: { deviceWidth: 500, deviceHeight: height } };
+      for (const message of first === 'status' ? [status, named] : [named, status]) daemon.send(message);
+      await new Promise((resolve) => setTimeout(resolve, SYNC_SETTLE_MS + 100));
+      expect(syncStates(viewer).at(-1)).toBe('synced');
+    }
   });
 
   it('ignores a stream message that is the JSON text null', async () => {

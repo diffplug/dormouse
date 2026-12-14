@@ -131,9 +131,12 @@ function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } |
   const imageWidth = jpegWidth(jpeg);
   if (imageWidth === undefined || width <= imageWidth + 1) return { width, height };
   const { viewportWidth, viewportHeight } = reported ?? {};
-  const namesWindow = viewportWidth !== undefined && viewportHeight !== undefined
-    && Math.abs(width - windowWidth(viewportWidth)) <= 1 && Math.abs(height - viewportHeight) <= 1;
-  return namesWindow ? { width: viewportWidth, height: viewportHeight } : undefined;
+  // Chrome names one window for every narrow viewport: only the image tells
+  // them apart, where the frame came before its own write's `status`.
+  const ofReported = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(height - viewportHeight) <= 1
+    && (Math.abs(width - viewportWidth) <= 1
+      || (Math.abs(width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1));
+  return ofReported ? { width: viewportWidth, height: viewportHeight } : undefined;
 }
 
 /** A JPEG's pixel width, from its frame header; undefined for anything else. */
@@ -807,6 +810,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let closing = false;
     let observer: { close(): void } | null = null;
     let lastFrame: Buffer | undefined;
+    // The last frame, while its size is untrustworthy: its `status` may follow it.
+    let unsized: { metadata: Parameters<typeof frameSize>[0]; jpeg: Uint8Array } | undefined;
     // The active tab this stream last reported, from the browser's last known.
     let streamActive = screencasts.get(b.session)?.active;
     // A headed window has no screencast; `daemonAction` proves the daemon.
@@ -834,6 +839,14 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let shownPage: string | undefined;
     const stripped = () => listed.map(({ targetId: _, ...tab }) => tab);
     const sendWindowTabs = () => send({ type: 'tabs', tabs: windowPages ? windowTabs(windowPages, listed, shownPage) : stripped() });
+    /** The size of a frame, which, once known, sync-to-pane judges by: the
+     *  daemon's frames follow its `set viewport` exactly (rationale). */
+    const judge = (metadata: Parameters<typeof frameSize>[0], jpeg: Uint8Array) => {
+      const size = frameSize(metadata, jpeg, status);
+      unsized = size ? undefined : { metadata, jpeg };
+      if (size) sink.viewport(size, performance.now());
+      return size;
+    };
     const sendStatus = () => { if (status) send({ ...status, ...windowViewport }); };
     socket.on('error', (error) => log(`[agent-browser] stream error: ${error.message}`));
     const open = new Promise<void>((resolve, reject) => {
@@ -866,11 +879,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         lastFrame = data;
         const jpeg = Buffer.from(message.data, 'base64');
         // A frame whose size is untrustworthy paints at the last one known.
-        const size = frameSize(message.metadata, jpeg, status);
+        const size = judge(message.metadata, jpeg);
         sink.frame(jpeg, size, size && windowWidth(size.width));
-        // The daemon's frames follow its `set viewport` exactly, ordered with
-        // rendering: the viewport sync-to-pane judges by (rationale).
-        if (size) sink.viewport(size, performance.now());
         return;
       }
       if (message.type === 'url') {
@@ -905,6 +915,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         ...(typeof message.viewportHeight === 'number' ? { viewportHeight: message.viewportHeight } : {}),
       };
       sendStatus();
+      if (unsized) judge(unsized.metadata, unsized.jpeg);
     });
     await open;
     if (rebinds) unwatch = screencastWatched(b, port);
