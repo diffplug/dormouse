@@ -89,3 +89,5 @@ On macOS in November 2026, a Dormouse website Tool owned `*:5173` while an older
 ## Focus intent
 
 One flag, no default, so nothing needs an exception. A bare `dor split` once took focus while `dor split --` did not, so an agent that forgot the `--` moved the user's keyboard into its pane mid-keystroke. A successor focused only what the caller's shell reported typed alone at a prompt, which then needed exceptions for `--minimize`, the preview slot, and an already-visible browser, and a mark on the webview's own requests (2026-11). A person who wants the result types `--focus`.
+
+A context is where the user is typing, and a program's `--focus` sent the next keys to another Surface's process (#2112, 2026-12). A command run in the context's own terminal keeps its `--focus`, since the person who typed it there asked to leave.

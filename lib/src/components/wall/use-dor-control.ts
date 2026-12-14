@@ -1,11 +1,12 @@
 import { validateInputEvents, encodeInputEvents } from '../../../../dor/src/input-events';
 import { moveSurface } from './surface-move';
+import { getWallHandle } from './wall-handles';
 import { messageOf } from '../../lib/errors';
 import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/tool-run-hold';
 import { recordToolDirty } from '../../lib/tool-dirty-store';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { getPlatform, PLATFORM_STRING } from '../../lib/platform';
-import { currentWindowRef, isWorkspaceShown } from '../../lib/workspace-store';
+import { currentWindowRef, getActiveWorkspaceId, isWorkspaceShown } from '../../lib/workspace-store';
 import type { WorkspaceId } from '../../lib/session-types';
 import type { DorControlRequestPayload, DorControlResult } from 'dor/protocol';
 import { compareSurfaceIds, parseSurfaceTarget, SURFACE_CONTROL_METHODS, unsupportedControlMethodMessage, type ParsedSurfaceTarget } from 'dor/protocol';
@@ -213,7 +214,9 @@ type EnsureBrowserSurfaceResult =
 /** Reuse-or-create an automated browser surface for the session a `dor agent-browser` /
  *  `dor playwright` command just drove — the surface half of the control plane. */
 type EnsureBrowserSurface = (args: {
+  /** Reveals a reused Door; `focusNeutral` says whether that or a creation takes focus. */
   focus: boolean;
+  focusNeutral: boolean;
   /** A Surface this creates is born a Door; a reused one stays as it is. */
   minimized: boolean;
   provider: BrowserAutomationProvider;
@@ -1059,6 +1062,7 @@ export function useDorControl({
 
   const ensureBrowserSurface = useCallback<EnsureBrowserSurface>(({
     focus,
+    focusNeutral,
     minimized,
     key,
     provider,
@@ -1096,7 +1100,7 @@ export function useDorControl({
         ok: true,
         status: 'existing',
         surfaceId: existing.id,
-        minimized: focus ? !revealSurface(existing.id) : existing.minimized,
+        minimized: focus ? !revealSurface(existing.id, { focusNeutral }) : existing.minimized,
       };
     }
 
@@ -1117,7 +1121,7 @@ export function useDorControl({
       reference: target.value,
       preserveSource,
       title,
-      focusNeutral: !focus,
+      focusNeutral,
     });
     if (!result.ok) return { ok: false, message: result.message };
     handOver(result.value.id);
@@ -1137,6 +1141,14 @@ export function useDorControl({
       detail.respond({ ok: false, error: '--focus and --minimize are mutually exclusive' });
       return;
     }
+    // A program's focus yields to an open terminal context, except the one it
+    // runs in (docs/specs/dor-cli.md -> Focus intent). Called as a Surface is
+    // shown, since a context can open while a request waits.
+    const yieldsFocus = (): boolean => {
+      const open = getWallHandle(getActiveWorkspaceId())?.openContextId();
+      return !!open && open !== (detail.oscOpen ? detail.surfaceId : detail.auxParentId);
+    };
+    const focusNeutral = (): boolean => !focus || yieldsFocus();
 
     // A Workspace being closed takes no new Surfaces: `closeAll` walks its
     // members, and one created behind the walk would ride the Wall's unmount out
@@ -1245,7 +1257,7 @@ export function useDorControl({
         reference: resolved,
         // The invoking directory, like `dor ensure`; `--from` only places.
         cwd: stringParam(params.cwd),
-        focusNeutral: !focus,
+        focusNeutral: focusNeutral(),
         visible: focus,
       });
       if (!result.ok) {
@@ -1365,7 +1377,9 @@ export function useDorControl({
         const opening = openFile !== undefined;
         // The webview's own requests, which alone omit `focus`, focus what they
         // reveal unless quiet.
-        const revealTool = (id: string, quiet = false) => revealSurface(id, { focusNeutral: params.focus === undefined ? quiet : !focus });
+        const revealTool = (id: string, quiet = false) => revealSurface(id, {
+          focusNeutral: params.focus === undefined ? quiet || (!!detail.oscOpen && yieldsFocus()) : focusNeutral(),
+        });
         if (opening && (params.name !== undefined || params.command !== undefined || params.args !== undefined)) {
           detail.respond({ ok: false, error: 'open accepts a file and optional tool, not a command' });
           return;
@@ -1579,7 +1593,7 @@ export function useDorControl({
                 visible: true,
                 reference: pendingTarget,
                 cwd,
-                focusNeutral: !focus,
+                focusNeutral: focusNeutral(),
                 // No shell until a human approves: `createSplitSurface` would
                 // otherwise stage shell opts and, on some paths, spawn the PTY
                 // outright (docs/specs/dor-tool.md -> Trust rule 2).
@@ -2015,7 +2029,7 @@ export function useDorControl({
           minimized: booleanParam(params.minimized),
           reference: toolTarget,
           cwd,
-          focusNeutral: !focus,
+          focusNeutral: focusNeutral(),
           // A preview slot is meant to be seen, even beside a Door reference.
           visible: previewSignal !== null || focus,
           leafMeta: toolLeafMeta(toolName ?? command, { ...toolParams, toolPreview: previewSignal ? true : undefined, toolUnstarted: true }),
@@ -2088,7 +2102,7 @@ export function useDorControl({
       }
       const existingId = findSurfaceIdRunningCommand(command, cwd);
       if (existingId) {
-        const minimized = focus ? !revealSurface(existingId) : doorsRef.current.some((door) => door.id === existingId);
+        const minimized = focus ? !revealSurface(existingId, { focusNeutral: focusNeutral() }) : doorsRef.current.some((door) => door.id === existingId);
         // A launch still on its way starts fresh already; only a running command restarts.
         const restart = booleanParam(params.restart) && surfaceRunsCommand(getTerminalPaneState(existingId), command, cwd);
         if (restart) {
@@ -2139,7 +2153,7 @@ export function useDorControl({
         reference: resolved,
         cwd,
         commanded: true,
-        focusNeutral: !focus,
+        focusNeutral: focusNeutral(),
         visible: focus,
       });
       if (!result.ok) {
@@ -2303,7 +2317,7 @@ export function useDorControl({
       }
       try {
         const result = await moveSurface(target.id, {
-          destination, focus,
+          destination, focus: !focusNeutral(),
           dangerouslyDestroyIframePageState: booleanParam(params.dangerouslyDestroyIframePageState),
         });
         detail.respond({ ok: true, result });
@@ -2411,6 +2425,7 @@ export function useDorControl({
       if (!request) return refuse('invalid set request');
       const shapeRefused = setSurfaceRefusal(request);
       if (shapeRefused) return refuse(shapeRefused);
+      if (request.focus && yieldsFocus()) return refuse('--focus cannot take the keyboard from an open terminal context');
       if (isClosingWorkspace()) return refuse('this workspace is closing');
       const titleRefused = request.title === undefined ? null : userTitleRefusal(request.title);
       if (titleRefused) return refuse(describeRenameRejection(titleRefused, request.title ?? ''));
@@ -2469,7 +2484,7 @@ export function useDorControl({
       const minimized = booleanParam(params.minimized);
       const result = openBrowserPage({ surfaceType: 'browser', renderMode, url }, {
         minimized,
-        focus: params.focus === undefined ? undefined : focus,
+        focus: params.focus === undefined ? undefined : !focusNeutral(),
         fresh: booleanParam(params.fresh),
         place: () => resolvePlacement(resolveVisibleSurface),
         preserveSource: !!detail.auxParentId,
@@ -2755,6 +2770,7 @@ export function useDorControl({
       }
       const result = ensureBrowserSurface({
         focus,
+        focusNeutral: focusNeutral(),
         minimized: booleanParam(params.minimized),
         provider,
         key,

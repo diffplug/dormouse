@@ -365,13 +365,13 @@ Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-
 
 ## Focus intent
 
-**Must focus the Surface `split`, `ensure`, `tool`, `open`, `iframe`, `webview`, `agent-browser`, or `playwright` creates or reuses only on `--focus`**; otherwise focus stays where it is, on creation and reuse alike, whoever ran the command (rationale).
+**Must focus the Surface `split`, `ensure`, `tool`, `open`, `iframe`, `webview`, `agent-browser`, or `playwright` creates or reuses only on `--focus`**; otherwise focus stays put, whoever ran the command (rationale).
 
 - **Must always send `focus`**, true only for `--focus`.
 - **Must reject `--focus` with `--minimize` before side effects.** A focused reuse reveals a Door.
 - **Must leave the layout unchanged on creating a Surface minimized**, unless it replaces a terminal (`docs/specs/dor-browser.md` → "Placement And Lifetime").
-- **Never send `focus` from the webview's own requests** (link clicks, OSC 367 `open`, document navigation), the only requests without it: they create focus-neutrally and focus what they reveal, except a quiet preview slot. An aux terminal is never the caller ([Aux callers and targets](#aux-callers-and-targets)).
-- Workspace creation stays in the background; activation uses `dor workspace switch`.
+- **Never send `focus` from the webview's own requests** (link clicks, OSC 367 `open`, document navigation), which alone omit it: they create focus-neutrally and focus what they reveal, except a quiet preview slot.
+- **Must yield focus to an open terminal context, except from its own terminal** (rationale), `move` and OSC 367 `open` included: the Surface shows; selection, mode, and Workspace stay. `set` refuses instead.
 - **Must refuse a command that would minimize the focused Surface**, naming it.
 
 Source of truth: `handleDorControl` in `lib/src/components/wall/use-dor-control.ts`.

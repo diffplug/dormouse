@@ -1364,7 +1364,8 @@ export function Wall({
    *  given `--focus`.
    *
    *  `focusNeutral` is a reveal nobody asked to look at — a preview slot
-   *  (`docs/specs/dor-tool.md` -> Preview slot): a Door reattaches, but mode,
+   *  (`docs/specs/dor-tool.md` -> Preview slot) — or a command's while a
+   *  terminal context holds the keyboard: a Door reattaches, but mode,
    *  selection, and keyboard focus stay put.
    *
    *  Returns whether the Surface ended up visible, so `dor` can report the
@@ -2007,6 +2008,7 @@ export function Wall({
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
       else enterPassthrough(id);
     },
+    openContextId: () => contextSourceId,
     revealRefusal,
     showNotice: (text, id = livePaneId()) => {
       if (id) showShellSpawnNotice(id, text);

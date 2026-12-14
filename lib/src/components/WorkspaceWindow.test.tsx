@@ -1820,6 +1820,27 @@ describe('Surface moves between Workspaces', () => {
     await act(async () => { await expect(moveSurface('surface:a', request({ new: true }))).rejects.toThrow('only Surface'); });
   });
 
+  it('follows a `dor move --focus` only with no terminal context open', async () => {
+    const source = await twoWalls(['surface:a', 'surface:b', 'surface:c']);
+    const move = (surface: string) => act(async () => { await new Promise(resolve => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+        requestId: 'move', surfaceId: 'surface:c', method: SURFACE_CONTROL_METHODS.move,
+        params: { surface, destination: { workspace: 'workspace:2' }, focus: true }, respond: resolve,
+      } }));
+    }); });
+    const context = () => container.querySelector('[data-terminal-context]:not([inert])');
+    act(() => { container.querySelector('[data-pane-header-for="surface:b"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    expect(context()).not.toBeNull();
+    await move('surface:a');
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toContain('surface:a');
+    expect(getActiveWorkspaceId()).toBe(source);
+    expect(context()!.contains(document.activeElement)).toBe(true);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Close terminal context"]')!.click());
+    await move('surface:b');
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
+    expect(wallFor('workspace:2').querySelector('[data-session-id="surface:b"][data-focused="true"]')).not.toBeNull();
+  });
+
   it('selects the moved Surface in a new Workspace a neutral CLI move creates', async () => {
     await twoWalls();
     let moved!: NonNullable<Awaited<ReturnType<typeof moveSurface>>>;

@@ -38,6 +38,8 @@ export interface WallHandle {
    *  remain, or in the sidebar, which stays. */
   finishSurfaceMove(): void;
   focusSurface(id: string, acknowledge: boolean): void;
+  /** The Surface whose terminal context is open here, or null. */
+  openContextId(): string | null;
   /** A brief notice on pane `id`, else the pane the user is on: the Window's
    *  answer to a verb with nothing to act on, or one it refused. */
   showNotice(text: string, id?: string): void;
@@ -162,6 +164,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     finishSurfaceMove: () => {},
     previewSurfaceDrop: () => null,
     focusSurface: () => {},
+    openContextId: () => null,
     showNotice: () => {},
     revealRefusal: () => {},
     reopenSurface: () => { throw new Error('Reopen is unavailable'); },
