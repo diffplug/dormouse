@@ -18,21 +18,24 @@ export class TerminalWebglRenderer {
     return this.attempted ? (this.addon ? 'gpu' : 'dom') : undefined;
   }
 
-  mount(): void {
+  /** `onFallback` runs if the attempt, or its context later, leaves this mount on DOM. */
+  mount(onFallback?: () => void): void {
     // A failed or evicted renderer stays on DOM until a real unmount/remount;
     // focus and metadata updates must not compete repeatedly for context slots.
     if (this.attempted) return;
     this.attempted = true;
     this.markDom();
     // The WebGL2 pre-check keeps jsdom runs from logging a getContext failure per terminal.
-    if (!cfg.terminal.webglRenderer || typeof WebGL2RenderingContext === 'undefined') return;
+    if (!cfg.terminal.webglRenderer || typeof WebGL2RenderingContext === 'undefined') return onFallback?.();
 
     const existingCanvases = new Set(this.host.querySelectorAll('canvas'));
     try {
       const addon = new WebglAddon();
       this.addon = addon;
       addon.onContextLoss(() => {
-        if (this.addon === addon) this.release();
+        if (this.addon !== addon) return;
+        this.release();
+        onFallback?.();
       });
       try {
         this.terminal.loadAddon(addon);
@@ -44,6 +47,7 @@ export class TerminalWebglRenderer {
       this.host.setAttribute('data-renderer', 'webgl');
     } catch {
       this.release();
+      onFallback?.();
     }
   }
 

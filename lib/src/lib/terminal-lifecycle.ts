@@ -500,19 +500,22 @@ function spawnSize(entry: TerminalEntry): TerminalGrid {
   return dims && dims.cols > 2 && dims.rows > 1 ? dims : { cols: entry.terminal.cols, rows: entry.terminal.rows };
 }
 
-/** The grid `id`'s FitAddon would fit to a `width`x`height` CSS-pixel box: its
+/** The cell a terminal settles on. The GPU renderer floors a cell's width to device
+ *  pixels, so one whose mount has yet to try it still measures the DOM's wider cell. */
+function settledCell({ terminal: { dimensions }, webglRenderer }: TerminalEntry): { width: number; height: number } | undefined {
+  if (!dimensions || webglRenderer?.kept) return dimensions?.css.cell;
+  const { width, height } = dimensions.device.cell;
+  return { width: Math.floor(width) / window.devicePixelRatio, height: height / window.devicePixelRatio };
+}
+
+/** The grid `id` fits to a `width`x`height` CSS-pixel box, by FitAddon's rule: its
  *  whole-pixel parent size, less the scrollbar, floored to cells (min 2x1); the
  *  `.xterm` element has no padding. Null with no cell to measure by. */
 export function fitGrid(id: string, box: { width: number; height: number }): TerminalGrid | null {
   const entry = registry.get(id);
   if (!entry) return null;
-  const all = [...registry.values()];
-  // The GPU renderer snaps a cell to device pixels, so a terminal still on the DOM
-  // renderer ahead of its mount's GPU attempt measures a wider cell than it settles
-  // on: it takes a GPU terminal's, as every terminal shares one font.
-  const cell = [...(entry.webglRenderer?.kept ? [entry] : []), ...all.filter((e) => e.webglRenderer?.kept === 'gpu'), entry, ...all]
-    .map((e) => e.terminal.dimensions?.css.cell)
-    .find((c) => c && c.width > 0 && c.height > 0);
+  // One with no cell yet borrows another's: every terminal shares one font.
+  const cell = [entry, ...registry.values()].map(settledCell).find((c) => c && c.width > 0 && c.height > 0);
   if (!cell) return null;
   const { scrollback, scrollbar } = entry.terminal.options;
   // 14: xterm's `DEFAULT_SCROLL_BAR_WIDTH`, which the package does not export.
@@ -751,11 +754,12 @@ export function mountElement(id: string, container: HTMLElement): void {
 
 /** Acquire the GPU renderer of the Session mounted in `container`, after its pane's
  *  first fit to settled geometry (`docs/specs/layout.md` -> Renderer). A caller from an
- *  older mount is a no-op. */
-export function mountRenderer(id: string, container: HTMLElement): void {
+ *  older mount is a no-op. `onFallback` runs if this mount ends up on the DOM renderer,
+ *  whose wider cell needs another fit. */
+export function mountRenderer(id: string, container: HTMLElement, onFallback?: () => void): void {
   const entry = registry.get(id);
   if (!entry || entry.element.parentElement !== container) return;
-  entry.webglRenderer?.mount();
+  entry.webglRenderer?.mount(onFallback);
 }
 
 /**
@@ -871,10 +875,13 @@ export function releaseSession(id: string): void {
   teardownSession(id, { kill: false });
 }
 
+/** Fit a mounted Session to its host, ahead of its GPU renderer on the cell that will have. */
 export function refitSession(id: string): void {
   const entry = registry.get(id);
   if (!entry) return;
-  entry.fit.fit();
+  const { width, height } = getComputedStyle(entry.element);
+  const grid = fitGrid(id, { width: parseFloat(width) || 0, height: parseFloat(height) || 0 });
+  if (grid) entry.terminal.resize(grid.cols, grid.rows);
 }
 
 export function getTerminalInstance(id: string): Terminal | null {
