@@ -71,9 +71,10 @@ test('a wildcard destination reaches its server when IPv6 localhost is shadowed'
     server.listen({ host, port }, resolve);
   });
   try {
-    await listen(specific, '::1', 0);
-    const port = specific.address().port;
-    await listen(wildcard, '::', port);
+    // The wildcard picks: a port free on `::1` alone can be another process's.
+    await listen(wildcard, '::', 0);
+    const port = wildcard.address().port;
+    await listen(specific, '::1', port);
     const ports = (await getOpenPortsForPids([{ pid: process.pid }])).get(process.pid);
     const destination = ports.find((entry) => entry.port === port && entry.address === '::');
     assert.equal(destination?.connectAddress, '127.0.0.1');
