@@ -1,5 +1,4 @@
 import { getToolDirty, recordToolDirty, resetToolDirty } from 'dormouse-lib/lib/tool-dirty-store';
-import { getToolAnnounce, resetToolAnnounces } from 'dormouse-lib/lib/tool-announce-store';
 import { applyTerminalSemanticEvents, snapshotTerminalState, removeTerminalPaneState, countRunningSessionsIn, getTerminalPaneState, isPaneOscDriven } from 'dormouse-lib/lib/terminal-state-store';
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -227,7 +226,6 @@ beforeEach(() => {
   mocks.serialize.mockReset().mockReturnValue("");
   mocks.writes.length = 0;
   arrivals = [];
-  resetToolDirty();
   disposeAllSessions();
   mocks.invoke.mockResolvedValue(undefined);
   mocks.listen.mockResolvedValue(() => {});
@@ -1069,8 +1067,7 @@ describe("workspaceDropTarget", () => {
 });
 
 
-it.each([true, false])('restores volatile Tool browser/dirty state (%s) without publishing it in the durable Workspace', async dirty => {
-  resetToolAnnounces();
+it('restores a volatile Tool browser binding without publishing it in the durable Workspace, and keeps the reports its replay recorded', async () => {
   const move = payload();
   const stable = { surfaceType: 'tool', command: 'pnpm storybook', toolRender: 'agent-browser-screencast', toolPort: 'announced' };
   move.workspace.session.panes[0] = { ...move.workspace.session.panes[0], surfaceType: 'tool', command: 'pnpm storybook' };
@@ -1079,28 +1076,23 @@ it.each([true, false])('restores volatile Tool browser/dirty state (%s) without 
     leafMeta: { 'pane-a': { component: 'tool', tabComponent: 'tool', title: 'Storybook', params: stable } },
   };
   const browser = { ...stable, url: 'http://localhost:6006/edited', session: 'browser-to-keep', renderMode: 'agent-browser-screencast', toolAnnouncedPort: 6006 };
-  const announce = { port: 6006, name: null, key: null, dehydrate: false };
-  arrivals = [Object.assign(move, { tools: { 'pane-a': browser }, terminals: { 'pane-a': { serialized: '', toolAnnounce: announce, toolDirty: dirty } } })];
-  const plans = await bootFromTearOut(fakePlatform());
+  arrivals = [Object.assign(move, { tools: { 'pane-a': browser } })];
+  const plans = await bootFromTearOut(fakePlatform([], { beforeReplay: () => recordToolDirty('pane-a', true) }));
+  expect(getToolDirty('pane-a')).toBe(true);
+  resetToolDirty();
   expect(plans?.[WORKSPACE_ID].restoredLathLayout).toMatchObject({ leafMeta: { 'pane-a': { params: browser } } });
-  expect(getToolAnnounce('pane-a')).toEqual(announce);
-  expect(getToolDirty('pane-a')).toBe(dirty);
-  expect(JSON.stringify(move.workspace.session)).not.toContain('toolDirty');
   expect(move.workspace.session.lathLayout).toMatchObject({ leafMeta: { 'pane-a': { params: stable } } });
   expect(JSON.stringify(move.workspace.session)).not.toContain('browser-to-keep');
-  resetToolAnnounces();
 });
 
-it('sends Tool browser bindings and explicit clean only with volatile transfer content', async () => {
-  recordToolDirty('pane-a', false);
+it('sends Tool browser bindings only with volatile transfer content', async () => {
   initWorkspaceMoves(fakePlatform([], { marks: { 'pane-a': 42 } }));
   const move = { ...prepared(), tools: { 'pane-a': { surfaceType: 'tool', session: 'browser-to-keep' } } };
   registerWallHandle(stubWallHandle(WORKSPACE_ID, { prepareWorkspaceTransfer: async () => move }));
   void transferWorkspaceTo(WORKSPACE_ID, 'ws-2');
   await contentSent();
   const [, args] = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'transfer_workspace_content')!;
-  expect(args).toMatchObject({ content: { tools: move.tools, terminals: { 'pane-a': { toolDirty: false } } } });
+  expect(args).toMatchObject({ content: { tools: move.tools } });
   const [, persisted] = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'transfer_workspace')!;
   expect(JSON.stringify(persisted)).not.toContain('browser-to-keep');
-  expect(JSON.stringify(persisted)).not.toContain('toolDirty');
 });

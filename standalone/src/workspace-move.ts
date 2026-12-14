@@ -1,9 +1,7 @@
-import { recordToolDirty } from 'dormouse-lib/lib/tool-dirty-store';
 import { forgetToolReports } from 'dormouse-lib/lib/tool-events';
 import { UNSAVED_TOOL_MOVE_REFUSAL } from 'dormouse-lib/lib/tool-editor';
 import { dismissWorkspaceUi } from 'dormouse-lib/lib/workspace-ui-store';
 import { restoreToolParams } from 'dormouse-lib/components/wall/tool-transfer';
-import { recordToolAnnounce } from 'dormouse-lib/lib/tool-announce-store';
 import { invoke } from "@tauri-apps/api/core";
 import { clearTerminalActivity, flushTerminal, releaseSession } from "dormouse-lib/lib/terminal-registry";
 import { forgetAux } from "dormouse-lib/lib/aux-terminal";
@@ -416,11 +414,8 @@ async function planArrival(
   // No alert seeding: the Sessions' alert state never left the sidecar, and
   // its answer to the `pty:requestInit` below re-sends it to this window.
   const ptyIds = new Set(payload.terminalIds);
-  const transferred = Object.entries(payload.terminals ?? {}).filter(([id]) => ptyIds.has(id));
-  for (const [id, terminal] of transferred) {
-    if (terminal.semanticState) restoreTransferredTerminalState(id, terminal.semanticState);
-    if (terminal.toolAnnounce) recordToolAnnounce(id, terminal.toolAnnounce);
-    recordToolDirty(id, terminal.toolDirty ?? null);
+  for (const [id, terminal] of Object.entries(payload.terminals ?? {})) {
+    if (ptyIds.has(id) && terminal.semanticState) restoreTransferredTerminalState(id, terminal.semanticState);
   }
   const live = await collectLivePtys(platform, {
     // The token rides through Rust to the sidecar's `list` and comes back on the
