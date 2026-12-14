@@ -272,7 +272,7 @@ agent-browser alone has a per-session daemon, state files beside its socket, and
 
 - **Must restart a headless daemon's screencast (`screencast_stop`, `screencast_start`) when its first viewer connects or its active tab changes**, once per change per browser, and stop it when its last viewer closes. **Never change the active tab during a restart** (rationale). **Must leave the stream unchanged on refusal.**
 - **Must close managed headless sessions at shutdown**, including in-flight launches, attaches and CLI handovers. **Never renew or close unmanaged or replaced headless sessions** ([Managed identity](#managed-identity)).
-- **Must target only the proven daemon in the original socket directory for screencast, renewal and headless shutdown actions** via Unix socket or Windows loopback `<session>.port`, refusing missing, stale or invalid ports.
+- **Must send screencast, renewal and headless shutdown actions only to the proven daemon's Unix socket or Windows loopback port in `<session>.port`**, refusing missing, stale, or invalid port metadata.
 - **Never spawn a daemon outside a launch's own steps**: any CLI verb starts one at `about:blank`, so `attach` reads the live port from `<session>.pid` / `<session>.stream` and a port probe, and every other verb runs only on proof of a live daemon (`liveDaemon`) — a pid file from this boot, alive, beside a stream port that accepts.
 - **Never signal a pid without that proof** (rationale).
 - **Must run a launch's `open` in the binding's project directory while it exists**, so a relaunch reads the same `./agent-browser.json` the `dor agent-browser` there did, **and every other verb in the neutral directory** ([Browser Host](#browser-host)).

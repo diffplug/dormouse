@@ -156,8 +156,11 @@ vi.mock('dor-lib-common', async (importOriginal) => ({
 type Host = ReturnType<typeof createBrowserHost>;
 
 /** The shared browser host, driving agent-browser only. */
-function makeHost(writeClipboardText = vi.fn()): Host {
-  return createBrowserHost({ writeClipboardText, providers: { 'agent-browser': () => createAgentBrowserProvider() } });
+function makeHost(provider = createAgentBrowserProvider()): Host {
+  // Give each host its own launch environment as both shipping hosts do.
+  // A queued screencast stop can outlive the test that set the socket directory.
+  const env = { ...process.env };
+  return createBrowserHost({ writeClipboardText: vi.fn(), launchEnv: async () => env, providers: { 'agent-browser': () => provider } });
 }
 
 /** One agent-browser request through `host`, bound to `binding`. */
@@ -977,7 +980,7 @@ describe('agent-browser host viewer', () => {
     it.each(['launch', 'attach', 'reattach', 'view'] as const)('closes a managed daemon once when %s lands during shutdown', async (op) => {
       const { actions } = await daemonSocket();
       const provider = createAgentBrowserProvider();
-      const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => provider } });
+      const host = makeHost(provider);
       const started = deferred<void>();
       const resume = deferred<void>();
       const ready = async () => {
@@ -1016,24 +1019,6 @@ describe('agent-browser host viewer', () => {
       expect(actions).toEqual(['close']);
       expect(spawnMock).toHaveBeenCalledTimes(op === 'launch' ? 2 : 0);
       await pending;
-    });
-
-    it('keeps shutdown on the adopted socket directory if the host environment changes', async () => {
-      running(session);
-      const original = await daemonSocket();
-      const host = makeHost();
-      expect(await ab(host, { op: 'attach' }, { session })).toMatchObject({ ok: true });
-      const previous = process.env.AGENT_BROWSER_SOCKET_DIR!;
-      try {
-        process.env.AGENT_BROWSER_SOCKET_DIR = mkdtempSync(join(tmpdir(), 'dor-ab-other-'));
-        running(session);
-        const other = await daemonSocket();
-        await host.close();
-        expect(other.actions).toEqual([]);
-        expect(original.actions).toEqual(['close']);
-      } finally {
-        process.env.AGENT_BROWSER_SOCKET_DIR = previous;
-      }
     });
 
     it('does not close the replacement when a session name moves to another daemon', async () => {
@@ -1374,7 +1359,7 @@ describe('agent-browser host viewer', () => {
     writeState(session, 'stream', daemon.port);
     enqueueSpawnResults([{ stdout: 'ws://10.0.0.1:9222/devtools/browser/abc\n' }]);
     const log = vi.fn();
-    const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => createAgentBrowserProvider({ log }) } });
+    const host = makeHost(createAgentBrowserProvider({ log }));
     hosts.push(host);
     const { url } = await ab(host, { op: 'view', stream: daemon.port, headed: true }, { session });
     await openViewer(url!);

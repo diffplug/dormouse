@@ -680,9 +680,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   return {
     pollMs: 100,
 
-    // A queued screencast stop or shutdown must use the same socket directory
-    // as the proof of liveness, even if the host's environment changes.
-    bind: (binding) => binding.env ? binding : { ...binding, env: { ...process.env } },
+    bind: (binding) => binding,
 
     // One socket directory per host, so the session names the daemon.
     identity: (b) => b.session,
