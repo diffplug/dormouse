@@ -120,19 +120,25 @@ function keyPairTextInputs(text: string): Extract<ViewerInput, { type: 'input_ke
   return messages;
 }
 
-/** The viewport's CSS size a stream frame's metadata carries, when whole and
- *  trustworthy. Metadata wider than the frame's own image holds only where
- *  the stream's last `status` names that width: a capped frame
- *  (`AGENT_BROWSER_STREAM_MAX_WIDTH`) does, while the frame the daemon sends
- *  while it takes a `screenshot` names the viewport in device pixels
- *  (rationale). */
-function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array, reportedWidth: number | undefined): { width: number; height: number } | undefined {
+/** The viewport's CSS size a stream frame shows, when its metadata is whole
+ *  and trustworthy. Metadata wider than the frame's own image holds only where
+ *  it names the window of the viewport in the stream's last `status`, as a
+ *  capped frame's (`AGENT_BROWSER_STREAM_MAX_WIDTH`) and a narrow viewport's
+ *  do; the frame the daemon sends while it takes a `screenshot` names the
+ *  viewport in device pixels (rationale). */
+function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array, reported: { viewportWidth?: number; viewportHeight?: number } | undefined): { width: number; height: number } | undefined {
   const width = metadata?.deviceWidth;
   const height = metadata?.deviceHeight;
   if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return undefined;
   const imageWidth = jpegWidth(jpeg);
-  const widerThanImage = imageWidth !== undefined && width > imageWidth + 1;
-  return widerThanImage && (reportedWidth === undefined || Math.abs(width - reportedWidth) > 1) ? undefined : { width, height };
+  if (imageWidth === undefined || width <= imageWidth + 1) return { width, height };
+  const { viewportWidth, viewportHeight } = reported ?? {};
+  // Chrome names one window for every narrow viewport: only the image tells
+  // them apart, where the frame came before its own write's `status`.
+  const ofReported = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(height - viewportHeight) <= 1
+    && (Math.abs(width - viewportWidth) <= 1
+      || (Math.abs(width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1));
+  return ofReported ? { width: viewportWidth, height: viewportHeight } : undefined;
 }
 
 /** A JPEG's pixel width, from its frame header; undefined for anything else. */
@@ -152,6 +158,7 @@ function jpegWidth(jpeg: Uint8Array): number | undefined {
  *  viewport is emulated at the left of a window this wide, which the daemon's
  *  frames show (docs/specs/dor-browser.md → "Viewer Socket"; rationale). */
 const CHROME_MIN_WINDOW_WIDTH = 500;
+const windowWidth = (viewportWidth: number) => Math.max(viewportWidth, CHROME_MIN_WINDOW_WIDTH);
 
 // A frame's bulk is base64, whose alphabet has no `"` or `:`: these mark a
 // control message large enough to pass for a frame.
@@ -855,7 +862,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let closing = false;
     let observer: { close(): void } | null = null;
     let lastFrame: Buffer | undefined;
-    let frameViewport: { width: number; height: number } | undefined;
+    // The last frame, while its size is untrustworthy: its `status` may follow it.
+    let unsized: { metadata: Parameters<typeof frameSize>[0]; jpeg: Uint8Array } | undefined;
     // The active tab this stream last reported, from the browser's last known.
     let streamActive = screencasts.get(b.session)?.active;
     // A headed window has no screencast; `daemonAction` proves the daemon.
@@ -883,6 +891,14 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let shownPage: string | undefined;
     const stripped = () => listed.map(({ targetId: _, ...tab }) => tab);
     const sendWindowTabs = () => send({ type: 'tabs', tabs: windowPages ? windowTabs(windowPages, listed, shownPage) : stripped() });
+    /** The size of a frame, which, once known, sync-to-pane judges by: the
+     *  daemon's frames follow its `set viewport` exactly (rationale). */
+    const judge = (metadata: Parameters<typeof frameSize>[0], jpeg: Uint8Array) => {
+      const size = frameSize(metadata, jpeg, status);
+      unsized = size ? undefined : { metadata, jpeg };
+      if (size) sink.viewport(size, performance.now());
+      return size;
+    };
     const sendStatus = () => { if (status) send({ ...status, ...windowViewport }); };
     socket.on('error', (error) => log(`[agent-browser] stream error: ${error.message}`));
     const open = new Promise<void>((resolve, reject) => {
@@ -914,13 +930,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         if (headed || lastFrame?.equals(data)) return;
         lastFrame = data;
         const jpeg = Buffer.from(message.data, 'base64');
-        const size = frameSize(message.metadata, jpeg, status?.viewportWidth);
-        // A frame whose size is untrustworthy paints at the last trusted one.
-        if (size) frameViewport = size;
-        sink.frame(jpeg, frameViewport, frameViewport && Math.max(frameViewport.width, CHROME_MIN_WINDOW_WIDTH));
-        // The daemon's frames follow its `set viewport` exactly, ordered with
-        // rendering: the viewport sync-to-pane judges by (rationale).
-        if (size) sink.viewport(size, performance.now());
+        // A frame whose size is untrustworthy paints at the last one known.
+        const size = judge(message.metadata, jpeg);
+        sink.frame(jpeg, size, size && windowWidth(size.width));
         return;
       }
       if (message.type === 'url') {
@@ -955,6 +967,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         ...(typeof message.viewportHeight === 'number' ? { viewportHeight: message.viewportHeight } : {}),
       };
       sendStatus();
+      if (unsized) judge(unsized.metadata, unsized.jpeg);
     });
     await open;
     if (rebinds) unwatch = screencastWatched(b, port);
