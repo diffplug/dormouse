@@ -603,14 +603,15 @@ jobs:
       # node-pty ships the Windows addon and ConPTY DLL as prebuilds, so the
       # install above suffices. The Linux suite cannot exercise native close,
       # nor any Windows shell. The conformance suite writes the runner's own
-      # PowerShell profiles, which no environment variable moves.
+      # PowerShell profiles, which no environment variable moves. The clipboard
+      # file's real-clipboard round trip skips everywhere but Windows.
       - name: Windows PTY and shell tests
         if: runner.os == 'Windows'
         timeout-minutes: 10
         env:
           DORMOUSE_REQUIRE_SHELLS: pwsh,powershell,cmd,git-bash
           DORMOUSE_CONFORMANCE_WRITE_PROFILE: '1'
-        run: pnpm exec node --test --test-force-exit standalone/sidecar/graceful-kill-windows.test.js standalone/sidecar/pty-host-wiring.test.js standalone/sidecar/pty-core.test.js standalone/sidecar/shell-conformance.test.js standalone/sidecar/shell-integration.test.js
+        run: pnpm exec node --test --test-force-exit standalone/sidecar/graceful-kill-windows.test.js standalone/sidecar/pty-host-wiring.test.js standalone/sidecar/pty-core.test.js standalone/sidecar/shell-conformance.test.js standalone/sidecar/shell-integration.test.js standalone/sidecar/clipboard-ops.test.js
 
       # Output flow control on real ConPTY: a paused PTY blocks its program,
       # resumes for input, and still delivers its tail and exit. The package
