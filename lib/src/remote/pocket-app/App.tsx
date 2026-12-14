@@ -56,6 +56,7 @@ import { frameSalt } from './frame-salt';
 import { PocketWall, type PocketBrowsers } from './PocketWall';
 import { ScanInvitation, type StartScan } from './ScanInvitation';
 import { ErrorRow, PK, pkButton } from './pocket-chrome';
+import { useConfirmStep } from '../../components/escape-layers';
 import { mountRemoteWall } from './remote-wall';
 import {
   PairingCodeView,
@@ -1403,9 +1404,23 @@ export function BurrowsView({
   /** Runs only from the confirmation this view asks first. */
   onForgetThisPhone: () => void;
 }): React.ReactElement {
-  const [confirmingForget, setConfirmingForget] = useState(false);
-  /** The `burrowId` whose Remove is being asked about, if any. */
-  const [confirmingRemove, setConfirmingRemove] = useState<string | null>(null);
+  const forgetPhone = useConfirmStep();
+  /** Asks about one `burrowId`'s Remove. */
+  const removeBurrow = useConfirmStep<string>();
+  // A row's Remove stays mounted while its question shows, so `askRef` (which
+  // focuses an opener as it remounts) cannot hand focus back; Cancel does.
+  const removeOpeners = useRef(new Map<string, HTMLButtonElement>());
+  const cancelRemove = () => {
+    const opener = removeBurrow.asking === null ? undefined : removeOpeners.current.get(removeBurrow.asking);
+    removeBurrow.cancel();
+    opener?.focus();
+  };
+  // Outside a dialog no escape layer hears the key, so the question does.
+  const escapeCancels = (cancel: () => void) => (event: React.KeyboardEvent) => {
+    if (event.key !== 'Escape' || busy !== null) return;
+    event.preventDefault();
+    cancel();
+  };
   const forgetTitleId = useId();
   const removeTitleId = useId();
   const pushNotice = pushNoticeState({
@@ -1499,15 +1514,24 @@ export function BurrowsView({
                         className={pkButton({ tone: 'outline', size: 'sm' })}
                         disabled={busy !== null}
                         aria-label={`Remove ${name}`}
-                        onClick={() => setConfirmingRemove(burrow.burrowId)}
+                        ref={(element) => {
+                          if (element) removeOpeners.current.set(burrow.burrowId, element);
+                          else removeOpeners.current.delete(burrow.burrowId);
+                        }}
+                        onClick={() => removeBurrow.ask(burrow.burrowId)}
                       >
                         {busy === 'forget' ? '…' : 'Remove'}
                       </button>
                     )}
                   </div>
                 </div>
-                {confirmingRemove === burrow.burrowId && !burrow.removed ? (
-                  <div className={PK.notice} role="group" aria-labelledby={removeTitleId}>
+                {removeBurrow.asking === burrow.burrowId && !burrow.removed ? (
+                  <div
+                    className={PK.notice}
+                    role="group"
+                    aria-labelledby={removeTitleId}
+                    onKeyDown={escapeCancels(cancelRemove)}
+                  >
                     <div id={removeTitleId} className={PK.noticeTitle}>
                       Remove {name} from this phone?
                     </div>
@@ -1517,7 +1541,8 @@ export function BurrowsView({
                         type="button"
                         className={pkButton({ tone: 'outline', size: 'sm' })}
                         disabled={busy !== null}
-                        onClick={() => setConfirmingRemove(null)}
+                        ref={removeBurrow.safeRef}
+                        onClick={cancelRemove}
                       >
                         Cancel
                       </button>
@@ -1526,7 +1551,7 @@ export function BurrowsView({
                         className={pkButton({ size: 'sm' })}
                         disabled={busy !== null}
                         onClick={() => {
-                          setConfirmingRemove(null);
+                          removeBurrow.done();
                           onForget(burrow);
                         }}
                       >
@@ -1555,8 +1580,13 @@ export function BurrowsView({
         </button>
         {/* Asked inline rather than in a dialog: the screen is a single column
             already, and the question replaces the two exits it asks about. */}
-        {confirmingForget ? (
-          <div className={PK.notice} role="group" aria-labelledby={forgetTitleId}>
+        {forgetPhone.asking ? (
+          <div
+            className={PK.notice}
+            role="group"
+            aria-labelledby={forgetTitleId}
+            onKeyDown={escapeCancels(forgetPhone.cancel)}
+          >
             <div id={forgetTitleId} className={PK.noticeTitle}>
               {FORGET_PHONE_TITLE}
             </div>
@@ -1566,7 +1596,8 @@ export function BurrowsView({
                 type="button"
                 className={pkButton({ tone: 'outline', size: 'sm' })}
                 disabled={busy !== null}
-                onClick={() => setConfirmingForget(false)}
+                ref={forgetPhone.safeRef}
+                onClick={forgetPhone.cancel}
               >
                 Cancel
               </button>
@@ -1594,7 +1625,8 @@ export function BurrowsView({
               type="button"
               className={pkButton({ tone: 'ghost', size: 'sm' })}
               disabled={busy !== null}
-              onClick={() => setConfirmingForget(true)}
+              ref={forgetPhone.askRef}
+              onClick={() => forgetPhone.ask(true)}
             >
               {FORGET_PHONE_LABEL}
             </button>
