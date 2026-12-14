@@ -330,6 +330,11 @@ describe('LathHost — frames applied to style', () => {
   });
 });
 
+// jsdom checks pointer capture against its simulated mouse, whose pointer id is 1.
+function sashDown(clientX: number, clientY = 0, button = 0) {
+  return new PointerEvent('pointerdown', { pointerId: 1, bubbles: true, clientX, clientY, button });
+}
+
 describe('LathHost — sash drag', () => {
   function firstSash(): HTMLElement {
     return container.querySelector<HTMLElement>('[data-lath-sash]')!;
@@ -342,7 +347,7 @@ describe('LathHost — sash drag', () => {
     const widthBefore = leafDiv('a')!.style.width;
     const sash = firstSash();
 
-    act(() => sash.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 10 })));
+    act(() => sash.dispatchEvent(sashDown(100, 10)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 140, clientY: 10 })));
     await flushFrame();
     // Preview: 'a' (left of boundary 0) grew.
@@ -359,7 +364,7 @@ describe('LathHost — sash drag', () => {
   it('uses the release coordinates even when no final pointermove arrives', () => {
     const store = seeded(rowOf('a', 'b'), [['a', leafMeta()], ['b', leafMeta()]]);
     const { onCommitResize } = mount(store);
-    act(() => firstSash().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 10 })));
+    act(() => firstSash().dispatchEvent(sashDown(100, 10)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 120, clientY: 10 })));
     act(() => window.dispatchEvent(new MouseEvent('pointerup', { clientX: 145, clientY: 10 })));
     expect(onCommitResize).toHaveBeenCalledWith([], 0, 45);
@@ -368,7 +373,7 @@ describe('LathHost — sash drag', () => {
   it('keeps a sash drag through focus entering a pane iframe, shielding iframes meanwhile', () => {
     const store = seeded(rowOf('a', 'b'), [['a', leafMeta()], ['b', leafMeta()]]);
     const { onCommitResize } = mount(store);
-    act(() => firstSash().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100 })));
+    act(() => firstSash().dispatchEvent(sashDown(100)));
     expect(shielded()).toBe(true);
     focusFrameIn('b');
     act(() => window.dispatchEvent(new Event('blur')));
@@ -381,14 +386,14 @@ describe('LathHost — sash drag', () => {
     const store = seeded(rowOf('a', 'b'), [['a', leafMeta()], ['b', leafMeta()]]);
     const { onCommitResize } = mount(store);
     const widthBefore = leafDiv('a')!.style.width;
-    act(() => firstSash().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100 })));
+    act(() => firstSash().dispatchEvent(sashDown(100)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 140 })));
     await flushFrame();
     act(() => window.dispatchEvent(new MouseEvent('pointercancel')));
     expect(leafDiv('a')!.style.width).toBe(widthBefore);
     act(() => window.dispatchEvent(new MouseEvent('pointerup', { clientX: 140 })));
     expect(onCommitResize).not.toHaveBeenCalled();
-    act(() => firstSash().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100 })));
+    act(() => firstSash().dispatchEvent(sashDown(100)));
     act(() => window.dispatchEvent(new MouseEvent('pointerup', { clientX: 125 })));
     expect(onCommitResize).toHaveBeenCalledExactlyOnceWith([], 0, 25);
   });
@@ -396,7 +401,7 @@ describe('LathHost — sash drag', () => {
   it('abandons an obsolete sash path after a concurrent tree mutation', async () => {
     const store = seeded(rowOf('a', 'b', 'c'), [['a', leafMeta()], ['b', leafMeta()], ['c', leafMeta()]]);
     const { onCommitResize } = mount(store);
-    act(() => firstSash().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100 })));
+    act(() => firstSash().dispatchEvent(sashDown(100)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 140 })));
     await flushFrame();
     act(() => store.removeLeaf('a'));
@@ -411,7 +416,7 @@ describe('LathHost — sash drag', () => {
     const staleSash = firstSash();
     act(() => {
       store.removeLeaf('a');
-      staleSash.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100 }));
+      staleSash.dispatchEvent(sashDown(100));
     });
     act(() => window.dispatchEvent(new MouseEvent('pointerup', { clientX: 140 })));
     expect(onCommitResize).not.toHaveBeenCalled();
@@ -420,7 +425,7 @@ describe('LathHost — sash drag', () => {
   it('keeps a sash gesture alive across metadata updates', () => {
     const store = seeded(rowOf('a', 'b'), [['a', leafMeta()], ['b', leafMeta()]]);
     const { onCommitResize } = mount(store);
-    act(() => firstSash().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100 })));
+    act(() => firstSash().dispatchEvent(sashDown(100)));
     act(() => store.setTitle('a', 'New title'));
     act(() => window.dispatchEvent(new MouseEvent('pointerup', { clientX: 140 })));
     expect(onCommitResize).toHaveBeenCalledExactlyOnceWith([], 0, 40);
@@ -429,7 +434,7 @@ describe('LathHost — sash drag', () => {
   it('ignores secondary-button sash presses', () => {
     const store = seeded(rowOf('a', 'b'), [['a', leafMeta()], ['b', leafMeta()]]);
     const { onCommitResize } = mount(store);
-    act(() => firstSash().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2, clientX: 100 })));
+    act(() => firstSash().dispatchEvent(sashDown(100, 0, 2)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 140 })));
     act(() => window.dispatchEvent(new MouseEvent('pointerup', { button: 2, clientX: 140 })));
     expect(onCommitResize).not.toHaveBeenCalled();
@@ -441,7 +446,7 @@ describe('LathHost — sash drag', () => {
     const widthBefore = leafDiv('a')!.style.width;
     const sash = firstSash();
 
-    act(() => sash.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 10 })));
+    act(() => sash.dispatchEvent(sashDown(100, 10)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 130, clientY: 10 })));
     expect(pressEscapeInTerminal('a')).toBe(false);
 
@@ -658,7 +663,7 @@ describe('LathHost — imperative animation frames', () => {
     flushRaf();
     const target = layout(store.getSnapshot().tree, RECT, LATH_LAYOUT_OPTS).get('a')!.width;
     const sash = container.querySelector<HTMLElement>('[data-lath-sash]')!;
-    act(() => sash.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 10 })));
+    act(() => sash.dispatchEvent(sashDown(200, 10)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 240, clientY: 10 })));
     flushRaf();
     expect(widthOf('a')).toBe(target + 40);
@@ -841,7 +846,7 @@ describe('LathHost — imperative animation frames', () => {
 
     const before = widthOf('a');
     const sash = container.querySelector<HTMLElement>('[data-lath-sash]')!;
-    act(() => sash.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 10 })));
+    act(() => sash.dispatchEvent(sashDown(100, 10)));
     act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 160, clientY: 10 })));
     act(() => window.dispatchEvent(new MouseEvent('pointerup', { clientX: 140, clientY: 10 })));
 
