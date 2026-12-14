@@ -204,7 +204,7 @@
       "author": "André Cruz <andre@moxy.studio>",
       "homepage": "https://github.com/moxystudio/node-cross-spawn",
       "versions": [
-        "7.1.2"
+        "8.0.0"
       ]
     },
     {
@@ -223,15 +223,6 @@
       "homepage": "https://101arrowz.github.io/fflate",
       "versions": [
         "0.8.4"
-      ]
-    },
-    {
-      "name": "isexe",
-      "license": "ISC",
-      "author": "Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me/)",
-      "homepage": "https://github.com/isaacs/isexe#readme",
-      "versions": [
-        "2.0.0"
       ]
     },
     {
@@ -285,7 +276,7 @@
       "author": "Sindre Sorhus",
       "homepage": "https://github.com/sindresorhus/path-key",
       "versions": [
-        "3.1.1"
+        "4.0.0"
       ]
     },
     {
@@ -385,15 +376,6 @@
       "homepage": "https://github.com/microsoft/vscode/tree/main/extensions",
       "versions": [
         "1.95.3"
-      ]
-    },
-    {
-      "name": "which",
-      "license": "ISC",
-      "author": "Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)",
-      "homepage": "https://github.com/isaacs/node-which",
-      "versions": [
-        "2.0.2"
       ]
     },
     {

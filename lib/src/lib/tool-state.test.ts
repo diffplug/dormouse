@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { clearToolDirty, getToolDirty, recordToolDirty, resetToolDirty, subscribeToToolDirty } from './tool-dirty-store';
 import { getToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { recordToolEvents, type ToolEvent } from './tool-events';
+import { getToolFiles } from './tool-files-store';
 import { applyTerminalSemanticEvents, removeTerminalPaneState, seedLaunchedCommand } from './terminal-state-store';
 
 const id = 'dirty-state-test';
@@ -44,4 +45,15 @@ it('distinguishes clean from unknown, notifies changes only, and resets on synth
   listener.mockClear();
   recordToolDirty(id, true);
   expect(listener).not.toHaveBeenCalled();
+});
+
+it('keeps the latest list of open files for its run alone, dropping a path that names another machine', () => {
+  const files = (...paths: string[]): ToolEvent => ({ kind: 'toolFiles', files: paths.map(path => ({ path })) });
+  recordToolEvents(id, [files('/old'), files('/repo/a.md', '//host/share/b', 'C:\\repo\\')]);
+  expect(getToolFiles(id)).toEqual([{ path: '/repo/a.md' }, { path: 'C:\\repo\\' }]);
+  // A re-announcement is not a close.
+  recordToolEvents(id, [serve]);
+  expect(getToolFiles(id)).toHaveLength(2);
+  recordToolEvents(id, [start]);
+  expect(getToolFiles(id)).toEqual([]);
 });

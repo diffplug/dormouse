@@ -4,6 +4,8 @@ export type TerminalContextRequest =
   | { op: 'info'; id: string }
   | { op: 'promote'; id: string; restore?: AuxIdentity }
   | { op: 'openDirectory'; id: string; path: string }
+  /** Shows a file in the host's file manager, never opening it. */
+  | { op: 'revealFile'; id: string; path: string }
   /** Whether the PTY's shell process runs in `path`, compared by canonical path on the host. */
   | { op: 'runsIn'; id: string; path: string }
   | { op: 'home' };

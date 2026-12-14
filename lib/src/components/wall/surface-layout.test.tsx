@@ -79,7 +79,7 @@ describe('dor list', () => {
     />));
     await harness.flush();
     // Never refit (the stub pane has no xterm to fit), so each is at its default 80x24; only a has measured a 10x20 cell.
-    (terminalRegistry.getOrCreateTerminal('surface:a').terminal as unknown as MockTerminal).dimensions = { css: { cell: { width: 10, height: 20 } } };
+    (terminalRegistry.getOrCreateTerminal('surface:a').terminal as unknown as MockTerminal).dimensions = { css: { cell: { width: 10, height: 20 } }, device: { cell: { width: 10, height: 20 } } };
     terminalRegistry.getOrCreateTerminal('surface:d');
 
     await control(SURFACE_CONTROL_METHODS.arrange, { layout: 'surface:a 60% | (surface:web / surface:d)' });

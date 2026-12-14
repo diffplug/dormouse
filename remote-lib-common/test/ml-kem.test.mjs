@@ -19,7 +19,8 @@ import {
 import {
   ML_KEM_768_CIPHERTEXT_LENGTH,
   ML_KEM_768_ENCAPSULATION_KEY_LENGTH,
-  mlKemDecapsulate,
+  createMlKem768Decapsulator,
+  expandMlKem768PrivateKey,
   mlKemEncapsulate,
   mlKemKeyPair,
 } from '../dist/security/ml-kem.js';
@@ -32,9 +33,11 @@ const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 
 test('ACVP keyGen: d || z gives the published ek and dk', async () => {
   for (const { tcId, d, z, ek, dk } of ACVP.keyGen) {
-    const pair = await mlKemKeyPair(unhex(d + z));
-    assert.equal(hex(pair.encapsulationKey), ek, `tcId ${tcId}`);
-    assert.equal(hex(pair.decapsulationKey), dk, `tcId ${tcId}`);
+    const seed = unhex(d + z);
+    const [publicKey, recipient] = await mlKemKeyPair(seed);
+    recipient.destroy();
+    assert.equal(hex(publicKey), ek, `tcId ${tcId}`);
+    assert.equal(hex(await expandMlKem768PrivateKey(seed)), dk, `tcId ${tcId}`);
   }
 });
 
@@ -50,7 +53,12 @@ test('ACVP decapsulation, the implicit-rejection case included', async () => {
   const reasons = ACVP.decapsulation.map((t) => t.reason);
   assert.ok(reasons.includes('modified ciphertext'), 'the subset keeps an implicit-rejection case');
   for (const { tcId, dk, c, k } of ACVP.decapsulation) {
-    assert.equal(hex(await mlKemDecapsulate(unhex(c), unhex(dk))), k, `tcId ${tcId}`);
+    const recipient = await createMlKem768Decapsulator(unhex(dk));
+    try {
+      assert.equal(hex(await recipient.decap(unhex(c))), k, `tcId ${tcId}`);
+    } finally {
+      recipient.destroy();
+    }
   }
 });
 
@@ -63,26 +71,28 @@ test('ACVP encapsulationKeyCheck: an ek with an out-of-range coefficient is refu
   }
 });
 
-test('an ek or ciphertext of the wrong length is refused, not truncated', async () => {
-  const { encapsulationKey, decapsulationKey } = await mlKemKeyPair(new Uint8Array(64));
+test('an ek or ciphertext of the wrong length is refused, not truncated', async (t) => {
+  const [encapsulationKey, recipient] = await mlKemKeyPair(new Uint8Array(64));
+  t.after(() => recipient.destroy());
   assert.equal(encapsulationKey.length, ML_KEM_768_ENCAPSULATION_KEY_LENGTH);
   for (const length of [ML_KEM_768_ENCAPSULATION_KEY_LENGTH - 1, ML_KEM_768_ENCAPSULATION_KEY_LENGTH + 1]) {
     await assert.rejects(mlKemEncapsulate(new Uint8Array(length), new Uint8Array(32)), `ek ${length}`);
   }
   for (const length of [ML_KEM_768_CIPHERTEXT_LENGTH - 1, ML_KEM_768_CIPHERTEXT_LENGTH + 1]) {
-    await assert.rejects(mlKemDecapsulate(new Uint8Array(length), decapsulationKey), `c ${length}`);
+    await assert.rejects(recipient.decap(new Uint8Array(length)), `c ${length}`);
   }
 });
 
-test('interop: OpenSSL encapsulates to a bundled key, and the bundled one decapsulates', async () => {
+test('interop: OpenSSL encapsulates to a bundled key, and the bundled one decapsulates', async (t) => {
   const seed = randomBytes(64);
-  const { encapsulationKey, decapsulationKey } = await mlKemKeyPair(seed);
+  const [encapsulationKey, recipient] = await mlKemKeyPair(seed);
+  t.after(() => recipient.destroy());
   const publicKey = createPublicKey({
     key: { kty: 'AKP', alg: 'ML-KEM-768', pub: b64url(encapsulationKey) },
     format: 'jwk',
   });
   const { ciphertext, sharedKey } = encapsulate(publicKey);
-  assert.equal(hex(await mlKemDecapsulate(ciphertext, decapsulationKey)), hex(sharedKey));
+  assert.equal(hex(await recipient.decap(ciphertext)), hex(sharedKey));
 
   // The same seed is the same keypair to OpenSSL too.
   const privateKey = createPrivateKey({

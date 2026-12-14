@@ -104,7 +104,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
 
 /** What a host's `pty:replay` of a Session adds: its shell's nonce once that
  *  has signed, else the one its exited generation signed with, its live
- *  Tool run's `serve` and `state`, and the launch its launch line names. An
+ *  Tool run's reports, and the launch its launch line names. An
  *  exited PTY's reports and launch go with its stream. */
 export function replayExtras(live: OwnerPtyStream | undefined, exitedNonce?: string): ReplayExtras {
   const shellNonce = live?.signedNonce ?? exitedNonce;

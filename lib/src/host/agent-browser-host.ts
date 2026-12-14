@@ -22,6 +22,8 @@ import { tcpAccepts } from './tcp-accepts';
 import {
   BROWSER_PROVIDERS,
   agentBrowserSpawnEnv,
+  AGENT_BROWSER_IDLE_MS,
+  isManagedBrowserSession,
   isDirectory,
   resolveBinaryPath,
   parseStreamPort,
@@ -118,19 +120,25 @@ function keyPairTextInputs(text: string): Extract<ViewerInput, { type: 'input_ke
   return messages;
 }
 
-/** The viewport's CSS size a stream frame's metadata carries, when whole and
- *  trustworthy. Metadata wider than the frame's own image holds only where
- *  the stream's last `status` names that width: a capped frame
- *  (`AGENT_BROWSER_STREAM_MAX_WIDTH`) does, while the frame the daemon sends
- *  while it takes a `screenshot` names the viewport in device pixels
- *  (rationale). */
-function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array, reportedWidth: number | undefined): { width: number; height: number } | undefined {
+/** The viewport's CSS size a stream frame shows, when its metadata is whole
+ *  and trustworthy. Metadata wider than the frame's own image holds only where
+ *  it names the window of the viewport in the stream's last `status`, as a
+ *  capped frame's (`AGENT_BROWSER_STREAM_MAX_WIDTH`) and a narrow viewport's
+ *  do; the frame the daemon sends while it takes a `screenshot` names the
+ *  viewport in device pixels (rationale). */
+function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array, reported: { viewportWidth?: number; viewportHeight?: number } | undefined): { width: number; height: number } | undefined {
   const width = metadata?.deviceWidth;
   const height = metadata?.deviceHeight;
   if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return undefined;
   const imageWidth = jpegWidth(jpeg);
-  const widerThanImage = imageWidth !== undefined && width > imageWidth + 1;
-  return widerThanImage && (reportedWidth === undefined || Math.abs(width - reportedWidth) > 1) ? undefined : { width, height };
+  if (imageWidth === undefined || width <= imageWidth + 1) return { width, height };
+  const { viewportWidth, viewportHeight } = reported ?? {};
+  // Chrome names one window for every narrow viewport: only the image tells
+  // them apart, where the frame came before its own write's `status`.
+  const ofReported = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(height - viewportHeight) <= 1
+    && (Math.abs(width - viewportWidth) <= 1
+      || (Math.abs(width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1));
+  return ofReported ? { width: viewportWidth, height: viewportHeight } : undefined;
 }
 
 /** A JPEG's pixel width, from its frame header; undefined for anything else. */
@@ -150,6 +158,7 @@ function jpegWidth(jpeg: Uint8Array): number | undefined {
  *  viewport is emulated at the left of a window this wide, which the daemon's
  *  frames show (docs/specs/dor-browser.md → "Viewer Socket"; rationale). */
 const CHROME_MIN_WINDOW_WIDTH = 500;
+const windowWidth = (viewportWidth: number) => Math.max(viewportWidth, CHROME_MIN_WINDOW_WIDTH);
 
 // A frame's bulk is base64, whose alphabet has no `"` or `:`: these mark a
 // control message large enough to pass for a frame.
@@ -419,6 +428,44 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     return url;
   }
 
+  // Only manage our own namespace. A raw session can belong to another
+  // application. A viewer can disappear for hours while its Surface is parked.
+  const retained = new Map<string, { binding: ProviderBinding; stream: number }>();
+  let renewing: ReturnType<typeof setInterval> | undefined;
+  let shuttingDown = false;
+  // An attach or a viewer can finish dialing a stream shutdown already saw.
+  const closingStreams = new Map<string, number>();
+  async function closeManaged(binding: ProviderBinding, stream: number): Promise<void> {
+    if (closingStreams.get(binding.session) === stream) return;
+    closingStreams.set(binding.session, stream);
+    const reason = await daemonAction(binding, stream, { action: 'close' });
+    if (reason) log(`[agent-browser] closing ${binding.session}: ${reason}`);
+  }
+
+  function retain(binding: ProviderBinding, stream: number): void | Promise<void> {
+    if (!isManagedBrowserSession(binding.session) || headedSessions.has(binding.session)) return;
+    if (shuttingDown) return closeManaged(binding, stream);
+    retained.set(binding.session, { binding, stream });
+    renewing ??= setInterval(() => {
+      for (const { binding, stream } of retained.values()) {
+        // A user-set timeout (including zero) takes precedence over renewal.
+        if ((binding.env ?? process.env).AGENT_BROWSER_IDLE_TIMEOUT_MS) continue;
+        void daemonAction(binding, stream, { action: 'stream_status' }).then((reason) => {
+          if (reason) log(`[agent-browser] renewing ${binding.session}: ${reason}`);
+        }, log);
+      }
+    }, AGENT_BROWSER_IDLE_MS / 3);
+    renewing.unref?.();
+  }
+
+  function forget(session: string): void {
+    retained.delete(session);
+    if (!retained.size) {
+      clearInterval(renewing);
+      renewing = undefined;
+    }
+  }
+
   // Each session's browser CDP endpoint, beside the stream port of the daemon
   // that named it: once a headed window has closed, any CLI verb run for its
   // browser opens a blank one (rationale), so a later observer of the same
@@ -450,8 +497,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * One action on the session's daemon over its own socket, beside the state
    * files `liveDaemon` proves it by and only for the daemon streaming on
    * `stream`: a newline-delimited JSON request and one answer line, bounded.
-   * The CLI has no verb for the screencast actions (agent-browser 0.31.1), so
-   * this is the host's one use of the socket. Anything but a `success: true`
+   * Neither a screencast command nor a renewal or shutdown can spawn a
+   * replacement daemon. Anything but a `success: true`
    * answer — no daemon, no endpoint, an error, a timeout, an
    * action a later agent-browser renamed — is a refusal, with its reason.
    */
@@ -764,8 +811,20 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
 
     view: (b, port, { headed }, sink) => viewStream(b, port, headed, sink),
 
+    retain,
+    async shutdown() {
+      shuttingDown = true;
+      clearInterval(renewing);
+      // Check the original stream again: a different daemon may have taken
+      // the name since the pane last had a viewer.
+      const closing = [...retained.values()];
+      retained.clear();
+      await Promise.all(closing.map(({ binding, stream }) => closeManaged(binding, stream)));
+    },
+
     // A launch or close replaces the daemon, whose tab ids start over.
     async release(b) {
+      forget(b.session);
       screencasts.delete(b.session);
     },
 
@@ -808,7 +867,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let lastFrame: Buffer | undefined;
     // The last frame passed on: its base64 image and metadata size.
     let lastImage: { data: string; width: unknown; height: unknown } | undefined;
-    let frameViewport: { width: number; height: number } | undefined;
+    // The last frame, while its size is untrustworthy: its `status` may follow it.
+    let unsized: { metadata: Parameters<typeof frameSize>[0]; jpeg: Uint8Array } | undefined;
     // The active tab this stream last reported, from the browser's last known.
     let streamActive = screencasts.get(b.session)?.active;
     // A headed window has no screencast; `daemonAction` proves the daemon.
@@ -836,6 +896,14 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let shownPage: string | undefined;
     const stripped = () => listed.map(({ targetId: _, ...tab }) => tab);
     const sendWindowTabs = () => send({ type: 'tabs', tabs: windowPages ? windowTabs(windowPages, listed, shownPage) : stripped() });
+    /** The size of a frame, which, once known, sync-to-pane judges by: the
+     *  daemon's frames follow its `set viewport` exactly (rationale). */
+    const judge = (metadata: Parameters<typeof frameSize>[0], jpeg: Uint8Array) => {
+      const size = frameSize(metadata, jpeg, status);
+      unsized = size ? undefined : { metadata, jpeg };
+      if (size) sink.viewport(size, performance.now());
+      return size;
+    };
     const sendStatus = () => { if (status) send({ ...status, ...windowViewport }); };
     socket.on('error', (error) => log(`[agent-browser] stream error: ${error.message}`));
     const open = new Promise<void>((resolve, reject) => {
@@ -871,13 +939,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         if (lastImage && lastImage.data === message.data && lastImage.width === width && lastImage.height === height) return;
         lastImage = { data: message.data, width, height };
         const jpeg = Buffer.from(message.data, 'base64');
-        const size = frameSize(message.metadata, jpeg, status?.viewportWidth);
-        // A frame whose size is untrustworthy paints at the last trusted one.
-        if (size) frameViewport = size;
-        sink.frame(jpeg, frameViewport, frameViewport && Math.max(frameViewport.width, CHROME_MIN_WINDOW_WIDTH));
-        // The daemon's frames follow its `set viewport` exactly, ordered with
-        // rendering: the viewport sync-to-pane judges by (rationale).
-        if (size) sink.viewport(size, performance.now());
+        // A frame whose size is untrustworthy paints at the last one known.
+        const size = judge(message.metadata, jpeg);
+        sink.frame(jpeg, size, size && windowWidth(size.width));
         return;
       }
       if (message.type === 'url') {
@@ -912,6 +976,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         ...(typeof message.viewportHeight === 'number' ? { viewportHeight: message.viewportHeight } : {}),
       };
       sendStatus();
+      if (unsized) judge(unsized.metadata, unsized.jpeg);
     });
     await open;
     if (rebinds) unwatch = screencastWatched(b, port);

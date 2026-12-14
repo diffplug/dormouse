@@ -388,7 +388,7 @@ function awaitClient(outcome) {
   };
 }
 
-// Windows resolves a path case-insensitively and `which` returns the extension
+// Windows resolves a path case-insensitively and the PATH walk returns the extension
 // as PATHEXT spells it, not as the file on disk does — so a `.cmd` install is
 // legitimately reported as `...\\agent-browser.CMD`. Compare accordingly there.
 function assertSamePath(actual, expected, message) {
@@ -1724,7 +1724,7 @@ test('agent-browser spawns the PATH-resolved absolute path, never the bare name'
     });
     // The spawn takes the resolved path. Spawning the bare name instead would
     // hand the inherited cwd a code-execution primitive on Windows, where
-    // cross-spawn's `which` searches it before PATH — docs/specs/dor-cli.md ->
+    // cross-spawn searches it before PATH — docs/specs/dor-cli.md ->
     // "Spawning External Binaries".
     assert.equal(ab.calls.length, 2);
     for (const [target] of ab.calls) assertSamePath(target, binPath);
@@ -1735,11 +1735,7 @@ test('agent-browser spawns the PATH-resolved absolute path, never the bare name'
 test('agent-browser skips a PATH entry that is not an executable file', async () => {
   await withTempDir('dor-ab-skip-', async (shadowRoot) => {
     await withTempDir('dor-ab-real-', async (realRoot) => {
-      // `which` (and so cross-spawn, which the bare-name spawn used to reach)
-      // walks past a directory or a non-executable file. resolveBinaryPath now
-      // picks what gets spawned, so a laxer test would turn a PATH entry `which`
-      // ignored into an EACCES/EISDIR failure instead of finding the real
-      // install further along.
+      // Spawning a directory or non-executable file here would mask the real install.
       const ext = process.platform === 'win32' ? '.cmd' : '';
       await mkdir(join(shadowRoot, `agent-browser${ext}`));
       // Off Windows a second shadow, a regular file without the executable bit:

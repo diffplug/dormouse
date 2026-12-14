@@ -254,12 +254,15 @@ export const AGENT_BROWSER_SOCKET_DIR_ENV = 'AGENT_BROWSER_SOCKET_DIR';
 
 const AGENT_BROWSER_IDLE_TIMEOUT_ENV = 'AGENT_BROWSER_IDLE_TIMEOUT_MS';
 
-/** What every agent-browser spawn adds to the environment `env` it runs under:
- * no idle exit, unless the user set their own. Unset is a one-hour exit from
- * 0.33.1, which a parked pane's browser must outlive; `0` is none in every
- * release. An empty variable is unset. */
+// A dead host cannot renew its browsers. Keep the daemon's own idle exit as
+// the backstop even for launches that never make it as far as a pane.
+export const AGENT_BROWSER_IDLE_MS = 60 * 60_000;
+
+export function isManagedBrowserSession(session: string): boolean {
+  return /^dormouse_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+$/.test(session);
+}
 export function agentBrowserSpawnEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
-  return { [AGENT_BROWSER_IDLE_TIMEOUT_ENV]: env[AGENT_BROWSER_IDLE_TIMEOUT_ENV] || '0' };
+  return { [AGENT_BROWSER_IDLE_TIMEOUT_ENV]: env[AGENT_BROWSER_IDLE_TIMEOUT_ENV] || String(AGENT_BROWSER_IDLE_MS) };
 }
 
 /** agent-browser's argv for `stream status --json`, whose output
