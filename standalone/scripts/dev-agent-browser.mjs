@@ -11,7 +11,7 @@ import { treeKillCommand } from 'dor-lib-common';
 // `agent-browser`, which are `.cmd` shims on Windows that a bare-name spawn
 // can't resolve (ENOENT) and Node >=22 won't run directly (EINVAL). cross-spawn
 // handles both and is a no-op on POSIX. See docs/specs/dor-cli.md.
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 import { createInterface } from 'node:readline';
 // The bridge's security boundary, in its own module so it is testable —
 // see standalone/scripts/dev-host-guard.test.mjs.

@@ -1,6 +1,6 @@
 // The native dev runner owns Vite so port 0 stays bound until Tauri exits.
 // Tauri's beforeDevCommand is disabled only in the per-run config overlay.
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { standaloneDir, startDevVite, worktreeId } from './dev-run.mjs';
