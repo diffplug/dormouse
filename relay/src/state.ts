@@ -12,6 +12,7 @@ import {
   MAX_PUSH_SUBSCRIPTIONS_PER_BURROW,
   RELAY_BEARER_BYTE_LENGTH,
   SELFHOST_ACCOUNT_ID,
+  fromBase64Url,
   isE2eId,
   isRelayBearer,
   toBase64Url,
@@ -365,9 +366,9 @@ function isAccount(value: unknown): value is Account {
 
 /**
  * The account's passkeys a reader may use: every row but one a hand edit left
- * malformed (`null`, or a `publicKey` line deleted instead of its whole
- * object), which reads as removed. Rows stay on disk as found ({@link isAccount}),
- * so **every reader of `passkeys` goes through this**.
+ * malformed (`null`, a `publicKey` line deleted instead of its whole object, or
+ * its value mangled past decoding), which reads as removed. Rows stay on disk
+ * as found ({@link isAccount}), so **every reader of `passkeys` goes through this**.
  */
 export function heldPasskeys(account: Account): StoredPasskey[] {
   return account.passkeys.filter(
@@ -375,8 +376,19 @@ export function heldPasskeys(account: Account): StoredPasskey[] {
       !!row &&
       typeof row === 'object' &&
       typeof (row as Partial<StoredPasskey>).credentialId === 'string' &&
-      typeof (row as Partial<StoredPasskey>).publicKey === 'string',
+      isBase64Url((row as Partial<StoredPasskey>).publicKey),
   );
+}
+
+/** Whether `value` decodes: the removal question hashes every held key, and one that throws fails it whole. */
+function isBase64Url(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    fromBase64Url(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const ACCOUNT_RECORD: RecordShape<Account> = { what: 'account record', isValid: isAccount };
