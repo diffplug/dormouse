@@ -698,7 +698,7 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   expect(container.textContent).not.toContain('[');
 });
 
-it('gives a serving Tool no port row, `i` for its declared renders, and `b` to Break it', async () => {
+it('gives a serving Tool no port row, and `i` for its declared renders and Break', async () => {
   const onDisplay = vi.fn();
   const onBreak = vi.fn();
   props = { ...props, terminalRole: 'tool', onBreak, display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay } };
@@ -706,11 +706,13 @@ it('gives a serving Tool no port row, `i` for its declared renders, and `b` to B
   expect(container.querySelector('[data-context-ports]')).toBeNull();
   expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedsw[i]tch…');
   await press('i');
-  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast']);
+  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast', '[b]reak tool apart']);
   await press('2');
   expect(onDisplay).toHaveBeenCalledExactlyOnceWith('agent-browser-screencast');
   expect(props.onClose).toHaveBeenCalledOnce();
-  expect(button('Break this Tool apart').textContent).toBe('[b]reak tool apart');
+  await press('b');
+  expect(onBreak).not.toHaveBeenCalled();
+  await press('i');
   await press('b');
   expect(onBreak).toHaveBeenCalledOnce();
   expect(props.onClose).toHaveBeenCalledTimes(2);
@@ -723,10 +725,13 @@ it('gives a serving Tool no port row, `i` for its declared renders, and `b` to B
   await press('v');
   await press('1');
   expect(onCustom).toHaveBeenCalledOnce();
-  // A Tool not serving has neither row.
+  // A Tool not serving has neither row, and Break in its header.
   props.display = undefined;
   render();
   expect(container.querySelector('[data-context-display], [data-context-ports]')).toBeNull();
+  expect(container.querySelector('[data-context-header-actions] [aria-label="Break this Tool apart"]')!.textContent).toBe('[b]reak tool apart');
+  await press('b');
+  expect(onBreak).toHaveBeenCalledTimes(2);
 });
 
 it('lists what a Tool has open, each row\'s digit opening its numbered actions', async () => {

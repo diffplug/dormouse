@@ -299,7 +299,7 @@ export function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: str
 /** Where a page can show, shared by a terminal's port row and the display rows of a browser and a serving Tool:
  *  one action that lists every launch target, of every offered provider, and each phone the page can be pushed to.
  *  With `current`, the renderer showing the page names itself and the action switches it. */
-export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush }: {
+export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush, onBreak }: {
   /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
   url: string;
   /** The renderers the page can show in; the system browser is always offered. */
@@ -311,6 +311,8 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   onPort(mode: PortMode): Promise<boolean>;
   /** Absent for a Tool's page, which lists only `offered`: the renders it declares (`docs/specs/dor-tool.md` → The tool capability set). */
   onPush?(url: string): Promise<boolean>;
+  /** A serving Tool's Break, which ends the list. */
+  onBreak?(): void;
 }) {
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const showing = current && parseRenderMode(current).provider;
@@ -329,6 +331,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
       if (provider) rememberBrowserProvider(provider);
       return onPort(mode!);
     }) }));
+  if (onBreak) choices.push({ text: 'break tool apart', label: 'Break this Tool apart', key: CONTEXT_KEYS.break, onChoose: onBreak });
   const text = current ? 'switch…' : 'open in…';
   return <>
     {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
@@ -739,6 +742,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       // Into the terminal is into its keyboard; back to properties parks focus on the context.
       const showAux = holdingFocus(() => p.onModeChange('aux', true));
       const showProperties = holdingFocus(() => p.onModeChange('properties'));
+      const onBreak = p.onBreak && (() => { close(); p.onBreak!(); });
       // Shared by both modes' headers; the action leaves with the mark.
       const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(p.onKeepPreview)}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
       return <>
@@ -747,7 +751,8 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           onImprove={p.onImprove && (() => { close(); p.onImprove!(); })} actions={<>
           {keepOpen}
           {p.navigation}
-          {p.onBreak && <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={() => { close(); p.onBreak!(); }}>
+          {/* A serving Tool's is in its switch list. */}
+          {!p.display && onBreak && <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={onBreak}>
             <LinkBreakIcon size={15} />{/* Its words go before the Surface id's would have to, then its key before the improve action would wrap. */}<span className="hidden whitespace-nowrap @[20rem]:inline"><KeyHint k={CONTEXT_KEYS.break} /><span className="hidden @[40rem]:inline">reak tool apart</span></span>
           </ContextAction>}
           <ContextAction label={`Show ${terminalName.toLowerCase()} terminal`} shortcut={CONTEXT_KEYS.aux} onClick={showAux}><TerminalIcon size={15} /><span className={WIDE_LABEL_CLASS}>{terminalName.toLowerCase()} terminal</span></ContextAction>
@@ -761,7 +766,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
             {isTool ? p.display && <>
               <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
                 {DISPLAY_ICON}
-                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
+                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} onBreak={onBreak} />
               </div>
               {p.display.size && <SizeRow size={p.display.size} attempt={attempt} />}
             </> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">

@@ -287,17 +287,18 @@ describe('Break', () => {
   const SERVING = { ...PARAMS, url: 'http://127.0.0.1:6006/?path=/story/a', renderMode: 'iframe' };
   const confirmTitle = () => Array.from(document.body.querySelectorAll('h2')).find(h => h.textContent === 'Confirm break') ?? null;
   const press = async (key: string) => { await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }); await harness.flush(); };
-  /** Opens the Tool's context from its header, which has no Break of its own, and presses `b` there. */
+  /** Opens the Tool's context from its header, which has no Break of its own, and presses `b` there, in the switch list while it serves. */
   const askBreak = async () => {
     const header = container.querySelector<HTMLElement>(`[data-pane-header-for="${ID}"]`)!;
     expect(header.querySelector('[aria-label="Break"]')).toBeNull();
     await act(async () => { header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     await harness.flush();
     const context = document.querySelector<HTMLElement>('[data-terminal-context]');
-    expect(context?.querySelector('[aria-label="Break this Tool apart"]')).not.toBeNull();
     // Down and up: a context's keys act on release.
-    await act(async () => { for (const type of ['keydown', 'keyup']) context!.dispatchEvent(new KeyboardEvent(type, { key: 'b', bubbles: true, cancelable: true })); });
-    await harness.flush();
+    const press = async (target: Element, key: string) => { await act(async () => { for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); }); await harness.flush(); };
+    if (context!.querySelector('[data-context-display]')) await press(context!, 'i');
+    expect(context!.querySelector('[aria-label="Break this Tool apart"]')).not.toBeNull();
+    await press(context!.querySelector('[role="dialog"]') ?? context!, 'b');
   };
   /** Break, then type the confirmation's letter. */
   const confirmBreak = async () => {

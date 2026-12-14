@@ -101,7 +101,7 @@ Live whenever the properties show; a field keeps its keys. Option/AltGr permits 
 | `p` | Choose a port |
 | `i` | List where the port, or a serving Tool's page, can show |
 | `d` / `p` / `z` / `v` | A serving Tool's screencast sizes, as in the browser context |
-| `b` | Break the Tool apart |
+| `b` | Break the Tool apart, from the `i` list while it serves |
 | `1`–`9` | List the actions for a Tool's nth open file |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
