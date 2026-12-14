@@ -24,7 +24,7 @@ import { encodeViewerFrame } from '../../lib/platform/browser-automation';
 import { focusSession } from '../../lib/terminal-registry';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
-import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
+import { declareSidebarMenuChord } from './keyboard/chords';
 
 // Any test host counts as a Mac for the forwarder's ⌘A exemption.
 vi.mock('../../lib/select-all', () => ({ isMacSelectAll: (e: KeyboardEvent) => e.type === 'keydown' && e.metaKey && e.key === 'a' }));

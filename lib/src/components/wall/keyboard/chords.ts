@@ -1,4 +1,6 @@
 import { IS_MAC } from '../../../lib/platform';
+import { isSidebarChord, type SidebarChordModifier } from '../../../lib/sidebar-chord';
+import { getWorkspacesSnapshot } from '../../../lib/workspace-store';
 import type { KeyLike } from '../agent-browser-input';
 
 /** Copy/cut chord: `⌘` on macOS, `Ctrl` elsewhere. macOS keeps the clean
@@ -42,14 +44,30 @@ export function letterOf(e: Pick<KeyLike, 'key' | 'code'>): string {
   return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
 }
 
-/** The ⌘ chords of the macOS app menu no pane owns: Quit, Hide, Hide Others,
- *  Minimize, Enter Full Screen, Reopen Closed. Toggle Sidebar's `⌘B` is the
- *  menu's only while a sidebar is pinned (`sidebarChordModifier`). */
+let sidebarMenuChord = false;
+
+/** The host binds `⌘B` as a macOS menu item that toggles the sidebar. */
+export function declareSidebarMenuChord(): void {
+  sidebarMenuChord = true;
+}
+
+/** The sidebar chord the app toggles on now, or null: none pinned, or macOS
+ *  with no menu item, where `⌘B` stays the focused page's or program's. */
+export function sidebarChordModifier(mac = IS_MAC, menu = sidebarMenuChord): SidebarChordModifier | null {
+  if (!getWorkspacesSnapshot().sidebar) return null;
+  if (!mac) return 'ctrl';
+  return menu ? 'meta' : null;
+}
+
+/** The ⌘ chords of the macOS app menu no pane ever owns: Quit, Hide, Hide
+ *  Others, Minimize, Enter Full Screen, Reopen Closed. */
 const APP_MENU_CHORDS = new Set(['q', 'h', '⌥h', 'm', '⌃f', '⇧t']);
 
-/** Whether `e` is an {@link APP_MENU_CHORDS} chord, which a pane holding the
- *  keyboard leaves uncancelled so the menu takes it. */
+/** Whether `e` is an {@link APP_MENU_CHORDS} chord, or `⌘B` while the menu's
+ *  Toggle Sidebar takes it. A pane holding the keyboard leaves it uncancelled,
+ *  so the menu takes it. */
 export function isAppMenuChord(e: KeyLike, mac = IS_MAC): boolean {
   if (!mac || !e.metaKey) return false;
+  if (sidebarChordModifier(mac) === 'meta' && isSidebarChord(e, 'meta')) return true;
   return APP_MENU_CHORDS.has(`${e.ctrlKey ? '⌃' : ''}${e.altKey ? '⌥' : ''}${e.shiftKey ? '⇧' : ''}${letterOf(e)}`);
 }

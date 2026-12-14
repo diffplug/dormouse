@@ -14,6 +14,7 @@ import { shellCommandKind, type ShellCommandKind } from 'dor/commands/shell-quot
 import { keyedShell, toolLaunchLine } from './tool-launch-line';
 import { getPlatform, IS_MAC, IS_WINDOWS, PLATFORM_STRING } from './platform';
 import { isMacSelectAll } from './select-all';
+import { isAppMenuChord } from '../components/wall/keyboard/chords';
 import { parseOnArrival } from './parse-on-arrival';
 import type { PtyDataHandler } from './platform/types';
 import type { AuxIdentity } from './terminal-context-types';
@@ -224,7 +225,9 @@ function createXtermHost(id: string, grid?: TerminalGrid): { terminal: Terminal;
     // Only hosts that can run workbench commands (the VS Code adapter) opt in;
     // elsewhere runWorkbenchCommand is undefined and the chords stay in xterm.
     const command = getPlatform().runWorkbenchCommand && vscodeWorkbenchCommandForKeydown(event, { isMac: IS_MAC });
-    if (!command) return true;
+    // A program on the kitty keyboard protocol (Claude Code) has xterm.js encode
+    // and cancel every ⌘ chord, which would keep it from the macOS menu.
+    if (!command) return !isAppMenuChord(event);
     event.preventDefault();
     event.stopPropagation();
     getPlatform().runWorkbenchCommand?.(command);

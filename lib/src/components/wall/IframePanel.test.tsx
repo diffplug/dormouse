@@ -20,7 +20,7 @@ import { resetToolDirty } from '../../lib/tool-dirty-store';
 import type { BurrowLink } from '../../lib/platform/types';
 import { activeAllowedNetworks, networkPolicyResult, type NetworkPolicy, type NetworkPolicyResult } from '../../remote/network-policy';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
-import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
+import { declareSidebarMenuChord } from './keyboard/chords';
 import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../../lib/command-mode-gesture';
 import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
 
