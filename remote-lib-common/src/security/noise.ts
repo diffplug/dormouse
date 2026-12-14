@@ -71,7 +71,7 @@ import {
 import {
   ML_KEM_768_CIPHERTEXT_LENGTH,
   ML_KEM_768_ENCAPSULATION_KEY_LENGTH,
-  mlKemDecapsulate,
+  type MlKemDecapsulator,
   mlKemEncapsulate,
   mlKemKeyPair,
 } from './ml-kem.js';
@@ -653,8 +653,8 @@ export class NoiseHandshake {
   #ephemeral: NoiseKeyPair | undefined;
   /** The injected KEM randomness, if any; {@link NoiseEphemerals.kemSeed}. */
   readonly #kemSeed: Uint8Array | undefined;
-  /** The initiator's `e1` decapsulation key, from writing message 1 until reading message 2. */
-  #kemDecapsulationKey: Uint8Array | undefined;
+  /** The initiator's `e1` decapsulator, from writing message 1 until reading message 2. */
+  #kemDecapsulator: MlKemDecapsulator | undefined;
   #remoteStatic: Uint8Array | undefined;
   #remoteEphemeral: Uint8Array | undefined;
   /** The responder's `re1`, from reading message 1 until writing message 2. */
@@ -806,11 +806,12 @@ export class NoiseHandshake {
       return await run();
     } catch (error) {
       this.#failed = true;
-      this.#forgetKemDecapsulationKey();
       // An ML-KEM input-check failure lands here too, as the same terminal
       // failure as any other.
       throw error instanceof NoiseError ? error : new NoiseError('handshake failed');
     } finally {
+      // A concurrent call can poison the handshake before key generation finishes.
+      if (this.#failed) this.#destroyKemDecapsulator();
       this.#inFlight = false;
     }
   }
@@ -848,8 +849,8 @@ export class NoiseHandshake {
     await symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
     const parts = [ephemeral.publicKey];
     if (this.#hfs) {
-      const { encapsulationKey, decapsulationKey } = await mlKemKeyPair(this.#kemSeed);
-      this.#kemDecapsulationKey = decapsulationKey;
+      const [encapsulationKey, decapsulator] = await mlKemKeyPair(this.#kemSeed);
+      this.#kemDecapsulator = decapsulator;
       parts.push(await symmetric.encryptAndHash(encapsulationKey));
     }
     parts.push(await symmetric.encryptAndHash(this.#static.publicKey));
@@ -918,8 +919,8 @@ export class NoiseHandshake {
       const ciphertext = await symmetric.decryptAndHash(
         message.subarray(offset, (offset += SEALED_KEM_CIPHERTEXT_LENGTH)),
       );
-      const sharedSecret = await mlKemDecapsulate(ciphertext, this.#kemDecapsulationKey!);
-      this.#forgetKemDecapsulationKey();
+      const sharedSecret = await this.#kemDecapsulator!.decap(ciphertext);
+      this.#destroyKemDecapsulator();
       await symmetric.mixKey(sharedSecret);
     }
     await symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteEphemeral));
@@ -938,15 +939,11 @@ export class NoiseHandshake {
     return this.#ephemeral;
   }
 
-  /**
-   * Best effort, like the module's other key handling: wiped once message 2 is
-   * read or the handshake fails, but a handshake abandoned mid-flight keeps it
-   * until garbage collection. The KEM shared secret, like each X25519 output,
-   * is mixed and left to the collector.
-   */
-  #forgetKemDecapsulationKey(): void {
-    this.#kemDecapsulationKey?.fill(0);
-    this.#kemDecapsulationKey = undefined;
+  // destroy() clears the bundled key or drops the native key reference. A
+  // handshake abandoned between messages still relies on garbage collection.
+  #destroyKemDecapsulator(): void {
+    this.#kemDecapsulator?.destroy();
+    this.#kemDecapsulator = undefined;
   }
 
   #dh(privateKey: CryptoKeyLike, publicKey: Uint8Array): Promise<Uint8Array> {

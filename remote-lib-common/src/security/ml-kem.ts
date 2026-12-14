@@ -4,7 +4,7 @@
  * calls it, for the one ephemeral KEM exchange each handshake makes.
  *
  * The implementation is `mlkem` (github.com/dajiaji/webpqc, formerly
- * crystals-kyber-js; MIT), bundled because WebKit has no WebCrypto ML-KEM, and
+ * crystals-kyber-js; MIT), bundled for runtimes without WebCrypto ML-KEM and
  * pinned to exactly **3.2.0**. This module is its only import site, and
  * `scripts/e2e-lint.mjs` pins the count at one.
  *
@@ -14,15 +14,13 @@
  *   - No runtime dependencies. Its SHA-3 and SHAKE are vendored from
  *     noble-hashes (MIT) at commit 4e358a4; its lattice code derives from
  *     antontutoveanu/crystals-kyber-javascript (MIT).
- *   - 3.1.0 adds an encapsulator/decapsulator API that by default delegates
- *     to the runtime's WebCrypto ML-KEM where one exists. `createMlKem768`,
- *     which this module calls, is the 3.0 API kept beside it and
- *     never delegates, so every handshake runs the bundled code on every
- *     host. 3.2.0 extends delegation to key generation, again only in the
- *     new API.
- *   - 3.2.0 makes `createMlKem768` copy each seed, key, and ciphertext before
- *     use, re-check the copy's length, and wipe the secret copies; a seed the
- *     caller passes is never mutated.
+ *   - 3.1.0 added asynchronous encapsulators and decapsulators. 3.2.0
+ *     delegates key generation too. With the default automatic selection,
+ *     generateMlKem768Decapsulator keeps a native private key nonextractable.
+ *     Its decap rejects on native failure: there is no copy to fall back to.
+ *     Without native support the package implements the same operations.
+ *   - 3.2.0 ignores inherited seed and useWebCrypto options and checks the
+ *     lengths of copied seeds and ciphertexts, including on shared buffers.
  *   - FIPS 203 input checks: an encapsulation key of the wrong length or with
  *     a coefficient at or above q throws; a ciphertext of the wrong length
  *     throws; a ciphertext of the right length that fails re-encryption gets
@@ -32,8 +30,6 @@
  *   - Upstream fixed KyberSlash before 2.x; 2.7.1 removed the remaining
  *     divisions on secret-derived data, selects the implicit-rejection secret
  *     without a branch, and zeroizes transient secrets.
- *   - `createMlKem768` is deprecated and marked for removal in 4.0.0, so a
- *     major bump rewrites the calls below.
  *
  * Audit: **no independent audit** of this package has been published; none is
  * named in its README, `SECURITY.md`, release notes, or `CHANGES.md` (checked
@@ -42,64 +38,48 @@
  * pq-crystals reference vectors; `remote-lib-common/test/ml-kem.test.mjs` runs
  * NIST's ACVP vectors and Node's OpenSSL ML-KEM against it.
  *
- * Randomness: without a caller's seed the library draws `d || z` and `m` from
- * `globalThis.crypto.getRandomValues` and wipes them after use; a seed is
- * passed only by tests (`NoiseEphemerals`), and the library checks its length.
+ * Randomness comes from WebCrypto, either inside the native operation or
+ * via getRandomValues in the bundled implementation. Only tests supply seeds.
  */
 
-import { createMlKem768 } from 'mlkem';
+import {
+  createMlKem768Decapsulator,
+  createMlKem768Encapsulator,
+  deriveMlKem768KeyPair,
+  expandMlKem768PrivateKey,
+  generateMlKem768Decapsulator,
+  type MlKemDecapsulatorInterface,
+} from 'mlkem';
 
 /** FIPS 203 sizes for ML-KEM-768, the only parameter set the suite names. */
 export const ML_KEM_768_ENCAPSULATION_KEY_LENGTH = 1184;
 export const ML_KEM_768_CIPHERTEXT_LENGTH = 1088;
 
-type MlKem768 = Awaited<ReturnType<typeof createMlKem768>>;
+export type MlKemDecapsulator = MlKemDecapsulatorInterface;
 
-/**
- * One instance for the process. It holds scratch buffers, which is safe to
- * share only because every operation on it is synchronous: two handshakes
- * cannot interleave inside one call.
- */
-let instance: Promise<MlKem768> | undefined;
+// ACVP vectors supply or compare expanded private keys. These helpers stay
+// internal to this module's tests; Noise only handles a decapsulator.
+export { createMlKem768Decapsulator, expandMlKem768PrivateKey };
 
-function mlKem768(): Promise<MlKem768> {
-  return (instance ??= createMlKem768());
+/** The initiator sends the public key and owns the decapsulator for one exchange. */
+export async function mlKemKeyPair(seed?: Uint8Array): Promise<[Uint8Array, MlKemDecapsulator]> {
+  if (seed === undefined) return generateMlKem768Decapsulator();
+
+  // Pinned Noise vectors inject d || z. Derivation returns a copy of that seed.
+  const [publicKey, privateSeed] = await deriveMlKem768KeyPair(seed);
+  try {
+    return [publicKey, await createMlKem768Decapsulator(privateSeed, { useWebCrypto: false })];
+  } finally {
+    privateSeed.fill(0);
+  }
 }
 
-/** An ML-KEM-768 keypair: `ek` goes on the wire, `dk` never leaves the caller. */
-export interface MlKemKeyPair {
-  readonly encapsulationKey: Uint8Array;
-  readonly decapsulationKey: Uint8Array;
-}
-
-/** `ML-KEM.KeyGen`, or `KeyGen_internal(d, z)` from a 64-byte `d || z` seed. */
-export async function mlKemKeyPair(seed?: Uint8Array): Promise<MlKemKeyPair> {
-  const kem = await mlKem768();
-  const [encapsulationKey, decapsulationKey] =
-    seed === undefined ? kem.generateKeyPair() : kem.deriveKeyPair(seed);
-  return { encapsulationKey, decapsulationKey };
-}
-
-/**
- * `ML-KEM.Encaps`, or `Encaps_internal(ek, m)` from a 32-byte `m`. Throws on an
- * encapsulation key that fails FIPS 203's input check.
- */
+/** The responder encapsulates to the initiator's public key. Only vectors supply m. */
 export async function mlKemEncapsulate(
   encapsulationKey: Uint8Array,
   m?: Uint8Array,
 ): Promise<{ ciphertext: Uint8Array; sharedSecret: Uint8Array }> {
-  const [ciphertext, sharedSecret] = (await mlKem768()).encap(encapsulationKey, m);
+  const sender = await createMlKem768Encapsulator(encapsulationKey);
+  const [ciphertext, sharedSecret] = await sender.encap({ seed: m });
   return { ciphertext, sharedSecret };
-}
-
-/**
- * `ML-KEM.Decaps(dk, c)`. A ciphertext of the right length always yields a
- * secret: a forged one yields the implicit-rejection secret, which no peer
- * holds.
- */
-export async function mlKemDecapsulate(
-  ciphertext: Uint8Array,
-  decapsulationKey: Uint8Array,
-): Promise<Uint8Array> {
-  return (await mlKem768()).decap(ciphertext, decapsulationKey);
 }

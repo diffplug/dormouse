@@ -1864,19 +1864,21 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
 
   it('voids an offer whose message 2 was still being written when the UV demand rose', async () => {
     const clientStatic = await pairedWithoutUv();
-    // The Client's ephemeral, then the Burrow's — generated while it writes
-    // message 2, after the offer was decided and before it is stored.
+    // Count only X25519. A native Client also generates ML-KEM in message 1.
+    // The Burrow's X25519 key marks message 2, after deciding the offer and before storing it.
     const generateKey = globalThis.crypto.subtle.generateKey.bind(globalThis.crypto.subtle);
-    let generated = 0;
+    let x25519Keys = 0;
     const raiseMidHandshake = ((...args: Parameters<typeof generateKey>) => {
-      if (++generated === 2) socket.receive({ t: 'policy', requireUserVerification: true });
+      const [algorithm] = args;
+      const name = typeof algorithm === 'string' ? algorithm : algorithm.name;
+      if (name === 'X25519' && ++x25519Keys === 2) socket.receive({ t: 'policy', requireUserVerification: true });
       return generateKey(...args);
     }) as typeof generateKey;
     const raise = vi.spyOn(globalThis.crypto.subtle, 'generateKey').mockImplementation(raiseMidHandshake);
     const connectionId = testRoutingId();
     try {
       const { session, offer } = await openConnection('c1', clientStatic, connectionId);
-      expect(generated).toBe(2);
+      expect(x25519Keys).toBe(2);
       expect(offer).toBe(PRESENCE_WINDOW);
       expect(await redeemWindow('c1', connectionId, session)).toEqual(presenceRejected);
     } finally {
