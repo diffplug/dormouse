@@ -458,10 +458,12 @@ const cargoMissingAuthor = {
   "windows-interface": "Microsoft",
   "windows-link": "Microsoft",
   "windows-numerics": "Microsoft",
+  "windows-reference": "Microsoft",
   "windows-registry": "Microsoft",
   "windows-result": "Microsoft",
   "windows-strings": "Microsoft",
   "windows-threading": "Microsoft",
+  "windows-time": "Microsoft",
   "windows-version": "Microsoft",
   // No holder in the crate's files: its project or maintainer. bs58's LICENSE
   // names "The roaring-rs developers", a copy-paste from another project.
