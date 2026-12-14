@@ -623,8 +623,8 @@ importers:
         specifier: 2.5.0
         version: 2.5.0
       mlkem:
-        specifier: 3.1.0
-        version: 3.1.0
+        specifier: 3.2.0
+        version: 3.2.0
     devDependencies:
       typescript:
         specifier: ^7.0.0
@@ -5818,8 +5818,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  mlkem@3.1.0:
-    resolution: {integrity: sha512-c2t4WplR9yJ26srY2pI8k3pJdUhE4Z7RKmp89IS3DEQ+89nHGO+WbAk9b0lNrEnD90y3wBzCCEWJDgWJB/241g==}
+  mlkem@3.2.0:
+    resolution: {integrity: sha512-wKdCwoBEaaYzSaVAe5ecHQmXeIq3K/wGfwl8yJjqZuBFo1++7nhP+luMH6hBS3DfVqeOyM5G3spegPgtWoPGJQ==}
     engines: {node: '>=20.0.0'}
 
   monaco-editor@0.58.0:
@@ -12838,7 +12838,7 @@ snapshots:
 
   mkdirp@3.0.1: {}
 
-  mlkem@3.1.0: {}
+  mlkem@3.2.0: {}
 
   monaco-editor@0.58.0:
     dependencies:
