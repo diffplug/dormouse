@@ -7,6 +7,7 @@ vi.mock('@xterm/xterm', () => import('./xterm-test-mock'));
 vi.mock('@xterm/addon-fit', () => import('./xterm-test-mock'));
 vi.mock('@xterm/addon-image', () => import('./xterm-test-mock'));
 vi.mock('@xterm/addon-serialize', () => import('./xterm-test-mock'));
+vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: class { constructor() { throw new Error('refused'); } } }));
 vi.mock('@xterm/addon-unicode-graphemes', () => import('./xterm-test-mock'));
 
 import { setPlatform } from './platform';
@@ -52,26 +53,46 @@ describe('fitGrid', () => {
 });
 
 describe('refitSession', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
 
-  it('fits ahead of the GPU renderer on its cell, and on the DOM cell once a mount falls back', () => {
+  /** A mounted terminal on a 2x display, and its resizes. */
+  function mounted() {
     vi.stubGlobal('devicePixelRatio', 2);
     const t = terminal('a');
     // As the DOM renderer measures them; the GPU renderer floors 15.66 to 15 device pixels.
     t.dimensions = { css: { cell: { width: 7.83, height: 17 } }, device: { cell: { width: 15.66, height: 34 } } };
-    const resize = vi.spyOn(t, 'resize');
     const container = document.body.appendChild(document.createElement('div'));
     mountElement('a', container);
     Object.assign(getOrCreateTerminal('a').element.style, { width: '707.5px', height: '340px' });
+    return { container, resize: vi.spyOn(t, 'resize') };
+  }
 
+  it('fits ahead of the GPU renderer on its cell, and on the DOM cell once a mount falls back', () => {
+    vi.stubGlobal('WebGL2RenderingContext', class {});
+    const { container, resize } = mounted();
     refitSession('a');
     expect(resize).toHaveBeenLastCalledWith(92, 20); // 693 / 7.5
 
-    // jsdom has no WebGL, so the mount stays on the DOM renderer.
     mountRenderer('a', container, () => refitSession('a'));
     expect(resize).toHaveBeenLastCalledWith(88, 20); // 693 / 7.83
     mountRenderer('a', container, () => refitSession('a'));
     expect(resize).toHaveBeenCalledTimes(2);
+  });
+
+  it('fits once, on the DOM cell, where WebGL cannot run', () => {
+    const { container, resize } = mounted();
+    refitSession('a');
+    mountRenderer('a', container, () => refitSession('a'));
+    expect(resize.mock.calls).toEqual([[88, 20]]);
+  });
+
+  it('leaves a detached terminal its grid', () => {
+    const { container, resize } = mounted();
     container.remove();
+    refitSession('a');
+    expect(resize).not.toHaveBeenCalled();
   });
 });

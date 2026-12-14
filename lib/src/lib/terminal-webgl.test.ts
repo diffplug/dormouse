@@ -180,7 +180,8 @@ describe('mount-scoped terminal WebGL resources', () => {
     else vi.stubGlobal('WebGL2RenderingContext', undefined);
     const fallback = vi.fn();
     renderer.mount(fallback);
-    expect(fallback).toHaveBeenCalledOnce();
+    // The first fit was already on the DOM renderer's cell.
+    expect(fallback).not.toHaveBeenCalled();
     expect(state.addons).toHaveLength(0);
     expect(getContext).not.toHaveBeenCalled();
     expect(host.dataset.renderer).toBe('dom');

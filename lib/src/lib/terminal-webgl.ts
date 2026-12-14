@@ -3,6 +3,10 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { cfg } from '../cfg';
 
 /** One mounted terminal's renderer. The xterm, PTY, and other addons outlive it. */
+/** Whether a mount tries WebGL at all. The WebGL2 check keeps jsdom runs from logging a
+ *  getContext failure per terminal. */
+export const webglEnabled = () => cfg.terminal.webglRenderer && typeof WebGL2RenderingContext !== 'undefined';
+
 export class TerminalWebglRenderer {
   private addon: WebglAddon | undefined;
   private loseContext: (() => void) | undefined;
@@ -18,15 +22,14 @@ export class TerminalWebglRenderer {
     return this.attempted ? (this.addon ? 'gpu' : 'dom') : undefined;
   }
 
-  /** `onFallback` runs if the attempt, or its context later, leaves this mount on DOM. */
+  /** `onFallback` runs if an attempt fails, or its context is lost later, leaving this mount on DOM. */
   mount(onFallback?: () => void): void {
     // A failed or evicted renderer stays on DOM until a real unmount/remount;
     // focus and metadata updates must not compete repeatedly for context slots.
     if (this.attempted) return;
     this.attempted = true;
     this.markDom();
-    // The WebGL2 pre-check keeps jsdom runs from logging a getContext failure per terminal.
-    if (!cfg.terminal.webglRenderer || typeof WebGL2RenderingContext === 'undefined') return onFallback?.();
+    if (!webglEnabled()) return;
 
     const existingCanvases = new Set(this.host.querySelectorAll('canvas'));
     try {

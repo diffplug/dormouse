@@ -9,7 +9,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { ImageAddon, type IImageAddonOptions } from '@xterm/addon-image';
 import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
-import { TerminalWebglRenderer } from './terminal-webgl';
+import { TerminalWebglRenderer, webglEnabled } from './terminal-webgl';
 import { shellCommandKind, type ShellCommandKind } from 'dor/commands/shell-quote';
 import { keyedShell, toolLaunchLine } from './tool-launch-line';
 import { getPlatform, IS_MAC, IS_WINDOWS, PLATFORM_STRING } from './platform';
@@ -503,7 +503,7 @@ function spawnSize(entry: TerminalEntry): TerminalGrid {
 /** The cell a terminal settles on. The GPU renderer floors a cell's width to device
  *  pixels, so one whose mount has yet to try it still measures the DOM's wider cell. */
 function settledCell({ terminal: { dimensions }, webglRenderer }: TerminalEntry): { width: number; height: number } | undefined {
-  if (!dimensions || webglRenderer?.kept) return dimensions?.css.cell;
+  if (!dimensions || webglRenderer?.kept || !webglEnabled()) return dimensions?.css.cell;
   const { width, height } = dimensions.device.cell;
   return { width: Math.floor(width) / window.devicePixelRatio, height: height / window.devicePixelRatio };
 }
@@ -878,7 +878,8 @@ export function releaseSession(id: string): void {
 /** Fit a mounted Session to its host, ahead of its GPU renderer on the cell that will have. */
 export function refitSession(id: string): void {
   const entry = registry.get(id);
-  if (!entry) return;
+  // A detached host measures 0x0, which would fit the 2x1 minimum.
+  if (!entry?.element.isConnected) return;
   const { width, height } = getComputedStyle(entry.element);
   const grid = fitGrid(id, { width: parseFloat(width) || 0, height: parseFloat(height) || 0 });
   if (grid) entry.terminal.resize(grid.cols, grid.rows);
