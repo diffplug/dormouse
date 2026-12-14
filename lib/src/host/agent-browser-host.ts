@@ -426,8 +426,18 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   const retained = new Map<string, { binding: ProviderBinding; stream: number }>();
   let renewing: ReturnType<typeof setInterval> | undefined;
   let shuttingDown = false;
-  function retain(binding: ProviderBinding, stream: number): void {
-    if (shuttingDown || !isManagedBrowserSession(binding.session) || headedSessions.has(binding.session)) return;
+  // An attach or a viewer can finish dialing a stream shutdown already saw.
+  const closingStreams = new Map<string, number>();
+  async function closeManaged(binding: ProviderBinding, stream: number): Promise<void> {
+    if (closingStreams.get(binding.session) === stream) return;
+    closingStreams.set(binding.session, stream);
+    const reason = await daemonAction(binding, stream, { action: 'close' });
+    if (reason) log(`[agent-browser] closing ${binding.session}: ${reason}`);
+  }
+
+  function retain(binding: ProviderBinding, stream: number): void | Promise<void> {
+    if (!isManagedBrowserSession(binding.session) || headedSessions.has(binding.session)) return;
+    if (shuttingDown) return closeManaged(binding, stream);
     retained.set(binding.session, { binding, stream });
     renewing ??= setInterval(() => {
       for (const { binding, stream } of retained.values()) {
@@ -670,7 +680,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   return {
     pollMs: 100,
 
-    bind: (binding) => binding,
+    // A queued screencast stop or shutdown must use the same socket directory
+    // as the proof of liveness, even if the host's environment changes.
+    bind: (binding) => binding.env ? binding : { ...binding, env: { ...process.env } },
 
     // One socket directory per host, so the session names the daemon.
     identity: (b) => b.session,
@@ -802,10 +814,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       // the name since the pane last had a viewer.
       const closing = [...retained.values()];
       retained.clear();
-      await Promise.all(closing.map(async ({ binding, stream }) => {
-        const reason = await daemonAction(binding, stream, { action: 'close' });
-        if (reason) log(`[agent-browser] closing ${binding.session}: ${reason}`);
-      }));
+      await Promise.all(closing.map(({ binding, stream }) => closeManaged(binding, stream)));
     },
 
     // A launch or close replaces the daemon, whose tab ids start over.

@@ -118,8 +118,9 @@ export interface BrowserProvider<B = unknown> {
    *  answer): its changed frames — none for a `headed` viewer — and state.
    *  Rejects when that browser is not live. */
   view(b: B, stream: number, opts: { headed: boolean }, sink: ViewerSink): Promise<Upstream>;
-  /** A Surface adopted a live session. Its viewer may park independently. */
-  retain?(b: B, stream: number): void;
+  /** Adopt a live session even if its viewer parks. If shutdown already
+   *  started, finish closing it instead. */
+  retain?(b: B, stream: number): void | Promise<void>;
   /** Start ending owned sessions before waiting for any in-flight launches. */
   shutdown?(): Promise<void>;
   /** Shutdown: release every client-side resource. */
@@ -352,11 +353,17 @@ export function createBrowserHost(deps: BrowserHostDeps) {
    *  unless a close of it arrives before its turn: a Surface closed meanwhile
    *  sent it, and run after that close it would reopen the session, possibly
    *  under the next Surface to launch the name. */
-  function bringUp<T>(id: string, action: () => Promise<T>): Promise<T> {
+  function bringUp<T extends LiveBrowser>(bound: Bound, action: () => Promise<T>): Promise<T> {
+    const { id, p, b } = bound;
     const closes = closesArrived.get(id) ?? 0;
     return serialize(id, async () => {
-      if ((closesArrived.get(id) ?? 0) !== closes) throw new Error('the browser was closed');
-      return action();
+      if (closed || (closesArrived.get(id) ?? 0) !== closes) throw new Error('the browser was closed');
+      const live = await action();
+      // Keep adoption inside the queue so shutdown waits for a browser that
+      // first proves live after the provider began closing its sessions.
+      if (!closed) trackHeaded(bound, live.headed);
+      if (!(live.headed ?? headed.has(id))) await p.retain?.(b, live.stream);
+      return live;
     });
   }
 
@@ -503,6 +510,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     if (Date.now() >= deadline) throw new Error('the browser launch timed out behind an earlier one');
     const generation = await invalidate(bound);
     const replaced = fresh ? undefined : await p.stop(b, Math.max(0, deadline - Date.now()));
+    if (closed) throw new Error('the browser host is shutting down');
     const token = {};
     latestLaunch.set(id, token);
     // Before the launch, so a window whose page never loads is still closed.
@@ -637,7 +645,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     const { p, b, id } = bound;
     const found = await p.find(b).catch(() => undefined);
     if (!found || !('stream' in found) || (found.headed ?? headed.has(id)) !== isHeaded) return undefined;
-    if (isBrowsableUrl(url)) {
+    if (!closed && isBrowsableUrl(url)) {
       void p.act(b, { op: 'navigate', url }).then((result) => {
         if (!result.ok) log(`navigating ${id} to ${new URL(url).origin} failed: ${result.error ?? 'no reason given'}`);
       }, log);
@@ -651,7 +659,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
    *  Serialized with launches, so two panes restoring one session relaunch it
    *  once. */
   function attach(bound: Bound, url: string | undefined, tabs: BrowserTabPages | undefined, isHeaded: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser & { relaunched?: true }> {
-    return bringUp(bound.id, async () => {
+    return bringUp(bound, async () => {
       const found = await bound.p.find(bound.b);
       if ('stream' in found) return found;
       if (!isBrowsableUrl(url)) throw new Error(found.gone);
@@ -674,6 +682,8 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   }
 
   // --- viewer sockets and their captures ---
+
+  const pendingHandovers = new Set<Promise<void>>();
 
   /** Open one viewer socket on the browser at `stream`, unless a launch or
    *  close of it began since its URL was granted (`generation`). */
@@ -703,17 +713,21 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     open.add(view);
     // Terminal: nothing here may reject, or the host process would go down
     // with an unhandled rejection.
-    bound.p.view(bound.b, stream, { headed: isHeaded }, view).then(
+    const opening = bound.p.view(bound.b, stream, { headed: isHeaded }, view).then(
       (upstream) => {
+        view.attach(upstream);
         // A CLI handover can skip both launch and attach. Only the provider's
         // own stream qualifies, and a close may have overtaken this dial.
-        if (!isHeaded && upstream.capturable && !closed && (generations.get(bound.id) ?? 0) === generation) {
-          bound.p.retain?.(bound.b, stream);
+        if (!isHeaded && upstream.capturable && (generations.get(bound.id) ?? 0) === generation) {
+          return bound.p.retain?.(bound.b, stream);
         }
-        view.attach(upstream);
       },
       (error: unknown) => view.close(1011, messageOf(error)),
     ).catch(log);
+    if (!isHeaded && bound.p.retain) {
+      pendingHandovers.add(opening);
+      void opening.then(() => pendingHandovers.delete(opening));
+    }
   }
 
   /** One device-resolution JPEG of `bound`'s browser, for its viewer sockets'
@@ -826,10 +840,6 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       const b = p.bind(binding);
       const bound: Bound = { p, b, id: p.identity(b) };
       const answer = (live: LiveBrowser): BrowserResult => {
-        if (!closed) {
-          trackHeaded(bound, live.headed);
-          if (!headed.has(bound.id)) p.retain?.(b, live.stream);
-        }
         // Picked, so no provider's binding (its environment) reaches the webview.
         const { session, cwd, binaryPath } = p.describe(b);
         return { ok: true, session, cwd, binaryPath, nativeIdentity: bound.id, stream: live.stream, ...(live.headed !== undefined ? { headed: live.headed } : {}) };
@@ -839,7 +849,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       switch (r.op) {
         case 'launch': {
           const fresh = r.binding.session === undefined;
-          const live = await bringUp(bound.id, async () => (fresh ? undefined : await reuse(bound, r.url, r.headed))
+          const live = await bringUp(bound, async () => (fresh ? undefined : await reuse(bound, r.url, r.headed))
             ?? launch(bound, r.url, r.tabs, r.headed, fresh, requestDeadline, r.initialViewport));
           return answer({ headed: r.headed, ...live });
         }
@@ -908,7 +918,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
         ...windows.map((bound) => shut(bound).catch(log)),
         captures.remove(),
       ]);
-      await settleAllWithin([...lifecycle.values()], CLOSE_TIMEOUT_MS, undefined);
+      await settleAllWithin([...lifecycle.values(), ...pendingHandovers], CLOSE_TIMEOUT_MS, undefined);
       await Promise.all([...providers.values()].map((provider) => provider.dispose?.()));
     },
   };

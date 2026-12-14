@@ -974,6 +974,68 @@ describe('agent-browser host viewer', () => {
       expect(spawnMock).not.toHaveBeenCalled();
     });
 
+    it.each(['launch', 'attach', 'reattach', 'view'] as const)('closes a managed daemon once when %s lands during shutdown', async (op) => {
+      const { actions } = await daemonSocket();
+      const provider = createAgentBrowserProvider();
+      const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => provider } });
+      const started = deferred<void>();
+      const resume = deferred<void>();
+      const ready = async () => {
+        started.resolve();
+        await resume.promise;
+        return { stream: acceptingPort };
+      };
+      if (op === 'launch') {
+        // The launch's stop and open are the only CLI calls.
+        enqueueSpawnResults([{}, {}]);
+        provider.probe = ready;
+      } else if (op === 'attach' || op === 'reattach') {
+        if (op === 'reattach') {
+          running(session);
+          expect(await ab(host, { op: 'attach' }, { session })).toMatchObject({ ok: true });
+        }
+        provider.find = ready;
+      } else {
+        provider.view = async () => {
+          await ready();
+          return { capturable: true, input: () => true, close: vi.fn() };
+        };
+      }
+      let pending: ReturnType<typeof ab> | undefined;
+      if (op === 'view') {
+        const { url } = await ab(host, { op, stream: acceptingPort }, { session });
+        await openViewer(url!);
+      } else {
+        pending = ab(host, op === 'launch' ? { op, headed: false } : { op: 'attach' }, { session });
+      }
+      await started.promise;
+      const closing = host.close();
+      if (op !== 'reattach') running(session);
+      resume.resolve();
+      await closing;
+      expect(actions).toEqual(['close']);
+      expect(spawnMock).toHaveBeenCalledTimes(op === 'launch' ? 2 : 0);
+      await pending;
+    });
+
+    it('keeps shutdown on the adopted socket directory if the host environment changes', async () => {
+      running(session);
+      const original = await daemonSocket();
+      const host = makeHost();
+      expect(await ab(host, { op: 'attach' }, { session })).toMatchObject({ ok: true });
+      const previous = process.env.AGENT_BROWSER_SOCKET_DIR!;
+      try {
+        process.env.AGENT_BROWSER_SOCKET_DIR = mkdtempSync(join(tmpdir(), 'dor-ab-other-'));
+        running(session);
+        const other = await daemonSocket();
+        await host.close();
+        expect(other.actions).toEqual([]);
+        expect(original.actions).toEqual(['close']);
+      } finally {
+        process.env.AGENT_BROWSER_SOCKET_DIR = previous;
+      }
+    });
+
     it('does not close the replacement when a session name moves to another daemon', async () => {
       running(session);
       const { actions } = await daemonSocket();
