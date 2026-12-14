@@ -793,6 +793,37 @@ describe('agent-browser host viewer', () => {
     expect([...viewer.frames.find((f) => f.kind === 'crisp')!.jpeg]).toEqual([0xff, 0xd8, 0x99]);
   });
 
+  it('drops a frame that differs from the last only in its timestamp, so a capture never pulses another', async () => {
+    running(session);
+    const daemon = await fakeServer();
+    writeState(session, 'stream', daemon.port);
+    let captures = 0;
+    let width = 800;
+    // Each `screenshot` makes the daemon broadcast the page again, with a new timestamp.
+    spawnMock.mockImplementation(async (_binary: string, args: string[]) => {
+      if (args.includes('screenshot')) {
+        captures += 1;
+        writeFileSync(args[3], Uint8Array.from([0xff, 0xd8, 0x99]));
+        daemon.send(stamped(1, width, 100 + captures));
+      }
+      return spawnResult({});
+    });
+    const stamped = (fill: number, deviceWidth: number, timestamp: number) => ({ ...frame(fill, deviceWidth), metadata: { deviceWidth, deviceHeight: 600, timestamp } });
+    await view(daemon.port);
+    await daemon.connected();
+    daemon.send({ type: 'status', connected: true, screencasting: true, viewportWidth: 800, viewportHeight: 600 });
+    daemon.send(stamped(1, 800, 1));
+    await vi.waitFor(() => expect(captures).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(captures).toBe(1);
+    // The same image at a new size still goes on, and pulses one capture.
+    width = 900;
+    daemon.send(stamped(1, 900, 200));
+    await vi.waitFor(() => expect(captures).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(captures).toBe(2);
+  });
+
   it("paints the frame a daemon screenshot sends at the last trusted size, and a capped frame at its status viewport", async () => {
     running(session);
     const daemon = await fakeServer();

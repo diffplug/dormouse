@@ -842,7 +842,10 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * The daemon's stream at `port`, relayed to one viewer socket. The daemon
    * re-sends its current frame and tab list ~20 times a second whether or not
    * they changed, so each is compared raw against the last and dropped when
-   * equal: only a changed frame is parsed, decoded once and passed on. A
+   * equal. A frame that differs only in its metadata's timestamp is dropped
+   * too: each crisp capture makes the daemon broadcast the page again under a
+   * new timestamp, which passed on would pulse the next capture, round and
+   * round. Only a changed image or size is decoded once and passed on. A
    * headed viewer gets no frames: its window is followed over the browser's
    * CDP (`observeWindow`) — its tabs, which the stream refreshes only when a
    * CLI command completes, and its viewport.
@@ -862,6 +865,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let closing = false;
     let observer: { close(): void } | null = null;
     let lastFrame: Buffer | undefined;
+    // The last frame passed on: its base64 image and metadata size.
+    let lastImage: { data: string; width: unknown; height: unknown } | undefined;
     // The last frame, while its size is untrustworthy: its `status` may follow it.
     let unsized: { metadata: Parameters<typeof frameSize>[0]; jpeg: Uint8Array } | undefined;
     // The active tab this stream last reported, from the browser's last known.
@@ -929,6 +934,10 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       if (message.type === 'frame' && typeof message.data === 'string') {
         if (headed || lastFrame?.equals(data)) return;
         lastFrame = data;
+        const width = message.metadata?.deviceWidth;
+        const height = message.metadata?.deviceHeight;
+        if (lastImage && lastImage.data === message.data && lastImage.width === width && lastImage.height === height) return;
+        lastImage = { data: message.data, width, height };
         const jpeg = Buffer.from(message.data, 'base64');
         // A frame whose size is untrustworthy paints at the last one known.
         const size = judge(message.metadata, jpeg);
