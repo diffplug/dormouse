@@ -387,7 +387,7 @@ function FileRow({ file, shortcut, explorerLabel, onFile }: { file: ContextFile;
   return <div role="listitem" data-context-file className="col-span-3 grid h-6 grid-cols-subgrid items-center">
     <span className="flex items-center gap-1"><Icon size={14} className="shrink-0 text-muted" />{file.label && <span className="max-w-[12ch] truncate font-semibold" title={file.label}>{file.label}</span>}</span>
     {/* Right-to-left so truncation drops the start, never the name; the isolate keeps the path's own order. */}
-    <span className="min-w-0 truncate [direction:rtl]" title={file.path}><bdi><span className="text-muted">{file.display.slice(0, cut)}</span>{file.display.slice(cut)}</bdi></span>
+    <span className="min-w-0 truncate [direction:rtl]" title={file.display}><bdi><span className="text-muted">{file.display.slice(0, cut)}</span>{file.display.slice(cut)}</bdi></span>
     <span className="flex items-center">
       <ContextAction label={`Copy path of ${name}`} onClick={copy}><ActionFace status={copied ? COPY_CHECK : null}>{COPY_ICON}</ActionFace></ContextAction>
       <ContextOpenAction label={file.canReveal ? `${explorerLabel}: ${name}` : 'Folder unavailable on this host'} disabled={!file.canReveal} compact onOpen={() => onFile('reveal')}>{EXPLORE_ICON}</ContextOpenAction>
