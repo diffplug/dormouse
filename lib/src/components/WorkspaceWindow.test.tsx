@@ -19,7 +19,7 @@ import { leafTree } from '../lib/lath/model';
 import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_WIDTH, WorkspaceWindow } from './WorkspaceWindow';
 import { sidebarResizing } from './SidebarDivider';
 import { TerminalResizeContext } from './wall/wall-context';
-import { PANE_GUTTER_PX, paneHeader } from './design';
+import { MOTION_MS, PANE_GUTTER_PX, paneHeader } from './design';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
@@ -608,7 +608,8 @@ describe('WorkspaceWindow', () => {
     expect(leafIdsIn(first)).toEqual(['surface:a']);
 
     const second = await act(async () => createWorkspace({ id: 'workspace:2' }).id);
-    await flush();
+    // The harness's reduced motion keeps the switch's crossfade: wait it out.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, MOTION_MS.fast + 30)); });
 
     expect(walls().map((wall) => wall.dataset.workspaceShown)).toEqual(['false', 'true']);
     expect(getActiveWorkspaceId()).toBe(second);
