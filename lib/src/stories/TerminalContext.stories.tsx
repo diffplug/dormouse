@@ -103,8 +103,8 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
   return <Prompt><Cursor /></Prompt>;
 }
 
-/** `tool`: a Tool's own terminal in place of an aux terminal, with improve and Break and no port row; `serving`, its page's switch row too. */
-function ContextPrototype({ scenario, initialMode, initialReset = false, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false, files }: { files?: keyof typeof FILES; bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialReset?: boolean; paneWidth: number; paneHeight: number }) {
+/** `tool`: a Tool's own terminal in place of an aux terminal, with improve and Break and no port row; `serving`, its page's switch row too; `screencast`, the size row. */
+function ContextPrototype({ scenario, initialMode, initialReset = false, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false, screencast = false, files }: { files?: keyof typeof FILES; screencast?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialReset?: boolean; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState(initialMode);
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
@@ -118,7 +118,8 @@ function ContextPrototype({ scenario, initialMode, initialReset = false, paneWid
       <TerminalContextView mode={mode} onModeChange={setMode} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
         {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {}, onBreak: () => {} }}
         files={files && FILES[files].map((file): ContextFile => ({ ...file, display: file.path, canReveal: true }))} onFile={() => {}}
-        {...serving && { display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {} } }}
+        {...serving && { display: { url: 'http://localhost:5173/', current: screencast ? 'agent-browser-screencast' : 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {},
+          ...screencast && { size: { resize: true, presets: { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } }, onResize: () => {}, onPreset: () => {}, onCustom: () => {} } } } }}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
         todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }
           : scenario === 'programStatus' ? { title: null, body: BLOCKED_MSG, status: { state: 'blocked', kind: 'permission' } } : null}
@@ -136,7 +137,7 @@ function ContextPrototype({ scenario, initialMode, initialReset = false, paneWid
   </div>;
 }
 
-function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialReset = false, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false, serving = false, files }: { files?: keyof typeof FILES; openFile?: boolean; openList?: boolean; openSwitch?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialReset?: boolean; paneWidth?: number; paneHeight?: number }) {
+function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialReset = false, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false, serving = false, screencast = false, files }: { files?: keyof typeof FILES; screencast?: boolean; openFile?: boolean; openList?: boolean; openSwitch?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialReset?: boolean; paneWidth?: number; paneHeight?: number }) {
   const [scenario, setScenario] = useState(initialScenario);
   return <main className="min-h-screen bg-app-bg p-5 font-mono text-sm text-foreground">
     <div className="mb-3 w-[900px]">
@@ -145,7 +146,7 @@ function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'proper
         {SCENARIOS.map(item => <button key={item.id} type="button" aria-pressed={scenario === item.id} onClick={() => setScenario(item.id)} className={`rounded px-2 py-1 ${scenario === item.id ? 'bg-header-active-bg text-header-active-fg' : 'text-muted hover:bg-foreground/10'}`}>{item.label}</button>)}
       </div>
     </div>
-    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} serving={serving} files={files} scenario={scenario} initialMode={initialMode} initialReset={initialReset} paneWidth={paneWidth} paneHeight={paneHeight} />
+    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} serving={serving} screencast={screencast} files={files} scenario={scenario} initialMode={initialMode} initialReset={initialReset} paneWidth={paneWidth} paneHeight={paneHeight} />
   </main>;
 }
 
@@ -256,7 +257,9 @@ export const ServingToolSwitchList: Story = { args: { tool: true, serving: true,
 export const ToolOpenFile: Story = { args: { tool: true, serving: true, files: 'viewer' } };
 export const ToolOpenFolder: Story = { args: { tool: true, serving: true, files: 'folder' } };
 export const ToolComparison: Story = { args: { tool: true, serving: true, files: 'differ' } };
-export const ToolMerge: Story = { args: { tool: true, serving: true, files: 'merge' } };
+/** Every row a Tool's context can have. */
+export const ToolMerge: Story = { args: { tool: true, serving: true, screencast: true, files: 'merge' } };
+export const MinimumWidthToolMerge: Story = { args: { ...ToolMerge.args, paneWidth: 280, paneHeight: 720 } };
 export const ToolFileActions: Story = { args: { tool: true, serving: true, files: 'differ', openFile: true } };
 export const NarrowToolComparison: Story = { args: { tool: true, serving: true, files: 'differ', paneWidth: 380, paneHeight: 520 } };
 export const MinimumWidthToolComparison: Story = { args: { tool: true, serving: true, files: 'differ', paneWidth: 280, paneHeight: 620 } };

@@ -364,7 +364,7 @@ export function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(a
   // The size shown now when no button names it: another preset, or a custom one.
   const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
   const choose = (name: string) => void attempt(() => size.onPreset(name));
-  return <div data-context-size className="flex h-6 min-w-0 items-center gap-1">
+  return <div data-context-size className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1">
     <ArrowsOutSimpleIcon size={14} className="shrink-0 text-muted" />
     {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
     <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><span><Mnemonic text="resize" k={K.resize} /><span className={WIDE_HINT_CLASS}> with pane</span></span></ContextAction>
