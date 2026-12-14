@@ -27,7 +27,7 @@ import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 import { connectIframeValue } from '../../lib/iframe-request';
 import { getLeaderGesture, subscribeToCommandModeGesture } from '../../lib/command-mode-gesture';
 import { subscribeToWorkspaces } from '../../lib/workspace-store';
-import { sidebarChordModifier } from './keyboard/handle-sidebar-chord';
+import { sidebarChordModifier } from './keyboard/chords';
 import { toggleSidebar } from './workspace-lifecycle';
 import { withToolEditorConsent } from '../../lib/tool-editor';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, offeredRenderModes, surfaceProvider } from './browser-automation';
