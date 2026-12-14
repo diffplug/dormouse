@@ -747,6 +747,9 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           onImprove={p.onImprove && (() => { close(); p.onImprove!(); })} actions={<>
           {keepOpen}
           {p.navigation}
+          {p.onBreak && <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={() => { close(); p.onBreak!(); }}>
+            <LinkBreakIcon size={15} />{/* Its words go before the Surface id's would have to, then its key before the improve action would wrap. */}<span className="hidden whitespace-nowrap @[20rem]:inline"><KeyHint k={CONTEXT_KEYS.break} /><span className="hidden @[40rem]:inline">reak tool apart</span></span>
+          </ContextAction>}
           <ContextAction label={`Show ${terminalName.toLowerCase()} terminal`} shortcut={CONTEXT_KEYS.aux} onClick={showAux}><TerminalIcon size={15} /><span className={WIDE_LABEL_CLASS}>{terminalName.toLowerCase()} terminal</span></ContextAction>
           {frameActions}
         </>} />
@@ -754,16 +757,13 @@ export function TerminalContextView(p: TerminalContextViewProps) {
         <div className="@container"><div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-2 pl-1 @[20rem]:grid-cols-[minmax(0,1fr)_auto]">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             <DirRow cwd={p.cwd} explorerLabel={p.explorerLabel} canExplore={p.canExplore} onExplore={() => attempt(p.onExplore)} onCopyPath={() => attempt(p.onCopyPath)} />
-            {/* A Tool's page is its browser, swapped in place while it serves; it has no port row. */}
-            {isTool ? (p.display || p.onBreak) && <>
-              <div data-context-tool className="flex h-6 min-w-0 items-center gap-1">
-                {p.display && <><div data-context-display className="flex min-w-0 items-center gap-1">{DISPLAY_ICON}<PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} /></div>
-                  <span className="mx-1 h-3 shrink-0 border-l border-border" /></>}
-                {p.onBreak && <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={() => { close(); p.onBreak!(); }}>
-                  <LinkBreakIcon size={15} />{/* Beside the switch, a narrow context keeps the icon and key. */}<span className="whitespace-nowrap"><KeyHint k={CONTEXT_KEYS.break} /><span className={p.display && WIDE_HINT_CLASS}>reak tool apart</span></span>
-                </ContextAction>}
+            {/* A Tool's page is its browser, swapped in place; it has no port row. */}
+            {isTool ? p.display && <>
+              <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
+                {DISPLAY_ICON}
+                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
               </div>
-              {p.display?.size && <SizeRow size={p.display.size} attempt={attempt} />}
+              {p.display.size && <SizeRow size={p.display.size} attempt={attempt} />}
             </> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
               {PORT_ICON}
               {p.scan.status === 'scanning' ? <span className="truncate text-muted">Scanning ports…</span> : p.scan.status === 'failed' ? <span className="truncate text-error">Port scan failed · Reopen to try again</span> : !selected ? <span className="truncate text-muted">No listening ports</span> : <>
