@@ -218,23 +218,28 @@ export async function findToolFile(
   let dir = resolve(startDir);
   // Bounded by the filesystem root; `dirname('/') === '/'` is the terminator.
   for (;;) {
-    if (userDirs.has(dir) || userDirs.has(await canonicalLocalDirectory(dir) ?? dir)) return null;
+    const canonical = await canonicalLocalDirectory(dir);
+    if (userDirs.has(dir) || userDirs.has(canonical ?? dir)) return null;
     const path = join(dir, TOOL_FILE_NAME);
-    try {
-      const text = await readTextFile(path);
-      // Backstop for an injected reader that caps nothing; the default reader
-      // refuses at `stat` first. Distinct wording so a test can name which
-      // check fired. `byteLength`, not `.length` — the cap is bytes, and
-      // multi-byte characters would slip past a UTF-16 count.
-      if (Buffer.byteLength(text, 'utf-8') > TOOL_FILE_MAX_BYTES) {
-        throw new ToolFileError(
-          `${path}: tool file content exceeds ${TOOL_FILE_MAX_BYTES} bytes after reading`,
-        );
+    // Read through the canonical folder, never `dir`, whose links a read would
+    // follow: a level that does not resolve on this machine is skipped.
+    if (canonical !== null) {
+      try {
+        const text = await readTextFile(join(canonical, TOOL_FILE_NAME));
+        // Backstop for an injected reader that caps nothing; the default reader
+        // refuses at `stat` first. Distinct wording so a test can name which
+        // check fired. `byteLength`, not `.length` — the cap is bytes, and
+        // multi-byte characters would slip past a UTF-16 count.
+        if (Buffer.byteLength(text, 'utf-8') > TOOL_FILE_MAX_BYTES) {
+          throw new ToolFileError(
+            `${path}: tool file content exceeds ${TOOL_FILE_MAX_BYTES} bytes after reading`,
+          );
+        }
+        return { path, dir, text };
+      } catch (error) {
+        if (error instanceof ToolFileError) throw error;
+        // Not here (or unreadable) — keep walking.
       }
-      return { path, dir, text };
-    } catch (error) {
-      if (error instanceof ToolFileError) throw error;
-      // Not here (or unreadable) — keep walking.
     }
     const parent = dirname(dir);
     if (parent === dir) return null;

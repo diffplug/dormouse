@@ -55,6 +55,19 @@ describe('findToolFile', () => {
     await writeFile(join(inner, 'dormouse.yml'), 'tools:\n  t:\n    run: x\n');
     expect((await findToolFile(inner, { userPath: NO_USER }))?.dir).toBe(inner);
   });
+
+  it.skipIf(process.platform === 'win32')('never reads through a folder link to a share above the file', async () => {
+    // `//…` is a share's spelling; POSIX reads it as this machine's root, so
+    // the file is there for any read that follows the link.
+    const elsewhere = await mkdtemp(join(tmpdir(), 'dor-tool-trust-share-'));
+    try {
+      await writeFile(join(elsewhere, 'dormouse.yml'), YML);
+      await symlink(`/${elsewhere}`, join(root, 'sub'));
+      expect(await findToolFile(join(root, 'sub'), { userPath: NO_USER })).toBeNull();
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('FileToolTrustStore', () => {
