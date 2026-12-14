@@ -1496,8 +1496,7 @@ export function useDorControl({
               toolScope = lookup.scope;
               toolName = lookup.name;
               // Namespaced under the host-resolved tool name, so two tools in
-              // one repo with scope-only keys stay distinct and a runtime
-              // re-key cannot name another tool's key.
+              // one repo with scope-only keys stay distinct.
               key = namespacedToolKey(lookup.name, lookup.key);
               render = lookup.render;
               viewport = lookup.viewport;

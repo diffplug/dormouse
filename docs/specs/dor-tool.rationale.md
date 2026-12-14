@@ -20,7 +20,7 @@ A Session can keep running PowerShell after its user's default changes to Bash. 
 
 `pnpm storybook`, `pnpm run storybook`, and `pnpm storybook --quiet` are different command strings for the same intended tool. `dor ensure` already supplies exact-command/CWD identity. An explicit Tool key allows authors to choose their own scope without making the declaration of a short command name implicitly enable dedupe.
 
-A key list makes scope visible: `$HERE` distinguishes worktrees without string-concatenation conventions. A runtime collision differs from a redundant spawn: both Surfaces may already hold edited documents, so merging or killing either can destroy work.
+A key list makes scope visible: `$HERE` distinguishes worktrees without string-concatenation conventions.
 
 ## Trust
 

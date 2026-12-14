@@ -53,7 +53,7 @@ describe('ToolRunKeys', () => {
     expect(events).toEqual([]);
     serve(key);
     runKeys.message(body(stateSequence({ dirty: true }, key)));
-    runKeys.message(body(filesSequence([{ path: '/repo/a.md' }], key)));
+    runKeys.message(body(filesSequence({ files: [{ path: '/repo/a.md' }] }, key)));
     runKeys.message(body(openSequence({ path: '/repo/a.md', place: 'preview', trusted: true }, key)));
     runKeys.message(body(dehydrateSequence({ x: 1 }, key)));
     expect(kinds()).toEqual(['toolAnnounce', 'toolState', 'toolFiles', 'toolOpen', 'toolDehydrate']);

@@ -183,15 +183,10 @@ export function toolKeysEqual(paramsKey: unknown, key: readonly string[] | null)
  * Namespace a declared key under the tool identity the *host* resolved from the
  * spawn (`docs/specs/dor-tool.md` -> Identity and dedupe).
  *
- * Two things depend on this, and both break without it. Scope-only keys are
- * legal — the spec calls the declared list "scope inside that namespace" — so
- * `docs` and `api` both declaring `[$HERE]` must stay distinct. And a
- * key that arrives at runtime over OSC 367 comes from process output: without a
- * namespace it could name another tool's key, and the next `dor tool <that
- * tool>` would adopt — and Ctrl+C and re-run — the announcing pane instead.
+ * Scope-only keys are legal, so `docs` and `api` both declaring `[$HERE]` must
+ * stay distinct.
  *
- * `null` for an identityless tool, which never matches anything, so an OSC
- * re-key cannot mint an identity for a `dor tool -- <command>`.
+ * `null` for an identityless tool, which never matches anything.
  */
 export function namespacedToolKey(
   toolName: string | null,

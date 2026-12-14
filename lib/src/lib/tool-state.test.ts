@@ -8,7 +8,7 @@ import { applyTerminalSemanticEvents, removeTerminalPaneState, seedLaunchedComma
 const id = 'dirty-state-test';
 const state = (dirty: boolean): ToolEvent => ({ kind: 'toolState', state: { dirty } });
 const start: ToolEvent = { kind: 'toolRunStart' };
-const serve: ToolEvent = { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } };
+const serve: ToolEvent = { kind: 'toolAnnounce', announce: { port: 6006, name: null, dehydrate: false } };
 afterEach(() => { removeTerminalPaneState(id); resetToolAnnounces(); resetToolDirty(); });
 
 it('preserves serve/state/start order, and a finish is not a save', () => {

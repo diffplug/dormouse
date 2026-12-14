@@ -11,8 +11,6 @@ import { getTerminalPaneState } from '../../lib/terminal-registry';
 import {
   browserUrlFromParams,
   isToolParams,
-  namespacedToolKey,
-  toolKeysEqual,
   toolBrowserLaunchParams,
   toolPortConflictFromParams,
 } from './browser-surface';
@@ -43,12 +41,6 @@ export const MAX_POLL_MS = 15_000;
 const neverPaused = () => false;
 
 type ToolLeaf = { id: string; params: Record<string, unknown> };
-
-/** The registered name a tool was spawned under; null for `dor tool -- <cmd>`. */
-function toolNameFromParams(params: Record<string, unknown>): string | null {
-  const name = params.toolName;
-  return typeof name === 'string' ? name : null;
-}
 
 /** What a reap or a navigation holds for a Tool's next run (`toolRehydrate`):
  *  the state its `dehydrate` kept, as JSON, and the heading a link named. */
@@ -172,15 +164,6 @@ export function useToolServing({
         if (held && typeof held === 'object') {
           if (held.run === undefined) { if (running) lath.store.updateParams(leaf.id, { toolRehydrate: { ...held, run: runId } }); }
           else if (!running || held.run !== runId) lath.store.updateParams(leaf.id, { toolRehydrate: undefined });
-        }
-
-        // A runtime re-key re-labels this Surface and nothing else — it never
-        // dedupes (docs/specs/dor-tool.md -> Identity and dedupe). The
-        // namespace that keeps process output from claiming another tool's key
-        // is `namespacedToolKey`'s job; see its doc comment.
-        const announcedKey = namespacedToolKey(toolNameFromParams(leaf.params), announce?.key ?? null);
-        if (announcedKey && !toolKeysEqual(leaf.params.toolKey, announcedKey)) {
-          lath.store.updateParams(leaf.id, { toolKey: announcedKey });
         }
 
         const hasUrl = browserUrlFromParams(leaf.params) !== null;

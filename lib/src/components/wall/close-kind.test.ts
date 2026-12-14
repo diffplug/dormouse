@@ -90,7 +90,7 @@ describe('closeKind reopenable kinds', () => {
   const user = { surfaceType: 'tool', command: 'pnpm storybook', toolScope: 'user', toolName: 'storybook' };
   const running = (params: { command: string }, patch: Partial<{ dehydrate: boolean }> = {}) => {
     applyTerminalSemanticEvents('pane', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
-    recordToolAnnounce('pane', { port: 6006, name: null, key: null, dehydrate: true, ...patch });
+    recordToolAnnounce('pane', { port: 6006, name: null, dehydrate: true, ...patch });
   };
 
   it.each([

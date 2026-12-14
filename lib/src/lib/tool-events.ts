@@ -14,7 +14,7 @@ export type ToolEvent =
   | { kind: 'toolRunStart' }
   | { kind: 'toolAnnounce'; announce: ToolAnnounce }
   | { kind: 'toolState'; state: ToolState }
-  | { kind: 'toolFiles'; files: ToolFile[] }
+  | { kind: 'toolFiles'; files: readonly ToolFile[] }
   /** A request, not a report: acted on live, never held for a replay. */
   | { kind: 'toolOpen'; open: ToolOpen }
   /** A stopping Tool's restore payload: kept only during its reap

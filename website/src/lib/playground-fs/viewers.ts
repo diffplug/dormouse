@@ -15,7 +15,8 @@ import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, v
 import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suite/folder-viewer-page";
 import { imageEditability } from "@dor-tools/suite/image-editability";
 import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
-import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
+import { mediaType, parseJsonBody, responseHeaders } from "@dor-tools/scaffold/internal";
+import { HOST_SAVE_ROUTE, HttpError, pathSegments, savePages, type SavePages } from "@dor-tools/scaffold/shared";
 import { openSequence, parseToolSaveReply, readRehydrateParam, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";

@@ -273,7 +273,7 @@ async function handed(id: string, port: number): Promise<unknown> {
   const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>(`[data-lath-leaf="${id}"] iframe`)).at(-1);
   // A Surface the Wall created has no PTY in the fake's own table.
   vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
-  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
+  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, dehydrate: false }));
   await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
   const value = new URL(frame()!.src).searchParams.get('rehydrate');
   return value === null ? null : JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
@@ -1395,7 +1395,7 @@ describe('a switching slot', () => {
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
     fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false }));
+    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, dehydrate: false }));
   };
   const runs = (line: string) => () => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === line;
   const sleep = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
@@ -1656,7 +1656,7 @@ describe('Tool document navigation', () => {
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });
-    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true }));
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, dehydrate: true }));
     await answer(await request({ file: '/repo/b.md', link: 'current', fragment: 'setup' }, 'surface:slot'));
     expect(await handed('surface:slot', 4001)).toEqual({ v: 1, fragment: 'setup' });
     // b.md's run declared nothing: no payload is waited for as it leaves.
@@ -2170,7 +2170,7 @@ describe('dor open with cmd selected', () => {
 
   it('waits for no dehydrate from a cmd Tool it replaces rather than interrupts', async () => {
     await cmdTool('surface:slot');
-    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, key: null, dehydrate: true }));
+    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, dehydrate: true }));
     const stop = vi.spyOn(toolReapStore, 'beginToolStop');
     const spawned = spawnsOf('surface:slot');
     const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
@@ -2202,7 +2202,7 @@ it('keeps what a takeover\'s run announces as its line is written, as a shell th
   fake.setInputHandler('surface:a', data => {
     typed['surface:a'].push(data);
     reportRunning('surface:a', 'view /repo/a.md');
-    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, key: null, dehydrate: false });
+    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, dehydrate: false });
   });
   expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
   act(() => returnToPrompt('surface:a'));
