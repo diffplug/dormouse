@@ -1137,6 +1137,13 @@ export function Wall({
           renamingRef.current = null;
           setRenamingPaneId(null);
         }
+        // So does a Kill prompt whose Surface another route closed (`dor kill`,
+        // a Client): it would hold command mode's keys for a pane that is gone.
+        const staged = confirmKillRef.current;
+        if (staged && !staged.exit && !lath.store.has(staged.id)) {
+          confirmKillRef.current = null;
+          setConfirmKill(null);
+        }
       }
       if (closingWorkspaceRef.current || movingSurfaceRef.current) return;
       // A commit that empties the tree took every pre-commit leaf with it.
