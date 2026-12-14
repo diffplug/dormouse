@@ -155,7 +155,7 @@
     "motion": [
       { "name": "motion-ease-out",    "value": "cubic-bezier(0.22, 1, 0.36, 1)",   "purpose": "The default: anything entering, leaving, pressed, hovered, or travelling. Tailwind's default transition curve." },
       { "name": "motion-ease-in-out", "value": "cubic-bezier(0.77, 0, 0.175, 1)",  "purpose": "Something already on screen pulsing in place: the alarm pulse, the surface flash." },
-      { "name": "motion-ease-spring", "value": "cubic-bezier(0.34, 1.56, 0.64, 1)", "purpose": "State resolution only: the TODO check, the kill letter, the copy flash. Never on an exit or on layout." },
+      { "name": "motion-ease-spring", "value": "cubic-bezier(0.34, 1.56, 0.64, 1)", "purpose": "State resolution only: the TODO check, the copy flash. Never on an exit or on layout." },
       { "name": "motion-fast",        "value": "150ms", "purpose": "Hover, press, small fades, every exit, focus travel. Tailwind's default transition duration." },
       { "name": "motion-enter",       "value": "200ms", "purpose": "A popover-sized entrance: the terminal context, its scrim, the preview ghost." }
     ],

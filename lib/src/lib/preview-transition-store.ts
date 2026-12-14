@@ -35,7 +35,7 @@ export interface PreviewTransition {
   readonly token: number;
   readonly ghost: PreviewGhost;
   readonly phase: PreviewTransitionPhase;
-  /** Motion resolves instantly: a static blur and no fade. */
+  /** Motion resolves instantly: the new view replaces the ghost with no fade. */
   readonly instant: boolean;
 }
 

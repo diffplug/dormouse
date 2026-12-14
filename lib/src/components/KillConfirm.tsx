@@ -74,7 +74,7 @@ export function KillConfirmModal({
         className="bg-app-bg py-2 px-6 rounded border border-border inline-block mb-2 cursor-pointer hover:border-foreground transition-colors"
       >
         <span
-          className={`text-xl font-bold${exit === 'confirm' ? ' kill-letter-flash' : ''}`}
+          className="text-xl font-bold"
           style={{ color: 'var(--color-error)' }}
         >
           {char}
