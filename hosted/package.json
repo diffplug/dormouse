@@ -60,7 +60,7 @@
     "storybook": "11.0.2",
     "tailwindcss": "^4.3.0",
     "testcontainers": "^12.2.1",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "^7.0.0",
     "vite": "^8.0.14",
     "vitest": "^5.0.0",
