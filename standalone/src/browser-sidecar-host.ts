@@ -6,11 +6,9 @@ export class BrowserSidecarHost {
   /** How long `init()` waits for the stream to open before giving up. */
   static readonly OPEN_TIMEOUT_MS = 10_000;
 
-  private events: EventSource | null = null;
   private ready: Promise<void> | null = null;
   private readonly eventHandlers = new Set<(event: BrowserSidecarEvent) => void>();
   private readonly reconnectHandlers = new Set<() => void>();
-  private nextId = 1;
 
   /** `windowLabel` names this page to the harness, which routes it as Rust
    *  routes that window (`?window=` in `window-label.ts`). */
@@ -37,8 +35,8 @@ export class BrowserSidecarHost {
   /**
    * Resolves once the SSE stream is *open*, not once the `EventSource` is
    * constructed. The bridge registers a stream in `sseClients` when the GET
-   * arrives, and the app's first act after `init()` is to POST the two alert
-   * seeds whose replies come back only over that stream — a POST that beat
+   * arrives, and the app's first act after `init()` is to POST the alerts'
+   * hello, whose replies come back only over that stream — a POST that beat
    * the GET would be answered to nobody. Tauri awaits its listener
    * registration for the same reason.
    */
@@ -46,7 +44,6 @@ export class BrowserSidecarHost {
     if (this.ready) return this.ready;
     const url = this.url('/__dormouse_dev_host/events');
     const events = new EventSource(url);
-    this.events = events;
     events.addEventListener('sidecar', (event) => {
       const parsed = JSON.parse((event as MessageEvent).data) as BrowserSidecarEvent;
       this.deliver(parsed);
@@ -86,12 +83,6 @@ export class BrowserSidecarHost {
     return this.ready;
   }
 
-  close(): void {
-    this.events?.close();
-    this.events = null;
-    this.ready = null;
-  }
-
   onEvent(handler: (event: BrowserSidecarEvent) => void): () => void {
     this.eventHandlers.add(handler);
     return () => this.eventHandlers.delete(handler);
@@ -122,11 +113,10 @@ export class BrowserSidecarHost {
   }
 
   async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-    const requestId = `browser-${this.nextId++}`;
     const response = await fetch(this.url('/__dormouse_dev_host/invoke'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ requestId, cmd, args: args ?? {} }),
+      body: JSON.stringify({ cmd, args: args ?? {} }),
     });
     if (!response.ok) throw new Error(await response.text());
     const body = await response.json() as { ok: boolean; result?: T; error?: string };
