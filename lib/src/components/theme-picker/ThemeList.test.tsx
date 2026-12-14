@@ -49,8 +49,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function render(themes = [dark, light], activeId = dark.id) {
-  act(() => root.render(<ThemeList themes={themes} activeId={activeId} onSelect={onSelect} onUninstall={onUninstall} />));
+function render(themes = [dark, light], activeId = dark.id, menu = true) {
+  act(() => root.render(<ThemeList menu={menu} themes={themes} activeId={activeId} onSelect={onSelect} onUninstall={onUninstall} />));
 }
 
 function fades() {
@@ -114,10 +114,10 @@ describe('ThemeList', () => {
   });
 
   it('numbers its rows only for a caller whose menu answers the digits', () => {
-    render();
-    expect(container.querySelector('[aria-keyshortcuts]')).toBeNull();
+    render([dark, light], dark.id, false);
+    expect(container.querySelector('[aria-keyshortcuts], [role="menuitemradio"]')).toBeNull();
     expect(container.textContent).not.toContain('[1]');
-    act(() => root.render(<ThemeList numbered themes={[dark, light]} activeId={dark.id} onSelect={onSelect} onUninstall={onUninstall} />));
+    render();
     expect(container.querySelector('[role="menuitemradio"]')!.getAttribute('aria-keyshortcuts')).toBe('1');
   });
 });

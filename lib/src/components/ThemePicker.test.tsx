@@ -32,6 +32,15 @@ afterEach(() => {
 });
 
 describe('ThemePicker', () => {
+  it('lists its themes inline as plain buttons, with no menu roles a menu keyboard would have to answer', () => {
+    act(() => root.render(<ThemePicker variant="list" />));
+    expect(container.querySelector('[role="menu"], [role^="menuitem"]')).toBeNull();
+    const group = container.querySelector<HTMLElement>('[role="group"][aria-label="Select theme"]')!;
+    const pressed = group.querySelectorAll('button[aria-pressed="true"]');
+    expect(pressed).toHaveLength(1);
+    expect(group.querySelector('[aria-checked]')).toBeNull();
+  });
+
   // The panel's height contract — list shrinks, footer survives — is geometry,
   // which jsdom cannot see (no layout, no CSS). Asserting the class list here
   // would fail on any equivalent restyle and pass on real breakage, so it lives

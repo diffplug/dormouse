@@ -7,15 +7,16 @@ import { getThemePreview, ThemePreview } from './ThemePreview';
 
 /** The preview list shared by every ThemePicker placement. */
 export function ThemeList({
-  numbered = false,
+  menu = false,
   themes,
   activeId,
   onSelect,
   onUninstall,
   className,
 }: {
-  /** Draw each row's digit, for a caller whose menu answers it (`onMenuKeyDown`). */
-  numbered?: boolean;
+  /** Rows are a menu's radio items, each drawing the digit the caller's menu answers
+   *  (`onMenuKeyDown`); otherwise a plain list of pressed-state buttons. */
+  menu?: boolean;
   themes: DormouseTheme[];
   activeId: string;
   onSelect: (id: string) => void;
@@ -66,16 +67,17 @@ export function ThemeList({
               >
                 <button
                   type="button"
-                  role="menuitemradio"
-                  aria-checked={theme.id === activeId}
-                  aria-keyshortcuts={numbered ? digitKey(index) : undefined}
+                  role={menu ? 'menuitemradio' : undefined}
+                  aria-checked={menu ? theme.id === activeId : undefined}
+                  aria-pressed={menu ? undefined : theme.id === activeId}
+                  aria-keyshortcuts={menu ? digitKey(index) : undefined}
                   title={theme.label}
                   onClick={() => onSelect(theme.id)}
                   className={`group/theme-preview ${themePreviewButton({ kind: 'entry' })} ${isInstalled ? 'pr-1' : 'pr-2'}`}
                   style={{ color: 'inherit' }}
                 >
                   <ThemePreview colors={preview.swatch} label={theme.label} />
-                  {numbered && <MenuRowKey k={digitKey(index)} className="text-inherit! opacity-65" />}
+                  {menu && <MenuRowKey k={digitKey(index)} className="text-inherit! opacity-65" />}
                 </button>
                 {isInstalled ? (
                   <button
