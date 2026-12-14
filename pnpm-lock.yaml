@@ -184,7 +184,6 @@ settings:
 overrides:
   mermaid@11>katex@<0.18.2: 0.19.1
   archiver-utils>glob@<14.0.2: 14.0.9
-  '@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2': 14.0.9
   '@vscode/vsce>minimatch@<11.0.1': 11.0.13
   js-beautify>glob@<14.0.6: 14.0.9
   mjml-cli>glob@<14.0.6: 14.0.9
@@ -195,6 +194,7 @@ overrides:
   cheerio-select>css-what@<8.1.0: 8.1.0
   css-select>css-what@<8.1.0: 8.1.0
   svgo>css-what@<8.1.0: 8.1.0
+  miniflare>ws@<8.23.2: 8.23.2
   cloudflare>formdata-node@<6: 6.0.3
 
 importers:
@@ -7277,18 +7277,6 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.2:
     resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
     engines: {node: '>=10.0.0'}
@@ -12366,7 +12354,7 @@ snapshots:
       sharp: 0.35.5(@types/node@24.19.5)
       undici: 8.13.1
       workerd: 1.20261208.1
-      ws: 8.23.1
+      ws: 8.23.2
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -14251,8 +14239,6 @@ snapshots:
       strip-ansi: 7.2.0
 
   wrappy@1.0.2: {}
-
-  ws@8.23.1: {}
 
   ws@8.23.2: {}
 

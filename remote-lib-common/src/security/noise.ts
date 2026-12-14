@@ -44,9 +44,10 @@
  *     reference implementation removed, `Uint8Array` generics fixed (2.0.0,
  *     2.2.0); `TArg`/`TRet` dropped from signatures, outputs typed
  *     `Uint8Array<ArrayBuffer>` (2.5.0).
- *   - Poly1305 arithmetic replaced: the poly1305-donna 16-bit limbs became
- *     22-bit limbs in a `Float64Array`, with a two-block unrolled loop for
- *     inputs of 128 bytes or more (2.5.0). Not covered by any audit.
+ *   - Poly1305 moved from 13-bit limbs in a `Uint16Array` to 22-bit limbs in
+ *     a `Float64Array`, with a two-block unrolled loop on little-endian
+ *     machines for inputs of 128 bytes or more (2.5.0). The Cure53 audit
+ *     predates that rewrite.
  *   - `chacha20poly1305` is no longer `chacha20` composed with `poly1305`
  *     but a fused AEAD that keeps key, nonce, keystream, and Poly1305 state in
  *     module-level scratch buffers wiped after each call; a caller-supplied
