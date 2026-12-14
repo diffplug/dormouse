@@ -12,8 +12,8 @@ import { getAux, auxRevision, openAux, resetAux, setAuxVisible, subscribeAuxTerm
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import { getPlatform, IS_MAC, IS_WINDOWS } from '../../lib/platform';
-import { createTerminalPaneState, cwdDisplay, DEFAULT_COMMAND_TITLE, deriveSurfaceLabel, formatFullPath, type CwdState } from '../../lib/terminal-state';
-import { focusSession, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, subscribeToActivity, subscribeToTerminalPaneState, toggleSessionTodo } from '../../lib/terminal-registry';
+import { createTerminalPaneState, cwdDisplay, cwdFromManualPath, DEFAULT_COMMAND_TITLE, deriveSurfaceLabel, formatFullPath, type CwdState } from '../../lib/terminal-state';
+import { focusSession, getInheritableCwd, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, subscribeToActivity, subscribeToTerminalPaneState, toggleSessionTodo } from '../../lib/terminal-registry';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { requestDorControl } from '../../lib/platform/dor-control-dispatch';
 import { getToolFiles, subscribeToToolFiles } from '../../lib/tool-files-store';
@@ -29,7 +29,7 @@ import { useScreencastSize } from './BrowserContext';
  *  directory opens only where it names a drive (WSL's `/mnt/c`, Git Bash's
  *  `/c`): a distro's own directories are reachable only through its share,
  *  which the host refuses. */
-export function canOpenDirectory(cwd: Pick<CwdState, 'path' | 'pathKind' | 'isRemote'>, windows: boolean): boolean {
+export function canOpenDirectory(cwd: CwdState, windows: boolean): boolean {
   if (cwd.isRemote) return false;
   return !windows || cwd.pathKind !== 'posix' || /^\/(?:mnt\/)?[a-z](?:\/|$)/i.test(cwd.path);
 }
@@ -54,7 +54,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const cwd = state.cwd?.path ? state.cwd : undefined;
   const auxState = aux ? states.get(aux.id) : undefined;
   const auxCwd = auxState?.cwd?.path ? auxState.cwd : undefined;
-  // A serving Tool's browser, which the context can swap among the renders this host offers, or Break where it offers one.
+  // A serving Tool's browser, which the context can swap among the renders this host offers, or Break.
   const screen = useAgentBrowserScreenController(id);
   const showing = useAgentBrowserScreenSnapshot(tool ? screen : null)?.renderMode;
   const size = useScreencastSize(tool ? screen : null, showing, context.close);
@@ -104,7 +104,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const target = typeof params?.toolTarget === 'string' ? params.toolTarget : undefined;
   const files = !tool ? [] : announced.map(({ path, label }): ContextFile => ({
     path, label: label && printableExact(label), display: printableExact(formatFullPath(path, home)),
-    canReveal: !!platform.terminalContext && canOpenDirectory({ path, pathKind: path.startsWith('/') ? 'posix' : 'windows', isRemote: false }, IS_WINDOWS),
+    canReveal: !!platform.terminalContext && canOpenDirectory(cwdFromManualPath(path)!, IS_WINDOWS),
     shownHere: target !== undefined && path.replace(/[\\/]$/, '') === target.replace(/[\\/]$/, ''),
   }));
   const onFile = async ({ path }: ContextFile, action: ContextFileAction) => {
@@ -113,9 +113,9 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     const directory = folder ? path : directoryOf(path);
     if (action === 'copy') return writeTextOrThrow(path);
     if (action === 'reveal') { await platform.terminalContext?.({ op: folder ? 'openDirectory' : 'revealFile', id, path }); return; }
-    if (action === 'terminal') context.openTerminal(id, directory);
+    if (action === 'terminal') actions.onSplitH(id, 'mouse', directory);
     // As the Tool's own untrusted `open`: a page that runs its own script asks first.
-    else await requestDorControl('context-file', { method: SURFACE_CONTROL_METHODS.tool, surfaceId: id, params: { file: path, cwd: cwd?.isRemote === false ? cwd.path : directory, preview: false, fresh: false, minimized: false, focus: true } }, 'Could not open the file.', { oscOpen: true });
+    else await requestDorControl('context-file', { method: SURFACE_CONTROL_METHODS.tool, surfaceId: id, params: { file: path, cwd: getInheritableCwd(id) ?? directory, focus: true } }, 'Could not open the file.', { oscOpen: true });
     onClose();
   };
   const warning = openWarning ?? (auxError || (aux && (!cwd || !auxCwd) ? 'Directory comparison unavailable: a terminal has not reported its directory.' : undefined));
@@ -127,9 +127,8 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
     offered={offeredRenderModes(false, null).filter(mode => mode !== 'iframe' || !!platform.createIframeProxyUrl)}
-    display={screen && showing ? { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') screen.actions.setRenderMode?.(mode); }, size } : undefined}
+    display={screen && showing ? { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') screen.actions.setRenderMode?.(mode); }, size, onBreak: actions.onBreakTool && (() => actions.onBreakTool!(id)) } : undefined}
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
-    onBreak={tool && actions.onBreakTool ? () => actions.onBreakTool!(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
     files={files} onFile={onFile}
     onTodo={() => toggleSessionTodo(id)}

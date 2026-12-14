@@ -2193,8 +2193,8 @@ export function Wall({
     onMinimize: (id: string) => {
       minimizePane(id);
     },
-    onSplitH: (id: string | null, source: 'keyboard' | 'mouse' = 'mouse') => {
-      addSplitPanel(id, 'right', 'horizontal', source);
+    onSplitH: (id: string | null, source: 'keyboard' | 'mouse' = 'mouse', cwd?: string) => {
+      addSplitPanel(id, 'right', 'horizontal', source, cwd);
     },
     onSplitV: (id: string | null, source: 'keyboard' | 'mouse' = 'mouse') => {
       addSplitPanel(id, 'below', 'vertical', source);
@@ -2373,7 +2373,7 @@ export function Wall({
       // As Kill does: the confirm keystroke must reach the Wall, not the pane's
       // xterm. Break always asks, since nothing rejoins what it splits.
       const params = lath.getMeta(id)?.params;
-      if (!isToolParams(params) || toolFace(params) === 'pending-approval' || !nav.hasPane(id) || lath.isDying(id)) return;
+      if (toolFace(params) !== 'browser' || !nav.hasPane(id) || lath.isDying(id)) return;
       enterCommandMode();
       setConfirmKill({ id, char: randomKillChar(), action: 'break' });
     },
@@ -2490,15 +2490,14 @@ export function Wall({
     // reloaded, at the URL on screen, in the renderer it used where this
     // host has it — as an ordinary browser Surface beside it.
     const params = lath.getMeta(id)?.params;
-    if (!isToolParams(params) || toolFace(params) === 'pending-approval') return;
-    if (!await consentDocumentGone(id, params)) return;
+    if (toolFace(params) !== 'browser' || !await consentDocumentGone(id, params)) return;
     // Only an http(s) page reopens, as a swap judges it; a transient or error
     // page on screen falls back to the Tool's own URL.
     const shownUrl = browserSurfaceUrl(getAgentBrowserScreenController(id)?.chrome().url ?? '') ?? browserUrlFromParams(params);
     const mode = resolveRenderMode(params);
+    if (!shownUrl) return;
     if (terminalContextRef.current?.id === id) setTerminalContext(null);
     endToolDesignation(lath, id);
-    if (!shownUrl) return;
     const provider = parseRenderMode(mode).provider;
     const reference = buildDorSurfaces().find((s) => s.id === id);
     if (!reference) return;
@@ -2596,8 +2595,7 @@ export function Wall({
     },
     openPort: openContextPort,
     improve: setImproving,
-    openTerminal: (id: string, directory: string) => addSplitPanel(id, 'right', 'horizontal', 'mouse', directory),
-  }), [addSplitPanel, contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches, fireEvent]);
+  }), [contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches, fireEvent]);
 
   const wallActionsRef = useRef(wallActions);
   wallActionsRef.current = wallActions;
@@ -2804,7 +2802,7 @@ export function Wall({
                 <ToolEditorCloseModalHost />
                 <AgentBrowserScreenModalHost />
                 {improving && <ToolImproveModalHost id={improving} lath={lath} onClose={closeImprove}
-                  onOpenTerminal={directory => addSplitPanel(improving, 'right', 'horizontal', 'mouse', directory)} />}
+                  onOpenTerminal={directory => wallActions.onSplitH(improving, 'mouse', directory)} />}
                 {enableBurrow ? (
                   <Suspense fallback={null}>
                     <RemotePairingModalHost />

@@ -87,7 +87,7 @@ export interface TerminalContextViewProps {
   /** The renderers a port's page can open in on this host. */
   offered: readonly RenderMode[];
   /** Present only while a Tool serves: where its page shows, the renders it declares, the swap, and a screencast's size. */
-  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void>; size?: BrowserContextSize };
+  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void>; size?: BrowserContextSize; onBreak?(): void };
   /** What a Tool says it has open, in its order. */
   files?: readonly ContextFile[];
   onFile?(file: ContextFile, action: ContextFileAction): void | Promise<void>;
@@ -98,8 +98,6 @@ export interface TerminalContextViewProps {
   onReset: Action; onPromote: Action;
   /** Present only for a Tool: closes the context and opens the improve modal. */
   onImprove?(): void;
-  /** Present only for a Tool, and offered with its `display`: closes the context and asks to Break it (`docs/specs/dor-tool.md` → Run end). */
-  onBreak?(): void;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
   /** Present only while the source is a preview slot: keep it open. */
@@ -225,6 +223,7 @@ const IMPROVE_ICON = <WrenchIcon size={15} />;
 const IMPROVE_TEXT = 'improve tool';
 /** Muted marks leading the directory and port rows in place of a label column. */
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
+const FILE_ICON = <FileIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
 const BELL_ICON = <BellIcon size={14} className="shrink-0 text-muted" />;
 const DISPLAY_ICON = <BrowserIcon size={14} className="shrink-0 text-muted" />;
@@ -386,9 +385,8 @@ function FileRow({ file, shortcut, explorerLabel, onFile }: { file: ContextFile;
   // A folder's path ends with its separator, which belongs to its name.
   const folder = /[\\/]$/.test(file.display);
   const cut = file.display.slice(0, -1).search(/[^\\/]*$/);
-  const Icon = folder ? FolderSimpleIcon : FileIcon;
   return <div role="listitem" data-context-file className="col-span-3 grid h-6 grid-cols-subgrid items-center">
-    <span className="flex items-center gap-1"><Icon size={14} className="shrink-0 text-muted" />{file.label && <span className="max-w-[12ch] truncate font-semibold" title={file.label}>{file.label}</span>}</span>
+    <span className="flex items-center gap-1">{folder ? FOLDER_ICON : FILE_ICON}{file.label && <span className="max-w-[12ch] truncate font-semibold" title={file.label}>{file.label}</span>}</span>
     {/* Right-to-left so truncation drops the start, never the name; the isolate keeps the path's own order. */}
     <span className="min-w-0 truncate [direction:rtl]" title={file.display}><bdi><span className="text-muted">{file.display.slice(0, cut)}</span>{file.display.slice(cut)}</bdi></span>
     <span className="flex items-center">
@@ -761,7 +759,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
             {isTool ? p.display && <>
               <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
                 {DISPLAY_ICON}
-                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} onBreak={p.onBreak && (() => { close(); p.onBreak!(); })} />
+                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} onBreak={p.display.onBreak && (() => { close(); p.display!.onBreak!(); })} />
               </div>
               {p.display.size && <SizeRow size={p.display.size} attempt={attempt} />}
             </> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">

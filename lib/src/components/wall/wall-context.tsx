@@ -50,7 +50,8 @@ export const DoorElementsContext = createContext<PaneElementsState>({
 export interface WallActions {
   onKill: (id: string) => void;
   onMinimize: (id: string) => void;
-  onSplitH: (id: string | null, source?: 'keyboard' | 'mouse') => void;
+  /** `cwd` starts the new terminal there instead of where `id` is. */
+  onSplitH: (id: string | null, source?: 'keyboard' | 'mouse', cwd?: string) => void;
   onSplitV: (id: string | null, source?: 'keyboard' | 'mouse') => void;
   onZoom: (id: string) => void;
   /** A click on a pane's body or header: enter passthrough on it, acknowledging
@@ -243,10 +244,8 @@ export interface TerminalContextValue {
   openPort(id: string, entry: PortUrlEntry, mode: PortMode): Promise<void>;
   /** Open the improve modal for Tool `id`. */
   improve(id: string): void;
-  /** Split a terminal started in `directory` beside `id`. */
-  openTerminal(id: string, directory: string): void;
 }
 
 /** No Wall: nothing open, and every action does nothing. */
-export const NO_TERMINAL_CONTEXT: TerminalContextValue = { id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {}, improve: () => {}, openTerminal: () => {} };
+export const NO_TERMINAL_CONTEXT: TerminalContextValue = { id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {}, improve: () => {} };
 export const TerminalContextContext = createContext(NO_TERMINAL_CONTEXT);

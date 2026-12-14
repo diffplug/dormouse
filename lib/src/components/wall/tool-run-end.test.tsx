@@ -383,10 +383,10 @@ describe('Break', () => {
     expect(saved[ID].component).toBe('tool');
   });
 
-  it('offers no Break while approval is pending', async () => {
+  it('opens no context while approval is pending', async () => {
     await mountTool({ ...PARAMS, toolPending: { name: 'viewer', run: COMMAND, path: '/repo/dormouse.yml', projectRoot: '/repo', minimized: false, upstreamUrl: null } });
     await act(async () => { container.querySelector(`[data-pane-header-for="${ID}"]`)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     await harness.flush();
-    expect(document.querySelector('[aria-label="Break this Tool apart"], [aria-label="Break"]')).toBeNull();
+    expect(document.querySelector('[data-terminal-context]')).toBeNull();
   });
 });

@@ -10,8 +10,8 @@ import { TerminalPanel } from './TerminalPanel';
 import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
-import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext, WorkspaceShownContext } from './wall-context';
-import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN } from './wall-test-utils';
+import { NO_TERMINAL_CONTEXT, TerminalContextContext, WallActionsContext, WorkspaceActiveContext, WorkspaceShownContext } from './wall-context';
+import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN, stubWallActions } from './wall-test-utils';
 import { registerAgentBrowserScreen } from './agent-browser-screen';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
 import { setPlatform } from '../../lib/platform';
@@ -701,7 +701,7 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
 it('gives a serving Tool no port row, and `i` for its declared renders and Break', async () => {
   const onDisplay = vi.fn();
   const onBreak = vi.fn();
-  props = { ...props, terminalRole: 'tool', onBreak, display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay } };
+  props = { ...props, terminalRole: 'tool', display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay, onBreak } };
   render();
   expect(container.querySelector('[data-context-ports]')).toBeNull();
   expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedsw[i]tch…');
@@ -725,13 +725,10 @@ it('gives a serving Tool no port row, and `i` for its declared renders and Break
   await press('v');
   await press('1');
   expect(onCustom).toHaveBeenCalledOnce();
-  // A Tool not serving has neither row, so no Break.
+  // A Tool not serving has neither row.
   props.display = undefined;
   render();
   expect(container.querySelector('[data-context-display], [data-context-ports]')).toBeNull();
-  expect(container.textContent).not.toContain('reak tool apart');
-  await press('b');
-  expect(onBreak).toHaveBeenCalledOnce();
 });
 
 it('lists what a Tool has open, each row\'s digit opening its numbered actions', async () => {
@@ -769,8 +766,9 @@ it('acts on a Tool\'s files as its own untrusted opens, and lists none for a ter
   const requests: { method: string; surfaceId?: string; params: Record<string, unknown>; oscOpen?: true; oscTrusted?: true; respond(result: unknown): void }[] = [];
   const onRequest = (event: Event) => { const { detail } = event as CustomEvent; requests.push(detail); detail.respond({ ok: true, result: {} }); };
   window.addEventListener('dormouse:control-request', onRequest);
-  const context = { ...NO_TERMINAL_CONTEXT, close: vi.fn(), openTerminal: vi.fn() };
-  const show = (tool: boolean) => act(async () => root.render(<TerminalContextContext.Provider value={context}><TerminalContext id="tool" mode="properties" tool={tool} /></TerminalContextContext.Provider>));
+  const context = { ...NO_TERMINAL_CONTEXT, close: vi.fn() };
+  const onSplitH = vi.fn();
+  const show = (tool: boolean) => act(async () => root.render(<WallActionsContext.Provider value={stubWallActions({ onSplitH })}><TerminalContextContext.Provider value={context}><TerminalContext id="tool" mode="properties" tool={tool} /></TerminalContextContext.Provider></WallActionsContext.Provider>));
   recordToolFiles('tool', [{ path: '/Users/me/a.md' }, { path: '/repo/' }, { path: '/repo/\u202Egnp.sh' }]);
   try {
     await show(false);
@@ -789,7 +787,7 @@ it('acts on a Tool\'s files as its own untrusted opens, and lists none for a ter
     expect(requests[0]).toMatchObject({ method: 'surface.tool', surfaceId: 'tool', oscOpen: true, params: { file: '/Users/me/a.md', cwd: '/Users/me' } });
     expect(requests[0].oscTrusted).toBeUndefined();
     await press('2'); await press('4');
-    expect(context.openTerminal).toHaveBeenCalledExactlyOnceWith('tool', '/repo/');
+    expect(onSplitH).toHaveBeenCalledExactlyOnceWith('tool', 'mouse', '/repo/');
     expect(context.close).toHaveBeenCalledTimes(2);
   } finally { window.removeEventListener('dormouse:control-request', onRequest); recordToolFiles('tool', []); }
 });

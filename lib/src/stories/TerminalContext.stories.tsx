@@ -116,9 +116,9 @@ function ContextPrototype({ scenario, initialMode, initialReset = false, paneWid
     <pre className="m-0 p-3 leading-6 text-muted">{'~/projects/dormouse ❯ pnpm dev\n\n  VITE ready\n  ➜  Local: http://localhost:5173/'}</pre>
     <div className="absolute flex flex-col" style={contextHostStyle(placement, mode)}>
       <TerminalContextView mode={mode} onModeChange={setMode} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
-        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {}, onBreak: () => {} }}
+        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {} }}
         files={files && FILES[files].map((file): ContextFile => ({ ...file, display: file.path, canReveal: true }))} onFile={() => {}}
-        {...serving && { display: { url: 'http://localhost:5173/', current: screencast ? 'agent-browser-screencast' : 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {},
+        {...serving && { display: { url: 'http://localhost:5173/', current: screencast ? 'agent-browser-screencast' : 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {}, onBreak: () => {},
           ...screencast && { size: { resize: true, presets: { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } }, onResize: () => {}, onPreset: () => {}, onCustom: () => {} } } } }}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
         todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }

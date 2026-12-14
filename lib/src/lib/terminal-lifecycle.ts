@@ -1,6 +1,4 @@
-import { clearToolAnnounce } from './tool-announce-store';
-import { clearToolDirty } from './tool-dirty-store';
-import { recordToolFiles } from './tool-files-store';
+import { forgetToolReports } from './tool-events';
 import { clearToolReap, isToolReaped } from './tool-reap-store';
 import { lapseRun } from './tool-run-hold';
 import { clearPreviewTransition } from './preview-transition-store';
@@ -846,9 +844,7 @@ function teardownSession(id: string, { kill }: { kill: boolean }): void {
   registry.delete(id);
   removeTerminalPaneState(id);
   removeMouseSelectionState(id);
-  clearToolAnnounce(id);
-  clearToolDirty(id);
-  recordToolFiles(id, []);
+  forgetToolReports(id);
   clearToolReap(id);
   clearPreviewTransition(id);
   clearTerminalActivity(id);
