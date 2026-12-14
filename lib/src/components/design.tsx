@@ -186,6 +186,10 @@ export const PANE_SELECTION_RING_RADIUS_PX = TERMINAL_BORDER_RADIUS_PX + SELECTI
  *  (theme.css); design.test.ts holds the spellings together. */
 export const MOTION_MS = { fast: 150, enter: 200 } as const;
 
+/** `--motion-ease-out` and `--motion-ease-in` for Web Animations, which take
+ *  no `var()`; design.test.ts holds them to wall.css. */
+export const MOTION_EASE = { out: 'cubic-bezier(0.22, 1, 0.36, 1)', in: 'cubic-bezier(0.4, 0, 1, 1)' } as const;
+
 // Focus-ring motion: the one duration of the ring's travel, the pane header's
 // palette crossfade, the ring's unfocus-saturate fade, and the copy editor's
 // travel. DESIGN.md -> "Focus Ring Travel & Header Crossfade" owns why.

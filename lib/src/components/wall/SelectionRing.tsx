@@ -47,7 +47,7 @@ export function SelectionRing({
         zIndex: SELECTION_RING_Z_INDEX,
         // Geometry is written imperatively (see the overlay's rAF loop); only the
         // unfocus-saturate fade rides a CSS transition.
-        transition: `filter ${FOCUS_MOTION_MS}ms`,
+        transition: `filter ${FOCUS_MOTION_MS}ms var(--motion-ease-out)`,
         filter: windowFocused ? undefined : 'saturate(0.3)',
       }}
     >

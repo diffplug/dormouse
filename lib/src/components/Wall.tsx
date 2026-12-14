@@ -1,4 +1,5 @@
 import { captureToolParams } from './wall/tool-transfer';
+import { ShellSpawnNotice, type ShellSpawnNoticeState } from './wall/ShellSpawnNotice';
 import { isWorkspaceTransferPending } from '../lib/window-session-aggregator';
 import { TerminalContextContext, type ContextMode, type ContextView, type TerminalContextOpenOptions, type TerminalContextState } from './wall/wall-context';
 import { TERMINAL_CONTEXT_EXIT_MS } from './design';
@@ -8,7 +9,7 @@ import type { PortUrlEntry } from './wall/port-url';
 import { beginPromotion, cancelPromotion, closeAuxParent, finishPromotion, getAux, auxHasWork } from '../lib/aux-terminal';
 import { isAuxSession } from '../lib/terminal-store';
 import { programSummary } from '../lib/program-status';
-import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import { Baseboard } from './Baseboard';
 import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-elements';
 import { collapseWorkspace, restoreWorkspaceMotion, workspaceIsCollapsed } from './workspace-motion';
@@ -166,13 +167,6 @@ type ShellSpawnRequest = {
   announce?: boolean;
 };
 
-type ShellSpawnNoticeState = {
-  id: string;
-  text: string;
-  nonce: number;
-  duration: number;
-};
-
 export type { DoorChip, WallEvent, WallMode } from './wall/wall-types';
 export {
   ModeContext,
@@ -212,37 +206,6 @@ function replaceWithTerminal(lath: LathWallEngine, id: string, newId: string): v
   lath.store.replaceLeaf(id, newId, terminalLeafMeta());
   disposeSession(id);
   clearLocalSurfaceActivity(id);
-}
-
-function ShellSpawnNotice({
-  notice,
-  paneElements,
-  version,
-}: {
-  notice: ShellSpawnNoticeState | null;
-  paneElements: Map<string, HTMLElement>;
-  version: number;
-}) {
-  void version;
-  if (!notice) return null;
-  const target = paneElements.get(notice.id);
-  if (!target) return null;
-  const rect = target.getBoundingClientRect();
-  return (
-    <div
-      key={notice.nonce}
-      className="shell-spawn-notice pointer-events-none fixed z-[90] rounded border border-border bg-surface-raised px-2.5 py-1 font-mono text-xs text-foreground shadow-md"
-      style={{
-        top: rect.top + 38,
-        left: rect.left + rect.width / 2,
-        transform: 'translateX(-50%)',
-        maxWidth: Math.min(420, Math.max(0, rect.width - 16)),
-        '--notice-ms': `${notice.duration}ms`,
-      } as CSSProperties}
-    >
-      {notice.text}
-    </div>
-  );
 }
 
 // --- Main component ---
@@ -423,7 +386,6 @@ export function Wall({
   const zoomed = zoomedId !== null;
   const [shellSpawnNotice, setShellSpawnNotice] = useState<ShellSpawnNoticeState | null>(null);
   const shellSpawnNoticeCounterRef = useRef(0);
-  const shellSpawnNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Keep the approval prompt mounted until its shell launch is fully staged.
   // The Set suppresses duplicate button clicks without exposing the terminal
   // half early (toolPending is the render-time no-PTY guard).
@@ -511,7 +473,6 @@ export function Wall({
     if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-    if (shellSpawnNoticeTimerRef.current) clearTimeout(shellSpawnNoticeTimerRef.current);
   }, []);
 
   // --- External event notifications ---
@@ -624,19 +585,15 @@ export function Wall({
   }, [selectPane]);
 
   const showShellSpawnNotice = useCallback((id: string, text: string, duration = 1500) => {
-    if (shellSpawnNoticeTimerRef.current) {
-      clearTimeout(shellSpawnNoticeTimerRef.current);
-    }
     setShellSpawnNotice({
       id,
       text,
       nonce: ++shellSpawnNoticeCounterRef.current,
       duration,
     });
-    shellSpawnNoticeTimerRef.current = setTimeout(() => {
-      setShellSpawnNotice(null);
-      shellSpawnNoticeTimerRef.current = null;
-    }, duration);
+  }, []);
+  const expireShellSpawnNotice = useCallback((nonce: number) => {
+    setShellSpawnNotice(current => current?.nonce === nonce ? null : current);
   }, []);
 
   const transferRefusal = useCallback((id?: string): string | null => {
@@ -2822,6 +2779,7 @@ export function Wall({
 
             <ShellSpawnNotice
               notice={shellSpawnNotice}
+              onExpire={expireShellSpawnNotice}
               paneElements={paneElements}
               version={paneElementsVersion}
             />

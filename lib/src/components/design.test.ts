@@ -9,6 +9,7 @@ import {
   SELECTION_RING_INFLATE_PX,
   PANE_SELECTION_RING_RADIUS_PX,
   FOCUS_MOTION_MS,
+  MOTION_EASE,
   MOTION_MS,
   MODAL_OVERLAY_INSET,
   OVERLAY_MAX_HEIGHT,
@@ -116,9 +117,9 @@ describe('motion tokens', () => {
     for (const t of [0.1, 0.3, 0.5, 0.8]) expect(LATH_EASING(t)).toBeCloseTo(css(t), 6);
   });
 
-  it('theme.css and Web Animations curves are wall.css\'s', () => {
+  it('theme.css and MOTION_EASE curves are wall.css\'s', () => {
     const curves = [...wall.matchAll(/--motion-ease-[\w-]+: ([^;]+);/g)].map(([, curve]) => curve);
-    const spelled = [theme, read('./anchored-modal-motion.ts')].join('\n');
-    for (const [curve] of spelled.matchAll(/cubic-bezier\([^)]*\)/g)) expect(curves).toContain(curve);
+    expect(MOTION_EASE).toEqual({ out: value(wall, '--motion-ease-out'), in: value(wall, '--motion-ease-in') });
+    for (const [curve] of theme.matchAll(/cubic-bezier\([^)]*\)/g)) expect(curves).toContain(curve);
   });
 });

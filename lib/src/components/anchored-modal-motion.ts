@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { LATH_MOTION_MS } from '../lib/lath/animator';
 import { motionIsInstant } from '../lib/ui-geometry';
-import { MOTION_MS } from './design';
+import { MOTION_EASE, MOTION_MS } from './design';
 
 /** The expand travels as a Workspace does from its tab: `LATH_MOTION_MS` on
  *  `--motion-ease-out`. The collapse is an exit into a point, so it is faster
@@ -9,8 +9,8 @@ import { MOTION_MS } from './design';
  *  "Motion"). The expand holds no fill: Chromium makes a surface with a
  *  transform animation in effect the containing block for its fixed menus,
  *  which then land off their triggers. */
-const EXPAND = { duration: LATH_MOTION_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' } as const;
-const COLLAPSE = { duration: MOTION_MS.fast, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' } as const;
+const EXPAND = { duration: LATH_MOTION_MS, easing: MOTION_EASE.out, fill: 'none' } as const;
+const COLLAPSE = { duration: MOTION_MS.fast, easing: MOTION_EASE.in, fill: 'forwards' } as const;
 
 /** The transform that lays the untransformed `surface` over `anchor`, or null
  *  when either has no size to travel between. */
