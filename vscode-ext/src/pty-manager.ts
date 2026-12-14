@@ -206,7 +206,7 @@ function resolveNodeBinary(): string {
 }
 
 // The runtime env is constant for the life of the extension host (it depends
-// only on the fixed extension path and module-level socket/token), so compute
+// only on the fixed extension path and this window's workspace), so compute
 // it once and reuse it across every PTY spawn rather than rebuilding the paths.
 let dorRuntimeEnvCache: { path: string; env: Record<string, string> } | null = null;
 
