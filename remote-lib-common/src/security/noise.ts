@@ -13,19 +13,20 @@
  * message 1's length alone.
  *
  * ChaCha20-Poly1305 is `@noble/ciphers`, bundled because no interoperable
- * WebCrypto ChaChaPoly exists, and pinned to exactly **2.4.0**. It has two
+ * WebCrypto ChaChaPoly exists, and pinned to exactly **2.5.0**. It has two
  * import sites, this module and `push-seal.ts` (sealed Web Push); a version
  * bump moves both, and `scripts/e2e-lint.mjs` pins the count at two.
  *
  * Audit: Cure53 audited `@noble/ciphers` **1.0.0** in **September 2024**,
  * funded by OpenSats (the report is linked from the package README). The
- * pinned 2.4.0 is one major and several minor releases past the audited code.
+ * pinned 2.5.0 is one major and several minor releases past the audited code.
  *
- * What changed in the ChaCha20-Poly1305 path between 1.0.0 and 2.4.0 — read
+ * What changed in the ChaCha20-Poly1305 path between 1.0.0 and 2.5.0 — read
  * from the GitHub release notes and by diffing `src/_arx.ts`, `src/chacha.ts`,
- * and `src/_poly1305.ts` of both published tarballs (2026-09-01): the ARX
- * round function and the Poly1305 field arithmetic are unchanged; every
- * difference is around them.
+ * and `src/_poly1305.ts` of the published tarballs (1.0.0 → 2.4.0 on
+ * 2026-09-01, 2.4.0 → 2.5.0 on 2026-12-14): the ChaCha20 round function is
+ * unchanged; through 2.4.0 the Poly1305 field arithmetic was unchanged too,
+ * and 2.5.0 rewrote it and the AEAD composition (last two items below).
  *   - Argument validation moved into `wrapCipher`, and a cipher instance may
  *     be used only once (1.1.0).
  *   - Output-buffer handling: unaligned outputs fixed and outputs zeroized
@@ -41,7 +42,16 @@
  *     is unaffected.
  *   - Packaging and typing churn: ESM-only with `.js` specifiers, the `_micro`
  *     reference implementation removed, `Uint8Array` generics fixed (2.0.0,
- *     2.2.0).
+ *     2.2.0); `TArg`/`TRet` dropped from signatures, outputs typed
+ *     `Uint8Array<ArrayBuffer>` (2.5.0).
+ *   - Poly1305 arithmetic replaced: the poly1305-donna 16-bit limbs became
+ *     22-bit limbs in a `Float64Array`, with a two-block unrolled loop for
+ *     inputs of 128 bytes or more (2.5.0). Not covered by any audit.
+ *   - `chacha20poly1305` is no longer `chacha20` composed with `poly1305`
+ *     but a fused AEAD that keeps key, nonce, keystream, and Poly1305 state in
+ *     module-level scratch buffers wiped after each call; a caller-supplied
+ *     output overlapping key, nonce, or AAD is rejected (2.5.0). Neither import
+ *     site passes an output buffer.
  * The maintainer records a March 2026 *self*-audit of all files in the 2.2.0
  * notes ("no major issues found"); that is not an independent review.
  */
