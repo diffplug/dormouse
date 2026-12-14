@@ -54,10 +54,9 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const cwd = state.cwd?.path ? state.cwd : undefined;
   const auxState = aux ? states.get(aux.id) : undefined;
   const auxCwd = auxState?.cwd?.path ? auxState.cwd : undefined;
-  // A serving Tool's browser, which the context can swap among its declared renders.
+  // A serving Tool's browser, which the context can swap among the renders this host offers, or Break where it offers one.
   const screen = useAgentBrowserScreenController(id);
   const showing = useAgentBrowserScreenSnapshot(tool ? screen : null)?.renderMode;
-  const setRenderMode = screen?.actions.setRenderMode;
   const size = useScreencastSize(tool ? screen : null, showing, context.close);
   const display = (location: CwdState) => cwdDisplay(location, { style: 'full', homePath: home });
   const auxMode = contextMode === 'aux';
@@ -128,7 +127,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
     offered={offeredRenderModes(false, null).filter(mode => mode !== 'iframe' || !!platform.createIframeProxyUrl)}
-    display={showing && setRenderMode && { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') setRenderMode(mode); }, size }}
+    display={screen && showing ? { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') screen.actions.setRenderMode?.(mode); }, size } : undefined}
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
     onBreak={tool && actions.onBreakTool ? () => actions.onBreakTool!(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}

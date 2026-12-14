@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FileIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FileIcon, FolderSimpleIcon, InfoIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { pressKeyed, stepFocus } from '../focus-step';
 import { activateContextKey, BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
@@ -98,7 +98,7 @@ export interface TerminalContextViewProps {
   onReset: Action; onPromote: Action;
   /** Present only for a Tool: closes the context and opens the improve modal. */
   onImprove?(): void;
-  /** Present only for a Tool: closes the context and asks to Break it (`docs/specs/dor-tool.md` → Run end). */
+  /** Present only for a Tool, and offered with its `display`: closes the context and asks to Break it (`docs/specs/dor-tool.md` → Run end). */
   onBreak?(): void;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
@@ -742,7 +742,6 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       // Into the terminal is into its keyboard; back to properties parks focus on the context.
       const showAux = holdingFocus(() => p.onModeChange('aux', true));
       const showProperties = holdingFocus(() => p.onModeChange('properties'));
-      const onBreak = p.onBreak && (() => { close(); p.onBreak!(); });
       // Shared by both modes' headers; the action leaves with the mark.
       const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(p.onKeepPreview)}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
       return <>
@@ -751,10 +750,6 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           onImprove={p.onImprove && (() => { close(); p.onImprove!(); })} actions={<>
           {keepOpen}
           {p.navigation}
-          {/* A serving Tool's is in its switch list. */}
-          {!p.display && onBreak && <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={onBreak}>
-            <LinkBreakIcon size={15} />{/* Its words go before the Surface id's would have to, then its key before the improve action would wrap. */}<span className="hidden whitespace-nowrap @[20rem]:inline"><KeyHint k={CONTEXT_KEYS.break} /><span className="hidden @[40rem]:inline">reak tool apart</span></span>
-          </ContextAction>}
           <ContextAction label={`Show ${terminalName.toLowerCase()} terminal`} shortcut={CONTEXT_KEYS.aux} onClick={showAux}><TerminalIcon size={15} /><span className={WIDE_LABEL_CLASS}>{terminalName.toLowerCase()} terminal</span></ContextAction>
           {frameActions}
         </>} />
@@ -766,7 +761,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
             {isTool ? p.display && <>
               <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
                 {DISPLAY_ICON}
-                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} onBreak={onBreak} />
+                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} onBreak={p.onBreak && (() => { close(); p.onBreak!(); })} />
               </div>
               {p.display.size && <SizeRow size={p.display.size} attempt={attempt} />}
             </> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">

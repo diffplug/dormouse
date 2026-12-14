@@ -725,13 +725,13 @@ it('gives a serving Tool no port row, and `i` for its declared renders and Break
   await press('v');
   await press('1');
   expect(onCustom).toHaveBeenCalledOnce();
-  // A Tool not serving has neither row, and Break in its header.
+  // A Tool not serving has neither row, so no Break.
   props.display = undefined;
   render();
   expect(container.querySelector('[data-context-display], [data-context-ports]')).toBeNull();
-  expect(container.querySelector('[data-context-header-actions] [aria-label="Break this Tool apart"]')!.textContent).toBe('[b]reak tool apart');
+  expect(container.textContent).not.toContain('reak tool apart');
   await press('b');
-  expect(onBreak).toHaveBeenCalledTimes(2);
+  expect(onBreak).toHaveBeenCalledOnce();
 });
 
 it('lists what a Tool has open, each row\'s digit opening its numbered actions', async () => {

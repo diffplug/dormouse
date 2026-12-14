@@ -103,7 +103,7 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
   return <Prompt><Cursor /></Prompt>;
 }
 
-/** `tool`: a Tool's own terminal in place of an aux terminal, with improve and Break and no port row; `serving`, its page's switch row too; `screencast`, the size row. */
+/** `tool`: a Tool's own terminal in place of an aux terminal, with improve and no port row; `serving`, its page's switch row too, with Break in its list; `screencast`, the size row. */
 function ContextPrototype({ scenario, initialMode, initialReset = false, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false, screencast = false, files }: { files?: keyof typeof FILES; screencast?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialReset?: boolean; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState(initialMode);

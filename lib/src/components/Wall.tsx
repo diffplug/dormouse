@@ -2375,7 +2375,7 @@ export function Wall({
       const params = lath.getMeta(id)?.params;
       if (!isToolParams(params) || toolFace(params) === 'pending-approval' || !nav.hasPane(id) || lath.isDying(id)) return;
       enterCommandMode();
-      setConfirmKill({ id, char: randomKillChar(), action: 'break', serving: browserUrlFromParams(params) !== null });
+      setConfirmKill({ id, char: randomKillChar(), action: 'break' });
     },
     onBrowserLaunchFailed: (id, error) => {
       // The one liveness check every creator's fallback shares.
@@ -2486,7 +2486,7 @@ export function Wall({
   breakToolRef.current = async (id: string) => {
     if (transferRefusal(id)) return;
     // docs/specs/dor-tool.md -> Run end: the Tool becomes the plain
-    // terminal it runs in, still running, and a serving page reopens —
+    // terminal it runs in, still running, and its page reopens —
     // reloaded, at the URL on screen, in the renderer it used where this
     // host has it — as an ordinary browser Surface beside it.
     const params = lath.getMeta(id)?.params;
