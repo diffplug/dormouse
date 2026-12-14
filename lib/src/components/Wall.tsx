@@ -2596,7 +2596,8 @@ export function Wall({
     },
     openPort: openContextPort,
     improve: setImproving,
-  }), [contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches, fireEvent]);
+    openTerminal: (id: string, directory: string) => addSplitPanel(id, 'right', 'horizontal', 'mouse', directory),
+  }), [addSplitPanel, contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches, fireEvent]);
 
   const wallActionsRef = useRef(wallActions);
   wallActionsRef.current = wallActions;

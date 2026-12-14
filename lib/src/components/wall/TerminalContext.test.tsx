@@ -16,6 +16,7 @@ import { registerAgentBrowserScreen } from './agent-browser-screen';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
+import { recordToolFiles } from '../../lib/tool-files-store';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { cfg } from '../../cfg';
 import { cwdFromOsc633, cwdFromOsc7, cwdFromOsc9_9 } from '../../lib/terminal-state';
@@ -726,6 +727,66 @@ it('gives a serving Tool no port row, `i` for its declared renders, and `b` to B
   props.display = undefined;
   render();
   expect(container.querySelector('[data-context-display], [data-context-ports]')).toBeNull();
+});
+
+it('lists what a Tool has open, each row\'s digit opening its numbered actions', async () => {
+  const onFile = vi.fn();
+  props = { ...props, terminalRole: 'tool', onFile, files: [
+    { label: 'before', path: '/Users/me/a/x.ts', display: '~/a/x.ts', canReveal: true, shownHere: true },
+    { label: 'after', path: '/Users/me/b/', display: '~/b/', canReveal: false },
+  ] };
+  render();
+  expect([...container.querySelectorAll('[data-context-file]')].map(row => row.textContent)).toEqual(['before~/a/x.ts[1]', 'after~/b/[2]']);
+  await press('1');
+  // No other pane for what this one already shows.
+  expect(rows('before: ~/a/x.ts')).toEqual(['[1]copy path', '[2]reveal in Finder', '[3]open a terminal there']);
+  await press('1');
+  expect(onFile).toHaveBeenLastCalledWith(props.files![0], 'copy');
+  await press('2');
+  expect(rows('after: ~/b/')).toEqual(['[1]copy path', '[2]reveal in Finder', '[3]open in another pane', '[4]open a terminal there']);
+  onFile.mockClear();
+  await press('2');
+  expect(onFile).not.toHaveBeenCalled();
+  await press('3');
+  expect(onFile).toHaveBeenLastCalledWith(props.files![1], 'open');
+  onFile.mockRejectedValueOnce(new Error('no such file'));
+  await click('Copy path of after: ~/b/');
+  expect(container.querySelector('[role="alert"]')!.textContent).toBe('no such file');
+  props.files = [];
+  render();
+  expect(container.querySelector('[data-context-files]')).toBeNull();
+});
+
+it('acts on a Tool\'s files as its own untrusted opens, and lists none for a terminal', async () => {
+  const platform = new FakePtyAdapter();
+  const terminalContext = vi.spyOn(platform, 'terminalContext').mockResolvedValue({ home: '/Users/me' });
+  setPlatform(platform);
+  const requests: { method: string; surfaceId?: string; params: Record<string, unknown>; oscOpen?: true; oscTrusted?: true; respond(result: unknown): void }[] = [];
+  const onRequest = (event: Event) => { const { detail } = event as CustomEvent; requests.push(detail); detail.respond({ ok: true, result: {} }); };
+  window.addEventListener('dormouse:control-request', onRequest);
+  const context = { ...NO_TERMINAL_CONTEXT, close: vi.fn(), openTerminal: vi.fn() };
+  const show = (tool: boolean) => act(async () => root.render(<TerminalContextContext.Provider value={context}><TerminalContext id="tool" mode="properties" tool={tool} /></TerminalContextContext.Provider>));
+  recordToolFiles('tool', [{ path: '/Users/me/a.md' }, { path: '/repo/' }, { path: '/repo/\u202Egnp.sh' }]);
+  try {
+    await show(false);
+    expect(container.querySelector('[data-context-files]')).toBeNull();
+    await show(true);
+    const rowText = [...container.querySelectorAll('[data-context-file]')].map(row => row.textContent);
+    expect(rowText.slice(0, 2)).toEqual(['~/a.md[1]', '/repo/[2]']);
+    expect(rowText[2]).not.toContain('\u202E');
+    await click('Open folder: ~/a.md'); await click('Open folder: /repo/');
+    expect(terminalContext.mock.calls.map(([request]) => request).filter(({ op }) => op !== 'home')).toEqual([
+      { op: 'revealFile', id: 'tool', path: '/Users/me/a.md' }, { op: 'openDirectory', id: 'tool', path: '/repo/' },
+    ]);
+    expect(context.close).not.toHaveBeenCalled();
+    await press('1'); await press('3');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ method: 'surface.tool', surfaceId: 'tool', oscOpen: true, params: { file: '/Users/me/a.md', cwd: '/Users/me' } });
+    expect(requests[0].oscTrusted).toBeUndefined();
+    await press('2'); await press('4');
+    expect(context.openTerminal).toHaveBeenCalledExactlyOnceWith('tool', '/repo/');
+    expect(context.close).toHaveBeenCalledTimes(2);
+  } finally { window.removeEventListener('dormouse:control-request', onRequest); recordToolFiles('tool', []); }
 });
 
 it('swaps a serving Tool\'s browser from its context, and offers no swap to a terminal or a Tool not serving', async () => {

@@ -243,8 +243,10 @@ export interface TerminalContextValue {
   openPort(id: string, entry: PortUrlEntry, mode: PortMode): Promise<void>;
   /** Open the improve modal for Tool `id`. */
   improve(id: string): void;
+  /** Split a terminal started in `directory` beside `id`. */
+  openTerminal(id: string, directory: string): void;
 }
 
 /** No Wall: nothing open, and every action does nothing. */
-export const NO_TERMINAL_CONTEXT: TerminalContextValue = { id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {}, improve: () => {} };
+export const NO_TERMINAL_CONTEXT: TerminalContextValue = { id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {}, improve: () => {}, openTerminal: () => {} };
 export const TerminalContextContext = createContext(NO_TERMINAL_CONTEXT);

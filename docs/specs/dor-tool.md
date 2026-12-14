@@ -370,7 +370,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 
 ## OSC 367
 
-The wire is `dor-tools/PROTOCOL.md`: each message ends with its run's key, which the Tool reads from `DOR_TOOL_KEY` and writes only to its terminal. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
+The wire is `dor-tools/PROTOCOL.md`: each message ends with its run's key, which the Tool reads from `DOR_TOOL_KEY` and writes only to its terminal. The verbs are `serve`, `state`, `files`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
 
 The owner takes every OSC 367 out of a PTY's output before the replay buffer, any parse, or any send sees it, answers none, and acts on one only under the live run's key. It mints that key beside a one-time launch id for a command line the host types to run at a launch prompt ([Lifecycle](#lifecycle); a Tool's, `dor ensure`'s, a restored one) in the family of the shell the PTY's owner started (`keyedShell`). Its line sets `DOR_TOOL_KEY` from `dor __tool-key <id>` (`docs/specs/dor-cli.md` → Tool runs) in that shell's syntax, then the command (`toolLaunchLine`); an unknown shell family runs it bare. cmd's key retires only at the next mint or its PTY's exit (accepted; rationale). The key's custody, which lines get one, when a launch is never typed, and when a key retires and a launch is spent (rationale) are `docs/specs/security-local.md` → Terminal output.
 
@@ -384,8 +384,8 @@ The typed line has limits: cmd expands no DOSKEY macro on it, and a `%DOR_TOOL_K
 - **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them ignores; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
 - **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), keeping its `state` alone, `{"v":1}` (none) ending the wait. The `rehydrate` parameter ([Serving](#serving)) is unpadded base64url of UTF-8 JSON, `{"v":1}` plus `"state"` when held and an `open`'s `"fragment"`, at most 4,096 characters (3,072 bytes of JSON). **A Tool must read it from its page's first request alone, anything else being nothing held** (rationale).
 - **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, DEL, or `rehydrate` query parameter; an invalid one is ignored while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
-- **Must forward keyed announcements, state reports, open requests, and each command start as a run start, in stream order, to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
-- **Must hand a replay a live PTY's last run's `serve` and `state` the owner kept (`toolReports`) and its launch, for its line (`toolLaunch`), never acting on an `open` or `dehydrate`**; a replay without them, as an exited PTY's, clears the Session's announcement and unsaved state. Ordinary terminals' announcements stay inert.
+- **Must forward keyed announcements, state reports, file lists, open requests, and each command start as a run start, in stream order, to the owning renderer.** A start clears the previous command's announcement, unsaved state, and file list; later reports in that chunk survive.
+- **Must hand a replay a live PTY's last run's `serve`, `state`, and `files` the owner kept (`toolReports`) and its launch, for its line (`toolLaunch`), never acting on an `open` or `dehydrate`**; a replay without them, as an exited PTY's, clears the Session's announcement, unsaved state, and file list. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
 - **Must act on `open` only from a Tool Session's keyed run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
@@ -402,6 +402,16 @@ The typed line has limits: cmd expands no DOSKEY macro on it, and a `%DOR_TOOL_K
 - **Never give an OSC 367 verb a role an existing title or progress protocol holds.**
 
 Source of truth: `dor-tools/api/src/osc.ts`; `createToolMessageSplitter` in `lib/src/lib/tool-message-splitter.ts`; `ToolRunKeys` in `lib/src/lib/tool-run-keys.ts`; `toolLaunchLine` in `lib/src/lib/tool-launch-line.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
+
+## Open files
+
+A Tool's `files` message lists the files and folders it has open, each with an optional label (`before`, `after`), and the Tool's context shows them (`docs/specs/terminal-context.md` → Tool context).
+
+- **Must replace the run's list whole on each message**, dropping an entry that names a UNC or device path.
+- **Never read the list as the Tool's identity, target, or a grant**: it feeds the context alone, and only a user's press acts on an entry.
+- **Must open an entry as the Tool's own untrusted `open`** ([OSC 367](#osc-367)), so a page that runs its own script asks first.
+
+Source of truth: `recordToolFiles` in `lib/src/lib/tool-files-store.ts`; `parseToolFiles` in `dor-tools/api/src/osc.ts`.
 
 ## Unsaved changes
 
@@ -449,7 +459,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 Dirty or pending Tools refuse Surface moves between Workspaces: `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 
-**Must retain live Tool browser params and OSC announcements in volatile Workspace-transfer content**, applying them to the destination plan without mutating the durable record (rationale). A serving iframe Tool participates in the ordinary iframe move confirmation. **Must refuse transfer while a Tool awaits approval, its command write, or a browser session binding.**
+**Must retain live Tool browser params, OSC announcements, and [open files](#open-files) in volatile Workspace-transfer content**, applying them to the destination plan without mutating the durable record (rationale). A serving iframe Tool participates in the ordinary iframe move confirmation. **Must refuse transfer while a Tool awaits approval, its command write, or a browser session binding.**
 
 **Must pause serving updates during Workspace closure or transfer, and never launch a Tool, looked up or approved, into a closing or transferring Workspace.**
 

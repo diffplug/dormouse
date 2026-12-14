@@ -1,4 +1,5 @@
 import { clearToolDirty, recordToolDirty } from 'dormouse-lib/lib/tool-dirty-store';
+import { recordToolFiles } from 'dormouse-lib/lib/tool-files-store';
 import { UNSAVED_TOOL_MOVE_REFUSAL } from 'dormouse-lib/lib/tool-editor';
 import { dismissWorkspaceUi } from 'dormouse-lib/lib/workspace-ui-store';
 import { restoreToolParams } from 'dormouse-lib/components/wall/tool-transfer';
@@ -420,6 +421,7 @@ async function planArrival(
     if (terminal.semanticState) restoreTransferredTerminalState(id, terminal.semanticState);
     if (terminal.toolAnnounce) recordToolAnnounce(id, terminal.toolAnnounce);
     recordToolDirty(id, terminal.toolDirty ?? null);
+    recordToolFiles(id, terminal.toolFiles ?? []);
   }
   const live = await collectLivePtys(platform, {
     // The token rides through Rust to the sidecar's `list` and comes back on the
@@ -472,6 +474,7 @@ function discardArrival(payload: MovePayload): void {
     clearTerminalActivity(id);
     removeTerminalPaneState(id);
     clearToolDirty(id);
+    recordToolFiles(id, []);
   }
   closeWorkspace(payload.workspaceId);
   forgetWorkspaceSession(payload.workspaceId);

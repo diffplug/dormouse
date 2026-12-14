@@ -1695,7 +1695,7 @@ function isProcessAlive(pid) {
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -2252,15 +2252,20 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
           auxTerminals.set(request.id, { parentId: request.restore.parentId });
         } else auxTerminals.delete(request.id);
         onAux(request.id, auxTerminals.has(request.id));
-      } else if (request.op === 'openDirectory') {
+      } else if (request.op === 'openDirectory' || request.op === 'revealFile') {
         // The resolver is the only thing that touches the path: a `stat` or
         // `realpath` here would follow a link to a share and reach its host.
         const hostPath = hostDirectory(request.path, { platform, shell: sessions.get(request.id)?.shell });
         if (hostPath === DISTRO_ONLY) throw new Error('Explorer opens only a WSL directory under /mnt');
-        const nativePath = await canonicalDirectory(hostPath);
-        if (!nativePath) throw new Error('Directory is unavailable');
+        const file = request.op === 'revealFile' && typeof hostPath === 'string' ? hostPath : null;
+        const native = platform === 'win32' ? path.win32 : path.posix;
+        const directory = await canonicalDirectory(file === null ? hostPath : native.dirname(file));
+        if (!directory) throw new Error('Directory is unavailable');
+        // Only macOS's opener shows one file in its folder; elsewhere it would
+        // open the file, so its folder is what opens.
+        const nativePath = file !== null && platform === 'darwin' ? native.join(directory, native.basename(file)) : directory;
         // Absolute canonical path is one argument; no shell interprets OSC text.
-        openNativeDirectory(nativePath, (error) => {
+        openNative(nativePath, (error) => {
           send('context', { ...result, ...(error ? { error: error.message } : {}) });
         });
         return;

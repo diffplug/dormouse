@@ -4,15 +4,20 @@ import { messageOf } from '../../lib/errors';
 import { wallHandleOwning } from './wall-handles';
 import { MoveWorkspaceAction } from './MoveWorkspaceAction';
 import { TerminalPane } from '../TerminalPane';
-import { TerminalContextView, type ContextScan, type TerminalContextViewProps } from './TerminalContextView';
+import { printableExact } from 'dor/commands/terminal-text';
+import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
+import { TerminalContextView, type ContextFile, type ContextFileAction, type ContextScan, type TerminalContextViewProps } from './TerminalContextView';
 import { TerminalContextContext, WallActionsContext, WorkspaceShownContext, type ContextView, type TerminalContextState } from './wall-context';
 import { getAux, auxRevision, openAux, resetAux, setAuxVisible, subscribeAuxTerminals } from '../../lib/aux-terminal';
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import { getPlatform, IS_MAC, IS_WINDOWS } from '../../lib/platform';
-import { createTerminalPaneState, cwdDisplay, DEFAULT_COMMAND_TITLE, deriveSurfaceLabel, type CwdState } from '../../lib/terminal-state';
+import { createTerminalPaneState, cwdDisplay, DEFAULT_COMMAND_TITLE, deriveSurfaceLabel, formatFullPath, type CwdState } from '../../lib/terminal-state';
 import { focusSession, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, subscribeToActivity, subscribeToTerminalPaneState, toggleSessionTodo } from '../../lib/terminal-registry';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
+import { requestDorControl } from '../../lib/platform/dor-control-dispatch';
+import { getToolFiles, subscribeToToolFiles } from '../../lib/tool-files-store';
+import { directoryOf } from '../../lib/tool-open-requests';
 import { listenerUrlsByPort } from './port-url';
 import { offeredRenderModes } from './browser-automation';
 import { ToolNavigationButtons } from './ToolNavigationButtons';
@@ -24,7 +29,7 @@ import { useScreencastSize } from './BrowserContext';
  *  directory opens only where it names a drive (WSL's `/mnt/c`, Git Bash's
  *  `/c`): a distro's own directories are reachable only through its share,
  *  which the host refuses. */
-export function canOpenDirectory(cwd: CwdState, windows: boolean): boolean {
+export function canOpenDirectory(cwd: Pick<CwdState, 'path' | 'pathKind' | 'isRemote'>, windows: boolean): boolean {
   if (cwd.isRemote) return false;
   return !windows || cwd.pathKind !== 'posix' || /^\/(?:mnt\/)?[a-z](?:\/|$)/i.test(cwd.path);
 }
@@ -38,6 +43,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const states = useSyncExternalStore(subscribeToTerminalPaneState, getTerminalPaneStateSnapshot);
   const activities = useSyncExternalStore(subscribeToActivity, getActivitySnapshot);
   useSyncExternalStore(subscribeAuxTerminals, auxRevision);
+  const announced = useSyncExternalStore(subscribeToToolFiles, () => getToolFiles(id));
   const [scan, setScan] = useState<ContextScan>({ status: 'scanning' });
   const [home, setHome] = useState('');
   const [auxError, setAuxError] = useState('');
@@ -95,6 +101,24 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const onClose = context.close;
   const mismatch = !!aux && !!cwd && !!auxCwd && (cwd.path !== auxCwd.path || cwd.isRemote !== auxCwd.isRemote || (cwd.isRemote && cwd.host !== auxCwd.host));
   const source = wallHandleOwning(id);
+  // A path and its label are the Tool's text: shown exactly, and acted on only by the user's press.
+  const target = typeof params?.toolTarget === 'string' ? params.toolTarget : undefined;
+  const files = !tool ? [] : announced.map(({ path, label }): ContextFile => ({
+    path, label: label && printableExact(label), display: printableExact(formatFullPath(path, home)),
+    canReveal: !!platform.terminalContext && canOpenDirectory({ path, pathKind: path.startsWith('/') ? 'posix' : 'windows', isRemote: false }, IS_WINDOWS),
+    shownHere: target !== undefined && path.replace(/[\\/]$/, '') === target.replace(/[\\/]$/, ''),
+  }));
+  const onFile = async ({ path }: ContextFile, action: ContextFileAction) => {
+    // A folder's path ends with its separator.
+    const folder = /[\\/]$/.test(path);
+    const directory = folder ? path : directoryOf(path);
+    if (action === 'copy') return writeTextOrThrow(path);
+    if (action === 'reveal') { await platform.terminalContext?.({ op: folder ? 'openDirectory' : 'revealFile', id, path }); return; }
+    if (action === 'terminal') context.openTerminal(id, directory);
+    // As the Tool's own untrusted `open`: a page that runs its own script asks first.
+    else await requestDorControl('context-file', { method: SURFACE_CONTROL_METHODS.tool, surfaceId: id, params: { file: path, cwd: cwd?.isRemote === false ? cwd.path : directory, preview: false, fresh: false, minimized: false, focus: true } }, 'Could not open the file.', { oscOpen: true });
+    onClose();
+  };
   const warning = openWarning ?? (auxError || (aux && (!cwd || !auxCwd) ? 'Directory comparison unavailable: a terminal has not reported its directory.' : undefined));
   return <TerminalContextView placement={placement} mode={contextMode} onModeChange={context.setMode} terminalRole={tool ? 'tool' : 'aux'} closing={closing} origin={origin} surfaceId={id}
     navigation={tool ? <ToolNavigationButtons id={id} params={params} /> : undefined}
@@ -108,6 +132,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
     onBreak={tool && actions.onBreakTool ? () => actions.onBreakTool!(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
+    files={files} onFile={onFile}
     onTodo={() => toggleSessionTodo(id)}
     onPort={(entry, mode) => context.openPort(id, entry, mode)}
     resetAsks={!isDelayedKillEnabled()}
