@@ -208,7 +208,7 @@
       "name": "Kill Confirm Dialog",
       "kind": "card",
       "refersTo": "kill-confirm-dialog",
-      "description": "The kill-confirmation sheet that appears centered over a focused pane. Uses surface-raised + dialog shadow; on confirm it fades out and its letter springs.",
+      "description": "The kill-confirmation sheet that appears centered over a focused pane. Uses surface-raised + dialog shadow; on confirm it fades out.",
       "html": "<div class=\"ds-kill\" role=\"dialog\" aria-label=\"Confirm kill\"><div class=\"ds-kill__title\">Kill <span class=\"ds-kill__name\">pnpm dev</span>?</div><div class=\"ds-kill__hint\"><span class=\"ds-shortcut\">[y]</span> confirm <span class=\"ds-shortcut\">[n]</span> cancel</div></div>",
       "css": ".ds-kill { display: inline-flex; flex-direction: column; gap: 6px; padding: 16px 24px; background: var(--vscode-editorWidget-background, #2b2114); color: var(--vscode-editor-foreground, #d3af86); border: 1px solid var(--vscode-panel-border, #5e452e); border-radius: 8px; box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.75rem; text-align: center; } .ds-kill__title { font-weight: 500; } .ds-kill__name { color: var(--vscode-terminal-ansiRed, #cc6633); font-weight: 600; } .ds-kill__hint { color: var(--vscode-descriptionForeground, #a98968); font-size: 0.625rem; }"
     },

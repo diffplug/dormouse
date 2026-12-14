@@ -1405,7 +1405,7 @@ describe('a switching slot', () => {
     const [old] = frames();
     expect(ghosted(layerOf(old))).toBe(false);
     const respond = await request({ file: 'b.md', preview: true });
-    // The same frame, blurred and inert; reduced motion holds a static blur.
+    // The same frame, blurred and inert.
     expect(layerOf(old).className).toContain('preview-ghost');
     expect(layerOf(old).hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
