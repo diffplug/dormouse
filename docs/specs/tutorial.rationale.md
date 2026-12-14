@@ -36,4 +36,4 @@
 
 **What `sendOutput` is for.** It is the playground shells' output path: bytes go through the real parser, so the alert programs' `OSC 633`, `OSC 9`, and `OSC 7501` reach the Activity layer as a real PTY's would.
 
-**Why a theme change is a tutorial item.** Picking a theme needs no command-mode vocabulary; the picker remains operable through ordinary keyboard focus. Comparing consecutive theme ids also keeps the achievement repeatable after progress is reset.
+**Why a theme change is a tutorial item.** Picking a theme needs no command-mode vocabulary; the picker remains operable through ordinary keyboard focus. The detector credits the store's own change notification, which `applyTheme` sends only when the applied theme id changes: the theme a page restores at boot is applied before the detector subscribes, so it grants nothing, while a pick counts even when saving it fails, as with full storage, and counts again after progress is reset.
