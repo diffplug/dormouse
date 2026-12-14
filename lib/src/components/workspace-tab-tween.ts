@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { motionIsInstant } from '../lib/ui-geometry';
+import { MOTION_EASE, MOTION_MS } from './design';
 import { getWorkspaceUiSnapshot, subscribeToWorkspaceUi } from '../lib/workspace-ui-store';
 import { getWorkspacesSnapshot, subscribeToWorkspaces, type WorkspacesState } from '../lib/workspace-store';
 
 /** Short enough that a drag's swaps keep up with the pointer. */
-const TWEEN_DURATION_MS = 180;
+const TWEEN_DURATION_MS = MOTION_MS.fast;
 /** `HEADER_PALETTE_TRANSITION_CLASS`'s curve, so the strip moves as one. */
-const TWEEN_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const TWEEN_EASING = MOTION_EASE.out;
 
 /** The strip's tweened items — every tab, keyed by its Workspace id, and `+`. */
 function tweenItems(strip: HTMLElement): [string, HTMLElement][] {

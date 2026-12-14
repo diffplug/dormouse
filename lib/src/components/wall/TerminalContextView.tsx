@@ -708,7 +708,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           style={{ paddingLeft: 12 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top') }}>
           {/* Named at every width, so a Tool's own terminal never passes for an aux terminal. */}
           <span className="flex shrink-0 items-center gap-2 font-semibold"><TerminalIcon size={15} /><span className="@[48rem]:hidden">{terminalName}</span><span className="hidden @[48rem]:inline">{terminalName} terminal</span></span>
-          {statusLabel && <div className="flex min-w-0 items-center gap-2 text-muted">{p.runningCommand !== undefined ? <CircleNotchIcon size={13} className="shrink-0 animate-spin" /> : <CheckIcon size={13} className="shrink-0" />}<span className="truncate" title={statusLabel}>{statusLabel}</span></div>}
+          {statusLabel && <div className="flex min-w-0 items-center gap-2 text-muted">{p.runningCommand !== undefined ? <CircleNotchIcon size={13} className="shrink-0 animate-spin motion-reduce:animate-none" /> : <CheckIcon size={13} className="shrink-0" />}<span className="truncate" title={statusLabel}>{statusLabel}</span></div>}
           {!isTool && <div className="flex shrink-0 items-center gap-1">
             <ContextAction label="Reset aux terminal" onClick={requestReset}><ArrowCounterClockwiseIcon size={13} /><span className={WIDE_LABEL_CLASS}>{resetAsks ? 'Reset…' : 'Reset'}</span></ContextAction>
             <ContextAction label="Move this terminal into a new pane" busy={busy} onClick={() => void submit(p.onPromote)}><ArrowLineUpIcon size={15} /><span className={WIDE_LABEL_CLASS}>Promote</span></ContextAction>

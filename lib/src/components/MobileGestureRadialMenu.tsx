@@ -35,10 +35,9 @@ const ROOT_DIAGONAL_CORNER_RADIUS = RADIUS_SELECT + SELECT_TICK_OUTSET + GAP_CAR
 const MIN_CIRCLE_SCALE = 0.3;
 // Labels are laid out as offsets from the rose's center.
 const ROSE_CENTER: MobileGesturePoint = { x: 0, y: 0 };
-// The rose's one curve. Its tweens move only transform and opacity, and under
-// reduced motion only the fades remain.
-const ROSE_EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
-const ROSE_TWEEN = `transition-[transform,opacity] ${ROSE_EASE} motion-reduce:transition-opacity`;
+// The rose's tweens, on the default transition's house curve. They move only
+// transform and opacity, and under reduced motion only the fades remain.
+const ROSE_TWEEN = 'transition-[transform,opacity] motion-reduce:transition-opacity';
 
 const ROOT_CARDINAL_ANCHORS: Partial<Record<MobileGestureDirection, MobileGesturePoint>> = {
   n: { x: ROOT_LABEL_CENTER_X, y: -ROOT_CARDINAL_Y },
@@ -439,7 +438,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           strokeOpacity={state.phase === 'complete' ? 0 : 1}
           strokeWidth="2"
           strokeLinecap="round"
-          className={`transition-[stroke-opacity] duration-200 ${ROSE_EASE}`}
+          className="transition-[stroke-opacity] duration-200"
         />
         <g
           // The spawn grows the circle from nothing on touch-down; later phases tween.
