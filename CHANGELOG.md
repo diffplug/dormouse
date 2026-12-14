@@ -10,6 +10,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Release 
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+
+- On Windows, `dor open`, Dor Tools, and Open in Explorer refuse a mapped network drive, and a link that leads to another drive, so a path a program names cannot reach a network share ([#2313](https://github.com/diffplug/dormouse/pull/2313), [#2335](https://github.com/diffplug/dormouse/pull/2335)).
+- 🖥️ With reduced motion on, switching Workspaces crossfades instead of snapping ([#2329](https://github.com/diffplug/dormouse/pull/2329)).
+
+### Fixed
+
+- On Windows, a Git Bash pane no longer freezes and fills memory after Codex exits ([#2291](https://github.com/diffplug/dormouse/pull/2291)).
+- Clicking a link in a program that reads the mouse, such as Codex on Windows, no longer also sends the click to that program ([#2292](https://github.com/diffplug/dormouse/pull/2292)).
+- On Windows, the shell picker offers the stable PowerShell when a preview is installed beside it ([#2317](https://github.com/diffplug/dormouse/pull/2317)).
+- Popping out a browser pane whose active tab is blank keeps its other tabs ([#2302](https://github.com/diffplug/dormouse/pull/2302)).
+- A Tool shown as a screencast offers a browser pane's sizes in its context: `d` desktop, `p` phone, `z` resize with pane, `v` for the rest ([#2328](https://github.com/diffplug/dormouse/pull/2328)).
+- In an aux terminal, file links open, a refused paste says why, and Discard and reset puts the keyboard in the fresh terminal ([#2305](https://github.com/diffplug/dormouse/pull/2305), [#2332](https://github.com/diffplug/dormouse/pull/2332)).
+- A Kill prompt closes when its pane is closed another way, and the Settings gear works while Settings is closing ([#2331](https://github.com/diffplug/dormouse/pull/2331), [#2289](https://github.com/diffplug/dormouse/pull/2289)).
+- After `dor await` consumes one of a pane's alerts, the pane shows the one that remains ([#2299](https://github.com/diffplug/dormouse/pull/2299)).
+- Pocket lists all your computers after you sign in by scanning one, and a gesture never lands in another terminal when its own closes ([#2311](https://github.com/diffplug/dormouse/pull/2311), [#2300](https://github.com/diffplug/dormouse/pull/2300)).
+- 🔌 The WSL distribution you pick is remembered ([#2304](https://github.com/diffplug/dormouse/pull/2304)).
+- 🖥️ A window reopened after its display was unplugged comes back on a connected one ([#2320](https://github.com/diffplug/dormouse/pull/2320)).
+
 ## [2.4.0] - 2026-12-10
 
 ### Added
