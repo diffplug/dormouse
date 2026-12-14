@@ -393,7 +393,11 @@ const outputFlow = createPtyFlowControl({
   resume: (id) => sendToLiveChild({ type: 'resume', id }),
 });
 
-function sendToLiveChild(msg: { type: string; id: string }): void {
+/**
+ * Send a message about one existing PTY. A child that is gone owns none, so
+ * one is never forked just to deliver it.
+ */
+function sendToLiveChild(msg: { type: string; id: string; [field: string]: unknown }): void {
   if (!child?.connected) return;
   if (childReady) child.send(msg);
   else pendingMessages.push(msg);
@@ -510,12 +514,13 @@ export function terminalContext(request: TerminalContextRequest): Promise<Termin
 }
 
 export function cancelSendInput(id: string, inputId: string): void {
-  sendToChild({ type: 'cancelInput', id, inputId });
+  sendToLiveChild({ type: 'cancelInput', id, inputId });
 }
 
 let inputSequence = 0;
 export async function sendInput(id: string, events: readonly PtyInputEvent[], inputId: string): Promise<void> {
   outputFlow.input(id);
+  if (!child?.connected) throw new Error('PTY host exited');
   const requestId = `input-${++inputSequence}`;
   const result = await requestChild<{ delivered?: boolean; error?: string }>(
     { type: 'sendInput', id, events, inputId, requestId }, msg => msg.type === 'inputDone' && msg.requestId === requestId, SEND_INPUT_TIMEOUT_MS,
@@ -545,11 +550,11 @@ export function getOpenPortsMany(ids: string[]): Promise<Record<string, OpenPort
 export function write(id: string, data: string): void {
   // On Windows a paused PTY must be read for its input to arrive.
   outputFlow.input(id);
-  sendToChild({ type: 'input', id, data });
+  sendToLiveChild({ type: 'input', id, data });
 }
 
 export function resize(id: string, cols: number, rows: number, repaint?: boolean): void {
-  sendToChild({ type: 'resize', id, cols, rows, repaint });
+  sendToLiveChild({ type: 'resize', id, cols, rows, repaint });
 }
 
 export function kill(id: string): void {
@@ -557,7 +562,7 @@ export function kill(id: string): void {
   killedPtyIds.add(id);
   ptyBuffers.delete(id);
   outputFlow.forget(id);
-  sendToChild({ type: 'kill', id });
+  sendToLiveChild({ type: 'kill', id });
 }
 
 let ackRequestSeq = 0;

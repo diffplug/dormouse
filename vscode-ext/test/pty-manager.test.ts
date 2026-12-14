@@ -212,7 +212,7 @@ describe('PTY manager lifetime and buffers', () => {
     mocks.fork.mockReturnValue(replacement);
     // Node reports the IPC channel closing apart from, and often before, the exit.
     child.connected = false;
-    manager.write('pane-a', 'x');
+    void manager.getCwds([]);
     child.emit('exit', 1);
 
     expect(mocks.fork).toHaveBeenCalledTimes(2);
@@ -305,6 +305,17 @@ describe('output flow control', () => {
     const { manager, child } = await startManager();
     child.emit('exit', 1);
     manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    expect(mocks.fork).toHaveBeenCalledTimes(1);
+  });
+
+  it('never forks a child just to reach a PTY in one that is gone', async () => {
+    const { manager, child } = await startManager();
+    child.emit('exit', 1);
+    manager.write('pane-a', 'x');
+    manager.cancelSendInput('pane-a', 'batch-1');
+    await expect(manager.sendInput('pane-a', [{ kind: 'text', data: 'x' }], 'batch-1')).rejects.toThrow('PTY host exited');
+    manager.resize('pane-a', 100, 30);
+    manager.kill('pane-a');
     expect(mocks.fork).toHaveBeenCalledTimes(1);
   });
 });
