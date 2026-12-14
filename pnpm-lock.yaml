@@ -730,8 +730,8 @@ importers:
         specifier: 0.33.7
         version: 0.33.7
       node-pty:
-        specifier: 1.2.0-beta.18
-        version: 1.2.0-beta.18
+        specifier: 1.2.0-beta.19
+        version: 1.2.0-beta.19
     optionalDependencies:
       '@node-datachannel/darwin-arm64':
         specifier: 0.33.7
@@ -758,8 +758,8 @@ importers:
         specifier: 0.33.7
         version: 0.33.7
       node-pty:
-        specifier: 1.2.0-beta.18
-        version: 1.2.0-beta.18
+        specifier: 1.2.0-beta.19
+        version: 1.2.0-beta.19
       ws:
         specifier: ^8.21.3
         version: 8.23.1
@@ -5890,8 +5890,8 @@ packages:
       '@types/pg':
         optional: true
 
-  node-pty@1.2.0-beta.18:
-    resolution: {integrity: sha512-3Rej3788OnasAwoSmTZhlCeUraJ9CQldtL5b571b9+3Nv47+PaxA5VPIGOOs+16OYQePTrC1Lrs8a9/df5WPRg==}
+  node-pty@1.2.0-beta.19:
+    resolution: {integrity: sha512-0+5A9oLX4GYEaPTNAxhVKe8AF4yCnJWdR7V5l4LO9crYafPtJyU73pLDxNxpYvXVuT+4JxxRXZmq4fPTI6630A==}
 
   node-releases@2.0.54:
     resolution: {integrity: sha512-YHs7BmmcsdAI5Ozuf8JZo6PT0mv2GIWC9vMfvUC3dp65M8hn7Ux8CPL+2oBI7juNuj9d0ndhTcznq2ODBps9cQ==}
@@ -12886,7 +12886,7 @@ snapshots:
       pg: 8.23.1
       yargs: 18.0.0
 
-  node-pty@1.2.0-beta.18:
+  node-pty@1.2.0-beta.19:
     dependencies:
       node-addon-api: 7.1.1
 
