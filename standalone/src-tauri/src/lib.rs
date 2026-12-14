@@ -2676,6 +2676,18 @@ fn fit_geometry(saved: WindowGeometry, min: (f64, f64), monitors: &[WindowGeomet
     fit
 }
 
+/// `fit_geometry` against the window minimum from `tauri.conf.json` and the
+/// displays `monitor_rects` reports, for any box a window opens at.
+fn fit_to_displays(app: &AppHandle, rect: WindowGeometry, monitors: &[(WindowGeometry, f64)]) -> WindowGeometry {
+    let first = app.config().app.windows.first();
+    let min = (
+        first.and_then(|w| w.min_width).unwrap_or(0.0),
+        first.and_then(|w| w.min_height).unwrap_or(0.0),
+    );
+    let logical: Vec<WindowGeometry> = monitors.iter().map(|(rect, _)| *rect).collect();
+    fit_geometry(rect, min, &logical)
+}
+
 /// The physical box a saved box came from, on a platform whose displays each
 /// have their own logical space (Windows). The box was saved as physical ÷ the
 /// scale of the display it sat on, and `monitors` measures each display in
@@ -2828,15 +2840,9 @@ fn session_file_names(dir: &Path) -> Vec<String> {
 /// order `restorable_labels` produced (`main` first). The cap is a ceiling on
 /// how many windows one launch may open; the excess stays on disk untouched.
 fn restore_windows(app: &AppHandle, dir: &Path, labels: &[String]) {
-    let first = app.config().app.windows.first();
-    let min = (
-        first.and_then(|w| w.min_width).unwrap_or(0.0),
-        first.and_then(|w| w.min_height).unwrap_or(0.0),
-    );
     let monitors = monitor_rects(app);
-    let logical: Vec<WindowGeometry> = monitors.iter().map(|(rect, _)| *rect).collect();
     let saved_box = |label: &str| {
-        read_geometry(dir, label).map(|saved| SavedGeometry { rect: fit_geometry(saved.rect, min, &logical), ..saved })
+        read_geometry(dir, label).map(|saved| SavedGeometry { rect: fit_to_displays(app, saved.rect, &monitors), ..saved })
     };
     // Maximized after the box is in place, so restoring down returns to it.
     if let Some(window) = app.get_webview_window(routing::MAIN_LABEL) {
@@ -3904,7 +3910,10 @@ fn reopen_closed_window(
             write_session_to(&dir, &label, &closed.snapshot)?;
         }
         append_log(format!("[window] reopening a closed window as {label}"));
-        build_window(&app, &label, closed.geometry).inspect_err(|_| {
+        // Fit as boot does: the display it closed on may be gone.
+        let monitors = monitor_rects(&app);
+        let geometry = closed.geometry.map(|rect| fit_to_displays(&app, rect, &monitors));
+        build_window(&app, &label, geometry).inspect_err(|_| {
             // No window to own it: a snapshot left behind would open at the next launch.
             let _disk = guard(&ARRIVAL_DISK_LOCK);
             let _ = remove_session_from(&dir, &label);
