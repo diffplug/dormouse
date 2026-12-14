@@ -741,6 +741,13 @@ describe('agent-browser host viewer', () => {
   // A frame's base64 body, large enough to be told from a control message by size.
   const frame = (fill: number, deviceWidth = 800) => ({ type: 'frame', data: Buffer.alloc(13_000, fill).toString('base64'), metadata: { deviceWidth, deviceHeight: 600 } });
 
+  /** A frame body with a baseline JPEG's start and frame header. */
+  const jpeg = (fill: number, width = 800, height = 600) => {
+    const bytes = Buffer.alloc(13_000, fill);
+    bytes.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff], 0);
+    return bytes.toString('base64');
+  };
+
   it('relays the daemon stream, dropping its unchanged re-broadcasts and decoding each changed frame once', async () => {
     running(session);
     const daemon = await fakeServer();
@@ -791,12 +798,6 @@ describe('agent-browser host viewer', () => {
     await daemon.connected();
     viewer.send({ type: 'input_mouse', eventType: 'mouseMoved', x: 1, y: 1 });
     await vi.waitFor(() => expect(daemon.received).toHaveLength(1));
-    // A baseline JPEG's start and frame header, 600 high by 800 wide.
-    const jpeg = (fill: number) => {
-      const bytes = Buffer.alloc(13_000, fill);
-      bytes.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x58, 0x03, 0x20], 0);
-      return bytes.toString('base64');
-    };
     daemon.send({ type: 'status', connected: true, screencasting: true, viewportWidth: 800, viewportHeight: 600 });
     daemon.send({ type: 'frame', data: jpeg(1), metadata: { deviceWidth: 800, deviceHeight: 600 } });
     // agent-browser 0.45.0 names a DPR-2 viewport in device pixels on the frame a `screenshot` emits.
@@ -810,6 +811,34 @@ describe('agent-browser host viewer', () => {
       [2, { width: 800, height: 600 }, 800],
       [3, { width: 1600, height: 1200 }, 1600],
     ]);
+  });
+
+  it('follows a change to a viewport narrower than Chrome\'s window, whose frames name the window or never come', async () => {
+    running(session);
+    const daemon = await fakeServer();
+    writeState(session, 'stream', daemon.port);
+    let shot = 0;
+    spawnMock.mockImplementation(async (_binary: string, args: string[]) => {
+      if (args.includes('screenshot')) writeFileSync(args[3], Uint8Array.from([0xff, 0xd8, ++shot]));
+      return spawnResult({});
+    });
+    const viewer = await view(daemon.port);
+    await daemon.connected();
+    const status = (viewportWidth: number, viewportHeight: number) => daemon.send({ type: 'status', connected: true, screencasting: true, viewportWidth, viewportHeight });
+    const shown = () => viewer.frames.at(-1);
+    // As agent-browser 0.45.0 sent them (Chrome 150).
+    status(768, 1024);
+    daemon.send({ type: 'frame', data: jpeg(1, 768, 1024), metadata: { deviceWidth: 768, deviceHeight: 1024 } });
+    await vi.waitFor(() => expect(shown()).toMatchObject({ kind: 'crisp', size: { width: 768, height: 1024 } }));
+    viewer.send({ type: 'sync', width: 390, height: 844, dpr: 1, engagement: 'e1' });
+    await vi.waitFor(() => expect(spawnMock.mock.calls.map(([, args]) => args.slice(2).join(' '))).toContain('set viewport 390 844 1'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // No frame follows: the page is captured at its new size all the same.
+    status(390, 844);
+    await vi.waitFor(() => expect(shown()).toMatchObject({ kind: 'crisp', size: { width: 390, height: 844 } }));
+    daemon.send({ type: 'frame', data: jpeg(2, 390, 658), metadata: { deviceWidth: 500, deviceHeight: 844 } });
+    await vi.waitFor(() => expect(shown()).toMatchObject({ kind: 'crisp', size: { width: 390, height: 844 }, windowWidth: 500 }));
+    expect(syncStates(viewer).at(-1)).toBe('synced');
   });
 
   it('ignores a stream message that is the JSON text null', async () => {
