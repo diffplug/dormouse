@@ -195,12 +195,12 @@ Source of truth: `WindowEvent::Destroyed` in `standalone/src-tauri/src/lib.rs`.
 
 1. Rust prevents the close and emits `dormouse://window-close-requested`.
 2. The webview acks; failing that, a watchdog destroys the window, **keeping its snapshot**.
-3. It asks when any of *its own* Workspaces' closes would (`docs/specs/reopen.md` → "Workspaces and windows"), and hands Rust a reopen record unless one of those would.
+3. It applies the confirmation and Reopen rules in `docs/specs/reopen.md` → "Workspaces and windows".
 4. It removes its snapshot, kills its PTYs, and calls back `close_window`.
 
 - **Must attempt to remove the blob, geometry and temp sibling included, before killing this Window's PTYs** (`docs/specs/transport.md` → "The governing rule"). A removal failure is logged and the close proceeds.
 - **It runs no agent-recovery capture**: nothing resumes; Reopen rebuilds.
-- **It confirms on a pending download as well**: the download lives in this webview, so nothing else can install it (`docs/specs/auto-update.md`).
+- **Must also confirm before discarding an approved update.** That prompt alone leaves the window reopenable (`docs/specs/auto-update.md`).
 - **Must refuse every later save for a label whose close removed its snapshot, geometry included, for the process lifetime**; no label is reused within a process.
 
 **The ack and confirm gates are one shared flow with the quit** (`createTeardownFlow` in `standalone/src/teardown-flow.ts`): a quit votes and waits its turn in the walk, a close tears down at once.

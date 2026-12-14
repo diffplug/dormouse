@@ -7,8 +7,8 @@ import { countRunningSessionsIn } from '../../lib/terminal-state-store';
 
 /**
  * Closing one window of several (`docs/specs/reopen.md` → "Workspaces and
- * windows"): its members follow the same table as a Surface close, and a close
- * that asks nothing leaves the host a record to reopen it from.
+ * windows"). Only the window's contents determine whether Reopen can
+ * restore it. The host may also ask about discarding an update.
  */
 
 /** Whether closing this Window asks first: any Workspace's close would, a

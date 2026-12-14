@@ -50,7 +50,9 @@ Source of truth: `reopenClosed` in `lib/src/components/wall/reopen.ts`; the `.me
 ## Workspaces and windows
 
 - **Workspace close records the Workspace whole, and its members push no records**; reopening it creates a new Workspace at its strip slot through cold restore, every Surface with a fresh id. **Reopenability is all-or-nothing**: one member whose own close would confirm makes the Workspace close confirm and leaves no record.
-- **Closing one window of several confirms when any of its Workspaces' closes would.** **One that asks nothing must hand the host its snapshot before removing it from disk**, under its own ids and marked `reopened`; the host keeps those snapshots in memory, newest first and capped, since the closing webview dies. **Reopen asks the host first**: the newest window that closed after the asking Window's newest record opens in a new window, its snapshot written under a fresh label so it boots as any window restores, at its last geometry. **The window booting from a `reopened` snapshot must give every Workspace and Surface a fresh id before it restores**, and save them at once (rationale).
+- **Must confirm closing one window of several and withhold its Reopen record if any Workspace would confirm, a Wall has yet to mount, or a pending kill holds running work.** Update prompt in `docs/specs/standalone.md` → "Per-window close".
+- **Must hand the host a reopenable window's snapshot before removing it from disk**, under its own ids and marked `reopened`. The host keeps those snapshots in memory, newest first and capped.
+- **Must ask the host first on Reopen.** If its newest window record is newer than the caller's, the host writes the snapshot under a fresh label and opens the window at its last geometry. **Must give every Workspace and Surface a fresh id before restoring a `reopened` snapshot** and save them at once (rationale).
 
 Source of truth: `closeWorkspaceWithSurfaces` in `lib/src/components/wall/workspace-lifecycle.ts`; `lib/src/components/wall/window-reopen.ts`; `push_closed_window` / `reopen_closed_window` in `standalone/src-tauri/src/lib.rs`.
 
@@ -82,7 +84,7 @@ Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reope
 - **Restoring a pending kill reattaches the same Surface or Workspace**, id and process intact, at its slot. **Must reopen the newest restorable entry across pending kills, local records, and closed windows** ([Reopen verb](#reopen-verb)).
 - **On restore, discard a replacement only if still auto-named, without alert overrides, and holding one trivial shell without an aux terminal.**
 - **Must silence alerts from pending Sessions and omit them from `dor` listings and Clients**; a `dor` request naming one by id, made by one, or reaching a pending Workspace's Wall fails as a pending kill.
-- **Must count pending running work in the quit and window-close gates and drain pending kills during teardown** (rationale). Nothing pending is persisted, so none survives a restart.
+- **Must count pending running work at quit and drain pending kills during teardown** (rationale). Window close follows [Workspaces and windows](#workspaces-and-windows). Nothing pending is persisted, so none survives a restart.
 
 **Must follow this complete pending-kill lifecycle**, independent of countdown pause state. Pending entries are undoable; finalizing entries have left the undo list but still belong to drains. Settled entries leave this lifecycle.
 

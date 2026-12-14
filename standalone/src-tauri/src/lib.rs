@@ -3869,7 +3869,7 @@ fn take_arrivals(window: tauri::Window, windows: tauri::State<'_, WindowState>) 
     routing::arrival_payloads(&guard(&windows.arrivals), window.label())
 }
 
-/// A closing window whose close asked nothing leaves its snapshot here, for
+/// A reopenable window leaves its snapshot here on close, for
 /// Reopen (docs/specs/reopen.md); its geometry is the cached box. The snapshot
 /// keeps the closed window's ids, marked `reopened`: the window that boots from
 /// it remaps them.
