@@ -713,6 +713,15 @@ it('gives a serving Tool no port row, `i` for its declared renders, and `b` to B
   await press('b');
   expect(onBreak).toHaveBeenCalledOnce();
   expect(props.onClose).toHaveBeenCalledTimes(2);
+  // An iframe has no size row; a screencast has the browser context's.
+  expect(container.querySelector('[data-context-size]')).toBeNull();
+  const onCustom = vi.fn();
+  props.display = { ...props.display!, current: 'agent-browser-screencast', size: { resize: true, presets: { desktop: { width: 1440, height: 900 } }, onResize: vi.fn(), onPreset: vi.fn(), onCustom } };
+  render();
+  expect([...container.querySelector('[data-context-size]')!.querySelectorAll('button')].map(b => b.textContent)).toEqual(['[d]esktop', 'resi[z]e with pane', 'more…[v]']);
+  await press('v');
+  await press('1');
+  expect(onCustom).toHaveBeenCalledOnce();
   // A Tool not serving has neither row.
   props.display = undefined;
   render();
@@ -735,6 +744,21 @@ it('swaps a serving Tool\'s browser from its context, and offers no swap to a te
     await click('Open in iframe embed');
     expect(setRenderMode).toHaveBeenCalledExactlyOnceWith('iframe');
   } finally { await act(async () => root.render(<></>)); registrations.forEach(registration => registration.dispose()); }
+});
+
+it('gives a serving Tool in a screencast the browser context\'s size row, whose `custom…` opens the Display modal', async () => {
+  const openModal = vi.fn();
+  const registration = registerAgentBrowserScreen('narrow-tool', { snapshot: STUB_SCREEN, chrome: STUB_CHROME, hostCapable: true, renderModes: ['agent-browser-screencast', 'iframe'],
+    actions: { engageSync: vi.fn(), openModal, setRenderMode: vi.fn() }, chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() } });
+  const close = vi.fn();
+  try {
+    await act(async () => root.render(<TerminalContextContext.Provider value={{ ...NO_TERMINAL_CONTEXT, close }}><TerminalContext id="narrow-tool" mode="properties" tool /></TerminalContextContext.Provider>));
+    expect(container.querySelector('[data-context-size]')).not.toBeNull();
+    await press('v');
+    await click('custom…');
+    expect(close).toHaveBeenCalledOnce();
+    expect(openModal).toHaveBeenCalledOnce();
+  } finally { await act(async () => root.render(<></>)); registration.dispose(); }
 });
 
 it('reveals from the opening pointer, or with none from the middle of the edge facing its source', () => {

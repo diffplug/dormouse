@@ -1,25 +1,10 @@
 import type { ReactNode } from 'react';
-import { ArrowsOutSimpleIcon, BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
-import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
+import { BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic } from './context-keys';
 import { AgentRobotIcon } from './BrowserDisplayIcon';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import type { RenderMode } from './agent-browser-screen';
-import { ContextAction, ContextChoices, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, WIDE_HINT_CLASS, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
-
-/** A screencast's viewport: Resize with pane, or a Fixed size. */
-export interface BrowserContextSize {
-  resize: boolean;
-  /** The preset the Fixed size matches. */
-  preset?: string;
-  presets: Record<string, FixedBrowserViewport>;
-  /** The Fixed size when no preset matches it. */
-  custom?: FixedBrowserViewport;
-  onResize(): void | Promise<void>;
-  onPreset(name: string): void | Promise<void>;
-  /** Opens the Display modal, which edits any size. */
-  onCustom(): void;
-}
+import { ContextAction, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, SizeRow, useContextAttempt, type BrowserContextSize, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
 
 export interface BrowserContextViewProps {
   surfaceId: string;
@@ -109,26 +94,4 @@ export function BrowserContextView(p: BrowserContextViewProps) {
       {error && <ContextDiagnostic className="mt-1 break-words border-l-4 border-error bg-error/10 px-3 py-2">{error}</ContextDiagnostic>}
     </div>}
   </ContextShell>;
-}
-
-/** The presets offered by name, each keyed in `BROWSER_CONTEXT_KEYS`; any other size is in the list after them. */
-const NAMED_SIZES = ['desktop', 'phone'] as const;
-const dimensions = ({ width, height }: FixedBrowserViewport) => `${width} × ${height}`;
-
-function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(action: () => void | Promise<void>): Promise<boolean> }) {
-  const K = BROWSER_CONTEXT_KEYS;
-  const named = NAMED_SIZES.filter(name => name in size.presets);
-  const isNamed = (name: string) => (named as readonly string[]).includes(name);
-  // The size shown now when no button names it: another preset, or a custom one.
-  const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
-  const choose = (name: string) => void attempt(() => size.onPreset(name));
-  return <div data-context-size className={ROW}>
-    <ArrowsOutSimpleIcon size={14} className={MARK} />
-    {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
-    <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><span><Mnemonic text="resize" k={K.resize} /><span className={WIDE_HINT_CLASS}> with pane</span></span></ContextAction>
-    <ContextChoices label="Other sizes" shortcut={K.size} pressed={!!other} choices={[
-      ...Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => ({ text: `${name} ${dimensions(viewport)}`, current: !size.resize && size.preset === name, onChoose: () => choose(name) })),
-      { text: 'custom…', onChoose: size.onCustom },
-    ]}>{other ?? 'more'}…</ContextChoices>
-  </div>;
 }
