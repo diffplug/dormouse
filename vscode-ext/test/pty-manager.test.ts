@@ -109,6 +109,18 @@ describe('PTY manager lifetime and buffers', () => {
     expect(manager.getScrollbackSince('pane-a', data.length)).toBe('end');
   });
 
+  it('keeps a live program’s keyboard mode out of raw recovery reads and exited replays', async () => {
+    const { manager, child } = await startManager();
+    const emit = (data: string) => child.emit('message', { type: 'data', id: 'pane-a', data });
+    const tail = 'x'.repeat(1_000_000);
+    emit('\x1b[>');
+    emit('5u' + tail);
+    expect(manager.getScrollback('pane-a')?.slice(0, 5)).toBe('\x1b[>5u');
+    expect(manager.getScrollbackSince('pane-a', 0)).toBe(tail);
+    child.emit('message', { type: 'exit', id: 'pane-a', exitCode: 0 });
+    expect(manager.getScrollback('pane-a')).toBe(tail);
+  });
+
   it('gracefully kills every live PTY by id and resolves on its own ack', async () => {
     const { manager, child } = await startManager();
     manager.spawn('pane-b');

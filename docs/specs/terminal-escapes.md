@@ -110,7 +110,7 @@ Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a
 
 ## Supported CSI
 
-A Workspace transfer carries the modes a running app set: [transport.md](transport.md#transferring-a-workspace).
+For input modes see [live replay](transport.md#reconnection-protocol) and [Workspace transfers](transport.md#transferring-a-workspace).
 
 | Sequence | Role | Disposition | Where |
 |---|---|---|---|
