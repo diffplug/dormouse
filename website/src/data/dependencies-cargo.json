@@ -87,7 +87,7 @@
       "homepage": "https://github.com/watchexec/process-wrap",
       "declaredName": "process-wrap",
       "versions": [
-        "11.0.0"
+        "11.1.0"
       ]
     },
     {
@@ -97,7 +97,7 @@
       "homepage": "https://serde.rs",
       "declaredName": "serde",
       "versions": [
-        "1.0.229"
+        "1.0.230"
       ]
     },
     {
@@ -2685,7 +2685,7 @@
       "author": "Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>",
       "homepage": "https://serde.rs",
       "versions": [
-        "1.0.229"
+        "1.0.230"
       ]
     },
     {
@@ -2694,7 +2694,7 @@
       "author": "Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>",
       "homepage": "https://serde.rs",
       "versions": [
-        "1.0.229"
+        "1.0.230"
       ]
     },
     {
@@ -3719,6 +3719,15 @@
       ]
     },
     {
+      "name": "windows",
+      "license": "MIT OR Apache-2.0",
+      "author": "Microsoft",
+      "homepage": "https://github.com/microsoft/windows-rs",
+      "versions": [
+        "0.101.0"
+      ]
+    },
+    {
       "name": "windows_aarch64_gnullvm",
       "license": "MIT OR Apache-2.0",
       "author": "Microsoft",
@@ -3811,7 +3820,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.3.2"
+        "0.3.2",
+        "0.101.0"
       ]
     },
     {
@@ -3820,7 +3830,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.62.2"
+        "0.62.2",
+        "0.101.0"
       ]
     },
     {
@@ -3829,7 +3840,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.3.2"
+        "0.3.2",
+        "0.101.0"
       ]
     },
     {
@@ -3838,7 +3850,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.60.2"
+        "0.60.2",
+        "0.101.0"
       ]
     },
     {
@@ -3847,7 +3860,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.59.3"
+        "0.59.3",
+        "0.101.0"
       ]
     },
     {
@@ -3856,7 +3870,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.2.1"
+        "0.2.1",
+        "0.101.0"
       ]
     },
     {
@@ -3865,7 +3880,17 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.3.1"
+        "0.3.1",
+        "0.101.0"
+      ]
+    },
+    {
+      "name": "windows-reference",
+      "license": "MIT OR Apache-2.0",
+      "author": "Microsoft",
+      "homepage": "https://github.com/microsoft/windows-rs",
+      "versions": [
+        "0.101.0"
       ]
     },
     {
@@ -3883,7 +3908,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.4.1"
+        "0.4.1",
+        "0.101.0"
       ]
     },
     {
@@ -3892,7 +3918,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.5.1"
+        "0.5.1",
+        "0.101.0"
       ]
     },
     {
@@ -3925,7 +3952,17 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.2.1"
+        "0.2.1",
+        "0.101.0"
+      ]
+    },
+    {
+      "name": "windows-time",
+      "license": "MIT OR Apache-2.0",
+      "author": "Microsoft",
+      "homepage": "https://github.com/microsoft/windows-rs",
+      "versions": [
+        "0.101.0"
       ]
     },
     {
