@@ -1,15 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-/** xterm.js's own key handling is what's under test, so only its addons are mocked. */
-vi.mock('@xterm/addon-fit', () => import('./xterm-test-mock'));
-vi.mock('@xterm/addon-image', () => import('./xterm-test-mock'));
-vi.mock('@xterm/addon-serialize', () => import('./xterm-test-mock'));
-vi.mock('@xterm/addon-unicode-graphemes', () => ({ UnicodeGraphemesAddon: class { activate(): void {} dispose(): void {} } }));
-vi.mock('@xterm/xterm', async () => {
-  const xterm = await vi.importActual<typeof import('@xterm/xterm')>('@xterm/xterm');
-  return { Terminal: class extends xterm.Terminal { override loadAddon(): void {} } };
-});
 const writePty = vi.hoisted(() => vi.fn());
 vi.mock('./platform', async () => {
   const actual = await vi.importActual<typeof import('./platform')>('./platform');
@@ -22,9 +13,9 @@ import { disposeAllSessions, getOrCreateTerminal } from './terminal-registry';
 import { createWorkspace, pinSidebar, resetWorkspaces } from './workspace-store';
 
 beforeAll(() => {
-  // Enough of a canvas for xterm.js to measure glyphs and open.
-  HTMLCanvasElement.prototype.getContext = (() => ({ measureText: () => ({ width: 8 }) })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
-  window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia;
+  // Enough for xterm.js to open and measure glyphs: its own key handling is under test.
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ measureText: () => ({ width: 8 }) } as never);
   declareSidebarMenuChord();
 });
 
@@ -37,7 +28,6 @@ afterEach(() => {
 async function kittyTerminal() {
   const { terminal } = getOrCreateTerminal('pane-kitty');
   await new Promise<void>((resolve) => terminal.write('\x1b[>1u', resolve));
-  writePty.mockClear();
   return (key: string, mods: KeyboardEventInit) => {
     const event = new KeyboardEvent('keydown', { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true, ...mods });
     terminal.textarea!.dispatchEvent(event);

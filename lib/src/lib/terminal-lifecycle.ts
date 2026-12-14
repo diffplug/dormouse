@@ -222,12 +222,13 @@ function createXtermHost(id: string, grid?: TerminalGrid): { terminal: Terminal;
       event.preventDefault();
       return false;
     }
+    // A program on the kitty keyboard protocol (Claude Code) has xterm.js encode
+    // and cancel every ⌘ chord, which would keep it from the macOS menu.
+    if (isAppMenuChord(event)) return false;
     // Only hosts that can run workbench commands (the VS Code adapter) opt in;
     // elsewhere runWorkbenchCommand is undefined and the chords stay in xterm.
     const command = getPlatform().runWorkbenchCommand && vscodeWorkbenchCommandForKeydown(event, { isMac: IS_MAC });
-    // A program on the kitty keyboard protocol (Claude Code) has xterm.js encode
-    // and cancel every ⌘ chord, which would keep it from the macOS menu.
-    if (!command) return !isAppMenuChord(event);
+    if (!command) return true;
     event.preventDefault();
     event.stopPropagation();
     getPlatform().runWorkbenchCommand?.(command);
