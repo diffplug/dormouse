@@ -39,6 +39,7 @@ vi.mock("./updater", () => ({ hasApprovedUpdate: mocks.hasApprovedUpdate }));
 import { initWindowClose, _resetWindowCloseForTesting } from "./window-close";
 import {
   cancelQuit as dismissDialog,
+  confirmQuit,
   getQuitConfirmIntent,
   getQuitConfirmPhase,
   _resetQuitConfirmForTesting,
@@ -139,11 +140,12 @@ describe("per-window close", () => {
     expect(adapter.gracefulKillPtys).not.toHaveBeenCalled();
   });
 
-  it("asks about an approved download even with nothing running", async () => {
+  it("asks about an approved download and still records a reopenable window", async () => {
     // The download lives in this webview's memory, so closing the window is the
     // one ending that silently discards it.
     mocks.needsConfirmation.mockReturnValue(false);
     mocks.hasApprovedUpdate.mockReturnValue(true);
+    mocks.reopenSnapshot.mockReturnValue({ version: 2, workspaces: [], activeWorkspaceId: "w1" });
     const adapter = fakeAdapter();
     initWindowClose(adapter);
     closeRequested();
@@ -152,6 +154,10 @@ describe("per-window close", () => {
     expect(getQuitConfirmPhase()).toBe("open");
     expect(getQuitConfirmIntent()).toEqual({ kind: "close-window", discardsUpdate: true });
     expect(adapter.gracefulKillPtys).not.toHaveBeenCalled();
+
+    confirmQuit();
+    await settle();
+    expect(commands()).toContain("push_closed_window");
   });
 
   it("says nothing about an update when none is downloaded", async () => {

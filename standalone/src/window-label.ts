@@ -31,7 +31,7 @@ export async function resolveWindowLabel(): Promise<string> {
 }
 
 /** A browser-dev page's `?window=`: `main` or `ws-<n>`, anything else `main`. */
-export function browserDevLabel(search: string): string {
+function browserDevLabel(search: string): string {
   const asked = new URLSearchParams(search).get('window');
   return asked && /^(main|ws-[1-9][0-9]{0,5})$/.test(asked) ? asked : MAIN_WINDOW_LABEL;
 }

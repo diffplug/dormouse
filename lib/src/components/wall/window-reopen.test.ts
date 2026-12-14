@@ -52,6 +52,7 @@ describe('closing one window of several', () => {
       expect(windowNeedsCloseConfirmation()).toBe(false);
       applyTerminalSemanticEvents('gone', [{ type: 'commandStart' }]);
       expect(windowNeedsCloseConfirmation()).toBe(true);
+      expect(windowReopenSnapshot()).toBeNull();
     } finally {
       _resetPendingKillsForTesting();
       removeTerminalPaneState('gone');

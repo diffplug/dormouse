@@ -17,8 +17,8 @@ import { listenToWindow } from "./window-label";
  *
  * A close is **deliberate**: unlike a quit it takes the window's snapshot off
  * disk, so the next launch does not reopen it. It runs no agent-recovery
- * capture for the same reason — nothing resumes; Reopen rebuilds a window
- * whose close asked nothing from the record it leaves the host.
+ * capture. Work that needs confirmation, including running work in a
+ * pending kill, rules out Reopen. Discarding an update alone still allows it.
  *
  * The ack / confirm half is `createTeardownFlow`, shared with the quit; what is
  * close-specific is the teardown below.
@@ -37,9 +37,7 @@ const flow = createTeardownFlow({
   // Always asked, never optional: a close is one window's own decision, and the
   // dialog host is mounted in every window.
   gate: () => openQuitConfirm,
-  // Asks when any member's own close would (docs/specs/reopen.md). An approved
-  // download lives in this webview's memory, so closing throws it away — worth
-  // asking about even when everything else could be reopened.
+  // An approved download lives in this webview's memory and is lost on close.
   mustConfirm: () => windowNeedsCloseConfirmation() || hasApprovedUpdate(),
   proceed: runCloseTeardown,
 });
