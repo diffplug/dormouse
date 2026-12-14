@@ -1,6 +1,6 @@
 // Runs VSCE, node-pg-migrate, archiver-utils, and Testcontainers through the
-// glob and minimatch `overrides` in pnpm-workspace.yaml, without Docker or
-// Postgres.
+// glob and minimatch `overrides` in pnpm-workspace.yaml, and juice and svgo
+// through the css-what ones, without Docker or Postgres.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -13,6 +13,8 @@ const hosted = createRequire(new URL('../hosted/package.json', import.meta.url))
 const extension = createRequire(new URL('../vscode-ext/package.json', import.meta.url));
 const containers = createRequire(hosted.resolve('testcontainers'));
 const archiver = createRequire(containers.resolve('archiver'));
+const mjmlCore = createRequire(createRequire(hosted.resolve('mjml')).resolve('mjml-core'));
+const htmlnano = createRequire(mjmlCore.resolve('htmlnano'));
 
 async function fixture(t, files) {
   const dir = await mkdtemp(path.join(tmpdir(), 'dormouse-dependency-overrides-'));
@@ -79,4 +81,21 @@ test('Testcontainers still builds readable copy archives with files, directories
   tar.pipe(extract);
   await Promise.all([tar.finalize(), read]);
   assert.deepEqual(files, { 'single.txt': 'single', 'nested/a.txt': 'nested', 'inline.txt': 'inline' });
+});
+
+// css-what 8 is ESM-only; these reach it through CommonJS css-select and
+// cheerio-select, the path mjml takes for inline styles and minified SVG.
+test('juice inlines attribute, child, and :not selectors', () => {
+  const juice = mjmlCore('juice');
+  assert.equal(
+    juice('<style>p[data-x="a"] > span:not(.b){color:red}</style><p data-x="a"><span>hi</span><span class="b">no</span></p>'),
+    '<p data-x="a"><span style="color: red;">hi</span><span class="b">no</span></p>');
+});
+
+test('svgo inlines a style rule onto only the elements its selector matches', async () => {
+  const { optimize } = await import(pathToFileURL(htmlnano.resolve('svgo')).href);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><style>rect[id="a"]:not(.b){fill:red}</style>'
+    + '<rect id="a" width="1" height="1"/><rect class="b" width="1" height="1"/></svg>';
+  assert.equal(optimize(svg).data,
+    '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1H0z" style="fill:red"/><path d="M0 0h1v1H0z" class="b"/></svg>');
 });
