@@ -156,8 +156,11 @@ vi.mock('dor-lib-common', async (importOriginal) => ({
 type Host = ReturnType<typeof createBrowserHost>;
 
 /** The shared browser host, driving agent-browser only. */
-function makeHost(writeClipboardText = vi.fn()): Host {
-  return createBrowserHost({ writeClipboardText, providers: { 'agent-browser': () => createAgentBrowserProvider() } });
+function makeHost(provider = createAgentBrowserProvider()): Host {
+  // Give each host its own launch environment as both shipping hosts do.
+  // A queued screencast stop can outlive the test that set the socket directory.
+  const env = { ...process.env };
+  return createBrowserHost({ writeClipboardText: vi.fn(), launchEnv: async () => env, providers: { 'agent-browser': () => provider } });
 }
 
 /** One agent-browser request through `host`, bound to `binding`. */
@@ -902,7 +905,7 @@ describe('agent-browser host viewer', () => {
     const tabsOf = (...list: [string, boolean][]) => ({ type: 'tabs', tabs: list.map(([tabId, active]) => ({ tabId, url: `https://example.com/${tabId}`, title: tabId, active })) });
 
     /** The daemon's own socket, answering each action with `answer`. */
-    async function daemonSocket(answer: (action: string) => object | null = (action) => (action === 'screencast_stop' ? { success: false, error: 'No screencast active' } : { success: true })) {
+    async function daemonSocket(answer: (action: string) => object | null = (action) => (action === 'screencast_stop' ? { success: false, error: 'No screencast active' } : { success: true }), name = session) {
       const actions: string[] = [];
       const server = createServer((client) => {
         let buffered = '';
@@ -920,10 +923,10 @@ describe('agent-browser host viewer', () => {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         if (process.platform === 'win32') server.listen(0, '127.0.0.1', resolve);
-        else server.listen(join(process.env.AGENT_BROWSER_SOCKET_DIR!, `${session}.sock`), resolve);
+        else server.listen(join(process.env.AGENT_BROWSER_SOCKET_DIR!, `${name}.sock`), resolve);
       });
       const address = server.address();
-      if (address && typeof address !== 'string') writeState(session, 'port', address.port);
+      if (address && typeof address !== 'string') writeState(name, 'port', address.port);
       onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
       return { actions };
     }
@@ -944,6 +947,106 @@ describe('agent-browser host viewer', () => {
     }
     const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
     const RESTART = ['screencast_stop', 'screencast_start'];
+
+    it('renews a parked CLI handover without a viewer, then closes the daemon at shutdown', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      onTestFinished(() => { vi.useRealTimers(); });
+      const { host, viewer, actions } = await streaming();
+      const pane = await viewer();
+      await vi.waitFor(() => expect(actions).toEqual(RESTART));
+      pane.socket.close();
+      await vi.waitFor(() => expect(actions.at(-1)).toBe('screencast_stop'));
+      vi.advanceTimersByTime(20 * 60_000);
+      await vi.waitFor(() => expect(actions.at(-1)).toBe('stream_status'));
+      await host.close();
+      expect(actions).toEqual([...RESTART, 'screencast_stop', 'stream_status', 'close']);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('closes an attached managed browser without a viewer, leaving a raw session alone', async () => {
+      running(session, 'external');
+      const { actions } = await daemonSocket();
+      const borrowed = await daemonSocket(undefined, 'external');
+      const host = makeHost();
+      for (const name of [session, 'external']) {
+        expect(await ab(host, { op: 'attach' }, { session: name })).toMatchObject({ ok: true });
+      }
+      await host.close();
+      expect(actions).toEqual(['close']);
+      expect(borrowed.actions).toEqual([]);
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['launch', 'attach', 'reattach', 'view'] as const)('closes a managed daemon once when %s lands during shutdown', async (op) => {
+      const { actions } = await daemonSocket();
+      const provider = createAgentBrowserProvider();
+      const host = makeHost(provider);
+      const started = deferred<void>();
+      const resume = deferred<void>();
+      const ready = async () => {
+        started.resolve();
+        await resume.promise;
+        return { stream: acceptingPort };
+      };
+      if (op === 'launch') {
+        // The launch's stop and open are the only CLI calls.
+        enqueueSpawnResults([{}, {}]);
+        provider.probe = ready;
+      } else if (op === 'attach' || op === 'reattach') {
+        if (op === 'reattach') {
+          running(session);
+          expect(await ab(host, { op: 'attach' }, { session })).toMatchObject({ ok: true });
+        }
+        provider.find = ready;
+      } else {
+        provider.view = async () => {
+          await ready();
+          return { capturable: true, input: () => true, close: vi.fn() };
+        };
+      }
+      let pending: ReturnType<typeof ab> | undefined;
+      if (op === 'view') {
+        const { url } = await ab(host, { op, stream: acceptingPort }, { session });
+        await openViewer(url!);
+      } else {
+        pending = ab(host, op === 'launch' ? { op, headed: false } : { op: 'attach' }, { session });
+      }
+      await started.promise;
+      const closing = host.close();
+      if (op !== 'reattach') running(session);
+      resume.resolve();
+      await closing;
+      expect(actions).toEqual(['close']);
+      expect(spawnMock).toHaveBeenCalledTimes(op === 'launch' ? 2 : 0);
+      await pending;
+    });
+
+    it('does not close the replacement when a session name moves to another daemon', async () => {
+      running(session);
+      const { actions } = await daemonSocket();
+      const host = makeHost();
+      expect(await ab(host, { op: 'attach' }, { session })).toMatchObject({ ok: true });
+      writeState(session, 'stream', (await fakeServer()).port);
+      await host.close();
+      expect(actions).toEqual([]);
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps a user timeout and forgets the daemon on explicit close', async () => {
+      vi.stubEnv('AGENT_BROWSER_IDLE_TIMEOUT_MS', '1200000');
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      onTestFinished(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+      running(session);
+      const { actions } = await daemonSocket();
+      const host = makeHost();
+      await ab(host, { op: 'attach' }, { session });
+      vi.advanceTimersByTime(60 * 60_000);
+      enqueueSpawnResults([{}]);
+      expect(await ab(host, { op: 'close' }, { session })).toMatchObject({ ok: true });
+      await host.close();
+      expect(actions).toEqual([]);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
 
     it('restarts the screencast when a viewer connects, and at once when the daemon makes another tab active', async () => {
       const { daemon, viewer, actions } = await streaming();
@@ -1256,7 +1359,7 @@ describe('agent-browser host viewer', () => {
     writeState(session, 'stream', daemon.port);
     enqueueSpawnResults([{ stdout: 'ws://10.0.0.1:9222/devtools/browser/abc\n' }]);
     const log = vi.fn();
-    const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => createAgentBrowserProvider({ log }) } });
+    const host = makeHost(createAgentBrowserProvider({ log }));
     hosts.push(host);
     const { url } = await ab(host, { op: 'view', stream: daemon.port, headed: true }, { session });
     await openViewer(url!);
@@ -1564,7 +1667,7 @@ describe('agent-browser shell environment', () => {
       expect(await provider.find(binding)).toEqual({ stream: port });
       enqueueSpawnResults([{}]);
       await provider.act(binding, { op: 'history', dir: 'reload' });
-      expect(spawnMock.mock.calls[0][2]).toEqual({ cwd: neutralBrowserCwd(), env: { ...env, AGENT_BROWSER_IDLE_TIMEOUT_MS: '0' }, timeoutMs: 30_000 });
+      expect(spawnMock.mock.calls[0][2]).toEqual({ cwd: neutralBrowserCwd(), env: { ...env, AGENT_BROWSER_IDLE_TIMEOUT_MS: '3600000' }, timeoutMs: 30_000 });
     } finally {
       await closeServer(server);
       await fsp.rm(dir, { recursive: true, force: true });
@@ -1573,10 +1676,11 @@ describe('agent-browser shell environment', () => {
 
   // With no binding environment a spawn runs under the host's own.
   it.each([
-    ['unset', undefined, '0'],
-    ['empty', '', '0'],
+    ['unset', undefined, '3600000'],
+    ['empty', '', '3600000'],
+    ['disabled', '0', '0'],
     ['the user\'s own', '60000', '60000'],
-  ])('never lets a browser exit for idling unless the user asked: %s', async (_what, set, given) => {
+  ])('sets a finite idle fallback and honors a user override: %s', async (_what, set, given) => {
     vi.stubEnv('AGENT_BROWSER_IDLE_TIMEOUT_MS', set);
     onTestFinished(() => { vi.unstubAllEnvs(); });
     enqueueSpawnResults([{}]);

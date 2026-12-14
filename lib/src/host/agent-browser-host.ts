@@ -22,6 +22,8 @@ import { tcpAccepts } from './tcp-accepts';
 import {
   BROWSER_PROVIDERS,
   agentBrowserSpawnEnv,
+  AGENT_BROWSER_IDLE_MS,
+  isManagedBrowserSession,
   isDirectory,
   resolveBinaryPath,
   parseStreamPort,
@@ -419,6 +421,44 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     return url;
   }
 
+  // Only manage our own namespace. A raw session can belong to another
+  // application. A viewer can disappear for hours while its Surface is parked.
+  const retained = new Map<string, { binding: ProviderBinding; stream: number }>();
+  let renewing: ReturnType<typeof setInterval> | undefined;
+  let shuttingDown = false;
+  // An attach or a viewer can finish dialing a stream shutdown already saw.
+  const closingStreams = new Map<string, number>();
+  async function closeManaged(binding: ProviderBinding, stream: number): Promise<void> {
+    if (closingStreams.get(binding.session) === stream) return;
+    closingStreams.set(binding.session, stream);
+    const reason = await daemonAction(binding, stream, { action: 'close' });
+    if (reason) log(`[agent-browser] closing ${binding.session}: ${reason}`);
+  }
+
+  function retain(binding: ProviderBinding, stream: number): void | Promise<void> {
+    if (!isManagedBrowserSession(binding.session) || headedSessions.has(binding.session)) return;
+    if (shuttingDown) return closeManaged(binding, stream);
+    retained.set(binding.session, { binding, stream });
+    renewing ??= setInterval(() => {
+      for (const { binding, stream } of retained.values()) {
+        // A user-set timeout (including zero) takes precedence over renewal.
+        if ((binding.env ?? process.env).AGENT_BROWSER_IDLE_TIMEOUT_MS) continue;
+        void daemonAction(binding, stream, { action: 'stream_status' }).then((reason) => {
+          if (reason) log(`[agent-browser] renewing ${binding.session}: ${reason}`);
+        }, log);
+      }
+    }, AGENT_BROWSER_IDLE_MS / 3);
+    renewing.unref?.();
+  }
+
+  function forget(session: string): void {
+    retained.delete(session);
+    if (!retained.size) {
+      clearInterval(renewing);
+      renewing = undefined;
+    }
+  }
+
   // Each session's browser CDP endpoint, beside the stream port of the daemon
   // that named it: once a headed window has closed, any CLI verb run for its
   // browser opens a blank one (rationale), so a later observer of the same
@@ -450,8 +490,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * One action on the session's daemon over its own socket, beside the state
    * files `liveDaemon` proves it by and only for the daemon streaming on
    * `stream`: a newline-delimited JSON request and one answer line, bounded.
-   * The CLI has no verb for the screencast actions (agent-browser 0.31.1), so
-   * this is the host's one use of the socket. Anything but a `success: true`
+   * Neither a screencast command nor a renewal or shutdown can spawn a
+   * replacement daemon. Anything but a `success: true`
    * answer — no daemon, no endpoint, an error, a timeout, an
    * action a later agent-browser renamed — is a refusal, with its reason.
    */
@@ -764,8 +804,20 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
 
     view: (b, port, { headed }, sink) => viewStream(b, port, headed, sink),
 
+    retain,
+    async shutdown() {
+      shuttingDown = true;
+      clearInterval(renewing);
+      // Check the original stream again: a different daemon may have taken
+      // the name since the pane last had a viewer.
+      const closing = [...retained.values()];
+      retained.clear();
+      await Promise.all(closing.map(({ binding, stream }) => closeManaged(binding, stream)));
+    },
+
     // A launch or close replaces the daemon, whose tab ids start over.
     async release(b) {
+      forget(b.session);
       screencasts.delete(b.session);
     },
 

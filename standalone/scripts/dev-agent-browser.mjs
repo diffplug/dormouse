@@ -605,8 +605,8 @@ async function callerToolId() {
 }
 
 /**
- * The inner app's agent-browser daemons, each with its browser. They never idle
- * out, and once their socket directory goes nothing can reach them again, so
+ * The inner app's agent-browser daemons, each with its browser. Once
+ * their socket directory goes nothing can reach them again, so
  * they go with the run. Every `<session>.pid` there was written during this run,
  * by a daemon the inner app started. The whole tree is read before any signal,
  * since a browser whose daemon dies first is reparented out of reach.

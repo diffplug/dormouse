@@ -26,10 +26,11 @@ async function spawnEnvs(provider, env) {
   return envs;
 }
 
-test('no agent-browser spawn lets its browser exit for idling, unless the user set a timeout', async () => {
+test('every agent-browser spawn bounds orphan lifetime unless the user overrides it', async () => {
   for (const [env, given] of [
-    [{}, '0'],
-    [{ AGENT_BROWSER_IDLE_TIMEOUT_MS: '' }, '0'],
+    [{}, '3600000'],
+    [{ AGENT_BROWSER_IDLE_TIMEOUT_MS: '' }, '3600000'],
+    [{ AGENT_BROWSER_IDLE_TIMEOUT_MS: '0' }, '0'],
     [{ AGENT_BROWSER_IDLE_TIMEOUT_MS: '60000' }, '60000'],
   ]) {
     const envs = await spawnEnvs('agent-browser', env);
