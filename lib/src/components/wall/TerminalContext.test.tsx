@@ -792,18 +792,21 @@ it('acts on a Tool\'s files as its own untrusted opens, and lists none for a ter
   } finally { window.removeEventListener('dormouse:control-request', onRequest); recordToolFiles('tool', []); }
 });
 
+const SERVING_TOOL = { surfaceType: 'tool', url: 'http://localhost:5173/' };
+
 it('swaps a serving Tool\'s browser from its context, and offers no swap to a terminal or a Tool not serving', async () => {
   const setRenderMode = vi.fn();
   const screen = (id: string) => registerAgentBrowserScreen(id, { snapshot: STUB_SCREEN, chrome: STUB_CHROME, hostCapable: true, renderModes: ['agent-browser-screencast', 'iframe'],
     actions: { engageSync: vi.fn(), openModal: vi.fn(), setRenderMode }, chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() } });
   const display = () => container.querySelector('[data-context-display]');
-  await act(async () => root.render(<TerminalContext id="idle-tool" mode="properties" tool />));
-  expect(display()).toBeNull();
-  const registrations = [screen('serving-tool'), screen('plain-terminal')];
+  // A Tool's panel registers its screen before it has a page to show.
+  const registrations = [screen('idle-tool'), screen('serving-tool'), screen('plain-terminal')];
   try {
+    await act(async () => root.render(<TerminalContext id="idle-tool" mode="properties" tool params={{ surfaceType: 'tool' }} />));
+    expect(display()).toBeNull();
     await act(async () => root.render(<TerminalContext id="plain-terminal" mode="properties" />));
     expect(display()).toBeNull();
-    await act(async () => root.render(<TerminalContext id="serving-tool" mode="properties" tool />));
+    await act(async () => root.render(<TerminalContext id="serving-tool" mode="properties" tool params={SERVING_TOOL} />));
     await click('Switch where this page shows');
     await click('Open in iframe embed');
     expect(setRenderMode).toHaveBeenCalledExactlyOnceWith('iframe');
@@ -816,7 +819,7 @@ it('gives a serving Tool in a screencast the browser context\'s size row, whose 
     actions: { engageSync: vi.fn(), openModal, setRenderMode: vi.fn() }, chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() } });
   const close = vi.fn();
   try {
-    await act(async () => root.render(<TerminalContextContext.Provider value={{ ...NO_TERMINAL_CONTEXT, close }}><TerminalContext id="narrow-tool" mode="properties" tool /></TerminalContextContext.Provider>));
+    await act(async () => root.render(<TerminalContextContext.Provider value={{ ...NO_TERMINAL_CONTEXT, close }}><TerminalContext id="narrow-tool" mode="properties" tool params={SERVING_TOOL} /></TerminalContextContext.Provider>));
     expect(container.querySelector('[data-context-size]')).not.toBeNull();
     await press('v');
     await click('custom…');

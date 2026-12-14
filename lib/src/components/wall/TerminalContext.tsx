@@ -21,7 +21,7 @@ import { directoryOf } from '../../lib/tool-open-requests';
 import { listenerUrlsByPort } from './port-url';
 import { offeredRenderModes } from './browser-automation';
 import { ToolNavigationButtons } from './ToolNavigationButtons';
-import { browserUrlFromParams, isToolParams } from './browser-surface';
+import { browserUrlFromParams, isToolParams, toolFace } from './browser-surface';
 import { useAgentBrowserScreenController, useAgentBrowserScreenSnapshot } from './agent-browser-screen';
 import { useScreencastSize } from './BrowserContext';
 
@@ -54,10 +54,11 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const cwd = state.cwd?.path ? state.cwd : undefined;
   const auxState = aux ? states.get(aux.id) : undefined;
   const auxCwd = auxState?.cwd?.path ? auxState.cwd : undefined;
-  // A serving Tool's browser, which the context can swap among the renders this host offers, or Break.
-  const screen = useAgentBrowserScreenController(id);
-  const showing = useAgentBrowserScreenSnapshot(tool ? screen : null)?.renderMode;
-  const size = useScreencastSize(tool ? screen : null, showing, context.close);
+  // A serving Tool's browser, which the context can swap among the renders this host offers, or Break. Its panel registers a screen before there is a page.
+  const controller = useAgentBrowserScreenController(id);
+  const screen = toolFace(params) === 'browser' ? controller : null;
+  const showing = useAgentBrowserScreenSnapshot(screen)?.renderMode;
+  const size = useScreencastSize(screen, showing, context.close);
   const display = (location: CwdState) => cwdDisplay(location, { style: 'full', homePath: home });
   const auxMode = contextMode === 'aux';
   // Each focus request focuses the terminal once it shows; the aux terminal may still be starting.
