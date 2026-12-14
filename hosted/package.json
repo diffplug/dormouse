@@ -54,7 +54,7 @@
     "@vitejs/plugin-react": "^6.0.2",
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.0",
-    "miniflare": "5.20261201.0-beta",
+    "miniflare": "5.20261208.1",
     "mjml": "5.4.1",
     "node-pg-migrate": "^9.0.0",
     "storybook": "11.0.2",
