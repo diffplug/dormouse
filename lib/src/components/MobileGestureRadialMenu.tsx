@@ -312,6 +312,17 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
     state.phase === 'root' ? state.displayOrigin : state.displayOptionEntry,
     state.displayOrigin,
   );
+  // The opened group, and where its labels stand: they follow the options
+  // phase's origin, and in `quit` hold the spot it left them at while they fade.
+  const openGroup = state.phase === 'options' || (state.phase === 'complete' && state.candidate.phase === 'options')
+    ? { direction: state.selectedDirection, origin: phaseDisplayOrigin, entry: entryOffset }
+    : state.phase === 'quit'
+      ? {
+          direction: state.parentDirection,
+          origin: state.displayParentOrigin,
+          entry: offsetBy(state.displayParentEntry, state.displayOrigin),
+        }
+      : undefined;
   const rootDirection = activeRootDirection(state);
   const tickDirection = activeTickDirection(state);
   const selectTicks = SELECT_TICK_DIRECTIONS.map((direction) => {
@@ -342,15 +353,13 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           state.candidate.phase === 'root'
           || state.candidate.phase === 'options'
         );
-      const isSelectedGroup = (
-        state.phase === 'options'
-        || (state.phase === 'complete' && state.candidate.phase === 'options')
-      ) && state.selectedDirection === direction;
-      const layout = isSelectedGroup
+      const selectedGroup = openGroup?.direction === direction ? openGroup : undefined;
+      const isSelectedGroup = selectedGroup !== undefined;
+      const layout = selectedGroup
         ? {
             point: directionPoint(
               MOBILE_GESTURE_OPTION_DIRECTIONS[direction][optionIndex],
-              entryOffset,
+              selectedGroup.entry,
               RADIUS_LAYOUT,
             ),
             placement: 'center' as ChipPlacement,
@@ -374,7 +383,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           key={`${direction}-${index}`}
           className={clsx('absolute left-0 top-0', tween)}
           style={chipStyle(
-            isSelectedGroup ? offsetBy(phaseDisplayOrigin, entryOffset) : state.displayOrigin,
+            selectedGroup ? offsetBy(selectedGroup.origin, selectedGroup.entry) : state.displayOrigin,
             layout.point,
             isCompletingRootOption && !reduceMotion ? COMPLETE_SCALE : 1,
             layout.placement,
@@ -416,10 +425,13 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
             state.phase === 'complete' ? 0 : 1,
           )}
         >
-          <OptionChip
-            label={option.label}
-            active={highlightedOptionIndex === optionIndex || candidateOptionIndex === optionIndex}
-          />
+          {/* Pops in as Quit opens, like the root labels on touch-down. */}
+          <div className={clsx(state.phase === 'quit' && 'mobile-gesture-chip-spawn')}>
+            <OptionChip
+              label={option.label}
+              active={highlightedOptionIndex === optionIndex || candidateOptionIndex === optionIndex}
+            />
+          </div>
         </div>
       );
     });
