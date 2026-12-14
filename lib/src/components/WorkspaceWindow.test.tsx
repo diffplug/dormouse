@@ -1286,7 +1286,7 @@ describe('a sidebar beside the main Workspace', () => {
       });
     }
     const pointer = (type: string, clientX: number, target: EventTarget = window) => act(async () => {
-      target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+      target.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, button: 0, clientX }));
     });
 
     const commits = vi.fn();

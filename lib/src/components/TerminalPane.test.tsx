@@ -166,7 +166,7 @@ function mount(shown = true) {
   registry.fits.mockClear();
 }
 function pointer(target: EventTarget, type: string, x: number) {
-  act(() => target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 100 })));
+  act(() => target.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, button: 0, clientX: x, clientY: 100 })));
 }
 function sashDrag() {
   pointer(container.querySelector('[data-lath-sash]')!, 'pointerdown', 400);

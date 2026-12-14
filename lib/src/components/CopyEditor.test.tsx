@@ -512,15 +512,11 @@ describe('CopyEditor: preview and controls', () => {
   });
 
   it('probes each format’s three longest lines, cut to what the screen could show', () => {
-    const innerWidth = window.innerWidth;
-    // 40px of window at the narrowest cell leaves 18 cells a line.
-    Object.defineProperty(window, 'innerWidth', { value: 40, configurable: true });
-    try {
-      drag(7, 0, 11, 79);
-      render();
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { value: innerWidth, configurable: true });
-    }
+    // The probe takes the larger width. At 40px the narrowest cell leaves 18 cells a line.
+    vi.stubGlobal('innerWidth', 40);
+    vi.stubGlobal('screen', { width: 40 });
+    drag(7, 0, 11, 79);
+    render();
     const probe = editor()!.querySelector('.w-max')!;
     const [, exact, , joined] = Array.from(probe.children);
     const rows = (format: Element) => Array.from(format.children, (row) => ({ n: row.firstElementChild!.textContent, text: row.lastElementChild!.textContent! }));

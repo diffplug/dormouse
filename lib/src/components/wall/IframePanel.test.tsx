@@ -694,15 +694,20 @@ describe('before its first paint', () => {
     return container.querySelector('iframe')!;
   }
 
-  it('hides the frame until its first load, then reports ready a frame later', async () => {
-    const onReady = vi.fn();
-    const iframe = renderUrl('http://example.test/a', onReady);
-    expect(hidden(iframe)).toBe(true);
-    await act(async () => { iframe.dispatchEvent(new Event('load')); });
-    expect(hidden(iframe)).toBe(false);
-    expect(onReady).not.toHaveBeenCalled();
-    await act(async () => { await new Promise(resolve => requestAnimationFrame(() => resolve(undefined))); });
-    expect(onReady).toHaveBeenCalledOnce();
+  it('hides the frame until its first load, then reports ready a frame later', () => {
+    vi.useFakeTimers();
+    try {
+      const onReady = vi.fn();
+      const iframe = renderUrl('http://example.test/a', onReady);
+      expect(hidden(iframe)).toBe(true);
+      act(() => { iframe.dispatchEvent(new Event('load')); });
+      expect(hidden(iframe)).toBe(false);
+      expect(onReady).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersToNextFrame(); });
+      expect(onReady).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never hides a loaded frame again when it navigates', async () => {
