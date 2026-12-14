@@ -4,7 +4,7 @@ import { ExternalLinkModal } from '../components/ExternalLinkModal';
 import { classifyDisplayMatch, inspectExternalUri } from '../lib/external-links';
 import { linkOpenRequest } from '../lib/external-link-confirmation';
 
-// A click on a terminal's link raises the dialog with number keys; a
+// A click that meant a terminal's link raises the dialog with number keys; a
 // document link, which a Tool's page can raise, without.
 function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dialog }: { uri: string; displayText: string; documentLink?: boolean } & Pick<ComponentProps<typeof ExternalLinkModal>, 'handlers' | 'error' | 'busy'>) {
   return (
@@ -15,7 +15,7 @@ function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dia
       </div>
       <ExternalLinkModal
         {...dialog}
-        userGesture={!documentLink}
+        deliberate={!documentLink}
         request={documentLink ? linkOpenRequest(uri, 'document') : {
           uri,
           displayText,

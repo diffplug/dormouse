@@ -1303,7 +1303,7 @@ describe('a terminal link', () => {
     fake.toolControl = vi.fn(async request => request.op === 'open-handlers'
       ? { status: 'open-handlers' as const, handlers: { handlers: [{ tool: 'viewer', description: 'view', reason: 'open rule' }], config: '/config/dormouse.yml' } }
       : openLookup('a.md'));
-    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, 'file:///repo/a.md', '[Report]'));
+    await act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail: 1 }), 'file:///repo/a.md', '[Report]'));
     expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
     expect(fake.toolControl).toHaveBeenCalledTimes(1);
     await act(async () => openFileButton().click());
@@ -1329,7 +1329,7 @@ describe('a terminal link', () => {
       return openLookup('/elsewhere/private page.html');
     });
     const uri = 'file:///repo/notes.txt';
-    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
+    await act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail: 1 }), uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
     await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === uri);
     await waitUntil(() => !openFileButton().disabled);
     await act(async () => openFileButton().click());
@@ -1347,7 +1347,7 @@ describe('a terminal link', () => {
   it('reports a closed source instead of opening next to an unrelated terminal', async () => {
     await mountSlot();
     fake.toolControl = vi.fn(async () => ({ status: 'open-handlers' as const, handlers: { handlers: [], config: '/config/dormouse.yml' } }));
-    await act(async () => activateTerminalLink('closed-pane', { detail: 1 }, 'file:///repo/a.md', '[Report]'));
+    await act(async () => activateTerminalLink('closed-pane', new MouseEvent('click', { detail: 1 }), 'file:///repo/a.md', '[Report]'));
     await act(async () => openFileButton().click());
     await waitUntil(() => document.body.querySelector('[role="alert"]') !== null);
     expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
@@ -1360,7 +1360,7 @@ describe('a terminal link', () => {
     const toolControl = await mountSlot();
     // The host resolves a link's URL to the file it names.
     toolControl.mockImplementation(async request => openLookup(new URL(request.target!).pathname.slice('/repo/'.length)));
-    const click = (detail: number) => act(async () => activateTerminalLink('surface:a', { detail }, 'file:///repo/a.md', 'a.md'));
+    const click = (detail: number) => act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail }), 'file:///repo/a.md', 'a.md'));
     await click(1);
     await click(2);
     await waitUntil(() => container.querySelector('[data-lath-leaf="surface:slot"] .italic') === null);
