@@ -176,6 +176,21 @@ test('reads PATH by any spelling on Windows, and only by its own elsewhere', () 
   assert.equal(envValue({ Path: '/bin' }, 'PATH', false), undefined);
 });
 
+test('a .cmd shim preserves literal arguments and exit code 1', { skip: windowsOnly }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dor shim '));
+  try {
+    const shim = path.join(dir, 'echo args.cmd');
+    await writeFile(path.join(dir, 'args.cjs'), 'process.stdout.write(JSON.stringify(process.argv.slice(2))); process.exitCode = 1;');
+    await writeFile(shim, '@echo off\r\n"' + node + '" "%~dp0args.cjs" %*\r\n');
+    const args = ['%DOR_SHIM_VAR%', 'a "b"', 'x & y'];
+    const result = await spawnAndCapture(shim, args, { env: { ...process.env, DOR_SHIM_VAR: 'expanded' } });
+    assert.deepEqual(result, { ok: true, exitCode: 1, stdout: JSON.stringify(args), stderr: '' });
+    const invalid = await spawnAndCapture(path.join(dir, 'bad%name.cmd'), []);
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.error.code, 'ERR_INVALID_ARG_VALUE');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('a .cmd shim started in a UNC cwd runs its target there, not in %SystemRoot%', { skip: windowsOnly }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dor-unc-'));
   // The admin share is the UNC path every Windows machine has, as WSL's would be.
