@@ -118,6 +118,10 @@ export interface BrowserProvider<B = unknown> {
    *  answer): its changed frames — none for a `headed` viewer — and state.
    *  Rejects when that browser is not live. */
   view(b: B, stream: number, opts: { headed: boolean }, sink: ViewerSink): Promise<Upstream>;
+  /** A Surface adopted a live session. Its viewer may park independently. */
+  retain?(b: B, stream: number): void;
+  /** Start ending owned sessions before waiting for any in-flight launches. */
+  shutdown?(): Promise<void>;
   /** Shutdown: release every client-side resource. */
   dispose?(): Promise<void>;
   /** What the provider holds for `b`, for `dor`'s diagnostics; read-only. */
@@ -469,7 +473,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   }
 
   // Browsers launched headed are real OS windows, so shutdown closes them.
-  // Headless ones are left alive to reattach across webview reloads.
+  // A webview reload leaves the host, including its parked sessions, alive.
   const headed = new Map<string, Bound>();
   function trackHeaded(bound: Bound, isHeaded: boolean | undefined): void {
     if (isHeaded === true) headed.set(bound.id, bound);
@@ -700,7 +704,14 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     // Terminal: nothing here may reject, or the host process would go down
     // with an unhandled rejection.
     bound.p.view(bound.b, stream, { headed: isHeaded }, view).then(
-      (upstream) => view.attach(upstream),
+      (upstream) => {
+        // A CLI handover can skip both launch and attach. Only the provider's
+        // own stream qualifies, and a close may have overtaken this dial.
+        if (!isHeaded && upstream.capturable && !closed && (generations.get(bound.id) ?? 0) === generation) {
+          bound.p.retain?.(bound.b, stream);
+        }
+        view.attach(upstream);
+      },
       (error: unknown) => view.close(1011, messageOf(error)),
     ).catch(log);
   }
@@ -815,7 +826,10 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       const b = p.bind(binding);
       const bound: Bound = { p, b, id: p.identity(b) };
       const answer = (live: LiveBrowser): BrowserResult => {
-        trackHeaded(bound, live.headed);
+        if (!closed) {
+          trackHeaded(bound, live.headed);
+          if (!headed.has(bound.id)) p.retain?.(b, live.stream);
+        }
         // Picked, so no provider's binding (its environment) reaches the webview.
         const { session, cwd, binaryPath } = p.describe(b);
         return { ok: true, session, cwd, binaryPath, nativeIdentity: bound.id, stream: live.stream, ...(live.headed !== undefined ? { headed: live.headed } : {}) };
@@ -879,9 +893,8 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   return {
     /** One request from the webview. */
     request: run,
-    /** Shutdown: end every viewer socket, close every headed window — so
-     *  quitting orphans none — and drop the capture directory, so no frame of
-     *  the user's browser outlives the process that took it. */
+    /** End viewer sockets, owned sessions and pop-out windows together,
+     *  and drop the capture directory before the host exits. */
     close: async () => {
       // Every launch and sweep still pending now finds itself superseded.
       closed = true;
@@ -891,6 +904,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       headed.clear();
       await Promise.all([
         viewers.close(),
+        ...[...providers.values()].map((provider) => provider.shutdown?.().catch(log)),
         ...windows.map((bound) => shut(bound).catch(log)),
         captures.remove(),
       ]);
