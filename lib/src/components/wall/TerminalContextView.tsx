@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FileIcon, FolderSimpleIcon, InfoIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { pressKeyed, stepFocus } from '../focus-step';
 import { activateContextKey, BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
@@ -87,7 +87,10 @@ export interface TerminalContextViewProps {
   /** The renderers a port's page can open in on this host. */
   offered: readonly RenderMode[];
   /** Present only while a Tool serves: where its page shows, the renders it declares, the swap, and a screencast's size. */
-  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void>; size?: BrowserContextSize };
+  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void>; size?: BrowserContextSize; onBreak?(): void };
+  /** What a Tool says it has open, in its order. */
+  files?: readonly ContextFile[];
+  onFile?(file: ContextFile, action: ContextFileAction): void | Promise<void>;
   explorerLabel: string; canExplore: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
@@ -95,8 +98,6 @@ export interface TerminalContextViewProps {
   onReset: Action; onPromote: Action;
   /** Present only for a Tool: closes the context and opens the improve modal. */
   onImprove?(): void;
-  /** Present only for a Tool: closes the context and asks to Break it (`docs/specs/dor-tool.md` → Run end). */
-  onBreak?(): void;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
   /** Present only while the source is a preview slot: keep it open. */
@@ -104,6 +105,11 @@ export interface TerminalContextViewProps {
   /** Open on the Reset confirmation. */
   initialReset?: boolean;
 }
+
+/** A file or folder a Tool says it has open; `display` is `path` as the context shows it.
+ *  `shownHere`: this pane is already where the file opens. */
+export interface ContextFile { label?: string; path: string; display: string; canReveal: boolean; shownHere?: boolean }
+export type ContextFileAction = 'copy' | 'reveal' | 'open' | 'terminal';
 
 /** A context action's box, shared with the rows' off-screen measurements and the dialogs' choices. */
 const ACTION_BOX_CLASS = 'inline-flex h-6 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-1.5';
@@ -217,6 +223,7 @@ const IMPROVE_ICON = <WrenchIcon size={15} />;
 const IMPROVE_TEXT = 'improve tool';
 /** Muted marks leading the directory and port rows in place of a label column. */
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
+const FILE_ICON = <FileIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
 const BELL_ICON = <BellIcon size={14} className="shrink-0 text-muted" />;
 const DISPLAY_ICON = <BrowserIcon size={14} className="shrink-0 text-muted" />;
@@ -291,7 +298,7 @@ export function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: str
 /** Where a page can show, shared by a terminal's port row and the display rows of a browser and a serving Tool:
  *  one action that lists every launch target, of every offered provider, and each phone the page can be pushed to.
  *  With `current`, the renderer showing the page names itself and the action switches it. */
-export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush }: {
+export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush, onBreak }: {
   /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
   url: string;
   /** The renderers the page can show in; the system browser is always offered. */
@@ -303,6 +310,8 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   onPort(mode: PortMode): Promise<boolean>;
   /** Absent for a Tool's page, which lists only `offered`: the renders it declares (`docs/specs/dor-tool.md` → The tool capability set). */
   onPush?(url: string): Promise<boolean>;
+  /** A serving Tool's Break, which ends the list. */
+  onBreak?(): void;
 }) {
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const showing = current && parseRenderMode(current).provider;
@@ -321,6 +330,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
       if (provider) rememberBrowserProvider(provider);
       return onPort(mode!);
     }) }));
+  if (onBreak) choices.push({ text: 'break tool apart', label: 'Break this Tool apart', key: CONTEXT_KEYS.break, onChoose: onBreak });
   const text = current ? 'switch…' : 'open in…';
   return <>
     {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
@@ -356,7 +366,7 @@ export function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(a
   // The size shown now when no button names it: another preset, or a custom one.
   const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
   const choose = (name: string) => void attempt(() => size.onPreset(name));
-  return <div data-context-size className="flex h-6 min-w-0 items-center gap-1">
+  return <div data-context-size className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1">
     <ArrowsOutSimpleIcon size={14} className="shrink-0 text-muted" />
     {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
     <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><span><Mnemonic text="resize" k={K.resize} /><span className={WIDE_HINT_CLASS}> with pane</span></span></ContextAction>
@@ -364,6 +374,42 @@ export function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(a
       ...Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => ({ text: `${name} ${dimensions(viewport)}`, current: !size.resize && size.preset === name, onChoose: () => choose(name) })),
       { text: 'custom…', onChoose: size.onCustom },
     ]}>{other ?? 'more'}…</ContextChoices>
+  </div>;
+}
+
+/** One open file: its label, its path, and what can be done with it. Copy and reveal are one press;
+ *  the numbered list has every action, so the row's digit reaches them all from the keyboard. */
+function FileRow({ file, shortcut, explorerLabel, onFile }: { file: ContextFile; shortcut?: string; explorerLabel: string; onFile(action: ContextFileAction): Promise<boolean> }) {
+  const [copied, copy] = useConfirmation(() => onFile('copy'));
+  const name = file.label ? `${file.label}: ${file.display}` : file.display;
+  // A folder's path ends with its separator, which belongs to its name.
+  const folder = /[\\/]$/.test(file.display);
+  const cut = file.display.slice(0, -1).search(/[^\\/]*$/);
+  return <div role="listitem" data-context-file className="col-span-3 grid h-6 grid-cols-subgrid items-center">
+    <span className="flex items-center gap-1">{folder ? FOLDER_ICON : FILE_ICON}{file.label && <span className="max-w-[12ch] truncate font-semibold" title={file.label}>{file.label}</span>}</span>
+    {/* Right-to-left so truncation drops the start, never the name; the isolate keeps the path's own order. */}
+    <span className="min-w-0 truncate [direction:rtl]" title={file.display}><bdi><span className="text-muted">{file.display.slice(0, cut)}</span>{file.display.slice(cut)}</bdi></span>
+    <span className="flex items-center">
+      <ContextAction label={`Copy path of ${name}`} onClick={copy}><ActionFace status={copied ? COPY_CHECK : null}>{COPY_ICON}</ActionFace></ContextAction>
+      <ContextOpenAction label={file.canReveal ? `${explorerLabel}: ${name}` : 'Folder unavailable on this host'} disabled={!file.canReveal} compact onOpen={() => onFile('reveal')}>{EXPLORE_ICON}</ContextOpenAction>
+      <ContextChoices label={`Actions for ${name}`} heading={name} shortcut={shortcut} choices={[
+        { text: 'copy path', onChoose: copy },
+        { text: actionText(explorerLabel), disabled: !file.canReveal, onChoose: () => void onFile('reveal') },
+        ...file.shownHere ? [] : [{ text: 'open in another pane', onChoose: () => void onFile('open') }],
+        { text: 'open a terminal there', onChoose: () => void onFile('terminal') },
+      ]}><ListIcon size={15} /></ContextChoices>
+    </span>
+  </div>;
+}
+
+/** The files a Tool says it has open, their labels and paths in columns; nothing while there are none. */
+function FileList({ files, explorerLabel, onFile }: { files: readonly ContextFile[]; explorerLabel: string; onFile(file: ContextFile, action: ContextFileAction): Promise<boolean> }) {
+  if (files.length === 0) return null;
+  return <div data-context-files className="mt-1 border-t border-border pl-1 pt-1">
+    <div className="text-xs text-muted">files</div>
+    <div role="list" aria-label="Files" className="grid grid-cols-[auto_minmax(0,max-content)_auto] items-center justify-start gap-x-1.5">
+      {files.map((file, index) => <FileRow key={index} file={file} shortcut={digitKey(index)} explorerLabel={explorerLabel} onFile={action => onFile(file, action)} />)}
+    </div>
   </div>;
 }
 
@@ -713,7 +759,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
             {isTool ? p.display && <>
               <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
                 {DISPLAY_ICON}
-                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
+                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} onBreak={p.display.onBreak && (() => { close(); p.display!.onBreak!(); })} />
               </div>
               {p.display.size && <SizeRow size={p.display.size} attempt={attempt} />}
             </> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
@@ -736,10 +782,8 @@ export function TerminalContextView(p: TerminalContextViewProps) {
         {notification && <div data-context-notification className="flex h-6 min-w-0 items-center gap-1 pl-1" title={[notification.heading, notification.body].filter(Boolean).join('\n')}>
           {BELL_ICON}<span className="truncate">{notification.heading && <span className="font-semibold">{notification.heading}</span>}{notification.heading && notification.body && ' '}{notification.body && <span className="text-muted">{notification.body}</span>}</span>
         </div>}
+        <FileList files={p.files ?? []} explorerLabel={p.explorerLabel} onFile={(file, action) => attempt(() => p.onFile?.(file, action))} />
         <StatusList records={p.records ?? []} commandTitle={p.commandTitle ?? ''} />
-        {p.onBreak && <div data-context-break className="flex justify-end">
-          <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={() => { close(); p.onBreak!(); }}><LinkBreakIcon size={15} /><Mnemonic text="break tool apart" k={CONTEXT_KEYS.break} /></ContextAction>
-        </div>}
         {!resetting && error && <ContextDiagnostic className="mt-1 break-words border-l-4 border-error bg-error/10 px-3 py-2">{error}</ContextDiagnostic>}
       </div> : <>
         {/* The aux header: what the terminal is, what it can do, and the way back to properties. */}

@@ -1,4 +1,5 @@
-import { clearToolDirty, recordToolDirty } from 'dormouse-lib/lib/tool-dirty-store';
+import { recordToolDirty } from 'dormouse-lib/lib/tool-dirty-store';
+import { forgetToolReports } from 'dormouse-lib/lib/tool-events';
 import { UNSAVED_TOOL_MOVE_REFUSAL } from 'dormouse-lib/lib/tool-editor';
 import { dismissWorkspaceUi } from 'dormouse-lib/lib/workspace-ui-store';
 import { restoreToolParams } from 'dormouse-lib/components/wall/tool-transfer';
@@ -471,7 +472,7 @@ function discardArrival(payload: MovePayload): void {
     if (terminalRegistry.has(id)) releaseSession(id);
     clearTerminalActivity(id);
     removeTerminalPaneState(id);
-    clearToolDirty(id);
+    forgetToolReports(id);
   }
   closeWorkspace(payload.workspaceId);
   forgetWorkspaceSession(payload.workspaceId);

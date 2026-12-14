@@ -287,17 +287,18 @@ describe('Break', () => {
   const SERVING = { ...PARAMS, url: 'http://127.0.0.1:6006/?path=/story/a', renderMode: 'iframe' };
   const confirmTitle = () => Array.from(document.body.querySelectorAll('h2')).find(h => h.textContent === 'Confirm break') ?? null;
   const press = async (key: string) => { await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }); await harness.flush(); };
-  /** Opens the Tool's context from its header, which has no Break of its own, and presses `b` there. */
+  /** Opens the Tool's context from its header, which has no Break of its own, and presses `b` in the switch list there. */
   const askBreak = async () => {
     const header = container.querySelector<HTMLElement>(`[data-pane-header-for="${ID}"]`)!;
     expect(header.querySelector('[aria-label="Break"]')).toBeNull();
     await act(async () => { header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     await harness.flush();
     const context = document.querySelector<HTMLElement>('[data-terminal-context]');
-    expect(context?.querySelector('[aria-label="Break this Tool apart"]')).not.toBeNull();
     // Down and up: a context's keys act on release.
-    await act(async () => { for (const type of ['keydown', 'keyup']) context!.dispatchEvent(new KeyboardEvent(type, { key: 'b', bubbles: true, cancelable: true })); });
-    await harness.flush();
+    const press = async (target: Element, key: string) => { await act(async () => { for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); }); await harness.flush(); };
+    await press(context!, 'i');
+    expect(context!.querySelector('[aria-label="Break this Tool apart"]')).not.toBeNull();
+    await press(context!.querySelector('[role="dialog"]')!, 'b');
   };
   /** Break, then type the confirmation's letter. */
   const confirmBreak = async () => {
@@ -369,18 +370,6 @@ describe('Break', () => {
     expect(saved[ID].component).toBe('tool');
   });
 
-  it('breaks a Tool not serving into its terminal alone, saying so as it asks', async () => {
-    await mountTool();
-    await run(COMMAND);
-    await askBreak();
-    expect(confirmTitle()?.parentElement?.textContent).toContain('It cannot become a Tool again.');
-    expect(confirmTitle()?.parentElement?.textContent).not.toContain('browser pane');
-    await press('q');
-    const saved = await leaves();
-    expect(Object.keys(saved)).toEqual([ID]);
-    expect(saved[ID].component).toBe('terminal');
-  });
-
   it('asks a dirty Tool first, and a Cancel changes nothing', async () => {
     // Running before the Wall mounts, so serving keeps the page it framed.
     act(() => reportRunning(ID, COMMAND));
@@ -394,10 +383,10 @@ describe('Break', () => {
     expect(saved[ID].component).toBe('tool');
   });
 
-  it('offers no Break while approval is pending', async () => {
+  it('opens no context while approval is pending', async () => {
     await mountTool({ ...PARAMS, toolPending: { name: 'viewer', run: COMMAND, path: '/repo/dormouse.yml', projectRoot: '/repo', minimized: false, upstreamUrl: null } });
     await act(async () => { container.querySelector(`[data-pane-header-for="${ID}"]`)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     await harness.flush();
-    expect(document.querySelector('[aria-label="Break this Tool apart"], [aria-label="Break"]')).toBeNull();
+    expect(document.querySelector('[data-terminal-context]')).toBeNull();
   });
 });
