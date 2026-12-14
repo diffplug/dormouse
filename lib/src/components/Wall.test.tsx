@@ -6500,13 +6500,15 @@ it('focuses a pane entered while a context was already open, as one its port lau
   expect(focus).toHaveBeenCalledWith('surface:b', true);
 });
 
-it('focuses the fresh aux terminal after a reset, not the bar the reset was chosen from', async () => {
-  let aux: auxTerminals.AuxTerminal = { id: 'surface:reset-aux-1', parentId: 'surface:reset' };
-  vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:reset' ? aux : undefined);
-  vi.spyOn(auxTerminals, 'openAux').mockImplementation(async () => aux);
-  vi.spyOn(auxTerminals, 'resetAux').mockImplementation(async () => { aux = { id: 'surface:reset-aux-2', parentId: 'surface:reset' }; });
+async function startAuxReset() {
+  const parentId = 'surface:reset';
+  let aux: auxTerminals.AuxTerminal | undefined = { id: 'surface:reset-aux-1', parentId };
+  const opening = Promise.withResolvers<auxTerminals.AuxTerminal>();
+  vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === parentId ? aux : undefined);
+  vi.spyOn(auxTerminals, 'openAux').mockImplementation(async () => aux ?? opening.promise);
+  vi.spyOn(auxTerminals, 'resetAux').mockImplementation(async () => { aux = undefined; auxTerminals.notifyAuxTerminals(); });
   const focus = vi.spyOn(terminalRegistry, 'focusSession');
-  await act(async () => root.render(<Wall initialPaneIds={['surface:reset']} initialMode="command" />));
+  await act(async () => root.render(<Wall initialPaneIds={[parentId, 'surface:another']} initialMode="command" />));
   await flush();
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '!', bubbles: true, cancelable: true })); });
   await flush();
@@ -6519,8 +6521,48 @@ it('focuses the fresh aux terminal after a reset, not the bar the reset was chos
   };
   await click('Reset aux terminal');
   await click('Discard and reset');
-  await flushFrame();
+  const finish = async () => {
+    await act(async () => {
+      aux = { id: 'surface:reset-aux-2', parentId };
+      auxTerminals.notifyAuxTerminals();
+      opening.resolve(aux);
+    });
+    await flushFrame();
+  };
+  return { click, finish, focus };
+}
+
+it('focuses the fresh aux terminal after a reset', async () => {
+  const { finish, focus } = await startAuxReset();
+  await finish();
   expect(focus).toHaveBeenLastCalledWith('surface:reset-aux-2', true);
+});
+
+it.each(['the same', 'another'])('leaves properties open on %s pane when an aux reset finishes late', async which => {
+  const { click, finish, focus } = await startAuxReset();
+  // Leave the confirmation while the host is still finding the new shell's directory.
+  act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  await flush();
+  if (which === 'the same') await click('Show properties');
+  else {
+    await click('Close terminal context');
+    act(() => { container.querySelector('[data-pane-header-for="surface:another"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+    await flush();
+  }
+  const mode = () => container.querySelector<HTMLElement>('[data-terminal-context]')!.dataset.contextMode;
+  expect(mode()).toBe('properties');
+  focus.mockClear();
+  await finish();
+  expect(mode()).toBe('properties');
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it('keeps focus out of an inactive Workspace when an aux reset finishes late', async () => {
+  const { finish, focus } = await startAuxReset();
+  await act(async () => root.render(<Wall initialPaneIds={['surface:reset', 'surface:another']} initialMode="command" active={false} />));
+  focus.mockClear();
+  await finish();
+  expect(focus).not.toHaveBeenCalledWith('surface:reset-aux-2', true);
 });
 
 it('labels the properties\' keys for every opening, and takes `!` into the aux terminal, focus there meaning passthrough', async () => {

@@ -2584,7 +2584,15 @@ export function Wall({
     mounted: terminalContext,
     mode: contextView.mode,
     focusRequest: contextView.focusRequest,
-    setMode: (mode: ContextMode, focusTerminal = false) => setContextView(view => view.mode === mode && !focusTerminal ? view : { mode, focusRequest: focusTerminal ? ++focusRequests.current : undefined }),
+    setMode: (mode: ContextMode, focusTerminal = false) => {
+      // Reset waits for the host. A later opening or a switch to properties
+      // owns the keyboard, even when it belongs to the same pane.
+      if (terminalContext !== terminalContextRef.current || terminalContext?.closing) return;
+      if (focusTerminal && !activeRef.current) return;
+      if (!focusTerminal && contextView.mode === mode) return;
+      const focusRequest = focusTerminal ? ++focusRequests.current : undefined;
+      setContextView(current => current === contextView ? { mode, focusRequest } : current);
+    },
     terminalFocused: () => {
       const id = terminalContextRef.current?.id;
       // The source keeps no focus while its context holds the keyboard.
