@@ -2,11 +2,11 @@ import type { Terminal } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { cfg } from '../cfg';
 
-/** One mounted terminal's renderer. The xterm, PTY, and other addons outlive it. */
 /** Whether a mount tries WebGL at all. The WebGL2 check keeps jsdom runs from logging a
  *  getContext failure per terminal. */
 export const webglEnabled = () => cfg.terminal.webglRenderer && typeof WebGL2RenderingContext !== 'undefined';
 
+/** One mounted terminal's renderer. The xterm, PTY, and other addons outlive it. */
 export class TerminalWebglRenderer {
   private addon: WebglAddon | undefined;
   private loseContext: (() => void) | undefined;

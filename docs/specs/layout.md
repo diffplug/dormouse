@@ -421,7 +421,7 @@ On cold restore, a terminal pane with a host-captured recovery invocation runs i
 
 - **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a size-held pane acquires them without it; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release; a reattach loads a fresh addon without resizing.
 - **Must fit a mounted pane from its own task, never inside an animation-frame callback** (rationale).
-- **Must run the first fit on the GPU renderer's narrower cell, and fit again if the mount falls back to DOM** (rationale).
+- **Must run the first fit of a mount that will attempt WebGL on the GPU renderer's narrower cell, and fit again if it falls back to DOM** (rationale).
 - **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until remounted (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
 - **Must preserve the addon's shared atlas cache** across compatible mounted terminals (rationale).
 - **Must align the rendered grid with mouse selection** even under device-pixel-ratio emulation (rationale).
