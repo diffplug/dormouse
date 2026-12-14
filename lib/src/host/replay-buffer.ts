@@ -1,13 +1,7 @@
 /**
- * The chunked replay buffer both Node-resident hosts keep per PTY, and the one
- * read the agent-recovery capture makes of it (docs/specs/transport.md ->
- * "PTY buffering").
- *
- * Each host owns its own buffer record — `ptyBuffers` in
- * `vscode-ext/src/pty-manager.ts`, `sessions` in
- * `standalone/sidecar/pty-core.js` — and keeps only the lookup; the slicing
- * arithmetic below is shared, because getting the eviction clamp wrong in one of
- * them would silently hand the capture stale output.
+ * Both hosts use `standalone/sidecar/replay-buffer.js` for PTY output. Recovery
+ * capture and workspace transfers read its raw chunks directly. The input modes
+ * added on a live reconnect have no position in that stream.
  */
 
 /**

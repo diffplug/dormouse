@@ -15,6 +15,16 @@ const { resolveDefaultShell } = require('../../standalone/sidecar/windows-system
   resolveDefaultShell(): string;
 };
 
+const { ReplayBuffer } = require('../../standalone/sidecar/replay-buffer.js') as {
+  ReplayBuffer: new (limit: number) => {
+    chunks: string[];
+    chars: number;
+    received: number;
+    append(data: string): void;
+    replay(alive: boolean): string;
+  };
+};
+
 export interface PtyCallbacks {
   onData(id: string, data: string): void;
   /** One OSC 367 body pty-core took out of `id`'s output, in order with `onData`. */
@@ -41,12 +51,7 @@ export type DorControlResponse = DorControlResponsePayload;
 export type DorControlCancel = DorControlCancelPayload;
 
 interface PtyBufferEntry {
-  scrollbackChunks: string[];
-  scrollbackChars: number;
-  /** Every char ever buffered for this pane, never decremented by a trim — so it
-   *  is a stable coordinate space for marking a position in the stream, which
-   *  `scrollbackChars` is not once the cap starts evicting. */
-  receivedChars: number;
+  buffer: InstanceType<typeof ReplayBuffer>;
   alive: boolean;
   exitCode?: number;
   /** The shell executable this PTY started. */
@@ -59,23 +64,9 @@ const ptyBuffers = new Map<string, PtyBufferEntry>();
 // sends for it must not recreate a buffer. Cleared when `spawn` reuses the id.
 const killedPtyIds = new Set<string>();
 
-function trimChunks(chunks: string[], totalChars: number): number {
-  while (totalChars > MAX_BUFFER_CHARS && chunks.length > 1) {
-    const removed = chunks.shift()!;
-    totalChars -= removed.length;
-  }
-  if (totalChars > MAX_BUFFER_CHARS) {
-    chunks[0] = chunks[0].slice(-MAX_BUFFER_CHARS);
-    totalChars = MAX_BUFFER_CHARS;
-  }
-  return totalChars;
-}
-
 function createBufferEntry(alive: boolean, exitCode?: number, shell?: string): PtyBufferEntry {
   return {
-    scrollbackChunks: [],
-    scrollbackChars: 0,
-    receivedChars: 0,
+    buffer: new ReplayBuffer(MAX_BUFFER_CHARS),
     alive,
     exitCode,
     shell,
@@ -89,10 +80,7 @@ function bufferData(id: string, data: string): void {
     entry = createBufferEntry(true);
     ptyBuffers.set(id, entry);
   }
-  entry.scrollbackChunks.push(data);
-  entry.scrollbackChars += data.length;
-  entry.receivedChars += data.length;
-  entry.scrollbackChars = trimChunks(entry.scrollbackChunks, entry.scrollbackChars);
+  entry.buffer.append(data);
 }
 
 function bufferExit(id: string, exitCode: number): void {
@@ -152,22 +140,21 @@ export function hasPty(id: string): boolean {
 
 export function getScrollback(id: string): string | null {
   const entry = ptyBuffers.get(id);
-  if (!entry || entry.scrollbackChunks.length === 0) return null;
-  return entry.scrollbackChunks.join('');
+  return entry?.buffer.chars ? entry.buffer.replay(entry.alive) : null;
 }
 
 /**
  * A mark in the pane's output stream, cheap enough to take on every poll tick:
- * `receivedChars` is maintained exactly by `bufferData`, so a caller watching a
+ * `buffer.received` is maintained exactly by `bufferData`, so a caller watching a
  * pane for growth pays nothing instead of a ~1MB `join()`.
  *
  * Counts everything ever received, NOT what is currently buffered. A pane at the
  * 1MB cap — precisely the long-running agent pane recovery cares about — holds
- * `scrollbackChars` pinned at the cap while output keeps flowing, so a buffer
+ * `buffer.chars` pinned at the cap while output keeps flowing, so a buffer
  * length is neither a usable growth signal nor a usable offset there.
  */
 export function getScrollbackReceived(id: string): number {
-  return ptyBuffers.get(id)?.receivedChars ?? 0;
+  return ptyBuffers.get(id)?.buffer.received ?? 0;
 }
 
 /**
@@ -178,7 +165,8 @@ export function getScrollbackReceived(id: string): number {
 export function getScrollbackSince(id: string, mark: number): string {
   const entry = ptyBuffers.get(id);
   if (!entry) return '';
-  return sliceSince(entry.scrollbackChunks, entry.scrollbackChars, entry.receivedChars, mark);
+  const { chunks, chars, received } = entry.buffer;
+  return sliceSince(chunks, chars, received, mark);
 }
 
 let child: ChildProcess | null = null;

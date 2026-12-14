@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
+const { ReplayBuffer } = require('./replay-buffer');
 const { createPortScanner } = require('./port-scanner');
 const { powerShellLiteral, resolveDefaultShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
 
@@ -1712,7 +1713,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   // `received` is everything ever received and is never decremented, so it is the
   // only stable coordinate for marking a position in a pane's output
   // (docs/specs/transport.md -> "Universal invariants").
-  const sessions = new Map(); // id -> { chunks: string[], chars: number, received: number }
+  const sessions = new Map(); // id -> { buffer: ReplayBuffer, shell, exitCode? }
   const REPLAY_CHARS = 200000;
   const ptyShells = new Map(); // id -> resolved shell executable
   // Repaint restoration belongs to the PTY owner, where every local and remote
@@ -1864,7 +1865,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       console.error(`[pty-core] spawn replaced a live PTY under ${id}; stopping the old one`);
       try { stopPty(displaced); } catch (error) { console.error(`[pty-core] stopping the displaced PTY under ${id} failed:`, error.message); }
     }
-    const session = { chunks: [], chars: 0, received: 0, shell: config.shell };
+    const session = { buffer: new ReplayBuffer(REPLAY_CHARS), shell: config.shell };
     sessions.set(id, session);
     ptyShells.set(id, config.shell);
 
@@ -1887,21 +1888,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       // reassigns ownership and then asks for `list([id])` — so the chunk it
       // suppressed has to already be in the buffer the replay is built from,
       // exactly once (docs/specs/transport.md -> "Transferring a Workspace").
-      if (replay && current === p) {
-        session.chunks.push(data);
-        session.chars += data.length;
-        session.received += data.length;
-        // Drop whole chunks off the front, then trim the head: O(chunk) per write.
-        while (session.chunks.length > 1 && session.chars - session.chunks[0].length >= REPLAY_CHARS) session.chars -= session.chunks.shift().length;
-        if (session.chars > REPLAY_CHARS) {
-          let head = session.chunks[0].slice(session.chars - REPLAY_CHARS);
-          // A cut between a surrogate pair leaves a lone low surrogate, which
-          // the host's JSON parser rejects along with the whole replay line.
-          if (/^[\uDC00-\uDFFF]/.test(head)) head = head.slice(1);
-          session.chars -= session.chunks[0].length - head.length;
-          session.chunks[0] = head;
-        }
-      }
+      if (replay && current === p) session.buffer.append(data);
       send('data', { id, data });
     };
 
@@ -2055,7 +2042,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
    *  pane for growth pays nothing instead of a full `join()`. */
   function receivedChars(id) {
     const session = sessions.get(id);
-    return session ? session.received : 0;
+    return session?.buffer.received ?? 0;
   }
 
   /** The output received after a `receivedChars` mark. This is the buffer lookup;
@@ -2064,7 +2051,8 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   function outputSince(id, mark) {
     const session = sessions.get(id);
     if (!session || !sliceSince) return '';
-    return sliceSince(session.chunks, session.chars, session.received, mark);
+    const { chunks, chars, received } = session.buffer;
+    return sliceSince(chunks, chars, received, mark);
   }
 
   /** The shell the current generation started, while it lives: the Burrow's
@@ -2204,7 +2192,9 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       // Workspace"). Without a shared `sliceSince` there is no mark arithmetic,
       // and the whole buffer is the safe answer.
       const mark = marks && typeof marks[id] === 'number' ? marks[id] : null;
-      const data = mark !== null && sliceSince ? outputSince(id, mark) : sessions.get(id).chunks.join('');
+      const data = mark !== null && sliceSince
+        ? outputSince(id, mark)
+        : sessions.get(id).buffer.replay(mark === null && ptys.has(id));
       send('replay', { id, data, ...addressed });
     }
   }

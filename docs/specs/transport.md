@@ -113,7 +113,9 @@ Source of truth: `ITERM2_COMPAT_VERSION` in `standalone/sidecar/pty-core.js` and
 
 **Must keep collection tokens unique across webview reloads.** A host serving several windows echoes the `requestInit` token on the `pty:list` and every `pty:replay` behind it (rationale). **Must accept an answer carrying no token** for hosts with one collector per JS realm (VS Code, Pocket). **Never interpret `timedOut` as an accepted empty list**: the host may still hold live shells.
 
-Source of truth: `collectLivePtys` in `lib/src/lib/reconnect.ts`.
+**Full live replays must restore modes preceding the retained output** (rationale). Preserve each screen’s kitty stack, active screen, cursor keys, keypad, mouse tracking and encoding, bracketed paste, focus and color reports, and Windows input. **Exclude this prefix from stream positions, marked reads and exited replays.**
+
+Source of truth: `ReplayBuffer` in `standalone/sidecar/replay-buffer.js` and `collectLivePtys` in `lib/src/lib/reconnect.ts`.
 
 **Seeded titles reject the sentinels.** Saved pane and door titles come back through `setTerminalUserTitle()`, which rejects the reserved `<idle>` prefix (`docs/specs/terminal-state.md` → Supported OSC Inputs); the seed also skips `<unnamed>`, the default panel placeholder (rationale).
 
