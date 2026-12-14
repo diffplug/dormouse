@@ -1794,6 +1794,27 @@ test('detectAvailableShells detects PowerShell and cmd on Windows', async () => 
   assert.equal(shells[1].name, 'Command Prompt');
 });
 
+for (const [installed, chosen] of [[['6', '7', '7-preview'], '7'], [['7', '10'], '10'], [['7-preview'], '7-preview']]) {
+  test(`detectAvailableShells offers PowerShell ${chosen} from ${installed.join(', ')}`, async () => {
+    const root = 'C:\\Program Files\\PowerShell';
+    const shells = await detectAvailableShells({
+      platform: 'win32',
+      env: { SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' },
+      fsModule: {
+        statSync(p) {
+          if (installed.some((ver) => p === `${root}\\${ver}\\pwsh.exe`)) return { isFile: () => true, isDirectory: () => false };
+          throw new Error('ENOENT');
+        },
+        readdirSync(dir) {
+          if (dir === root) return [...installed];
+          throw new Error('ENOENT');
+        },
+      },
+    });
+    assert.deepEqual(shells.filter((s) => s.name === 'PowerShell').map((s) => s.path), [`${root}\\${chosen}\\pwsh.exe`]);
+  });
+}
+
 test('detectAvailableShells detects Git Bash on Windows', async () => {
   const existingFiles = new Set([
     'C:\\Windows\\System32\\cmd.exe',
