@@ -845,7 +845,7 @@ importers:
         version: link:../lib
       posthog-js:
         specifier: ^1.438.24
-        version: 1.458.9(@types/react@19.3.3)(react@19.3.1)
+        version: 1.458.10(@types/react@19.3.3)(react@19.3.1)
       react:
         specifier: ^19.3.0
         version: 19.3.1
@@ -6414,8 +6414,8 @@ packages:
     resolution: {integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==}
     engines: {node: '>=0.10.0'}
 
-  posthog-js@1.458.9:
-    resolution: {integrity: sha512-CAmy79oRk/PeqOcOQaY18xMMGrNEdYXsVOkJ4XXKM1R/azX/zJOTwOraDVGcGMuCl9QDhQ40emYQJ+SbHcucYw==}
+  posthog-js@1.458.10:
+    resolution: {integrity: sha512-Bg+TiCAIto3SZHP1Bq2qvnmic7yB0GBgV04TU0dw6+g/XyLWld74AYOgjLsDhr+Pt74OpfR3xFUstzpDEMyMlQ==}
     peerDependencies:
       '@types/react': '>=16.8.0'
       react: '>=16.8.0'
@@ -13310,7 +13310,7 @@ snapshots:
     dependencies:
       xtend: 4.0.2
 
-  posthog-js@1.458.9(@types/react@19.3.3)(react@19.3.1):
+  posthog-js@1.458.10(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       '@posthog/browser-common': 0.16.4
       '@posthog/core': 1.73.1
