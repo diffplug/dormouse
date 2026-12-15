@@ -81,7 +81,8 @@ type Stat = { lines?: number; status?: string; add?: number; del?: number };
 function stats(fs: VirtualFs): Record<string, Stat> {
   const out: Record<string, Stat> = {};
   for (const path of fs.files(CWD)) {
-    const data = fs.data(`${CWD}/${path}`);
+    // The agent's folderview.js, even on a page served before the edit.
+    const data = path === "folderview.js" ? FOLDERVIEW_JS_V2 : fs.data(`${CWD}/${path}`);
     const text = data === null ? null : textOf(data);
     out[path] = { lines: text === null ? undefined : text.split("\n").length, ...CHANGED[path] };
   }

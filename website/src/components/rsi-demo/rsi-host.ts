@@ -1,6 +1,6 @@
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import type { ToolControlResult, ToolHostRequest } from "dormouse-lib/lib/platform/tool-types";
-import { BOLD, DIM, RESET, fg } from "dormouse-lib/lib/ansi";
+import { BOLD, DIM, RESET, fg, promptFor } from "dormouse-lib/lib/ansi";
 import { isLoopbackHostname } from "dor-lib-common/ip-literal";
 import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
 import { toolAnnouncement } from "@dor-tools/scaffold/shared";
@@ -12,9 +12,9 @@ import { VIEWER_SCOPE, type ViewerRequest, type ViewerResponse } from "../../lib
 import { VirtualFs } from "../../lib/playground-fs/vfs";
 import { TutorialShell, type InteractiveProgram } from "../../lib/tutorial-shell";
 import { disposeDemoSessions } from "../homepage-demos";
-import { CWD, FOLDERVIEW_PORT, FOLDERVIEW_RUN, FOLDERVIEW_TOOL, PROJECT_FILES } from "./project";
-import { AGENT_PROGRAM, startAgent } from "./rsi-agent";
-import { folderviewUpgrade, type FolderviewVersion } from "./folderview-versions";
+import { CWD, FOLDERVIEW_JS, FOLDERVIEW_PORT, FOLDERVIEW_RUN, FOLDERVIEW_TOOL, PROJECT_FILES } from "./project";
+import { FOLDERVIEW_JS_V2, folderviewUpgrade } from "./folderview-versions";
+import { IDS } from "./rsi-tour";
 
 const FOLDER_ARGV = builtinHandler("tool", "builtin:folder")!.argv;
 const INTERRUPT = "\x03";
@@ -23,51 +23,53 @@ const CYAN = fg(36);
 const RED = fg(31);
 const YELLOW = fg(33);
 
+/** Where the plain run's page logs: nowhere, since the tour writes that terminal. */
+const PLAIN_LOG = "rsi-plain";
+
 const clock = () => new Date().toTimeString().slice(0, 8);
 
 /**
- * Everything the /rsi demo's Wall runs on, over the fake PTY: the project's
- * files behind the product's own viewers, a shell in every terminal the Wall
- * spawns, `node folderview.js` serving the real folder viewer on the first port free,
- * the project's `dormouse.yml` declaring it as the Tool `folderview`, and a
- * request log in each viewer's terminal, as a real server would print one.
+ * What the /rsi demo's Wall runs on, over the fake PTY: the project's files
+ * behind the product's own viewers, and a shell in each Tool pane, where
+ * `node folderview.js` serves the real folder viewer and logs its requests,
+ * as a real server would. The plain run's page is served from the start, for
+ * the browser pane the tour opens on its port; the tour writes the two
+ * terminals itself (`./rsi-tour.ts`).
  */
 export class RsiHost {
   readonly fs = new VirtualFs(PROJECT_FILES);
   private readonly own: ReturnType<typeof installViewerHost>;
   private readonly shells = new Map<string, TutorialShell>();
-  /** Who is waiting for a terminal's shell to come up, or a port to open in it. */
-  private readonly shellWaiters = new Map<string, () => void>();
-  private readonly portWaiters = new Map<string, () => void>();
-  private readonly listening = new Set<string>();
   /** Every Session the Wall spawned here, which this host ends with it. */
   private readonly spawned = new Set<string>();
   private readonly stopSpawn: () => void;
   /** The plain run's page, which its port frames. */
-  private plain: { path: string; token: string } | null = null;
+  private readonly plain: { path: string; token: string };
+  /** The improved Tool's page, which serves the agent's version. */
+  private readonly improved = new Set<string>();
   /** Settles once the viewers' service worker is up; rejects where the
    *  browser runs none, such as a page previewed through a proxy. */
   readonly ready: Promise<unknown>;
-  /** Which folderview the next page load serves: the one the agent improved. */
-  version: FolderviewVersion = 1;
 
-  constructor(private readonly fake: FakePtyAdapter) {
+  constructor(private readonly fake: FakePtyAdapter, tools: readonly string[]) {
     this.own = installViewerHost(fake, this.fs, CWD, (id, request, status) => this.log(id, request, status));
     const { viewers } = this.own;
+    const plain = viewers.open(PLAIN_LOG, FOLDER_ARGV, [CWD], CWD, undefined);
+    if (plain instanceof Error) throw plain;
+    this.plain = { path: plain.path, token: plain.token };
     const handle = viewers.handle.bind(viewers);
-    // The improved folderview: the same page with what the agent added.
     viewers.handle = async (token: string, request: ViewerRequest): Promise<ViewerResponse | null> => {
       const response = await handle(token, request);
       if (!response || request.method !== "GET" || request.route !== "" || typeof response.body !== "string") return response;
       if (!response.headers["Content-Type"]?.startsWith("text/html") || !response.body.includes('id="tree"')) return response;
-      const body = folderviewUpgrade(this.version, response.body, this.fs);
-      return { ...response, body: token === this.plain?.token ? wearTheme(body) : body };
+      if (token === this.plain.token) return { ...response, body: wearTheme(response.body) };
+      return { ...response, body: folderviewUpgrade(this.improved.has(token) ? 2 : 1, response.body, this.fs) };
     };
     const toolControl = fake.toolControl!;
     fake.toolControl = (request) => this.toolControl(request, toolControl);
     fake.createIframeProxyUrl = async (target) => {
       const url = new URL(target);
-      if (this.plain && isLoopbackHostname(url.hostname) && Number(url.port) === FOLDERVIEW_PORT && !url.pathname.startsWith(VIEWER_SCOPE)) {
+      if (isLoopbackHostname(url.hostname) && Number(url.port) === FOLDERVIEW_PORT && !url.pathname.startsWith(VIEWER_SCOPE)) {
         return { ok: true, url: `${location.origin}${this.plain.path}` };
       }
       return playgroundIframeUrl(target);
@@ -82,30 +84,26 @@ export class RsiHost {
     this.ready = this.own.connect();
     this.stopSpawn = fake.onPtySpawn(({ id, aux }) => {
       this.spawned.add(id);
-      if (!aux) this.attach(id);
+      if (!aux && tools.includes(id)) this.attach(id);
     });
   }
 
-  /** Types `text` into terminal `id`, as a reader's keys would arrive. */
-  type(id: string, text: string): void {
-    this.shells.get(id)?.handleInput(text);
-  }
-
-  /** Writes `text` to terminal `id`, as its program would. */
+  /** Writes `text` to terminal `id`, as its program would, and as no work
+   *  done: the tour's terminals never ring for it. */
   print(id: string, text: string): void {
-    this.fake.sendOutput(id, text);
+    this.fake.sendOutput(id, text, { skipActivity: true });
   }
 
-  /** Resolves once a server in terminal `id` listens on its port. */
-  whenListening(id: string): Promise<void> {
-    if (this.listening.has(id)) return Promise.resolve();
-    return new Promise((resolve) => this.portWaiters.set(id, resolve));
+  /** The terminal's server has its port open, or not. */
+  listen(id: string, listening: boolean): void {
+    this.fake.setOpenPorts(id, listening ? [{ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port: FOLDERVIEW_PORT, pid: 4173, processName: "node" }] : []);
   }
 
-  /** Resolves once terminal `id` has its shell. */
-  whenShell(id: string): Promise<void> {
-    if (this.shells.has(id)) return Promise.resolve();
-    return new Promise((resolve) => this.shellWaiters.set(id, resolve));
+  /** folderview.js on disk is the agent's, or the original. */
+  edit(edited: boolean): void {
+    const source = edited ? FOLDERVIEW_JS_V2 : FOLDERVIEW_JS;
+    const path = `${CWD}/folderview.js`;
+    if (this.fs.data(path) !== source) this.fs.write(path, source);
   }
 
   dispose(): void {
@@ -115,6 +113,7 @@ export class RsiHost {
       this.fake.clearInputHandler(id);
     }
     this.shells.clear();
+    this.own.viewers.close(this.plain.token);
     this.own.dispose();
     disposeDemoSessions(this.fake, [...this.spawned]);
   }
@@ -125,9 +124,11 @@ export class RsiHost {
     const shell = new TutorialShell(
       send,
       (name, args, onExit, toolKey) => {
+        // The line typed under its Tool key shows as the command it runs,
+        // for the terminal the tour lifts its page off.
+        if (toolKey) send(`\x1b[H\x1b[2J\x1b[3J${promptFor("~/acorn")}${[name, ...args].join(" ")}\r\n`);
         if (name === "dor") return this.own.startDor(id, args, shell.cwd ?? CWD, onExit, toolKey);
         if (name === "node" && args.length === 1 && args[0] === "folderview.js") return new Folderview(this, id, send, onExit, toolKey);
-        if (name === AGENT_PROGRAM) return startAgent(send, onExit);
         return null;
       },
       { fs: this.own.shellFs.fs, cwd: CWD, redeemToolLaunch: (launch) => this.fake.redeemToolLaunch(id, launch) },
@@ -135,8 +136,6 @@ export class RsiHost {
     this.shells.set(id, shell);
     this.fake.setInputHandler(id, (data) => shell.handleInput(data));
     shell.showInitialPrompt();
-    this.shellWaiters.get(id)?.();
-    this.shellWaiters.delete(id);
   }
 
   private async toolControl(request: ToolHostRequest, base: (request: ToolHostRequest) => Promise<ToolControlResult>): Promise<ToolControlResult> {
@@ -146,7 +145,7 @@ export class RsiHost {
     return { status: "ok", projectRoot: CWD, path, name: FOLDERVIEW_TOOL, run: FOLDERVIEW_RUN, render: "iframe", port: "announced", key: null, warnings: [] };
   }
 
-  /** One request a viewer answered, in its terminal. */
+  /** One request a Tool's page made, in its terminal. */
   private log(id: string, { method, route, search }: ViewerRequest, status: number): void {
     // The editors' own polling would bury the rest.
     if ((route === "state" && method === "GET") || route === "save-poll") return;
@@ -154,26 +153,19 @@ export class RsiHost {
     this.fake.sendOutput(id, `${DIM}${clock()}${RESET} ${BOLD}${method}${RESET} /${route}${search} ${color}${status}${RESET}\r\n`);
   }
 
-  /** `node folderview.js`: the folder viewer on this folder, on its port. */
+  /** `node folderview.js` in Tool `id`: the folder viewer on this folder, on its port. */
   startFolderview(id: string, toolKey: string | undefined) {
     const viewer = this.own.viewers.open(id, FOLDER_ARGV, [CWD], CWD, toolKey);
     if (viewer instanceof Error) return viewer;
+    if (id === IDS.improved) this.improved.add(viewer.token);
     return {
-      token: viewer.token,
       path: viewer.path,
       ready: this.own.connect(),
-      listen: () => {
-        this.fake.setOpenPorts(id, [{ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port: FOLDERVIEW_PORT, pid: 4173, processName: "node" }]);
-        this.listening.add(id);
-        this.portWaiters.get(id)?.();
-        this.portWaiters.delete(id);
-        if (!toolKey) this.plain = { path: viewer.path, token: viewer.token };
-      },
+      listen: () => this.listen(id, true),
       close: () => {
         this.own.viewers.close(viewer.token);
-        this.fake.setOpenPorts(id, []);
-        this.listening.delete(id);
-        if (this.plain?.token === viewer.token) this.plain = null;
+        this.improved.delete(viewer.token);
+        this.listen(id, false);
       },
     };
   }

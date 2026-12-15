@@ -76,7 +76,7 @@ export const SUITE_DIR = "/Users/you/dor-tools/suite";
 
 /** A Tool pane's params for the file viewer on `target`, as `dor open` lays
  *  one out (`builtinOpenResult`): the built-in's, run by `dor`. */
-function builtinFileParams(target: string): Record<string, unknown> {
+export function builtinFileParams(target: string): Record<string, unknown> {
   const builtin = builtinHandler("tool", "builtin:file")!;
   const run = ["dor", builtin.argv, target];
   return {

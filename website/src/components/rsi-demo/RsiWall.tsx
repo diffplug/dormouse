@@ -1,37 +1,68 @@
 import { useEffect, useRef, useState } from "react";
 import { Wall } from "dormouse-lib/components/Wall";
-import { terminalLeafMeta } from "dormouse-lib/components/wall/lath-wall-engine";
+import { browserLeafMeta, terminalLeafMeta, toolLeafMeta } from "dormouse-lib/components/wall/lath-wall-engine";
 import { WorkspaceVisibleContext } from "dormouse-lib/components/wall/wall-context";
+import { cfg } from "dormouse-lib/cfg";
 import { initPlatform } from "dormouse-lib/lib/platform";
-import { seedSurfaceIds } from "dormouse-lib/lib/surface-ids";
-import { initAlertStateReceiver } from "dormouse-lib/lib/terminal-registry";
+import { initAlertStateReceiver, restoreTerminal } from "dormouse-lib/lib/terminal-registry";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
 import type { LathPersistedLayout } from "dormouse-lib/lib/lath/persistence";
 import "dormouse-lib/wall.css";
 import { ModalContainerContext } from "dormouse-lib/components/design";
 import { ToolImproveModal } from "dormouse-lib/components/wall/ToolImproveModal";
-import type { ToolImproveFacts } from "dormouse-lib/components/wall/tool-improve-prompt";
 import { Cursor } from "../demo-cursor";
 import { APP_TYPE_SCALE, paintDemoTheme } from "../homepage-demos";
-import { RsiHost } from "./rsi-host";
-import { useDemoStore, useDemoView } from "./chapters";
-import { TERMINAL_ID, TourRunner } from "./rsi-tour";
+import { builtinFileParams } from "../vscode-demo/scenes";
 import { useFramesOnly } from "../demo-frames";
+import { RsiHost } from "./rsi-host";
+import { TOUR_LENGTH, useDemoStore, useDemoView } from "./chapters";
+import { frameAt, IDS, IMPROVE_FACTS, TOOL_PARAMS } from "./rsi-tour";
+import { Stage } from "./rsi-stage";
+import { CWD, FOLDERVIEW_PORT, FOLDERVIEW_TOOL } from "./project";
 
 const WORKSPACE_ID = "rsi-demo";
+/** The improve modal's size in the window, which the demo zooms past what
+ *  it was laid out for. */
+const MODAL_SCALE = 0.6;
 const noop = () => {};
 
+/** The Tool panes, each with a shell that runs its command. */
+const TOOLS = [IDS.tool, IDS.improved, IDS.code, IDS.markdown];
+
+const preview = (path: string) => ({ ...builtinFileParams(`${CWD}/${path}`), toolPreview: true });
+
+const row = (...ids: string[]) => ({ kind: "split" as const, dir: "row" as const, children: ids.map((id) => ({ node: { kind: "leaf" as const, id }, weight: 1 / ids.length })) });
+
+/** Every Surface the tour shows, side by side so each page loads; the stage
+ *  then minimizes what the reader's frame leaves out. */
 const LAYOUT: LathPersistedLayout = {
   version: 1,
-  tree: { root: { kind: "leaf", id: TERMINAL_ID } },
-  leafMeta: { [TERMINAL_ID]: terminalLeafMeta() },
+  tree: {
+    root: {
+      kind: "split",
+      dir: "col",
+      children: [
+        { node: row(IDS.terminal, IDS.browser, IDS.tool, IDS.improved), weight: 0.5 },
+        { node: row(IDS.agent, IDS.code, IDS.markdown), weight: 0.5 },
+      ],
+    },
+  },
+  leafMeta: {
+    [IDS.terminal]: terminalLeafMeta(),
+    [IDS.agent]: terminalLeafMeta(),
+    [IDS.browser]: browserLeafMeta(`localhost:${FOLDERVIEW_PORT}`, { url: `http://localhost:${FOLDERVIEW_PORT}/` }),
+    [IDS.tool]: toolLeafMeta(FOLDERVIEW_TOOL, TOOL_PARAMS),
+    [IDS.improved]: toolLeafMeta(FOLDERVIEW_TOOL, TOOL_PARAMS),
+    [IDS.code]: toolLeafMeta("folderview.js", preview("folderview.js")),
+    [IDS.markdown]: toolLeafMeta("README.md", preview("README.md")),
+  },
 };
 
 /** The tour's effects on the Wall's own elements, each set by how far the
- *  reader has scrolled through it (`--rsi-fold`, `--rsi-door`): the fold, the
- *  Doors it hides while it swaps panes under cover of it, and the pages lifted
- *  off their terminals. */
+ *  reader has scrolled through it (`--rsi-fold`, `--rsi-door`): the fold,
+ *  and the pages lifted off their terminals. */
 const STAGE_CSS = `
+[data-rsi-wall] :is([data-door-id], [data-overflow-arrow]) { visibility: hidden; }
 [data-rsi-folding] .lath-host { perspective: 2400px; }
 [data-rsi-front] { z-index: 2 !important; box-shadow: -18px 0 40px rgba(0,0,0,.45); }
 .lath-leaf[data-rsi-fold] {
@@ -44,7 +75,7 @@ const STAGE_CSS = `
   background: linear-gradient(90deg, rgba(0,0,0,.15), rgba(0,0,0,.75));
   opacity: var(--rsi-fold);
 }
-[data-rsi-hide-doors] [data-door-id] { visibility: hidden; }
+.lath-leaf[data-rsi-folded] { visibility: hidden; }
 [data-rsi-open] .lath-host, [data-rsi-open] .lath-leaf, [data-rsi-open] .lath-leaf-body { overflow: visible; }
 .lath-leaf[data-rsi-door] > .lath-leaf-body > div { overflow: visible; }
 .lath-leaf[data-rsi-door] [data-tool-half="terminal"] { visibility: visible !important; }
@@ -66,11 +97,12 @@ const STAGE_CSS = `
 `;
 
 /**
- * The /rsi demo's Wall: the real Wall on the fake PTY, every terminal a shell
- * over the demo's project (`./rsi-host.ts`), and a cursor that plays the tour
- * (`./rsi-tour.ts`) to wherever the reader has scrolled. Inactive, as the
- * homepage's demos are, so it never takes the page's keyboard. Scrolling back
- * over something the tour did starts a fresh Wall and host, replayed to there.
+ * The /rsi demo's Wall: the real Wall on the fake PTY, with every Surface the
+ * tour shows (`./rsi-tour.ts`) there from the start, and a stage
+ * (`./rsi-stage.ts`) showing the frame for wherever the reader has scrolled.
+ * Inactive, as the homepage's demos are, so it never takes the page's
+ * keyboard. Past the tour's end the window is the reader's; once they have
+ * used it, scrolling back starts it over.
  */
 export default function RsiWall() {
   useRestoredTheme(undefined, paintDemoTheme);
@@ -80,18 +112,29 @@ export default function RsiWall() {
   const cursorRef = useRef<HTMLDivElement>(null);
   const [generation, setGeneration] = useState(0);
   const [host, setHost] = useState<RsiHost | null>(null);
+  const [staged, setStaged] = useState(false);
   const [modalBox, setModalBox] = useState<HTMLDivElement | null>(null);
-  const [improving, setImproving] = useState<ToolImproveFacts | null>(null);
+  const [improving, setImproving] = useState(false);
   const [noWorker, setNoWorker] = useState(false);
 
   useEffect(() => {
     const fake = initPlatform("fake");
-    seedSurfaceIds(1);
     initAlertStateReceiver();
-    const rsi = new RsiHost(fake);
+    // The tour's panes change in one frame, or as the reader scrolls: only
+    // the reader's own turn moves them in time.
+    const animate = cfg.layout.animate;
+    cfg.layout.animate = false;
+    const rsi = new RsiHost(fake, TOOLS);
     rsi.ready.catch(() => setNoWorker(true));
+    // Each Tool's command typed at its shell's first prompt, as a cold
+    // restore types it, under a fresh Tool key.
+    for (const id of TOOLS) restoreTerminal(id, { cwd: CWD, shell: "/bin/zsh", command: LAYOUT.leafMeta![id].params!.command as string });
     setHost(rsi);
-    return () => rsi.dispose();
+    return () => {
+      rsi.dispose();
+      cfg.layout.animate = animate;
+      setStaged(false);
+    };
   }, [generation]);
 
   useEffect(() => {
@@ -99,35 +142,41 @@ export default function RsiWall() {
     const cursor = cursorRef.current;
     if (!host || !root || !cursor) return;
     const controller = new AbortController();
-    const at = { x: root.clientWidth * 0.7, y: root.clientHeight * 0.85 };
-    cursor.style.opacity = "0";
-    cursor.style.translate = `${at.x}px ${at.y}px`;
-    const runner = new TourRunner(
-      { root, cursor, host, signal: controller.signal, improve: setImproving, ids: {}, at, glides: new Map(), typed: new Map() },
-      () => {
-        controller.abort();
-        store.update({ readerTurn: false });
-        setImproving(null);
-        setHost(null);
-        setGeneration((g) => g + 1);
-      },
-      (caughtUp, ended) => {
-        // The reader's own pointer is the only one in their turn.
-        if (ended) cursor.style.opacity = "0";
-        store.update({ readerTurn: caughtUp && ended });
-      },
-    );
+    const stage = new Stage(root, cursor, host, setImproving, controller.signal);
     let unsubscribe = () => {};
-    // The first shell comes up a moment after the Wall: start then.
-    void host.whenShell(TERMINAL_ID).then(() => {
-      if (controller.signal.aborted) return;
-      const seek = () => runner.seek(store.get().x);
-      unsubscribe = store.subscribe(seek);
-      seek();
+    let used = false;
+    const onPointer = () => { used ||= store.get().readerTurn; };
+    root.addEventListener("pointerdown", onPointer, true);
+    void stage.loaded().then(() => {
+      setStaged(true);
+      const show = () => {
+        const { x, readerTurn: wasTheirs } = store.get();
+        const ended = x >= TOUR_LENGTH;
+        // A click in a page reaches only its own document, and leaves the
+        // page focused.
+        if (wasTheirs && root.contains(document.activeElement)) used = true;
+        // Back from a window the reader used: start it over.
+        if (used && !ended) {
+          controller.abort();
+          setHost(null);
+          setGeneration((g) => g + 1);
+          return;
+        }
+        cfg.layout.animate = ended;
+        store.update({ readerTurn: ended });
+        stage.show(frameAt(x));
+      };
+      unsubscribe = store.subscribe(show);
+      show();
+    }, (error: unknown) => {
+      if (!controller.signal.aborted) console.error(error);
     });
     return () => {
       controller.abort();
       unsubscribe();
+      root.removeEventListener("pointerdown", onPointer, true);
+      store.update({ readerTurn: false });
+      setImproving(false);
     };
   }, [host, store]);
 
@@ -142,15 +191,22 @@ export default function RsiWall() {
     >
       <style>{STAGE_CSS}</style>
       {host ? (
-        <WorkspaceVisibleContext.Provider value={true}>
-          <Wall key={generation} workspaceId={WORKSPACE_ID} restoredLathLayout={LAYOUT} initialMode="passthrough" active={false} />
-        </WorkspaceVisibleContext.Provider>
+        <div className={`flex min-h-0 w-full ${staged ? "" : "opacity-0"}`}>
+          <WorkspaceVisibleContext.Provider value={true}>
+            <Wall key={generation} workspaceId={WORKSPACE_ID} restoredLathLayout={LAYOUT} initialMode="passthrough" active={false} />
+          </WorkspaceVisibleContext.Provider>
+        </div>
       ) : null}
-      {/* Its transform holds the modal's fixed overlay to the window. */}
-      <div ref={setModalBox} className="rsi-modal pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
+      {/* Its transform holds the modal's fixed overlay to the window, and
+          lays it out larger than the zoomed window so it fits. */}
+      <div
+        ref={setModalBox}
+        className="rsi-modal pointer-events-none absolute left-0 top-0 z-40"
+        style={{ width: `${100 / MODAL_SCALE}%`, height: `${100 / MODAL_SCALE}%`, transform: `scale(${MODAL_SCALE})`, transformOrigin: "0 0" }}
+      />
       {improving && modalBox ? (
         <ModalContainerContext.Provider value={modalBox}>
-          <ToolImproveModal facts={improving} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onOpenPage={noop} onClose={() => setImproving(null)} />
+          <ToolImproveModal facts={IMPROVE_FACTS} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onOpenPage={noop} onClose={noop} />
         </ModalContainerContext.Provider>
       ) : null}
       <Cursor ref={cursorRef} />
