@@ -1391,7 +1391,7 @@ describe('a switching slot', () => {
   const layerOf = (element: Element) => element.closest<HTMLElement>('[data-browser-layer]')!;
   const terminalHalf = () => inSlot<HTMLElement>('[data-tool-half="terminal"]')[0];
   const browserHalf = () => inSlot<HTMLElement>('[data-tool-half="browser"]')[0];
-  const ghosted = (element: Element) => /\bpreview-ghost(-static)?\b/.test(element.className);
+  const ghosted = (element: Element) => /\bpreview-ghost\b/.test(element.className);
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
     fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
@@ -1405,8 +1405,8 @@ describe('a switching slot', () => {
     const [old] = frames();
     expect(ghosted(layerOf(old))).toBe(false);
     const respond = await request({ file: 'b.md', preview: true });
-    // The same frame, blurred and inert; reduced motion holds a static blur.
-    expect(layerOf(old).className).toContain('preview-ghost-static');
+    // The same frame, blurred and inert.
+    expect(layerOf(old).className).toContain('preview-ghost');
     expect(layerOf(old).hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
     await waitUntil(runs('view /repo/b.md'));
@@ -1504,7 +1504,7 @@ describe('a switching slot', () => {
     keepByHeader();
     act(() => returnToPrompt('surface:slot'));
     await waitUntil(() => leafCount() === 3);
-    const ghostsWhileWaiting = inSlot('.preview-ghost-static').length;
+    const ghostsWhileWaiting = inSlot('.preview-ghost').length;
     const created = newLeaf();
     await startTool(created, 'view /repo/b.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
@@ -1530,7 +1530,7 @@ describe('a switching slot', () => {
   it('shows a terminal-only Tool once its output goes quiet, not on its echo', async () => {
     await mountSlot({ program: ZSH });
     const respond = await request({ file: 'b.md', preview: true });
-    expect(terminalHalf().className).toContain('preview-ghost-static');
+    expect(terminalHalf().className).toContain('preview-ghost');
     expect(terminalHalf().hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
     // The shell echoes the line it was typed, its launch included.

@@ -482,8 +482,8 @@ export function Wall({
     onEventRef.current?.(event);
   }, []);
 
-  // Confirm runs the kill (its fade) concurrently with the letter flash so the
-  // pane fade begins while the flash is still playing.
+  // Confirm runs the kill (its fade) concurrently with the prompt's fade, so the
+  // pane begins fading while the prompt is still leaving.
   const rejectKill = useCallback(() => {
     const ck = confirmKillRef.current;
     if (!ck || ck.exit) return;

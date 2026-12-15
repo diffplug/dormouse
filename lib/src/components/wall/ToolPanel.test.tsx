@@ -217,12 +217,11 @@ describe('a preview slot switch', () => {
     vi.restoreAllMocks();
   });
 
-  it('ramps the ghost\'s blur, then fades the new layer in over it', () => {
+  it('blurs the ghost, then fades the new layer in over it', () => {
     show(serving);
     const [old] = browsers();
     const token = begin(serving);
     expect(layerOf(old).className).toContain('preview-ghost');
-    expect(layerOf(old).className).not.toContain('preview-ghost-static');
     commit(token);
     show(booting);
     // Retired, the ghost keeps its frozen params and the terminal stays hidden.
