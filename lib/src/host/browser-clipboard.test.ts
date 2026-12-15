@@ -60,6 +60,21 @@ it.each([false, true])('gives page paste handlers one chance before default inse
   expect(f.call.mock.calls.filter(([name]) => name === 'Input.insertText')).toEqual(cancelled ? [] : [['Input.insertText', { text: paste.text }]]);
 });
 
+it.each(['tab switch', 'navigation'])('still forwards a press in flight and the keys behind it across a %s, dropping queued text', async change => {
+  const f = fixture();
+  const evaluated = Promise.withResolvers<unknown>();
+  f.call.mockImplementationOnce(() => evaluated.promise);
+  f.follow('t1');
+  f.input(press);
+  f.input(paste);
+  f.input(key);
+  await vi.waitFor(() => expect(f.call).toHaveBeenCalledTimes(1));
+  if (change === 'tab switch') f.follow('t2');
+  else f.navigated();
+  evaluated.resolve(undefined);
+  await vi.waitFor(() => expect(f.forward.mock.calls).toEqual([[press], [key]]));
+});
+
 it.each(['tab switch', 'navigation'])('drops the default insertion and queued text on a %s', async change => {
   const f = fixture();
   f.follow('t1');

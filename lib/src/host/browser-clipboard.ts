@@ -122,16 +122,15 @@ interface ClipboardInputDeps {
 export function clipboardInput(deps: ClipboardInputDeps) {
   type Page = { id: string; controller: AbortController; ready: Promise<PageCall | undefined> };
   let page: Page | undefined;
+  // Bumped whenever a pending copy or paste may target another document.
   let gesture = 0;
   const queue: ViewerBrowserInput[] = [];
   let busy = false;
 
+  // Text waiting for the old document is dropped; clicks and keys still go.
   function navigated() {
-    // The same CDP session now targets another document.
-    if (page) page = { ...page };
     gesture++;
-    queue.length = 0;
-    busy = false;
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].type === 'input_text') queue.splice(i, 1);
   }
 
   function follow(id: string | undefined) {
@@ -169,16 +168,17 @@ export function clipboardInput(deps: ClipboardInputDeps) {
       .finally(() => call('Runtime.releaseObject', { objectId: promiseObjectId }));
   }
 
-  async function paste(call: PageCall, text: string, active: Page) {
+  /** Whether the page took `text`, as of the document `start` names. */
+  async function paste(call: PageCall, text: string, start: number) {
     const answer = await call('Runtime.evaluate', { expression: 'document' }) as Evaluation | undefined;
     const objectId = answer?.result?.objectId;
     if (!objectId) return false;
     try {
-      if (page !== active || active.controller.signal.aborted) return true;
+      if (gesture !== start) return false;
       const result = await call('Runtime.callFunctionOn', {
         objectId, functionDeclaration: PASTE, arguments: [{ value: text }], returnByValue: true,
       }) as Evaluation | undefined;
-      if (page === active && !active.controller.signal.aborted && result?.result?.value === false) await call('Input.insertText', { text });
+      if (gesture === start && result?.result?.value === false) await call('Input.insertText', { text });
       return true;
     } finally {
       void call('Runtime.releaseObject', { objectId });
@@ -200,21 +200,22 @@ export function clipboardInput(deps: ClipboardInputDeps) {
       return true;
     }
     busy = true;
+    const start = gesture;
     const work = active.ready.then(async call => {
-      if (page !== active || !call || active.controller.signal.aborted) return false;
-      if (message.type === 'input_text') return paste(call, message.text, active);
+      if (!call || gesture !== start) return false;
+      if (message.type === 'input_text') return paste(call, message.text, start);
       await watch(call);
       return true;
     });
     void within(work, 2000, 'clipboard input').catch(() => {
-      if (page !== active) return true;
       active.controller.abort();
       gesture++;
       deps.log('[agent-browser] clipboard input timed out');
       return true;
     }).then(handled => {
-      if (page !== active) return;
-      if (activation || !handled) deps.forward(message);
+      // Text the page never took falls back to stream keys, unless its
+      // document is gone.
+      if (activation || (!handled && gesture === start)) deps.forward(message);
       busy = false;
       while (!busy && queue.length) input(queue.shift()!);
     });
