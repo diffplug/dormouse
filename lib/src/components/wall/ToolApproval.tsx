@@ -11,10 +11,13 @@
  *
  * The pane holds no PTY while this is showing. Nothing from the repo has run.
  */
-import { useRef } from 'react';
+import { useContext, useEffect } from 'react';
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { printableExact } from 'dor/commands/terminal-text';
+import { registerSurfaceFocusHandle } from '../../lib/terminal-registry';
 import { usePaneChrome } from './use-pane-chrome';
+import { usePanePrompt } from './pane-prompt';
+import { WallActionsContext } from './wall-context';
 import { PaneMessage, modalActionButton } from '../design';
 import { toolPendingFromParams } from './browser-surface';
 import type { PaneProps } from './pane-props';
@@ -22,8 +25,15 @@ import type { PaneProps } from './pane-props';
 export function ToolApproval({ params, id, onResolve }: PaneProps & {
   onResolve: (id: string, choice: 'upstream' | 'folder' | 'decline' | 'retry') => void;
 }) {
-  const elRef = useRef<HTMLDivElement>(null);
-  usePaneChrome(id, elRef);
+  const actions = useContext(WallActionsContext);
+  const prompt = usePanePrompt(id, () => onResolve(id, 'decline'));
+  const promptRef = prompt.ref;
+  usePaneChrome(id, promptRef);
+  // Entering the pane focuses the prompt itself, never a grant.
+  useEffect(() => registerSurfaceFocusHandle(id, {
+    focus: () => promptRef.current?.focus({ preventScroll: true }),
+    blur: () => promptRef.current?.blur(),
+  }), [id, promptRef]);
   const pending = toolPendingFromParams(params);
   if (!pending) return null;
 
@@ -34,7 +44,7 @@ export function ToolApproval({ params, id, onResolve }: PaneProps & {
   const refused = [name, run, path, projectRoot, upstreamUrl ?? ''].some(hasShellInputControls);
 
   return (
-    <PaneMessage ref={elRef} contentClassName="flex flex-col gap-4">
+    <PaneMessage {...prompt} className="outline-none" contentClassName="flex flex-col gap-4" onMouseDown={() => actions.onClickPanel(id)}>
       <div className="flex flex-col gap-1 font-mono text-muted">
         <div className="text-foreground">dor tool {printableExact(name)}</div>
         <div>will launch</div>
