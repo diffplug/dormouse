@@ -10,14 +10,32 @@
       "url": "https://github.com/diffplug/dormouse/actions/runs/49168457501",
       "seeded": 8,
       "caught": 6,
-      "unfinished": 0
+      "unfinished": 0,
+      "codex": {
+        "model": "gpt-6-sol",
+        "url": "https://github.com/diffplug/dormouse/actions/runs/49478746683",
+        "caught": 8,
+        "either": null,
+        "unfinished": 0,
+        "reportedAt": "2026-12-15T06:22:50Z",
+        "retrospectiveAt": "2026-12-14"
+      }
     },
     {
       "at": "2026-12-06T15:44:54Z",
       "url": "https://github.com/diffplug/dormouse/actions/runs/47668795427",
       "seeded": 8,
       "caught": 6,
-      "unfinished": 0
+      "unfinished": 0,
+      "codex": {
+        "model": "gpt-6-sol",
+        "url": "https://github.com/diffplug/dormouse/actions/runs/49489046796",
+        "caught": 6,
+        "either": 7,
+        "unfinished": 0,
+        "reportedAt": "2026-12-15T07:33:29Z",
+        "retrospectiveAt": "2026-12-14"
+      }
     },
     {
       "at": "2026-11-29T15:38:56Z",
