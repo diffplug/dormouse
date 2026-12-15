@@ -76,7 +76,6 @@ export default function RsiWall() {
   useRestoredTheme(undefined, paintDemoTheme);
   const store = useDemoStore();
   const readerTurn = useDemoView((view) => view.readerTurn);
-  const rewinding = useDemoView((view) => view.rewinding);
   const rootRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const [generation, setGeneration] = useState(0);
@@ -107,7 +106,7 @@ export default function RsiWall() {
       { root, cursor, host, signal: controller.signal, improve: setImproving, ids: {}, at, glides: new Map(), typed: new Map() },
       () => {
         controller.abort();
-        store.update({ rewinding: true, readerTurn: false });
+        store.update({ readerTurn: false });
         setImproving(null);
         setHost(null);
         setGeneration((g) => g + 1);
@@ -115,7 +114,7 @@ export default function RsiWall() {
       (caughtUp, ended) => {
         // The reader's own pointer is the only one in their turn.
         if (ended) cursor.style.opacity = "0";
-        store.update(caughtUp ? { readerTurn: ended, rewinding: false } : { readerTurn: false });
+        store.update({ readerTurn: caughtUp && ended });
       },
     );
     let unsubscribe = () => {};
@@ -138,7 +137,7 @@ export default function RsiWall() {
     <div
       ref={rootRef}
       data-rsi-wall
-      className={`relative flex h-full min-h-0 w-full transition-opacity duration-200 ${readerTurn ? "pointer-events-none [&_iframe]:pointer-events-auto" : ""} ${rewinding ? "opacity-30" : ""}`}
+      className={`relative flex h-full min-h-0 w-full ${readerTurn ? "pointer-events-none [&_iframe]:pointer-events-auto" : ""}`}
       style={APP_TYPE_SCALE}
     >
       <style>{STAGE_CSS}</style>

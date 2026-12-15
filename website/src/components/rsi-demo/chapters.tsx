@@ -38,14 +38,12 @@ interface DemoView {
   x: number;
   /** The tour is over and caught up: the Wall's pages are the reader's. */
   readerTurn: boolean;
-  /** The Wall is replaying to where the reader scrolled back to. */
-  rewinding: boolean;
 }
 
 /** The demo's state, shared between the page that scrolls it and the Wall
  *  that plays it, without re-rendering either on every scrolled frame. */
 export class DemoStore {
-  private view: DemoView = { x: 0, readerTurn: false, rewinding: false };
+  private view: DemoView = { x: 0, readerTurn: false };
   private readonly listeners = new Set<() => void>();
 
   get(): DemoView {
