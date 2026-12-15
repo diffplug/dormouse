@@ -681,6 +681,14 @@ describe('IframePanel', () => {
 
 describe('before its first paint', () => {
   const hidden = (iframe: HTMLIFrameElement) => iframe.classList.contains('opacity-0');
+  // Animation frames run only when a test says, never on jsdom's own clock
+  // between an act and the next assertion.
+  let frames: FrameRequestCallback[] = [];
+  const nextFrame = async () => { await act(async () => { frames.splice(0).forEach(run => run(0)); }); };
+  beforeEach(() => {
+    frames = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => { frames.push(run); return frames.length; });
+  });
   function renderUrl(url: string, onReady?: () => void) {
     act(() => {
       root.render(
@@ -701,7 +709,7 @@ describe('before its first paint', () => {
     await act(async () => { iframe.dispatchEvent(new Event('load')); });
     expect(hidden(iframe)).toBe(false);
     expect(onReady).not.toHaveBeenCalled();
-    await act(async () => { await new Promise(resolve => requestAnimationFrame(() => resolve(undefined))); });
+    await nextFrame();
     expect(onReady).toHaveBeenCalledOnce();
   });
 
@@ -711,6 +719,32 @@ describe('before its first paint', () => {
     const next = renderUrl('http://example.test/b');
     expect(next.getAttribute('src')).toBe('http://example.test/b');
     expect(hidden(next)).toBe(false);
+  });
+
+  it('waits for a Tool\'s first page to wear the theme as well as load', async () => {
+    proxyPlatform();
+    const onReady = vi.fn();
+    await act(async () => {
+      root.render(
+        <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+          <WallActionsContext.Provider value={stubActions()}>
+            <IframePanel id="iframe-tool-paint" title="t" params={{ url: 'http://localhost:4173/', surfaceType: 'tool' }} onReady={onReady} />
+          </WallActionsContext.Provider>
+        </PaneWriteContext.Provider>,
+      );
+    });
+    const iframe = container.querySelector('iframe')!;
+    const themed = async () => {
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', { origin: PROXY, source: iframe.contentWindow, data: { __dormouse: 'themed' } }));
+      });
+    };
+    await act(async () => { iframe.dispatchEvent(new Event('load')); });
+    expect(hidden(iframe)).toBe(true);
+    await themed();
+    expect(hidden(iframe)).toBe(false);
+    await nextFrame();
+    expect(onReady).toHaveBeenCalledOnce();
   });
 
   it('shows a frame whose load never fires after a second', async () => {

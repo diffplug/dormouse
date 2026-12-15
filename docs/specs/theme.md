@@ -58,7 +58,7 @@ Source of truth: `themeBootScript()` and `ThemePaintProfile` in `lib/src/lib/the
 
 ## Tool iframe themes
 
-**Must publish the workbench's resolved `--vscode-*` variables, theme class, and `color-scheme` to proxied Tool iframes** without reloading. **Never override third-party page backgrounds, fonts, or controls**; tools consume the variables themselves. Remove previously published variables absent from the next snapshot. Ordinary browser Surfaces and uninstrumented frames receive no theme.
+**Must publish the workbench's resolved `--vscode-*` variables, theme class, and `color-scheme` to proxied Tool iframes** without reloading. **Never override third-party page backgrounds, fonts, or controls**; tools consume the variables themselves. Remove published variables absent from the next snapshot. Ordinary browser Surfaces and uninstrumented frames receive no theme.
 
 ```mermaid
 sequenceDiagram
@@ -68,9 +68,10 @@ sequenceDiagram
   S->>A: theme-request, at start and each load
   A->>S: theme
   Note over S: CSSOM on html and body, then dormouse:theme
+  S->>A: themed
 ```
 
-**Must address only the current frame's proxy origin and verify its window identity for theme requests.** The shim accepts theme data only from its parent at the configured app origin.
+**Must address only the current frame's proxy origin and verify its window identity for theme requests.** The shim accepts theme data only from its parent at the app origin.
 
 Source of truth: `captureIframeTheme` / `connectIframeTheme` in `lib/src/lib/themes/iframe-theme.ts`; `iframeShim` in `lib/src/host/iframe-proxy-rewrite.ts`.
 

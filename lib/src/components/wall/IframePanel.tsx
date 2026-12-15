@@ -24,7 +24,7 @@ import { useTabSwapGate } from './TabStrip';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, useIframeSandbox } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
-import { connectIframeValue } from '../../lib/iframe-request';
+import { connectIframeValue, onIframeRequest } from '../../lib/iframe-request';
 import { getLeaderGesture, subscribeToCommandModeGesture } from '../../lib/command-mode-gesture';
 import { subscribeToWorkspaces } from '../../lib/workspace-store';
 import { sidebarChordModifier } from './keyboard/handle-sidebar-chord';
@@ -617,10 +617,16 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
 
   // Shown from the first load on: navigation, reload, and history re-resolve
   // the proxy and mount a new frame, which must not hide again. Only losing the
-  // URL starts over.
+  // URL starts over. A Tool's first page waits, too, until it wears the app's
+  // theme, which reaches it a message after it starts: WebKit paints it in the
+  // browser's own white or black between its load and that message.
+  const awaitsTheme = isTool && resolution.kind === 'proxied';
   const [painted, setPainted] = useState(false);
+  const firstPage = useRef({ loaded: false, themed: false });
   useEffect(() => {
-    if (!sourceUrl) setPainted(false);
+    if (sourceUrl) return;
+    setPainted(false);
+    firstPage.current = { loaded: false, themed: false };
   }, [sourceUrl]);
   useEffect(() => {
     if (painted || !src) return;
@@ -629,11 +635,24 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   }, [painted, src]);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
-  const onLoad = useCallback(() => {
-    onFrameLoad();
+  const reveal = useCallback(() => {
     setPainted(true);
     requestAnimationFrame(() => onReadyRef.current?.());
-  }, [onFrameLoad]);
+  }, []);
+  const onLoad = useCallback(() => {
+    onFrameLoad();
+    firstPage.current.loaded = true;
+    if (!awaitsTheme || firstPage.current.themed) reveal();
+  }, [onFrameLoad, awaitsTheme, reveal]);
+  useEffect(() => {
+    const frame = iframeRef.current;
+    if (!awaitsTheme || resolution.kind !== 'proxied' || !frame) return;
+    return onIframeRequest(frame, resolution.origin, 'themed', () => {
+      if (firstPage.current.themed) return;
+      firstPage.current.themed = true;
+      if (firstPage.current.loaded) reveal();
+    });
+  }, [awaitsTheme, resolution, reveal]);
 
   // Where the Wall opens a new tab, which the prompt names.
   const newTab = pendingOpenUrl ? newTabRenderMode(pendingOpenUrl) : 'iframe';

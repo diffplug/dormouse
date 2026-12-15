@@ -142,6 +142,8 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
 //     can't honor; the parent offers it as a new pane instead.
 //   - `theme-request`: the document loaded and wants the app's theme; it stays
 //     in the outer document.
+//   - `themed`: the document wears the theme it was sent, so the parent can show
+//     it; it too stays in the outer document.
 export function iframeShim(embedderOrigin: string): string {
   return `(function(){
   var P=window.parent;
@@ -168,16 +170,18 @@ export function iframeShim(embedderOrigin: string): string {
     var roots=[document.documentElement,document.body].filter(Boolean);
     // Load repeats the request; restyle only when the theme or the roots change.
     var applied=roots.length+JSON.stringify([d.kind,d.scheme,keys.map(function(k){return [k,d.vars[k]];})]);
-    if(applied===themeApplied)return;
-    themeApplied=applied;
-    roots.forEach(function(root){
-      themeKeys.forEach(function(k){root.style.removeProperty(k);});
-      keys.forEach(function(k){root.style.setProperty(k,d.vars[k]);});
-      KINDS.forEach(function(k){root.classList.toggle(k,k===d.kind);});
-      root.style.colorScheme=d.scheme;
-    });
-    themeKeys=keys;
-    dispatchEvent(new CustomEvent('dormouse:theme'));
+    if(applied!==themeApplied){
+      themeApplied=applied;
+      roots.forEach(function(root){
+        themeKeys.forEach(function(k){root.style.removeProperty(k);});
+        keys.forEach(function(k){root.style.setProperty(k,d.vars[k]);});
+        KINDS.forEach(function(k){root.classList.toggle(k,k===d.kind);});
+        root.style.colorScheme=d.scheme;
+      });
+      themeKeys=keys;
+      dispatchEvent(new CustomEvent('dormouse:theme'));
+    }
+    post('themed');
   });
   post('theme-request');
   // Only the app, or the same-origin parent relaying it, sets the gesture,
