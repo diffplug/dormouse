@@ -20,7 +20,8 @@ import {
 } from './agent-browser-screen';
 import { isToolParams, toolFirstLoadUrl } from './browser-surface';
 import type { BrowserTabs } from './browser-tabs';
-import { useTabSwapGate } from './TabStrip';
+import { focusPaneDialog, useTabSwapGate } from './TabStrip';
+import { usePanePrompt } from './pane-prompt';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, useIframeSandbox } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
@@ -584,11 +585,13 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // frame like any other surface, and enterCommandMode can hand focus back.
   // Focusing the element moves keyboard focus into the frame.
   useEffect(() => {
-    if (resolution.kind !== 'proxied' && resolution.kind !== 'raw') return;
+    if (resolution.kind !== 'proxied' && resolution.kind !== 'raw' && resolution.kind !== 'external') return;
     const handle = {
-      // Skip if the frame already holds focus: re-focusing a cross-origin frame
-      // on WebKit can blank it (the frame is already focused after a click).
+      // An open prompt takes it instead. Skip if the frame already holds focus:
+      // re-focusing a cross-origin frame on WebKit can blank it (the frame is
+      // already focused after a click).
       focus: () => {
+        if (focusPaneDialog(elRef.current)) return;
         if (document.activeElement !== iframeRef.current) iframeRef.current?.focus();
       },
       // Pull focus back into the top document so the Wall's window keydown
@@ -670,6 +673,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         />
       ) : resolution.kind === 'external' ? (
         <ExternalPreviewPrompt
+          id={id}
           origin={resolution.origin}
           publicAddress={resolution.publicAddress}
           offer={resolution.offer}
@@ -710,6 +714,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       )}
       {pendingOpenUrl && seen && (
         <NewTabPrompt
+          id={id}
           url={pendingOpenUrl}
           label={newTabLabel}
           hint={newTabLabel
@@ -781,7 +786,9 @@ export function useUndrivenScreen(
 // What it asks is where the page is: a public address never frames, and a
 // private one frames once its network is allowed, which also lets it reach
 // this computer's own services — so the consent names the network, and says so.
-export function ExternalPreviewPrompt({ origin, publicAddress, offer, networkingOff = false, onAllow, onOpenInWebview, onOpenInAgentBrowser, remedyLabel = 'agent-browser', onOpenInBrowser, onCancel }: {
+export function ExternalPreviewPrompt({ id, origin, publicAddress, offer, networkingOff = false, onAllow, onOpenInWebview, onOpenInAgentBrowser, remedyLabel = 'agent-browser', onOpenInBrowser, onCancel }: {
+  /** The pane it is drawn in. */
+  id: string;
   origin: string;
   /** Some address it is on is public, so no network can be allowed for it. */
   publicAddress: boolean;
@@ -804,8 +811,9 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, networking
     onClick: (e: MouseEvent) => { e.stopPropagation(); action(); },
   });
   const titleId = useId();
+  const prompt = usePanePrompt(id, onCancel);
   return (
-    <div role="alertdialog" aria-labelledby={titleId} className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg px-6 text-center">
+    <div {...prompt} role="alertdialog" aria-labelledby={titleId} className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg px-6 text-center outline-none">
       <div className="max-w-md text-sm text-foreground">
         <div id={titleId} className="font-semibold">{publicAddress ? 'Website on the internet' : 'Page on another device'}</div>
         <div className="mt-1 break-all font-mono text-xs text-muted">{origin}</div>
@@ -851,7 +859,9 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, networking
   );
 }
 
-function NewTabPrompt({ url, label, hint, onOpen, onCancel }: {
+function NewTabPrompt({ id, url, label, hint, onOpen, onCancel }: {
+  /** The pane it is drawn in. */
+  id: string;
   url: string;
   /** The renderer the page opens in, as `newTabRenderMode` decides; null for a new iframe pane. */
   label: string | null;
@@ -860,8 +870,9 @@ function NewTabPrompt({ url, label, hint, onOpen, onCancel }: {
   onCancel: () => void;
 }) {
   useOccludePaneWebviews(true);
+  const prompt = usePanePrompt(id, onCancel);
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center">
+    <div {...prompt} className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center outline-none">
       <div className="max-w-sm text-sm text-foreground">
         This page wants to open a new tab:
         <div className="mt-1 break-all font-mono text-xs text-muted">{url}</div>

@@ -143,3 +143,17 @@ export const ScrolledBottom: Story = {
     });
   },
 };
+
+/** An installed theme's × asks once, in its row, Cancel taking the focus;
+ *  the row keeps its height and its own colours. */
+export const UninstallAsks: Story = {
+  parameters: { primedInstalledThemes: [installedTheme(0)] },
+  play: async (context) => {
+    await openMenu(context);
+    const canvas = within(context.canvasElement);
+    const remove = canvas.getByRole('button', { name: 'Uninstall Installed Theme 0' });
+    remove.scrollIntoView({ block: 'center' });
+    await userEvent.click(remove);
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+  },
+};

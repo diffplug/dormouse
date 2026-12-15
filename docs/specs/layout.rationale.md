@@ -60,6 +60,12 @@ xterm.js paints only its own rendered surface, and integer row fitting leaves a 
 
 **Why AltGr's Control is skipped.** AltGr is a chord modifier, inert when tapped alone, so it serves as Right Alt on layouts that have it; `KeyboardEvent.code` names it `AltRight` on any layout. Windows sends a Left Control just before AltGr, which would otherwise cancel the gesture.
 
+## Keyboard shortcuts (command mode)
+
+**Why the strip's chrome takes its own lease.** The Workspace strip lives in the app bar, outside every Wall, where `stopPropagation` cannot reach the Wall's capture-phase window listener.
+
+**Why a trust prompt answers only `Esc`.** The Tool approval and the iframe's off-machine and new-tab prompts grant trust, and a program raises each: `dor tool`, a framed page's `window.open`, a navigation off the proxy. A default Enter or a digit would let a key typed for something else grant it, so a grant is pressed only after Tab reaches it (#2095, 2026-12). The prompt focuses itself, not its declining choice either: a stray Enter on Disallow and close would close the Tool's pane, which is not harmless.
+
 ## Split cwd inheritance
 
 **What the shared focus tail costs.** Building a layout by repeated splits means re-entering command mode between each one. Control-plane creation is exempt so a script does not fight the user's focus.

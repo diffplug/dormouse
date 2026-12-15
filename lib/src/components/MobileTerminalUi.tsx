@@ -916,6 +916,37 @@ export function MobileTerminalUi({
     };
   }, [activeSessionId, composing, confirmingPaste, onPaste, sendInput, terminalInteractive, view]);
 
+  // Paste's confirmation answers Esc and Enter alone, each on the release of a
+  // press made while it shows, so a held key's repeats never answer it. Its
+  // read then fails as a tap's would where the browser counts no key as the
+  // gesture. Every other key does nothing, and none reaches the terminal.
+  const confirmPaste = useCallback(() => {
+    setConfirmingPaste(false);
+    void onPaste?.();
+  }, [onPaste]);
+  useEffect(() => {
+    if (!confirmingPaste) return;
+    let pressed: string | null = null;
+    const answers = (event: globalThis.KeyboardEvent) => (event.key === 'Enter' || event.key === 'Escape')
+      && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !isComposingKey(event)
+      && !!rootRef.current && isHardwareKeyTarget(rootRef.current, event.target);
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (answers(event)) pressed = event.repeat ? null : event.key;
+    };
+    const onKeyUp = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== pressed) return;
+      pressed = null;
+      if (event.key === 'Enter') confirmPaste();
+      else setConfirmingPaste(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [confirmPaste, confirmingPaste]);
+
   useEffect(() => {
     if (!terminalInteractive || view !== 'terminal') closeComposer();
   }, [closeComposer, terminalInteractive, view]);
@@ -1280,13 +1311,7 @@ export function MobileTerminalUi({
         <div className="flex h-full min-h-0 flex-col">{terminal}</div>
         <MobileGestureRadialMenu key={gestureCount} state={gestureState} />
         {confirmingPaste ? (
-          <MobileGestureConfirmDialog
-            onCancel={() => setConfirmingPaste(false)}
-            onConfirm={() => {
-              setConfirmingPaste(false);
-              void onPaste?.();
-            }}
-          />
+          <MobileGestureConfirmDialog onCancel={() => setConfirmingPaste(false)} onConfirm={confirmPaste} />
         ) : null}
       </div>
 

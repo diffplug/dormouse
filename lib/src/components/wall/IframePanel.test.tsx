@@ -12,6 +12,7 @@ import { iframeShim } from '../../host/iframe-proxy-rewrite';
 import { PopupEscapeEmbedUrlContext } from '../../lib/iframe-policy';
 import { IframePanel } from './IframePanel';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
+import { focusSession } from '../../lib/terminal-registry';
 import { PassthroughPaneIdContext, PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installBrowserHost, installPaneWebview, stubWallActions as stubActions } from './wall-test-utils';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
@@ -911,6 +912,41 @@ describe('iframe failures offer a way out', () => {
     expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('iframe-https', 'webview');
   });
 
+  // A page can raise it, so only Esc answers it, and it takes the keyboard from
+  // the frame of the pane the user is in rather than leave a grant under Enter.
+  it('takes the keyboard for a new-tab prompt in the pane the user is in, answering Esc alone', async () => {
+    proxyPlatform();
+    const onOpenBrowserPane = vi.fn();
+    await act(async () => {
+      root.render(
+        <PassthroughPaneIdContext.Provider value="iframe-raw">
+          <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+            <WallActionsContext.Provider value={stubActions({ onOpenBrowserPane })}>
+              <IframePanel {...paneProps('iframe-raw')} />
+            </WallActionsContext.Provider>
+          </PaneWriteContext.Provider>
+        </PassthroughPaneIdContext.Provider>,
+      );
+    });
+    const iframe = container.querySelector('iframe')!;
+    expect(document.activeElement).toBe(iframe);
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'open-window', url: `${PROXY}/docs` } }));
+    });
+    const prompt = container.querySelector<HTMLElement>('[data-pane-dialog]')!;
+    expect(document.activeElement).toBe(prompt);
+    // The Wall entering the pane focuses the prompt, not the frame under it.
+    act(() => iframe.focus());
+    act(() => focusSession('iframe-raw', true));
+    expect(document.activeElement).toBe(prompt);
+    const press = (key: string) => act(() => prompt.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    for (const key of ['Enter', ' ', '1']) press(key);
+    expect(onOpenBrowserPane).not.toHaveBeenCalled();
+    press('Escape');
+    expect(container.querySelector('[data-pane-dialog]')).toBeNull();
+    expect(onOpenBrowserPane).not.toHaveBeenCalled();
+  });
+
   it('holds a new-tab prompt back while its pane is out of sight', async () => {
     proxyPlatform();
     const props = paneProps('iframe-parked');
@@ -1247,6 +1283,16 @@ describe('external origins', () => {
     expect(container.textContent).toContain('add its range in Settings → Network');
     expect(button('Open in agent-browser')).toBeDefined();
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.startsWith('Allow'))).toBe(false);
+  });
+
+  it('declines on Esc, the one key its prompt answers', async () => {
+    const onKill = vi.fn();
+    await renderGated(`${EXTERNAL}/guide`, stubActions({ onKill }));
+    const prompt = container.querySelector<HTMLElement>('[data-pane-dialog]')!;
+    act(() => focusSession('iframe-external', true));
+    expect(document.activeElement).toBe(prompt);
+    act(() => prompt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(onKill).toHaveBeenCalledWith('iframe-external');
   });
 
   it('opens the browser and closes the pane on Open in browser when there is no page to go back to', async () => {

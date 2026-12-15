@@ -116,7 +116,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
       onCancel={clearExternalLinkConfirmation}
       onConfirm={confirm}
       handlers={handlers}
-      userGesture={request.userGesture}
+      deliberate={request.deliberate}
       busy={busy}
       error={error}
     />

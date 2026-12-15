@@ -53,6 +53,8 @@ function render(themes = [dark, light], activeId = dark.id, menu = true) {
   act(() => root.render(<ThemeList menu={menu} themes={themes} activeId={activeId} onSelect={onSelect} onUninstall={onUninstall} />));
 }
 
+const buttonNamed = (text: string) => [...container.querySelectorAll('button')].find((button) => button.textContent === text);
+
 function fades() {
   return Array.from(container.querySelectorAll<HTMLElement>('[data-scroll-fade]'))
     .map((element) => element.dataset.scrollFade);
@@ -82,9 +84,44 @@ describe('ThemeList', () => {
     act(() => container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[1].click());
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(light.id);
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Uninstall Light preview"]')!.click());
+    act(() => buttonNamed('Uninstall')!.click());
     expect(onUninstall).toHaveBeenCalledExactlyOnceWith(light);
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[aria-label="Uninstall Dark preview"]')).toBeNull();
+  });
+
+  // Undone only through Open VSX, so the × asks once, in its row.
+  describe('the × asks first', () => {
+    const ask = () => act(() => container.querySelector<HTMLButtonElement>('[aria-label="Uninstall Light preview"]')!.click());
+    const press = (key: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+
+    it('focuses Cancel, and returns focus to the × on Cancel or Esc, uninstalling nothing', () => {
+      render();
+      ask();
+      expect(onUninstall).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(buttonNamed('Cancel'));
+      act(() => buttonNamed('Cancel')!.click());
+      expect(document.activeElement).toBe(container.querySelector('[aria-label="Uninstall Light preview"]'));
+      ask();
+      const outside = vi.fn();
+      window.addEventListener('keydown', outside);
+      // Outside a dialog the menu above hears neither, or it would close.
+      press('Tab');
+      expect(onUninstall).not.toHaveBeenCalled();
+      press('Escape');
+      window.removeEventListener('keydown', outside);
+      expect(outside).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(container.querySelector('[aria-label="Uninstall Light preview"]'));
+      expect(onUninstall).not.toHaveBeenCalled();
+    });
+
+    it('hands the focus to the active theme once its row is gone', () => {
+      render([dark, light], light.id);
+      ask();
+      act(() => buttonNamed('Uninstall')!.click());
+      render([dark], dark.id);
+      expect(document.activeElement).toBe(container.querySelector('[role="menuitemradio"]'));
+    });
   });
 
   it('shows only the overflowing directions at the top, middle, and bottom', () => {
