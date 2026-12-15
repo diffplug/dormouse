@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react';
 import { MODAL_OVERLAY_INSET, ModalChoiceButton, ModalFrame } from './design';
 
 /** What a close is asking, in the desktop's words (`docs/specs/mobile-terminal-ui.md` -> "Browser"). */
@@ -12,6 +13,8 @@ export type MobileCloseDialogState =
       onCancel: () => void;
     }
   | { kind: 'refused'; message: string; onDismiss: () => void };
+
+const ICON_CHOICE = 'flex min-h-10 items-center justify-center gap-1.5';
 
 const TITLE: Record<MobileCloseDialogState['kind'], string> = {
   confirm: 'Confirm kill',
@@ -72,8 +75,8 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
             {state.labels.map((label) => <li key={label}>{label}</li>)}
           </ul>
           <div className="mt-3 grid gap-2">
-            <ModalChoiceButton ref={firstButton} choiceKey="1" keyboardOnly tone="primary" onClick={state.onSave} className="min-h-10">Save</ModalChoiceButton>
-            <ModalChoiceButton choiceKey="2" keyboardOnly onClick={state.onDiscard} className="min-h-10">Discard</ModalChoiceButton>
+            <ModalChoiceButton ref={firstButton} choiceKey="1" keyboardOnly tone="primary" onClick={state.onSave} className={ICON_CHOICE}><FloppyDiskIcon size={16} aria-hidden />Save</ModalChoiceButton>
+            <ModalChoiceButton choiceKey="2" keyboardOnly onClick={state.onDiscard} className={ICON_CHOICE}><TrashIcon size={16} aria-hidden />Discard</ModalChoiceButton>
             <ModalChoiceButton choiceKey="Esc" keyboardOnly onClick={state.onCancel} className="min-h-10">Cancel</ModalChoiceButton>
           </div>
         </>

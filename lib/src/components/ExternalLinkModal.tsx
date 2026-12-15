@@ -1,7 +1,20 @@
 import { useRef, useState } from 'react';
 import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
-import { ProhibitIcon, WarningIcon, WarningOctagonIcon } from '@phosphor-icons/react';
+import {
+  ArrowSquareOutIcon,
+  CopyIcon,
+  FileCodeIcon,
+  FileIcon,
+  FolderSimpleIcon,
+  GlobeIcon,
+  type Icon,
+  ProhibitIcon,
+  PuzzlePieceIcon,
+  WarningIcon,
+  WarningOctagonIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
@@ -27,6 +40,21 @@ export interface ExternalLinkModalRequest {
 /** A stacked choice: its key in a slot as wide as `[Esc]`, so every label lines up. */
 const ROW = 'flex items-baseline gap-2 text-left';
 const KEY_SLOT = 'w-[5ch] shrink-0';
+/** A row's icon, its bottom on the label's baseline, nudged onto the label line. */
+const ROW_ICON = 'shrink-0 translate-y-1';
+
+/** Each built-in handler's glyph; a user Tool takes the puzzle piece. */
+const HANDLER_ICON: Record<string, Icon> = {
+  webview: GlobeIcon,
+  'system browser': ArrowSquareOutIcon,
+  'builtin:file': FileIcon,
+  'builtin:code': FileCodeIcon,
+  'builtin:folder': FolderSimpleIcon,
+};
+
+function RowIcon({ icon: Glyph }: { icon: Icon }) {
+  return <Glyph size={14} className={ROW_ICON} aria-hidden />;
+}
 
 // "Open ___" button label suffix: the scheme noun sits next to the cursor, so
 // the user sees what they're committing to. Another app's scheme is shown as is.
@@ -153,6 +181,7 @@ export function ExternalLinkModal({
               onClick={() => onConfirm(index)}
               className={ROW}
             >
+              <RowIcon icon={handler ? HANDLER_ICON[handler.tool] ?? PuzzlePieceIcon : ArrowSquareOutIcon} />
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
                 {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
@@ -161,6 +190,7 @@ export function ExternalLinkModal({
             </ModalChoiceButton>
           ))}
           <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={KEY_SLOT} onClick={onCancel} className={ROW}>
+            <RowIcon icon={XIcon} />
             <span className="flex-1">Cancel</span>
             {!opensOnEnter && <Shortcut>Enter</Shortcut>}
           </ModalChoiceButton>
@@ -168,8 +198,8 @@ export function ExternalLinkModal({
       ) : (
         <div className="mt-4 flex justify-end gap-2 text-xs">
           {isDeceptive && (
-            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy}>
-              Copy deceptive URL to clipboard
+            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy} className="inline-flex items-center gap-1">
+              <CopyIcon size={14} aria-hidden />Copy deceptive URL to clipboard
             </ModalChoiceButton>
           )}
           <ModalChoiceButton
