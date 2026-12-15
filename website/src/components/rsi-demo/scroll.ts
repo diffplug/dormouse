@@ -10,9 +10,7 @@ export const between = (t: number, from: number, to: number) => clamp01((t - fro
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export function easeInOut(t: number): number {
-  return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-}
+export { easeInOut } from "../pocket-demo/finger";
 
 export const easeOut = (t: number) => 1 - (1 - t) ** 3;
 

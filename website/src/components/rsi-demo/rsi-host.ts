@@ -35,6 +35,10 @@ export class RsiHost {
   readonly fs = new VirtualFs(PROJECT_FILES);
   private readonly own: ReturnType<typeof installViewerHost>;
   private readonly shells = new Map<string, TutorialShell>();
+  /** Who is waiting for a terminal's shell to come up, or a port to open in it. */
+  private readonly shellWaiters = new Map<string, () => void>();
+  private readonly portWaiters = new Map<string, () => void>();
+  private readonly listening = new Set<string>();
   /** Every Session the Wall spawned here, which this host ends with it. */
   private readonly spawned = new Set<string>();
   private readonly stopSpawn: () => void;
@@ -87,8 +91,16 @@ export class RsiHost {
     this.fake.sendOutput(id, text);
   }
 
-  hasShell(id: string): boolean {
-    return this.shells.has(id);
+  /** Resolves once a server in terminal `id` listens on its port. */
+  whenListening(id: string): Promise<void> {
+    if (this.listening.has(id)) return Promise.resolve();
+    return new Promise((resolve) => this.portWaiters.set(id, resolve));
+  }
+
+  /** Resolves once terminal `id` has its shell. */
+  whenShell(id: string): Promise<void> {
+    if (this.shells.has(id)) return Promise.resolve();
+    return new Promise((resolve) => this.shellWaiters.set(id, resolve));
   }
 
   dispose(): void {
@@ -118,6 +130,8 @@ export class RsiHost {
     this.shells.set(id, shell);
     this.fake.setInputHandler(id, (data) => shell.handleInput(data));
     shell.showInitialPrompt();
+    this.shellWaiters.get(id)?.();
+    this.shellWaiters.delete(id);
   }
 
   private async toolControl(request: ToolHostRequest, base: (request: ToolHostRequest) => Promise<ToolControlResult>): Promise<ToolControlResult> {
@@ -145,11 +159,15 @@ export class RsiHost {
       ready: this.own.connect(),
       listen: () => {
         this.fake.setOpenPorts(id, [{ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port: FOLDERVIEW_PORT, pid: 4173, processName: "node" }]);
+        this.listening.add(id);
+        this.portWaiters.get(id)?.();
+        this.portWaiters.delete(id);
         if (!toolKey) this.plainPath = viewer.path;
       },
       close: () => {
         this.own.viewers.close(viewer.token);
         this.fake.setOpenPorts(id, []);
+        this.listening.delete(id);
         if (this.plainPath === viewer.path) this.plainPath = null;
       },
     };

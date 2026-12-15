@@ -2,9 +2,9 @@ import { lazy, useRef, type RefObject } from "react";
 import { StandaloneDemoWindow } from "../vscode-demo/StandaloneDemoWindow";
 import { CHAPTER_STARTS, CHAPTERS, DemoStoreProvider, TOUR_LENGTH, chapterAt, useDemoStore, useDemoView, type ChapterId } from "./chapters";
 import { clamp01, useOnScroll } from "./scroll";
+import { Chevron } from "./RsiHero";
 
-export const loadRsiWall = () => import("./RsiWall");
-const RsiWall = lazy(loadRsiWall);
+const RsiWall = lazy(() => import("./RsiWall"));
 
 /** One scroll unit, in svh: the tour is `TOUR_LENGTH` of them long. */
 const UNIT_SVH = 12;
@@ -57,7 +57,7 @@ function Progress({ barRef }: { barRef: RefObject<HTMLDivElement | null> }) {
         </div>
         <span className="flex items-center gap-1.5 text-sm uppercase tracking-[0.2em] text-[var(--color-text)]/45" aria-hidden="true">
           {readerTurn ? "your turn" : "scroll to play"}
-          {readerTurn ? null : <svg width="12" height="7" viewBox="0 0 14 8"><path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
+          {readerTurn ? null : <Chevron />}
         </span>
       </div>
       <p aria-live="polite" className="mt-3 min-h-[3.5rem] text-center text-lg leading-snug">
@@ -82,7 +82,8 @@ function PinnedDemo() {
   useOnScroll(() => {
     const section = sectionRef.current;
     if (!section) return;
-    const x = Math.max(0, -section.getBoundingClientRect().top / unit());
+    // Past the tour, every place is the same place: the store stays quiet.
+    const x = Math.min(TOUR_LENGTH, Math.max(0, -section.getBoundingClientRect().top / unit()));
     store.update({ x });
     if (barRef.current) barRef.current.style.transform = `scaleX(${clamp01(x / TOUR_LENGTH)})`;
   });

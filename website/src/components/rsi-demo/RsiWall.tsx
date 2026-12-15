@@ -89,8 +89,6 @@ export default function RsiWall() {
     seedSurfaceIds(1);
     initAlertStateReceiver();
     const rsi = new RsiHost(fake);
-    // For poking at the demo from the console while working on it.
-    if (import.meta.env.DEV) (window as unknown as { __rsi: unknown }).__rsi = { rsi, fake };
     setHost(rsi);
     return () => rsi.dispose();
   }, [generation]);
@@ -106,6 +104,7 @@ export default function RsiWall() {
     const runner = new TourRunner(
       { root, cursor, host, signal: controller.signal, improve: setImproving, ids: {}, at, glides: new Map(), typed: new Map() },
       () => {
+        controller.abort();
         store.update({ rewinding: true, readerTurn: false });
         setImproving(null);
         setHost(null);
@@ -117,20 +116,16 @@ export default function RsiWall() {
         store.update(caughtUp ? { readerTurn: ended, rewinding: false } : { readerTurn: false });
       },
     );
-    const seek = () => {
-      if (host.hasShell(TERMINAL_ID)) runner.seek(store.get().x);
-    };
+    let unsubscribe = () => {};
     // The first shell comes up a moment after the Wall: start then.
-    const waiting = setInterval(() => {
-      if (!host.hasShell(TERMINAL_ID)) return;
-      clearInterval(waiting);
+    void host.whenShell(TERMINAL_ID).then(() => {
+      if (controller.signal.aborted) return;
+      const seek = () => runner.seek(store.get().x);
+      unsubscribe = store.subscribe(seek);
       seek();
-    }, 60);
-    const unsubscribe = store.subscribe(seek);
-    if (import.meta.env.DEV) Object.assign((window as unknown as { __rsi: object }).__rsi, { runner });
+    });
     return () => {
       controller.abort();
-      clearInterval(waiting);
       unsubscribe();
     };
   }, [host, store]);

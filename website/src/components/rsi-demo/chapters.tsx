@@ -16,17 +16,21 @@ export const CHAPTERS = [
 
 export type ChapterId = (typeof CHAPTERS)[number]["id"];
 
-/** Where each chapter starts, in scroll units. */
-export const CHAPTER_STARTS: Record<ChapterId, number> = {} as Record<ChapterId, number>;
-export const TOUR_LENGTH = CHAPTERS.reduce((x, chapter) => {
-  CHAPTER_STARTS[chapter.id] = x;
-  return x + chapter.span;
-}, 0);
+/** Where each chapter starts, in scroll units, and where the last ends. */
+export const CHAPTER_STARTS = {} as Record<ChapterId, number>;
+let end = 0;
+for (const chapter of CHAPTERS) {
+  CHAPTER_STARTS[chapter.id] = end;
+  end += chapter.span;
+}
+export const TOUR_LENGTH = end;
 
 /** The chapter at `x` scroll units; null past the last. */
 export function chapterAt(x: number): ChapterId | null {
   if (x >= TOUR_LENGTH) return null;
-  return [...CHAPTERS].reverse().find((chapter) => x >= CHAPTER_STARTS[chapter.id])?.id ?? "run";
+  let at: ChapterId = "run";
+  for (const chapter of CHAPTERS) if (x >= CHAPTER_STARTS[chapter.id]) at = chapter.id;
+  return at;
 }
 
 interface DemoView {
@@ -49,9 +53,8 @@ export class DemoStore {
   }
 
   update(patch: Partial<DemoView>): void {
-    const next = { ...this.view, ...patch };
-    if ((Object.keys(next) as (keyof DemoView)[]).every((key) => next[key] === this.view[key])) return;
-    this.view = next;
+    if ((Object.keys(patch) as (keyof DemoView)[]).every((key) => patch[key] === this.view[key])) return;
+    this.view = { ...this.view, ...patch };
     for (const listener of this.listeners) listener();
   }
 

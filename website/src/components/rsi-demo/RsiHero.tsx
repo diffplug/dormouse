@@ -125,7 +125,12 @@ function ScrollCue() {
   return (
     <div aria-hidden="true" className="absolute bottom-8 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 font-display text-sm uppercase tracking-[0.2em] text-[var(--color-text)]/45">
       scroll
-      <svg width="14" height="8" viewBox="0 0 14 8"><path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+      <Chevron />
     </div>
   );
+}
+
+/** A small down arrow: scroll on. */
+export function Chevron() {
+  return <svg width="14" height="8" viewBox="0 0 14 8" aria-hidden="true"><path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>;
 }
