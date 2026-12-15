@@ -54,12 +54,11 @@ Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `readUserToolF
 
 **Must dedupe only when an explicit key exists and `--fresh` is absent.** Neither a command nor its CWD implicitly creates identity; anonymous `dor tool -- <command>` invocations create fresh Surfaces (rationale).
 
-- **Must namespace keys by the host-resolved Tool name**; runtime output supplies scope elements, never another Tool's namespace.
+- **Must namespace keys by the host-resolved Tool name**, and never take one from the Tool's output.
 - **Must dedupe within the answering Workspace**; `--workspace` uses the routing in `docs/specs/dor-cli.md` → Handle Model.
 - **Must serialize every Tool launch request and approval completion in the renderer through one queue**, not per key, so two requests never both create a match. **Never hold it across a dialog the user answers**: a request releases the queue while one is open and, once it retakes it, re-reads every match and placement before acting.
 - **Must reveal a live matching Tool and report `existing` without sending input.** A match idle while the host replaces its run ([Run end](#run-end)) restarts its stored command in its own directory and reports `adopted`; a failed restart reports an error.
 - **Must reuse and reveal a matching pending approval Surface unless `--fresh` is set**, matching Tool name, project root, CWD, arguments, and fresh intent; preserve its approval state and report `pending`.
-- **Must apply runtime re-keys only to the announcing Tool**, without merging Surfaces, transferring state, or killing either side of a collision. (rationale)
 - A marked preview slot never matches ([Preview slot](#preview-slot)).
 
 Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `namespacedToolKey` in `lib/src/components/wall/browser-surface.ts`.
@@ -170,7 +169,7 @@ Source of truth: `useToolReaper` in `lib/src/components/wall/use-tool-reaper.ts`
 
 ## Naming
 
-**Must name a serving Tool's Pane header from its params and a user rename alone**, never its port, page, or terminal output, so the name changes only with a retarget, a runtime re-key, or a rename (rationale). The first that applies:
+**Must name a serving Tool's Pane header from its params and a user rename alone**, never its port, page, or terminal output, so the name changes only with a retarget or a rename (rationale). The first that applies:
 
 1. A user rename.
 2. Its target's name, as the built-in viewers title it (`docs/specs/dor-tools-suite.md` → File viewer), previewed or pinned.
@@ -381,14 +380,14 @@ The typed line has limits: cmd expands no DOSKEY macro on it, and a `%DOR_TOOL_K
 
 - **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
 - **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).
-- **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them ignores; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
+- **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields, verbs, and `place` values**, which a host not knowing them ignores or reads as `new`; **must act on version 1 for good**; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
 - **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), keeping its `state` alone, `{"v":1}` (none) ending the wait. The `rehydrate` parameter ([Serving](#serving)) is unpadded base64url of UTF-8 JSON, `{"v":1}` plus `"state"` when held and an `open`'s `"fragment"`, at most 4,096 characters (3,072 bytes of JSON). **A Tool must read it from its page's first request alone, anything else being nothing held** (rationale).
 - **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, DEL, or `rehydrate` query parameter; an invalid one is ignored while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
 - **Must forward keyed announcements, state reports, file lists, open requests, and each command start as a run start, in stream order, to the owning renderer.** A start clears the previous command's announcement, unsaved state, and file list; later reports in that chunk survive.
 - **Must hand a replay a live PTY's last run's `serve`, `state`, and `files` the owner kept (`toolReports`) and its launch, for its line (`toolLaunch`), never acting on an `open` or `dehydrate`**; a replay without them, as an exited PTY's, clears the Session's announcement, unsaved state, and file list. Ordinary terminals' announcements stay inert.
-- **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
+- **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from a Tool Session's keyed run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
+- **Must act on `open` only from a Tool Session's keyed run**: an absolute path free of controls, unanswered. **Must read an absent or unknown `place` as `new`, and refuse an `open` whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
 
 | `place` | `trusted` | Opens |
 | --- | --- | --- |
@@ -478,4 +477,4 @@ Source of truth: `PersistedToolMetadata` in `lib/src/lib/session-types.ts`; `cap
 
 ### Open questions
 
-The [OSC 367](#osc-367) collision sweep before the contract is frozen (xterm ctlseqs plus the iTerm2/kitty/WezTerm/ConEmu private ranges; runners-up 3676 and 4242); the final marketing noun ("Dor Tools" carries the LLM-tool-use collision-avoidance; the spec says "tool" throughout).
+The final marketing noun ("Dor Tools" carries the LLM-tool-use collision-avoidance; the spec says "tool" throughout).

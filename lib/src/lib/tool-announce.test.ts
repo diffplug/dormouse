@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { recordToolEvents, type ToolEvent } from './tool-events';
 
-const serve = (port: number): ToolEvent => ({ kind: 'toolAnnounce', announce: { port, name: null, key: null, dehydrate: false } });
+const serve = (port: number): ToolEvent => ({ kind: 'toolAnnounce', announce: { port, name: null, dehydrate: false } });
 const start: ToolEvent = { kind: 'toolRunStart' };
 
 describe('recording Tool announcements', () => {

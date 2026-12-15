@@ -131,8 +131,8 @@ export class ToolRunKeys {
     }
     const state = parseToolState(content);
     if (state) return this.emit(this.#reports.toolState = { kind: 'toolState', state });
-    const files = parseToolFiles(content);
-    if (files) return this.emit(this.#reports.toolFiles = { kind: 'toolFiles', files });
+    const listed = parseToolFiles(content);
+    if (listed) return this.emit(this.#reports.toolFiles = { kind: 'toolFiles', files: listed.files });
     const open = parseToolOpen(content);
     if (open) return this.emit({ kind: 'toolOpen', open });
     const dehydrate = parseToolDehydrate(content);
