@@ -428,6 +428,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     return url;
   }
 
+  // `daemonAction`'s refusal when the session's daemon is gone or replaced.
+  const NOT_LIVE_DAEMON = 'not the live daemon of this stream';
+
   // Only manage our own namespace. A raw session can belong to another
   // application. A viewer can disappear for hours while its Surface is parked.
   const retained = new Map<string, { binding: ProviderBinding; stream: number }>();
@@ -451,7 +454,12 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         // A user-set timeout (including zero) takes precedence over renewal.
         if ((binding.env ?? process.env).AGENT_BROWSER_IDLE_TIMEOUT_MS) continue;
         void daemonAction(binding, stream, { action: 'stream_status' }).then((reason) => {
-          if (reason) log(`[agent-browser] renewing ${binding.session}: ${reason}`);
+          if (!reason) return;
+          log(`[agent-browser] renewing ${binding.session}: ${reason}`);
+          // Its daemon ended without a release (`dor agent-browser close`, a
+          // crash), so nothing is left to renew. A newer daemon the session
+          // was retained for meanwhile keeps its entry.
+          if (reason === NOT_LIVE_DAEMON && retained.get(binding.session)?.stream === stream) forget(binding.session);
         }, log);
       }
     }, AGENT_BROWSER_IDLE_MS / 3);
@@ -503,7 +511,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * action a later agent-browser renamed — is a refusal, with its reason.
    */
   async function daemonAction(b: ProviderBinding, stream: number, request: Record<string, unknown>): Promise<string | undefined> {
-    if ((await liveDaemon(b))?.stream !== stream) return 'not the live daemon of this stream';
+    if ((await liveDaemon(b))?.stream !== stream) return NOT_LIVE_DAEMON;
     // Windows daemons publish their actual TCP port; do not guess the CLI's
     // version-dependent fallback hash when that endpoint is absent or stale.
     const port = process.platform === 'win32' ? await readStateNumber(b, 'port') : undefined;
