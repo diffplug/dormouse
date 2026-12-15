@@ -27,6 +27,7 @@ import { resolvePaneElement } from './resolve-pane-element';
 import { isWorkspaceSelection, workspaceIdOfSelection, type WallMode, type WallSelectionKind } from './wall-types';
 import { DoorElementsContext, PaneElementsContext, RingHandoffContext, WindowFocusedContext } from './wall-context';
 import { workspaceTabElement } from '../workspace-tab-elements';
+import { workspaceRevealMask } from '../workspace-motion';
 import { getWorkspacesSnapshot, subscribeToWorkspaces } from '../../lib/workspace-store';
 import {
   CORNER_EDGES,
@@ -236,7 +237,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
   // `modeRef` mirrors the current mode so any `applyRing` closure derives the right
   // variant without a stale capture.
   const frameRef = useRef<DisplayedRing | null>(null);
-  const opacityRef = useRef('');
+  const wallRef = useRef<HTMLElement | null>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
@@ -265,7 +266,10 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
     container.style.left = `${rect.left}px`;
     container.style.width = `${rect.width}px`;
     container.style.height = `${rect.height}px`;
-    container.style.opacity = opacityRef.current;
+    // The ring sits outside its Wall's subtree: it follows the Wall's fade and reveal.
+    const wall = wallRef.current;
+    container.style.opacity = wall?.style.opacity ?? '';
+    container.style.maskImage = wall ? workspaceRevealMask(wall.dataset.workspaceWall!, rect.left, rect.top) : '';
 
     const isAnts = modeRef.current !== 'passthrough';
     const strokeWidth = isAnts ? cfg.marchingAnts.strokeWidth : 1;
@@ -411,8 +415,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
         next.rect = unionBounds(...next.union);
       }
       const identity = auxFrame ? `${selectionIdentity}|context:${aux!.side}` : selectionIdentity;
-      const wall = targetEl.closest<HTMLElement>('[data-workspace-wall]');
-      opacityRef.current = wall?.style.opacity ?? '';
+      wallRef.current = targetEl.closest<HTMLElement>('[data-workspace-wall]');
 
       // A newly active Wall continues from the other Wall's painted frame,
       // never from its own stale selection history. Inactive Walls publish nothing.
@@ -454,9 +457,12 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
         return;
       }
       // Same identity, settled → track geometry 1:1 (sash drag, window resize).
-      // Skip if unchanged so no-op store commits don't re-write the DOM.
+      // Skip if unchanged so no-op store commits don't re-write the DOM, unless
+      // its Wall's fade and reveal are moving or have just come to rest.
       if (!framesEqual(displayedFrameRef.current, next)) {
         showSettled(next);
+      } else if (wallRef.current?.style.opacity || containerRef.current?.style.opacity) {
+        applyRing();
       }
     };
 

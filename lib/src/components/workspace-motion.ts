@@ -5,8 +5,10 @@ import { MOTION_MS } from './design';
 import { workspaceTabElement } from './workspace-tab-elements';
 
 /** The Wall's scale at its tab: uniform and near full size, so text never
- *  stretches; opacity carries the rest of the entrance. */
+ *  stretches; opacity and the reveal carry the rest of the entrance. */
 const START_SCALE = 0.9;
+/** The reveal's soft edge, as a share of its reach. */
+const FEATHER = 0.25;
 
 const controllers = new Map<string, ReturnType<typeof createWorkspaceMotion>>();
 const listeners = new Set<() => void>();
@@ -35,6 +37,13 @@ export function workspaceInTravel(id: string): boolean {
   return controllers.get(id)?.inTravel() ?? false;
 }
 
+/** The mask revealing the Workspace's Wall, for what is drawn over the Wall
+ *  from outside its subtree (the selection ring) with its corner at the
+ *  viewport's `left`, `top`; '' while the Wall is not being revealed. */
+export function workspaceRevealMask(id: string, left: number, top: number): string {
+  return controllers.get(id)?.revealMask(left, top) ?? '';
+}
+
 /** Presentation only: the grid box stays full-size, so terminals never fit to
  * intermediate dimensions. The ring lives outside this transformed subtree. */
 export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibilityChange: (visible: boolean) => void = () => {}) {
@@ -51,16 +60,29 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
   let departing = false;
   /** Reduced motion: the Wall crossfades in place, never scaling. */
   let still = false;
-  /** The tab's centre in the Wall's own coordinates: the Wall grows out of it. */
-  let origin = { x: 0, y: 0 };
+  /** The tab's centre, where the Wall grows out of, in the Wall's own
+   *  coordinates and the viewport's, and its distance to the Wall's farthest corner. */
+  let origin = { x: 0, y: 0, viewX: 0, viewY: 0, reach: 0 };
 
+  const scale = () => START_SCALE + (1 - START_SCALE) * progress;
+  /** A soft-edged circle out of the tab, centred at `x`, `y` in the masked
+   *  element's own coordinates: its solid core reaches the farthest corner at
+   *  progress 1, and squaring progress spreads its sweep past the fade's
+   *  front-loaded ease-out, so the direction reads. */
+  const reveal = (x: number, y: number, size = 1) => {
+    const edge = origin.reach * FEATHER;
+    const solid = (origin.reach + edge) * progress ** 2 - edge;
+    return `radial-gradient(circle at ${x}px ${y}px, #000 ${solid * size}px, transparent ${(solid + edge) * size}px)`;
+  };
   const paint = () => {
     if (progress === 1 || still) {
       element.style.transform = '';
       element.style.transformOrigin = '';
+      element.style.maskImage = '';
     } else {
       element.style.transformOrigin = `${origin.x}px ${origin.y}px`;
-      element.style.transform = `scale(${START_SCALE + (1 - START_SCALE) * progress})`;
+      element.style.transform = `scale(${scale()})`;
+      element.style.maskImage = reveal(origin.x, origin.y);
     }
     element.style.opacity = progress * alpha === 1 ? '' : String(progress * alpha);
     element.style.pointerEvents = departing ? 'none' : '';
@@ -82,7 +104,11 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     const tab = workspaceTabElement(id)?.getBoundingClientRect();
     element.style.transform = transform;
     if (!tab || tab.width <= 0 || tab.height <= 0 || rect.width <= 0 || rect.height <= 0) return false;
-    origin = { x: tab.left + tab.width / 2 - rect.left, y: tab.top + tab.height / 2 - rect.top };
+    const viewX = tab.left + tab.width / 2;
+    const viewY = tab.top + tab.height / 2;
+    const x = viewX - rect.left;
+    const y = viewY - rect.top;
+    origin = { x, y, viewX, viewY, reach: Math.hypot(Math.max(x, rect.width - x), Math.max(y, rect.height - y)) };
     return true;
   };
   const animate = (to: number, toAlpha = 1, onFinish?: () => void): Promise<void> => {
@@ -159,6 +185,9 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     },
     collapsed: () => departing && progress === 0,
     inTravel: () => progress !== 1,
+    // Scaling about the tab leaves its centre fixed in the viewport and scales
+    // the circle's radius with the Wall.
+    revealMask: (left: number, top: number) => progress === 1 || still ? '' : reveal(origin.viewX - left, origin.viewY - top, scale()),
     fade() {
       if (!visible || departing) { motion.hide(); return; }
       // Keep half its opacity until the incoming Wall fully covers it.

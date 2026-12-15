@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorkspaceMotion, collapseWorkspace, restoreWorkspaceMotion, workspaceInTravel, workspaceIsCollapsed } from './workspace-motion';
+import { createWorkspaceMotion, collapseWorkspace, restoreWorkspaceMotion, workspaceInTravel, workspaceIsCollapsed, workspaceRevealMask } from './workspace-motion';
 import { LATH_EASING, LATH_MOTION_MS } from '../lib/lath/animator';
 import { cfg } from '../cfg';
 import { MOTION_MS } from './design';
@@ -12,6 +12,18 @@ let now: number;
 let callbacks: Map<number, FrameRequestCallback>;
 let nextId: number;
 const animated = cfg.layout.animate;
+/** The tab's centre (150, 20) from the Wall's corner (0, 40), and the distance
+ *  from it to the Wall's farthest corner (1000, 640). */
+const ORIGIN = { x: 150, y: -20 };
+const REACH = Math.hypot(1000 - ORIGIN.x, 600 - ORIGIN.y);
+
+/** The circle a reveal mask draws: centre, solid core, and outer edge. */
+function circle(mask: string) {
+  const match = /circle at (\S+)px (\S+)px, (?:#000|rgb\(0, 0, 0\)) (\S+)px, transparent (\S+)px/.exec(mask);
+  if (!match) throw new Error(`not a reveal: ${mask}`);
+  const [x, y, solid, edge] = match.slice(1).map(Number);
+  return { x, y, solid, edge };
+}
 
 function frame(ms: number) {
   now += ms;
@@ -89,6 +101,47 @@ describe('workspace motion', () => {
     frame(LATH_MOTION_MS / 2);
     expect(wall.style.transform).toBe('');
     expect(wall.style.opacity).toBe('');
+  });
+
+  it('reveals the Wall with a soft circle growing out of its tab, gone at rest', () => {
+    motion.expand();
+    const start = circle(wall.style.maskImage);
+    expect(start).toMatchObject(ORIGIN);
+    // Nothing shows at the tab yet: the soft edge itself starts there.
+    expect(start.edge).toBe(0);
+    expect(start.solid).toBeLessThan(0);
+    frame(40);
+    const middle = circle(wall.style.maskImage);
+    expect(middle.solid).toBeGreaterThan(0);
+    expect(middle.edge).toBeGreaterThan(middle.solid);
+    expect(middle.edge).toBeLessThan(REACH);
+    frame(LATH_MOTION_MS - 40);
+    expect(wall.style.maskImage).toBe('');
+  });
+
+  it('enters whole, never masked, when its tab cannot be measured', () => {
+    tab.remove();
+    motion.expand();
+    expect(wall.style.maskImage).toBe('');
+    expect(wall.style.opacity).toBe('');
+    expect(callbacks.size).toBe(0);
+  });
+
+  it('reveals the selection ring with the Wall, from the tab as the Wall scales about it', () => {
+    expect(workspaceRevealMask('ws-a', 0, 0)).toBe('');
+    motion.expand();
+    frame(40);
+    const own = circle(wall.style.maskImage);
+    const scale = Number(/scale\((.+)\)/.exec(wall.style.transform)![1]);
+    // A ring with its corner at (400, 300) in the viewport, where the tab's centre is (150, 20).
+    const ring = circle(workspaceRevealMask('ws-a', 400, 300));
+    expect(ring.x).toBe(150 - 400);
+    expect(ring.y).toBe(20 - 300);
+    expect(ring.solid).toBeCloseTo(own.solid * scale, 1);
+    expect(ring.edge).toBeCloseTo(own.edge * scale, 1);
+    frame(LATH_MOTION_MS - 40);
+    expect(workspaceRevealMask('ws-a', 400, 300)).toBe('');
+    expect(workspaceRevealMask('ws-other', 400, 300)).toBe('');
   });
 
   it('dims the outgoing Wall on the house curve to half opacity before releasing its rendering', () => {
@@ -222,7 +275,7 @@ describe('workspace motion', () => {
     expect(wall.style.opacity).toBe('0');
   });
 
-  it('crossfades in place under reduced motion, never scaling', async () => {
+  it('crossfades in place under reduced motion, never scaling or wiping', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }) as MediaQueryList);
     const visibility = vi.fn();
     motion.dispose();
@@ -232,6 +285,8 @@ describe('workspace motion', () => {
     expect(wall.style.opacity).toBe('0');
     frame(MOTION_MS.fast / 2);
     expect(wall.style.transform).toBe('');
+    expect(wall.style.maskImage).toBe('');
+    expect(workspaceRevealMask('ws-a', 0, 0)).toBe('');
     expect(Number(wall.style.opacity)).toBeCloseTo(LATH_EASING(0.5));
     frame(MOTION_MS.fast / 2);
     expect(wall.style.opacity).toBe('');

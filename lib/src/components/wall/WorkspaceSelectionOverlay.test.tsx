@@ -28,6 +28,8 @@ import { ringPerimeter } from '../../lib/ring-geometry';
 import type { RingFrame } from '../../lib/rect-tween';
 import { resetWorkspaceUi, setRenamingWorkspace } from '../../lib/workspace-ui-store';
 import { installFakeFrames } from '../motion-test-utils';
+import { createWorkspaceMotion } from '../workspace-motion';
+import { LATH_MOTION_MS } from '../../lib/lath/animator';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -315,6 +317,36 @@ describe('WorkspaceSelectionOverlay ring travel', () => {
 
     await act(async () => root.unmount());
     expect(frames.pending).toBe(0);
+  });
+
+  it('follows its Wall\'s reveal out of the tab, and drops it once the Wall rests', async () => {
+    const animate = cfg.layout.animate;
+    cfg.layout.animate = true;
+    const wall = document.createElement('div');
+    wall.dataset.workspaceWall = 'ws-r';
+    wall.dataset.workspaceShown = 'true';
+    stubRect(wall, { top: 40, left: 0, width: 1000, height: 600 });
+    const tab = document.createElement('div');
+    tab.dataset.workspaceTab = 'ws-r';
+    stubRect(tab, { top: 8, left: 100, width: 100, height: 24 });
+    const panes = twoPanes();
+    wall.append(panes.get('a')!);
+    document.body.append(wall, tab);
+    const motion = createWorkspaceMotion(wall, 'ws-r');
+    try {
+      await act(async () => root.render(<Harness selectedId="a" mode="passthrough" store={makeStore()} panes={panes} />));
+      await act(async () => motion.expand());
+      await frame(40);
+      expect(ring()!.style.maskImage).toContain('circle at');
+      await frame(LATH_MOTION_MS);
+      expect(ring()!.style.maskImage).toBe('');
+      expect(ring()!.style.opacity).toBe('');
+    } finally {
+      motion.dispose();
+      wall.remove();
+      tab.remove();
+      cfg.layout.animate = animate;
+    }
   });
 });
 
