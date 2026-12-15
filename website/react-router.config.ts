@@ -17,6 +17,7 @@ export default {
       "/playground/pocket",
       "/pocket",
       "/privacy",
+      "/rsi",
       "/subscribed",
       "/terms",
       // The catch-all route, moved to dist/404.html by the postbuild step.

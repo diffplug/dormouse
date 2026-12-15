@@ -90,6 +90,8 @@ export class PlaygroundViewers {
     private readonly write: (terminalId: string, data: string) => void,
     /** The Wall's origin, which the instrumented pages report to. */
     private readonly embedderOrigin: string,
+    /** Told of each answered request, as a real viewer's server would log it. */
+    private readonly onRequest?: (terminalId: string, request: ViewerRequest, status: number) => void,
   ) {}
 
   /** Calls `listener` each time a Markdown viewer accepts a pasted image. */
@@ -185,6 +187,7 @@ export class PlaygroundViewers {
       if (!(error instanceof HttpError)) throw error;
       answer = reply(error.status, error.message, "text/plain; charset=utf-8");
     }
+    this.onRequest?.(viewer.terminalId, request, answer.status);
     // A Blob copies the bytes once, so a stored file's bytes never leave the window.
     const body = typeof answer.body === "string" ? answer.body : new Blob([answer.body as Uint8Array<ArrayBuffer>]);
     return { status: answer.status, body, headers: { ...responseHeaders(CSP[viewer.kind]), "Content-Type": answer.type, ...answer.headers } };
