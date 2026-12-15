@@ -1041,6 +1041,21 @@ describe('agent-browser host viewer', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('stops renewing a parked session once its daemon has ended some other way', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      onTestFinished(() => { vi.useRealTimers(); });
+      const log = vi.fn();
+      const provider = createAgentBrowserProvider({ log });
+      running(session);
+      await provider.retain!({ session }, acceptingPort);
+      expect(vi.getTimerCount()).toBe(1);
+      // `dor agent-browser close` or a crash: the stream stops accepting.
+      writeState(session, 'stream', await closedPort());
+      vi.advanceTimersByTime(20 * 60_000);
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[agent-browser] renewing ${session}: not the live daemon of this stream`));
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+    });
+
     it('closes an attached managed browser without a viewer, leaving a raw session alone', async () => {
       running(session, 'external');
       const { actions } = await daemonSocket();
