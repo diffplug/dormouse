@@ -28,9 +28,9 @@ export function Rise({ children, className = "" }: { children: ReactNode; classN
   );
 }
 
-const LOOP_STEPS = ["use", "wish", "improve"] as const;
+const LOOP_STEPS = ["use", "want", "get"] as const;
 
-/** use → wish → improve → use, with a mark that runs the ring as the reader
+/** use → want → get → use, with a mark that runs the ring as the reader
  *  scrolls past it. */
 function LoopRing() {
   const ref = useRef<HTMLDivElement>(null);
