@@ -53,7 +53,7 @@ export function ExternalLinkModal({
   onCancel: () => void;
   /** Opens with `handlers[index]`; the first is the default. */
   onConfirm: (index?: number) => void;
-  handlers?: OpenHandler[];
+  handlers?: (Pick<OpenHandler, 'tool'> & Partial<OpenHandler>)[];
   /** Raised by a click that meant this link: its choices answer their number
    *  keys, and the default takes the focus, so Enter opens. Any other dialog,
    *  a program's or a plain click's on text hiding its target, leaves both off
@@ -155,7 +155,7 @@ export function ExternalLinkModal({
             >
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
-                {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
+                {handler?.description && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
               </span>
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
             </ModalChoiceButton>

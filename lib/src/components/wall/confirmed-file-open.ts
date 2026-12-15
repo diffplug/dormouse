@@ -30,14 +30,9 @@ export async function openFileLink(uri: string, source: FileLinkSource, tool: st
   await control(source, SURFACE_CONTROL_METHODS.tool, { file: uri, surface: linkAnchor(source), cwd: source.cwd, ...(tool ? { tool } : {}) });
 }
 
-/** A confirmed http(s) link, opened as the `dor webview` its originating Session would run. */
-export async function openWebLink(uri: string, source: ExternalLinkSource): Promise<void> {
-  await control(source, SURFACE_CONTROL_METHODS.webview, { url: uri, surface: linkAnchor(source) });
-}
-
-// A closed caller must not fall back to the active Workspace. Only the
-// placement uses the parent. The request keeps its actual caller.
-function linkAnchor(source: ExternalLinkSource): string {
+/** The terminal a confirmed link opens beside: an aux terminal's parent. A
+ *  closed caller must not fall back to the active Workspace. */
+export function linkAnchor(source: ExternalLinkSource): string {
   const id = auxParentOf(source.surfaceId) ?? source.surfaceId;
   if (!wallHandleOwning(id)) throw new Error('The originating terminal is no longer available.');
   return id;

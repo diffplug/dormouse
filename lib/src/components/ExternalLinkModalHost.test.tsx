@@ -6,8 +6,17 @@ import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import type { DorControlResult } from 'dor/protocol';
 import { clearExternalLinkConfirmation, confirmLinkOpen, getExternalLinkConfirmationSnapshot, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined }));
-vi.mock('../lib/platform', () => ({ getPlatform: () => ({ openExternal: mocks.open, toolControl: mocks.toolControl, opensOtherApps: mocks.opensOtherApps, paneWebview: mocks.paneWebview }) }));
+const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), openPane: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined, browsers: false }));
+vi.mock('../lib/platform', async (original) => {
+  const platform = () => ({ openExternal: mocks.open, toolControl: mocks.toolControl, opensOtherApps: mocks.opensOtherApps, paneWebview: mocks.paneWebview,
+    // VS Code's renderers: an iframe through its proxy, and both providers' browsers.
+    ...mocks.browsers ? { createIframeProxyUrl: () => {}, browser: () => {}, browserProviders: ['agent-browser', 'playwright'] } : {} });
+  return { ...await original<object>(), getPlatform: platform, getPlatformOrNull: platform };
+});
+vi.mock('./wall/wall-context', async (original) => {
+  const { createContext } = await import('react');
+  return { ...await original<object>(), WallActionsContext: createContext({ onOpenBrowserPane: mocks.openPane }) };
+});
 vi.mock('./wall/wall-handles', () => ({ wallHandleOwning: (id: string) => id === 'aux' ? null : {} }));
 vi.mock('../lib/aux-terminal', () => ({ auxParentOf: (id: string) => id === 'aux' ? 'pane-a' : undefined }));
 vi.mock('./ExternalLinkModal', async (original) => {
@@ -30,8 +39,10 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   mocks.open.mockReset();
+  mocks.openPane.mockReset();
   mocks.opensOtherApps = undefined;
   mocks.paneWebview = undefined;
+  mocks.browsers = false;
   requests = [];
   window.addEventListener('dormouse:control-request', capture);
   container = document.createElement('div');
@@ -271,29 +282,50 @@ it('explains a file link with no originating terminal instead of passing it to t
   expect(requests).toHaveLength(0);
 });
 
-describe('a terminal\'s web link on a host with pane webviews', () => {
-  beforeEach(() => { mocks.paneWebview = {}; });
+describe('a terminal\'s web link', () => {
+  const rows = () => [...document.querySelectorAll('[data-modal-key]')].map(label);
 
-  it('opens in a webview pane beside its terminal by default', async () => {
+  it('numbers every place this host can open the page, a pane beside its terminal first', () => {
+    mocks.paneWebview = {};
     act(() => clickLink('https://trusted.example/', '', source));
-    expect(requests).toHaveLength(0);
+    expect(rows()).toEqual(['Open in native webview', 'Open in system browser']);
+    act(() => clearExternalLinkConfirmation());
+    mocks.paneWebview = undefined;
+    mocks.browsers = true;
+    act(() => clickLink('http://trusted.example/', '', source));
+    expect(rows()).toEqual(['Open in iframe embed', 'Open in agent-browser screencast', 'Open in agent-browser popout',
+      'Open in playwright screencast', 'Open in playwright popout', 'Open in system browser']);
+    // The iframe cannot show an https page.
+    act(() => clearExternalLinkConfirmation());
+    act(() => clickLink('https://trusted.example/', '', source));
+    expect(rows()[0]).toBe('Open in agent-browser screencast');
+  });
+
+  it('opens beside its terminal in the renderer chosen, an aux terminal\'s beside its parent, keeping a refusal visible', async () => {
+    mocks.paneWebview = {};
+    mocks.openPane.mockImplementationOnce(() => { throw new Error('surface \'pane-a\' is not visible'); });
+    act(() => clickLink('https://trusted.example/', '', { surfaceId: 'aux' }));
     // Enter presses the focused default.
     expect(document.activeElement).toBe(document.querySelector('[data-modal-key="1"]'));
-    act(() => (document.activeElement as HTMLButtonElement).click());
-    expect(requests).toEqual([expect.objectContaining({ surfaceId: 'pane-a', method: 'surface.webview', params: { url: 'https://trusted.example/', surface: 'pane-a' } })]);
-    expect(mocks.open).not.toHaveBeenCalled();
-    await answer(requests[0], { ok: false, error: 'this host has no webview panes' });
-    expect(alertText()).toBe('this host has no webview panes');
-    press('1');
-    await answer(requests[1], { ok: true });
+    await act(async () => (document.activeElement as HTMLButtonElement).click());
+    expect(mocks.openPane).toHaveBeenCalledWith('pane-a', 'https://trusted.example/', 'webview');
+    expect(alertText()).toBe('surface \'pane-a\' is not visible');
+    await act(async () => press('1'));
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+    mocks.paneWebview = undefined;
+    mocks.browsers = true;
+    act(() => clickLink('http://trusted.example/', '', source));
+    await act(async () => press('3'));
+    expect(mocks.openPane).toHaveBeenLastCalledWith('pane-a', 'http://trusted.example/', 'agent-browser-popout');
+    expect(mocks.open).not.toHaveBeenCalled();
   });
 
   it('opens in the system browser when chosen, or with no terminal to open beside', () => {
+    mocks.paneWebview = {};
     act(() => clickLink('https://trusted.example/', '', source));
     press('2');
     expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
-    expect(requests).toHaveLength(0);
+    expect(mocks.openPane).not.toHaveBeenCalled();
     act(() => clearExternalLinkConfirmation());
     act(() => clickLink('https://trusted.example/'));
     expect(document.body.querySelector('[data-modal-key="2"]')).toBeNull();
@@ -302,6 +334,7 @@ describe('a terminal\'s web link on a host with pane webviews', () => {
   });
 
   it('keeps mailto in the system opener', () => {
+    mocks.paneWebview = {};
     act(() => clickLink('mailto:me@example.com', '', source));
     expect(document.body.querySelector('[data-modal-key="2"]')).toBeNull();
     act(() => button('Open email').click());
