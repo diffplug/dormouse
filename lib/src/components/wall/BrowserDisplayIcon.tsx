@@ -4,9 +4,10 @@ import {
   FrameCornersIcon,
   GlobeIcon,
   type Icon,
+  MaskHappyIcon,
   PictureInPictureIcon,
 } from '@phosphor-icons/react';
-import { BROWSER_PROVIDER_IDS, BROWSER_PROVIDERS } from 'dor-lib-common/browser-providers';
+import { BROWSER_PROVIDER_IDS, BROWSER_PROVIDERS, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { chromeButton } from '../design';
 import { BROWSER_VIEWS, displayModeFor, displayView, type BrowserDisplayMode, type BrowserView } from './agent-browser-screen';
 
@@ -57,6 +58,14 @@ export function AgentRobotIcon({
   );
 }
 
+/** The agent half: which automated browser drives the page, agent-browser's robot or Playwright's
+ *  mask. Either means an agent can see and control it. */
+export function BrowserProviderIcon({ provider, size, className }: { provider: BrowserAutomationProvider; size: number; className?: string }) {
+  return provider === 'playwright'
+    ? <MaskHappyIcon size={size} className={className} aria-hidden data-agent-capability-icon="mask" />
+    : <AgentRobotIcon size={size} className={className} />;
+}
+
 /** The presentation half on its own — for the Display modal's resolution rows,
  *  which nest under a parent that already carries the robot. */
 export function BrowserPresentationIcon({
@@ -73,8 +82,8 @@ export function BrowserPresentationIcon({
 }
 
 /** One visual grammar for browser presentation everywhere it appears. The
- *  robot means an agent can see/control the page; the companion glyph describes
- *  the human view. iframe and webview intentionally omit the agent glyph. */
+ *  provider's glyph means an agent can see/control the page; the companion glyph
+ *  describes the human view. iframe and webview intentionally omit the agent glyph. */
 export function BrowserDisplayIcon({
   mode,
   size,
@@ -90,7 +99,7 @@ export function BrowserDisplayIcon({
       data-browser-display-mode={mode}
       className={clsx('inline-flex shrink-0 items-center gap-0.5', className)}
     >
-      {mode !== 'iframe' && mode !== 'webview' && <AgentRobotIcon size={size} />}
+      {mode !== 'iframe' && mode !== 'webview' && <BrowserProviderIcon provider={mode.slice(0, mode.lastIndexOf('-')) as BrowserAutomationProvider} size={size} />}
       <BrowserPresentationIcon mode={mode} size={size} />
     </span>
   );
