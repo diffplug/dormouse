@@ -1,12 +1,12 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLeftIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, DeviceMobileIcon, FileIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
-import { CHOICE_KEY_SLOT_CLASS, digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
+import { CHOICE_ICON_SLOT_CLASS, CHOICE_KEY_SLOT_CLASS, digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { pressKeyed, stepFocus } from '../focus-step';
 import { activateContextKey, BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
+import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor } from 'dor-lib-common/browser-providers';
 import { BROWSER_DISPLAY_LABEL, BrowserDisplayIcon } from './BrowserDisplayIcon';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { preferredBrowserProvider, rememberBrowserProvider } from './BrowserProviderSwitch';
@@ -32,38 +32,40 @@ export type ContextScan = { status: 'scanning' | 'failed' } | { status: 'loaded'
 /** Every action may fail asynchronously; the view reports the failure. */
 type Action = () => void | Promise<void>;
 
-/** A launch target or (`push`) a page to push to a phone; `label` names an unavailable one's reason. */
-type PortAction = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean; icon: ReactNode };
+/** A renderer (`mode`) or (`push`) a phone a page can open in; `label` names an unavailable one's reason. */
+type UrlTarget = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean; icon: ReactNode };
 
-/** A launch target's glyph: a renderer's display identity as its Door shows it (a screencast as it
- *  first opens, resizing with its pane), the system browser leaving the app. */
-const portIcon = (mode: PortMode) => mode === 'system'
+/** A renderer's glyph: its display identity as its Door shows it (a screencast as it first opens,
+ *  resizing with its pane); the system browser leaving the app. */
+const targetIcon = (mode: PortMode) => mode === 'system'
   ? <ArrowSquareOutIcon size={14} />
   : <BrowserDisplayIcon mode={browserDisplayMode({ renderMode: mode, syncEngaged: true })} size={14} />;
 
-/** Every launch target, `providers`' in order, named as the Display modal names them, so the
- *  terminal's port row and the browser context number a renderer alike; the system browser, which leaves the app, last. */
-function portActions(providers: readonly BrowserAutomationProvider[], offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
+/** Where a page can open (`docs/specs/dor-browser.md` -> "Open Targets"), each renderer named as the Display modal
+ *  names it, so every list numbers one alike; a phone URL is named by its network where there are several. */
+export function urlTargets(offered: readonly RenderMode[], { current, iframeRefusal = null, phone = null }: {
+  current?: RenderMode; iframeRefusal?: string | null; phone?: readonly PhoneUrl[] | null;
+} = {}): UrlTarget[] {
+  const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
+  const showing = current && parseRenderMode(current).provider;
+  const first = showing && providers.includes(showing) ? showing : preferredBrowserProvider(providers);
   const targets: { mode: PortMode; text: string; unavailable: string | null }[] = [
-    // Where the host has pane webviews, a web page opens in one by default.
     ...(offered.includes('webview') ? [{ mode: 'webview' as const, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
     { mode: 'iframe', text: BROWSER_DISPLAY_LABEL.iframe, unavailable: iframeRefusal ?? (offered.includes('iframe') ? null : 'Iframe unavailable on this host') },
-    ...providers.flatMap(provider => (['screencast', 'popout'] as const).map(presentation => {
+    ...[first, ...providers.filter(provider => provider !== first)].flatMap(provider => (['screencast', 'popout'] as const).map(presentation => {
       const mode = renderModeFor(provider, presentation);
       const { label } = BROWSER_PROVIDER_GUI[provider];
       return { mode, text: `${label} ${presentation}`, unavailable: offered.includes(mode) ? null : `${label} unavailable on this host` };
     })),
     { mode: 'system', text: 'system browser', unavailable: null },
   ];
-  return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable, icon: portIcon(target.mode) }));
-}
-
-/** One push action per URL a phone can open the page at, each named by its network where there are several. */
-function phoneActions(urls: readonly PhoneUrl[]): PortAction[] {
-  return urls.map(({ url, network, refusal }) => ({
-    push: url, text: urls.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
-    label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal, icon: <DeviceMobileIcon size={14} />,
-  }));
+  return [
+    ...targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable, icon: targetIcon(target.mode) })),
+    ...(phone ?? []).map(({ url, network, refusal }) => ({
+      push: url, text: phone!.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
+      label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal, icon: <DeviceMobileIcon size={14} />,
+    })),
+  ];
 }
 
 export interface TerminalContextViewProps {
@@ -319,16 +321,13 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   /** A serving Tool's Break, which ends the list. */
   onBreak?(): void;
 }) {
-  const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
-  const showing = current && parseRenderMode(current).provider;
-  const first = showing && providers.includes(showing) ? showing : preferredBrowserProvider(providers);
   const phone = usePhoneUrls(onPush ? url : null);
   const [pending, setPending] = useState(false);
   const launch = async (action: () => Promise<boolean>) => {
     setPending(true);
     try { await action(); } finally { setPending(false); }
   };
-  const choices: ContextChoice[] = [...portActions([first, ...providers.filter(provider => provider !== first)], offered, iframeRefusal), ...phone ? phoneActions(phone) : []]
+  const choices: ContextChoice[] = urlTargets(offered, { current, iframeRefusal, phone })
     .filter(({ mode }) => onPush || offered.includes(mode as RenderMode))
     .map(({ mode, push, ...action }) => ({ ...action, current: !!mode && mode === current, onChoose: () => void launch(() => {
       if (push !== undefined) return onPush!(push);
@@ -547,9 +546,6 @@ export function useContextAttempt() {
 /** One row of a context dialog's list; `label` names it, and is its tooltip, where `text` does not (an unavailable row's reason). */
 export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; icon?: ReactNode; onChoose(): void }
 
-/** In a list with icons, a row's icon follows its key slot, in one as wide as the widest display
- *  glyph (provider and presentation), right-aligned, so every label lines up. */
-const CHOICE_ICON_SLOT = 'flex w-[30px] shrink-0 justify-end';
 
 /** A choice row's box; the row Enter chooses is drawn as `data-active` however the dialog opened, a window without focus included. */
 const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS} data-active:text-link data-active:bg-current/10 data-active:outline data-active:outline-focus-ring`;
@@ -567,7 +563,7 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
   const icons = choices.some(choice => choice.icon);
   /** A row's key, and in a list with icons its icon, each in its slot. */
   const lead = (k: string | undefined, icon: ReactNode) => icons
-    ? <><span className={CHOICE_KEY_SLOT_CLASS}><KeyHint k={k} /></span><span className={CHOICE_ICON_SLOT}>{icon}</span></>
+    ? <><span className={CHOICE_KEY_SLOT_CLASS}><KeyHint k={k} /></span><span className={CHOICE_ICON_SLOT_CLASS}>{icon}</span></>
     : <KeyHint k={k} />;
   // The row focus starts on, then follows focus; the escape row is `choices.length`.
   const [active, setActive] = useState(() => { const first = choices.findIndex(choice => !choice.disabled); return first < 0 ? choices.length : first; });

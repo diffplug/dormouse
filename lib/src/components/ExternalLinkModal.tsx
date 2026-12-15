@@ -1,19 +1,11 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
-import {
-  ArrowSquareOutIcon,
-  FileIcon,
-  GlobeIcon,
-  type Icon,
-  ProhibitIcon,
-  WarningIcon,
-  WarningOctagonIcon,
-  XIcon,
-} from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, FileIcon, ProhibitIcon, WarningIcon, WarningOctagonIcon, XIcon } from '@phosphor-icons/react';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
+  CHOICE_ICON_SLOT_CLASS,
   CHOICE_KEY_SLOT_CLASS,
   digitKey,
   MODAL_OVERLAY_INSET,
@@ -36,18 +28,9 @@ export interface ExternalLinkModalRequest {
 
 /** A stacked choice: its key in `CHOICE_KEY_SLOT_CLASS`, then its icon and label. */
 const ROW = 'flex items-baseline gap-2 text-left';
-/** A row's icon, its bottom on the label's baseline, nudged onto the label line. */
-const ROW_ICON = 'shrink-0 translate-y-1';
-
-/** The web link handlers' glyphs. A Tool has none of its own, so its rows,
- *  and their Cancel, go without. */
-const HANDLER_ICON: Record<string, Icon> = {
-  webview: GlobeIcon,
-  'system browser': ArrowSquareOutIcon,
-};
-
-function RowIcon({ icon: Glyph }: { icon: Icon }) {
-  return <Glyph size={14} className={ROW_ICON} aria-hidden />;
+/** A row's icon in its slot, the slot's bottom on the label's baseline, nudged onto the label line. */
+function RowIcon({ children }: { children: ReactNode }) {
+  return <span aria-hidden className={`${CHOICE_ICON_SLOT_CLASS} translate-y-1`}>{children}</span>;
 }
 
 // "Open ___" button label suffix: the scheme noun sits next to the cursor, so
@@ -75,7 +58,8 @@ export function ExternalLinkModal({
   onCancel: () => void;
   /** Opens with `handlers[index]`; the first is the default. */
   onConfirm: (index?: number) => void;
-  handlers?: OpenHandler[];
+  /** A web link's renderers bring their icons; a Tool brings none, so its rows, and their Cancel, go without. */
+  handlers?: (Pick<OpenHandler, 'tool'> & Partial<OpenHandler> & { icon?: ReactNode })[];
   /** Raised by a click that meant this link: its choices answer their number
    *  keys, and the default takes the focus, so Enter opens. Any other dialog,
    *  a program's or a plain click's on text hiding its target, leaves both off
@@ -104,9 +88,9 @@ export function ExternalLinkModal({
   const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
   const numberKey = (index: number) => deliberate ? digitKey(index) : undefined;
   // A file link's viewers load as Tool rows, which have no icon, so the wait shows none either.
-  const rowIcons = !(busy && !handlers.length) && handlers.every(handler => HANDLER_ICON[handler.tool]);
+  const rowIcons = !(busy && !handlers.length) && handlers.every(handler => handler.icon);
   // A file link opens inside Dormouse through `dor open`; any other hands off to another app.
-  const plainIcon = openableDecision?.scheme === 'file' ? FileIcon : ArrowSquareOutIcon;
+  const PlainIcon = openableDecision?.scheme === 'file' ? FileIcon : ArrowSquareOutIcon;
 
   const handleCopy = () => {
     void writeTextToClipboard(request.uri);
@@ -179,16 +163,16 @@ export function ExternalLinkModal({
               onClick={() => onConfirm(index)}
               className={ROW}
             >
-              {rowIcons && <RowIcon icon={handler ? HANDLER_ICON[handler.tool] : plainIcon} />}
+              {rowIcons && <RowIcon>{handler ? handler.icon : <PlainIcon size={14} />}</RowIcon>}
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
-                {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
+                {handler?.description && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
               </span>
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
             </ModalChoiceButton>
           ))}
           <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={CHOICE_KEY_SLOT_CLASS} onClick={onCancel} className={ROW}>
-            {rowIcons && <RowIcon icon={XIcon} />}
+            {rowIcons && <RowIcon><XIcon size={14} /></RowIcon>}
             <span className="flex-1">Cancel</span>
             {!opensOnEnter && <Shortcut>Enter</Shortcut>}
           </ModalChoiceButton>

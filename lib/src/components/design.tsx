@@ -456,6 +456,9 @@ export const modalActionButton = tv({
 
 /** A stacked choice list's key slot, as wide as `[Esc]`, so every label lines up. */
 export const CHOICE_KEY_SLOT_CLASS = 'w-[5ch] shrink-0';
+/** Its icon slot, as wide as the widest browser display glyph (provider and presentation),
+ *  right-aligned, so labels line up past icons of either width. */
+export const CHOICE_ICON_SLOT_CLASS = 'flex w-[30px] shrink-0 justify-end';
 
 /** A modal choice labelled with the key that answers it. A single character
  *  (`1`) is pressed by `ModalFrame` when typed outside a text field; any longer
