@@ -1658,7 +1658,7 @@ module.exports.releaseExitedWindowsPty = releaseExitedWindowsPty;
 // number, such as the next terminal's input (#2366). So the socket's close
 // drops the queue and waits for a write in flight to return. A node-pty without
 // these internals is left as it is. Remove once a release we adopt fixes
-// microsoft/node-pty#987.
+// microsoft/node-pty#987 (#2412).
 function closeWriterWithMaster(p) {
   const socket = p?._socket;
   const writer = p?._writeStream;
