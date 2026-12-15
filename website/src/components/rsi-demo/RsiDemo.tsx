@@ -1,4 +1,4 @@
-import { lazy, useRef, type RefObject } from "react";
+import { lazy, useEffect, useRef, type RefObject } from "react";
 import { StandaloneDemoWindow } from "../vscode-demo/StandaloneDemoWindow";
 import { CHAPTER_STARTS, CHAPTERS, DemoStoreProvider, TOUR_LENGTH, chapterAt, useDemoStore, useDemoView, type ChapterId } from "./chapters";
 import { clamp01, useOnScroll } from "./scroll";
@@ -11,6 +11,8 @@ const UNIT_SVH = 12;
 /** Scroll units the window stays pinned after the tour, for the reader's turn. */
 const TAIL = 3;
 const ASPECT = 0.62;
+/** How much larger than the app the window draws its type and chrome. */
+const ZOOM = 2;
 
 /** The chapter list beside the window: where the tour is, and a way to jump. */
 function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
@@ -67,10 +69,27 @@ function Progress({ barRef }: { barRef: RefObject<HTMLDivElement | null> }) {
   );
 }
 
+/** Terminals draw on canvases at the screen's pixel density, which the
+ *  window's zoom would blur: while the window is on the page, and before its
+ *  Wall mounts, the density reads `ZOOM` times higher (at most 4, for phones). */
+function useZoomedPixels() {
+  useEffect(() => {
+    const own = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+    const base = own ?? Object.getOwnPropertyDescriptor(Window.prototype, "devicePixelRatio");
+    const real = () => (base?.get?.call(window) as number | undefined) ?? 1;
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => Math.min(4, real() * ZOOM) });
+    return () => {
+      if (own) Object.defineProperty(window, "devicePixelRatio", own);
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+    };
+  }, []);
+}
+
 /** The window, its pages clickable once the tour hands them to the reader. */
 function DemoWindow() {
   const readerTurn = useDemoView((view) => view.readerTurn);
-  return <StandaloneDemoWindow tabs={[{ name: "acorn", shown: true }, { name: "api" }]} aspect={ASPECT} minWidth={980} wall={RsiWall} playable={readerTurn} />;
+  useZoomedPixels();
+  return <StandaloneDemoWindow tabs={[{ name: "acorn", shown: true }, { name: "api" }]} aspect={ASPECT} minWidth={480} zoom={ZOOM} wall={RsiWall} playable={readerTurn} />;
 }
 
 function PinnedDemo() {
