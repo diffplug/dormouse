@@ -197,6 +197,34 @@ test('directory opening touches the path only through the host resolver', async 
   assert.equal(realpath.mock.callCount(), 0);
 });
 
+// A revealed file is named by a Tool, so only its folder is resolved, and only
+// macOS's `open -R`, which never opens what it shows, is handed the file.
+test('revealing a file resolves its folder and hands only macOS the file', async () => {
+  for (const [platform, file, asksFor, opens = asksFor] of [
+    ['darwin', '/repo/Evil.app', '/repo', '/repo/Evil.app'], ['linux', '/repo/a.html', '/repo'], ['linux', '/a.html', '/'],
+    ['win32', 'C:\\repo\\a.exe', 'C:\\repo'], ['win32', '/c/repo/a.exe', 'C:\\repo'], ['win32', '//host/share/a', '//host/share/'],
+    ['linux', 'a.html', '.'], ['linux', null, null],
+  ]) {
+    const asked = [];
+    const opened = [];
+    let resolved = true;
+    const events = [];
+    const manager = create((event, data) => { if (event === 'context') events.push(data); }, {
+      spawn: () => ({ pid: 42, write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }),
+    }, { platform, openNative: (path, done) => { opened.push(path); done(null); }, canonicalDirectory: async (path) => { asked.push(path); return resolved ? path : null; } });
+    manager.spawn('tool', { shell: platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/sh', args: [] });
+    await manager.context({ op: 'revealFile', id: 'tool', path: file }, 'reveal');
+    assert.deepEqual(asked, [asksFor], String(file));
+    if (asksFor !== null) assert.deepEqual(opened, [opens], String(file));
+    resolved = false;
+    opened.length = 0;
+    await manager.context({ op: 'revealFile', id: 'tool', path: file }, 'refused');
+    assert.match(events.at(-1).error, /unavailable/);
+    assert.deepEqual(opened, []);
+    manager.killAll();
+  }
+});
+
 // `helper-terminal.json` is what an earlier build saved. Nothing here may read
 // it, rewrite it, or let its command reach an aux terminal.
 test('a stored aux terminal command reaches nothing: no answer, no write, no rewrite', async () => {

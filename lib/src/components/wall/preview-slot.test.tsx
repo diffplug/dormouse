@@ -273,7 +273,7 @@ async function handed(id: string, port: number): Promise<unknown> {
   const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>(`[data-lath-leaf="${id}"] iframe`)).at(-1);
   // A Surface the Wall created has no PTY in the fake's own table.
   vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
-  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
+  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, dehydrate: false }));
   await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
   const value = new URL(frame()!.src).searchParams.get('rehydrate');
   return value === null ? null : JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
@@ -1303,7 +1303,7 @@ describe('a terminal link', () => {
     fake.toolControl = vi.fn(async request => request.op === 'open-handlers'
       ? { status: 'open-handlers' as const, handlers: { handlers: [{ tool: 'viewer', description: 'view', reason: 'open rule' }], config: '/config/dormouse.yml' } }
       : openLookup('a.md'));
-    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, 'file:///repo/a.md', '[Report]'));
+    await act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail: 1 }), 'file:///repo/a.md', '[Report]'));
     expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
     expect(fake.toolControl).toHaveBeenCalledTimes(1);
     await act(async () => openFileButton().click());
@@ -1329,7 +1329,7 @@ describe('a terminal link', () => {
       return openLookup('/elsewhere/private page.html');
     });
     const uri = 'file:///repo/notes.txt';
-    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
+    await act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail: 1 }), uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
     await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === uri);
     await waitUntil(() => !openFileButton().disabled);
     await act(async () => openFileButton().click());
@@ -1347,7 +1347,7 @@ describe('a terminal link', () => {
   it('reports a closed source instead of opening next to an unrelated terminal', async () => {
     await mountSlot();
     fake.toolControl = vi.fn(async () => ({ status: 'open-handlers' as const, handlers: { handlers: [], config: '/config/dormouse.yml' } }));
-    await act(async () => activateTerminalLink('closed-pane', { detail: 1 }, 'file:///repo/a.md', '[Report]'));
+    await act(async () => activateTerminalLink('closed-pane', new MouseEvent('click', { detail: 1 }), 'file:///repo/a.md', '[Report]'));
     await act(async () => openFileButton().click());
     await waitUntil(() => document.body.querySelector('[role="alert"]') !== null);
     expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
@@ -1360,7 +1360,7 @@ describe('a terminal link', () => {
     const toolControl = await mountSlot();
     // The host resolves a link's URL to the file it names.
     toolControl.mockImplementation(async request => openLookup(new URL(request.target!).pathname.slice('/repo/'.length)));
-    const click = (detail: number) => act(async () => activateTerminalLink('surface:a', { detail }, 'file:///repo/a.md', 'a.md'));
+    const click = (detail: number) => act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail }), 'file:///repo/a.md', 'a.md'));
     await click(1);
     await click(2);
     await waitUntil(() => container.querySelector('[data-lath-leaf="surface:slot"] .italic') === null);
@@ -1391,11 +1391,11 @@ describe('a switching slot', () => {
   const layerOf = (element: Element) => element.closest<HTMLElement>('[data-browser-layer]')!;
   const terminalHalf = () => inSlot<HTMLElement>('[data-tool-half="terminal"]')[0];
   const browserHalf = () => inSlot<HTMLElement>('[data-tool-half="browser"]')[0];
-  const ghosted = (element: Element) => /\bpreview-ghost(-static)?\b/.test(element.className);
+  const ghosted = (element: Element) => /\bpreview-ghost\b/.test(element.className);
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
     fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false }));
+    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, dehydrate: false }));
   };
   const runs = (line: string) => () => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === line;
   const sleep = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
@@ -1405,8 +1405,8 @@ describe('a switching slot', () => {
     const [old] = frames();
     expect(ghosted(layerOf(old))).toBe(false);
     const respond = await request({ file: 'b.md', preview: true });
-    // The same frame, blurred and inert; reduced motion holds a static blur.
-    expect(layerOf(old).className).toContain('preview-ghost-static');
+    // The same frame, blurred and inert.
+    expect(layerOf(old).className).toContain('preview-ghost');
     expect(layerOf(old).hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
     await waitUntil(runs('view /repo/b.md'));
@@ -1504,7 +1504,7 @@ describe('a switching slot', () => {
     keepByHeader();
     act(() => returnToPrompt('surface:slot'));
     await waitUntil(() => leafCount() === 3);
-    const ghostsWhileWaiting = inSlot('.preview-ghost-static').length;
+    const ghostsWhileWaiting = inSlot('.preview-ghost').length;
     const created = newLeaf();
     await startTool(created, 'view /repo/b.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
@@ -1530,7 +1530,7 @@ describe('a switching slot', () => {
   it('shows a terminal-only Tool once its output goes quiet, not on its echo', async () => {
     await mountSlot({ program: ZSH });
     const respond = await request({ file: 'b.md', preview: true });
-    expect(terminalHalf().className).toContain('preview-ghost-static');
+    expect(terminalHalf().className).toContain('preview-ghost');
     expect(terminalHalf().hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
     // The shell echoes the line it was typed, its launch included.
@@ -1656,7 +1656,7 @@ describe('Tool document navigation', () => {
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });
-    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true }));
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, dehydrate: true }));
     await answer(await request({ file: '/repo/b.md', link: 'current', fragment: 'setup' }, 'surface:slot'));
     expect(await handed('surface:slot', 4001)).toEqual({ v: 1, fragment: 'setup' });
     // b.md's run declared nothing: no payload is waited for as it leaves.
@@ -2170,7 +2170,7 @@ describe('dor open with cmd selected', () => {
 
   it('waits for no dehydrate from a cmd Tool it replaces rather than interrupts', async () => {
     await cmdTool('surface:slot');
-    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, key: null, dehydrate: true }));
+    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, dehydrate: true }));
     const stop = vi.spyOn(toolReapStore, 'beginToolStop');
     const spawned = spawnsOf('surface:slot');
     const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
@@ -2202,7 +2202,7 @@ it('keeps what a takeover\'s run announces as its line is written, as a shell th
   fake.setInputHandler('surface:a', data => {
     typed['surface:a'].push(data);
     reportRunning('surface:a', 'view /repo/a.md');
-    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, key: null, dehydrate: false });
+    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, dehydrate: false });
   });
   expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
   act(() => returnToPrompt('surface:a'));

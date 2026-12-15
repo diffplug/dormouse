@@ -66,8 +66,9 @@ export function TerminalPane({ id, isFocused = true }: TerminalPaneProps) {
       }
       // GPU only on the settled grid: in Chromium with TreesInViz, a WebGL canvas
       // created at the default grid and resized by this first fit leaves every other
-      // terminal canvas blank until an unrelated DOM change.
-      mountRenderer(id, container);
+      // terminal canvas blank until an unrelated DOM change. So the fit is already on
+      // the GPU cell, and runs again only if this mount ends up on the DOM renderer.
+      mountRenderer(id, container, fit);
     };
     // The coordinator may wake fitting inside an animation-frame callback: fit from a
     // task of its own instead. In Chromium with TreesInViz, an entering pane's first

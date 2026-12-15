@@ -304,24 +304,34 @@ describe('Push to phone', () => {
     expect(worker.openWindow).toHaveBeenLastCalledWith('/');
   });
 
-  describe('registered for a Safari hand-off, hands the page to a page of Pocket\'s', () => {
+  describe('on iOS and iPadOS', () => {
     const IPHONE = 'https://pocket.test/sw.js?safari';
 
-    it('by message to a running Pocket, brought forward', async () => {
+    it.each([true, false])('opens HTTP directly without navigating Pocket (running: %s)', async (running) => {
+      const window = { postMessage: vi.fn(), focus: vi.fn() };
+      const worker = await harness(IPHONE, running ? [window] : []);
+      const url = 'http://100.64.0.1:5173/rsi/?a=1#b';
+      await worker.click({ url });
+      expect(worker.openWindow).toHaveBeenCalledWith(url);
+      expect(window.postMessage).not.toHaveBeenCalled();
+      expect(window.focus).not.toHaveBeenCalled();
+    });
+
+    it('hands HTTPS by message to a running Pocket, brought forward', async () => {
       const window = { postMessage: vi.fn(), focus: vi.fn(async () => undefined) };
       const worker = await harness(IPHONE, [window]);
-      await worker.click({ url: 'http://192.168.1.5:5173/' });
-      expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'http://192.168.1.5:5173/' });
+      await worker.click({ url: 'https://example.com/' });
+      expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'https://example.com/' });
       expect(window.focus).toHaveBeenCalled();
       expect(worker.openWindow).not.toHaveBeenCalled();
     });
 
-    it('by the open page with none running, under a nonce it claims once', async () => {
+    it('hands HTTPS to the open page with none running, under a nonce it claims once', async () => {
       const worker = await harness(IPHONE);
-      await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
+      await worker.click({ url: 'https://example.com/a?b=1' });
       const [opened] = worker.openWindow.mock.lastCall as [string];
       expect(opened).toMatch(/^\/open\/#[\w-]{22}$/);
-      expect(await claimPushedPage(opened.slice('/open/#'.length))).toBe('http://192.168.1.5:5173/a?b=1');
+      expect(await claimPushedPage(opened.slice('/open/#'.length))).toBe('https://example.com/a?b=1');
     });
   });
 });

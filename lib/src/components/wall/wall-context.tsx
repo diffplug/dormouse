@@ -50,7 +50,8 @@ export const DoorElementsContext = createContext<PaneElementsState>({
 export interface WallActions {
   onKill: (id: string) => void;
   onMinimize: (id: string) => void;
-  onSplitH: (id: string | null, source?: 'keyboard' | 'mouse') => void;
+  /** `cwd` starts the new terminal there instead of where `id` is. */
+  onSplitH: (id: string | null, source?: 'keyboard' | 'mouse', cwd?: string) => void;
   onSplitV: (id: string | null, source?: 'keyboard' | 'mouse') => void;
   onZoom: (id: string) => void;
   /** A click on a pane's body or header: enter passthrough on it, acknowledging
@@ -89,7 +90,7 @@ export interface WallActions {
    *  Preview slot). A double-click on its Pane header, or Keep open in its
    *  terminal context. */
   onPinPreview?: (id: string) => void;
-  /** Break a Tool into its plain terminal and, if serving, an ordinary browser
+  /** Break a serving Tool into its plain terminal and an ordinary browser
    *  Surface beside it (`docs/specs/dor-tool.md` -> Run end). */
   onBreakTool?: (id: string) => void;
 }

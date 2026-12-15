@@ -39,7 +39,7 @@ let spawns: Array<SpawnPtyOptions | undefined>;
 let kills: string[];
 
 const announce = (patch: Partial<{ dehydrate: boolean }> = {}) =>
-  recordToolAnnounce(ID, { port: 6006, name: null, key: null, dehydrate: true, ...patch });
+  recordToolAnnounce(ID, { port: 6006, name: null, dehydrate: true, ...patch });
 
 function startRun(command = COMMAND): void {
   applyTerminalSemanticEvents(ID, [

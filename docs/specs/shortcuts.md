@@ -101,7 +101,8 @@ Live whenever the properties show; a field keeps its keys. Option/AltGr permits 
 | `p` | Choose a port |
 | `i` | List where the port, or a serving Tool's page, can show |
 | `d` / `p` / `z` / `v` | A serving Tool's screencast sizes, as in the browser context |
-| `b` | Break the Tool apart |
+| `b` | Break a serving Tool apart, from its `i` list |
+| `1`–`9` | List the actions for a Tool's nth open file |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
@@ -129,7 +130,7 @@ Live as the terminal context's are.
 
 | Key | Action | Description |
 |-----|--------|-------------|
-| `Esc` | Close / cancel | Dismiss a dialog or popover; cancel a rename or kill confirmation; abort an in-progress sash or pane drag. |
+| `Esc` | Close / cancel | Dismiss a dialog or popover; cancel a rename or kill confirmation; decline a pane's trust prompt, which no other key answers; abort an in-progress sash or pane drag. |
 | `1`–`9` (numbered dialog) | Choose | Acts on release; `Enter` takes the focused default, `1`. Owned by [layout.md](layout.md#keyboard-shortcuts-command-mode). |
 | `Enter` | Confirm rename | Save the new name while renaming a pane; blur commits too. |
 | `Tab` / `Shift+Tab` | Focus cycle | Cycle popover/dialog controls. In terminal context, navigate controls into the aux terminal; once the aux terminal's xterm has focus, Tab belongs to its program. |
@@ -150,6 +151,7 @@ Live as the terminal context's are.
 | `Esc` (Sessions, Settings) | Back | One screen. |
 | `⌘↵` / `Ctrl+↵` (Type) | Send | |
 | `1` / `2` (Save changes?) | Save / Discard | |
+| `Enter` / `Esc` (Paste?) | Paste / Cancel | |
 
 ## VS Code host
 

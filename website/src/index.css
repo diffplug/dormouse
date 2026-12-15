@@ -25,34 +25,18 @@
 @source not "../../lib/src/**/*.stories.ts";
 @source not "../../lib/src/**/*.stories.tsx";
 
-/* Override lib's terminal-app styles (body overflow:hidden, #root height:100vh,
-   body font-family system font) which Vite loads globally. The terminal
-   playground routes re-apply them when they mount. Higher specificity
-   (html body) is required so we beat the lib's `body` rule after those routes
-   import dormouse-lib/index.css. */
+/* Override lib's terminal-app body styles (overflow:hidden, system font),
+   which the terminal playground routes load when they import
+   dormouse-lib/index.css. Higher specificity (html body) is required so we
+   beat the lib's `body` rule. The site renders into <body> itself, so lib's
+   #root rule matches nothing here. */
 html body {
   overflow: auto;
   font-family: var(--font-body);
 }
 
-#root {
-  height: auto;
-}
-
-html body.pocket-marketing-body {
-  overflow: auto;
-}
-
-body.pocket-marketing-body #root {
-  height: auto;
-}
-
 html body.pocket-terminal-body {
   overflow: hidden;
-}
-
-body.pocket-terminal-body #root {
-  height: 100dvh;
 }
 
 /* The shown label's rule in a demo carousel, filling for its turn

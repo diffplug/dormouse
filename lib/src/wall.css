@@ -111,27 +111,17 @@
 }
 
 /* --- Kill-dialog confirm animation ---
- * The dialog leaves without overshoot; only the letter springs. Reduced motion
- * keeps the fade and the brightening, not the scale. KILL_CONFIRM_MS waits
- * these out. */
+ * The dialog leaves without overshoot. Reduced motion keeps the fade, not the
+ * scale. KILL_CONFIRM_MS waits it out. */
 
 @keyframes kill-overlay-confirm {
   to { opacity: 0; transform: scale(0.97); }
 }
 
-@keyframes kill-letter-flash {
-  0%   { transform: scale(1);    filter: brightness(1); }
-  40%  { transform: scale(1.15); filter: brightness(1.6); }
-  100% { transform: scale(1);    filter: brightness(1); }
-}
-
 .kill-overlay-confirm { animation: kill-overlay-confirm var(--motion-fast) var(--motion-ease-out) forwards; }
-.kill-letter-flash    { animation: kill-letter-flash    var(--motion-fast) var(--motion-ease-spring) forwards;
-                        display: inline-block; transform-origin: center; }
 
 @media (prefers-reduced-motion: reduce) {
-  .kill-overlay-confirm,
-  .kill-letter-flash { transform: none !important; }
+  .kill-overlay-confirm { transform: none !important; }
 }
 
 /* --- Confirmation flash for a popup button (the mouse override banner's,
@@ -270,13 +260,10 @@
 }
 
 /* Preview slot switch (docs/specs/dor-tool.md → "Switching the slot"). The ghost of the
- * slot's last view blurs at once and eases deeper, never dimming; the new view
- * fades in over it. The deepening fades the blur overlay in rather than growing
- * its radius, which would re-blur the whole pane every frame. `motionIsInstant`
- * adds `preview-ghost-static`, a static blur, and skips the fade. The blur is a
- * backdrop overlay rather than the ghost's own `filter`: a filter samples
- * transparent pixels past the pane edge and rims a light page dark, where the
- * backdrop's edges clamp. Isolated, so the overlay stays above anything the
+ * slot's last view blurs at once, never dimming; the new view fades in over it.
+ * The blur is a backdrop overlay rather than the ghost's own `filter`: a filter
+ * samples transparent pixels past the pane edge and rims a light page dark, where
+ * the backdrop's edges clamp. Isolated, so the overlay stays above anything the
  * ghost positions inside it. */
 .preview-ghost {
   isolation: isolate;
@@ -290,20 +277,11 @@
   pointer-events: none;
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
-  animation: preview-ghost-blur var(--motion-enter) var(--motion-ease-out) backwards;
-}
-
-.preview-ghost-static::after {
-  animation: none;
 }
 
 /* PREVIEW_REVEAL_MS waits this out. */
 .preview-reveal {
   animation: fade-in var(--motion-fast) var(--motion-ease-out) both;
-}
-
-@keyframes preview-ghost-blur {
-  from { opacity: 0.35; }
 }
 
 /* TODO dismiss flourish. Sequence across 400ms (FLOURISH_MS in TodoPillBody.tsx):

@@ -116,7 +116,7 @@ Source of truth: `lib/src/components/Baseboard.tsx`.
 
 - Middle-click may close an inactive tab.
 - **Must give a tab's Workspace the keyboard in command mode on click; clicking the tab holding it renames without changing mode.** A tab's selected look and `×` follow whether its Workspace is shown ([Sidebar](#sidebar)).
-- **Must make a tab's TODO pill and blocked mark (`docs/specs/alert.md` → Workspace union) each its own button, beside the tab's and never inside it.** Its click activates the Workspace and enters the next member with a TODO after the current selection — panes in tree pre-order, then Doors in baseboard order — wrapping. It enters that member as a click on it would, unlike the tab's click: passthrough, reattaching a Door (rationale). With none left it only activates in command mode, never renaming. Its tooltip names the Surface a click enters as its header or Door shows it; that Surface plays the landing spotlight (`spotlightTodo` in `lib/src/lib/todo-spotlight.ts`). The blocked mark does the same for blocked members alone, without the spotlight.
+- **Must make a tab's TODO pill and blocked mark (`docs/specs/alert.md` → Workspace union) each its own button, beside the tab's and never inside it.** Its click activates the Workspace and enters the next member with a TODO after the current selection — panes in tree pre-order, then Doors in baseboard order — wrapping. It enters that member as a click on it would, unlike the tab's click: passthrough, reattaching a Door (rationale). With none left it only activates in command mode, never renaming. The Surface entered plays the landing spotlight (`spotlightTodo` in `lib/src/lib/todo-spotlight.ts`). The blocked mark does the same for blocked members alone, without the spotlight.
 - **Must enter the Workspace `+` creates in passthrough, keyboard focus included, after mount, unless the user has switched away.** Deactivation restores a Wall's chrome selection to its last live pane. External removal of the highlighted Workspace selects a live pane.
 - **Must route command-mode `x` / `k` on a highlighted Workspace tab through the tab's `×` close action**, including inactive tabs.
 - **Must reveal a Workspace in command mode before a user close or its confirmation.** Successful user closure selects the next Workspace tab in command mode (previous at the end). Command closures stay focus-neutral.
@@ -230,8 +230,6 @@ Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard
 
 ## Keyboard shortcuts (command mode)
 
-`docs/specs/shortcuts.md` tables every binding; this section owns the dispatch behavior behind it.
-
 **Must leave Cmd/Ctrl/Alt chords unhandled except swaps, printed symbols, and the [Interrupt gesture](#interrupt-gesture)** ([Spatial navigation](#spatial-navigation)): Shift permits the symbol bindings; a letter verb matches its capital only under Caps Lock without Shift; Option/AltGr permits `|`, `%`, `"`, `?`, `!`, `[`, `]`.
 
 **Must use `,` to rename the selected terminal pane or Workspace tab in command mode**, without activating an inactive Workspace.
@@ -259,7 +257,7 @@ flowchart TD
 
 Every open dialog holds its own reference-counted lease on the dialog gate; command-mode dispatch resumes only once the last lease is released.
 
-**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused.
+**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused. **A trust prompt a program can raise in a pane must focus itself, never a choice, only while its pane holds the keyboard, not a dialog or context, answering `Esc` alone, declining** (rationale).
 
 **Must raise the stray-key prompt on a key no command-mode binding claims**: a printed character (Space included) or Backspace, with no modifier but Shift. A bound key inert on the selection (`t` on a Door) is not one, nor is a key the focused control uses (Space on a button, any key in a text field); a bare Wall's digit is. The prompt answers every key ahead of the dialog gate, so the rest of a word typed in the wrong mode reaches neither a verb nor the Session:
 
@@ -272,7 +270,7 @@ A mode or selection change, or a kill confirmation, takes it down.
 
 **Must defer the pending Workspace confirmation while an inline Workspace rename editor is open**, leaving its keys to the input; it appears after rename ends.
 
-Chrome outside every Wall takes the chrome keyboard lease instead: the Workspace strip's rename editor, close confirmation, and tab menu live in the app bar, where `stopPropagation` cannot reach a capture-phase window listener. The Workspace branch is inert on a Wall with no Workspace id.
+Chrome outside every Wall takes the chrome keyboard lease instead: the Workspace strip's rename editor, close confirmation, and tab menu live in the app bar (rationale). The Workspace branch is inert on a Wall with no Workspace id.
 
 **Must leave Escape, Tab, and choice keys to IME composition in modal/popover focus traps, and Enter/Escape in shared inline editors** (`isComposingKey` in `lib/src/lib/dom.ts`).
 
@@ -419,9 +417,10 @@ On cold restore, a terminal pane with a host-captured recovery invocation runs i
 
 **Must use `@xterm/addon-webgl` for mounted terminals when available**, falling back to xterm's DOM renderer on unsupported WebGL, activation failure, or context-budget eviction; `cfg.terminal.webglRenderer` disables it (rationale). **Must report the active renderer as `data-renderer="webgl"|"dom"`** on the persistent terminal host.
 
-- **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a pane under a size hold acquires them without that fit; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release, and a reattach loads a fresh addon without resizing the terminal.
-- **Must fit a mounted pane from a task of its own, never inside an animation-frame callback** (rationale).
-- **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until the next remount (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
+- **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a size-held pane acquires them without it; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release; a reattach loads a fresh addon without resizing.
+- **Must fit a mounted pane from its own task, never inside an animation-frame callback** (rationale).
+- **Must first fit a mount that will attempt WebGL on the GPU's narrower cell, and refit if it falls back to DOM** (rationale).
+- **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until remounted (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
 - **Must preserve the addon's shared atlas cache** across compatible mounted terminals (rationale).
 - **Must align the rendered grid with mouse selection** even under device-pixel-ratio emulation (rationale).
 - **Every `@xterm/*` pin must be exact, every addon's core peer must equal `^<core pin>`, and each `standalone` pin must equal `lib`'s**: the packages share a repo but carry independent beta counters (rationale). `scripts/xterm-lint.mjs` owns the check list; `pnpm bump:xterm` writes the newest coherent set.

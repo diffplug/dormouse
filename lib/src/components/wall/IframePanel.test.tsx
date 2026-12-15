@@ -12,6 +12,7 @@ import { iframeShim } from '../../host/iframe-proxy-rewrite';
 import { PopupEscapeEmbedUrlContext } from '../../lib/iframe-policy';
 import { IframePanel } from './IframePanel';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
+import { focusSession } from '../../lib/terminal-registry';
 import { PassthroughPaneIdContext, PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installBrowserHost, installPaneWebview, stubWallActions as stubActions } from './wall-test-utils';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
@@ -20,7 +21,7 @@ import { resetToolDirty } from '../../lib/tool-dirty-store';
 import type { BurrowLink } from '../../lib/platform/types';
 import { activeAllowedNetworks, networkPolicyResult, type NetworkPolicy, type NetworkPolicyResult } from '../../remote/network-policy';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
-import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
+import { declareSidebarMenuChord } from './keyboard/chords';
 import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../../lib/command-mode-gesture';
 import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-handles';
 
@@ -681,14 +682,6 @@ describe('IframePanel', () => {
 
 describe('before its first paint', () => {
   const hidden = (iframe: HTMLIFrameElement) => iframe.classList.contains('opacity-0');
-  // Animation frames run only when a test says, never on jsdom's own clock
-  // between an act and the next assertion.
-  let frames: FrameRequestCallback[] = [];
-  const nextFrame = async () => { await act(async () => { frames.splice(0).forEach(run => run(0)); }); };
-  beforeEach(() => {
-    frames = [];
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => { frames.push(run); return frames.length; });
-  });
   function renderUrl(url: string, onReady?: () => void) {
     act(() => {
       root.render(
@@ -702,15 +695,20 @@ describe('before its first paint', () => {
     return container.querySelector('iframe')!;
   }
 
-  it('hides the frame until its first load, then reports ready a frame later', async () => {
-    const onReady = vi.fn();
-    const iframe = renderUrl('http://example.test/a', onReady);
-    expect(hidden(iframe)).toBe(true);
-    await act(async () => { iframe.dispatchEvent(new Event('load')); });
-    expect(hidden(iframe)).toBe(false);
-    expect(onReady).not.toHaveBeenCalled();
-    await nextFrame();
-    expect(onReady).toHaveBeenCalledOnce();
+  it('hides the frame until its first load, then reports ready a frame later', () => {
+    vi.useFakeTimers();
+    try {
+      const onReady = vi.fn();
+      const iframe = renderUrl('http://example.test/a', onReady);
+      expect(hidden(iframe)).toBe(true);
+      act(() => { iframe.dispatchEvent(new Event('load')); });
+      expect(hidden(iframe)).toBe(false);
+      expect(onReady).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersToNextFrame(); });
+      expect(onReady).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never hides a loaded frame again when it navigates', async () => {
@@ -722,29 +720,31 @@ describe('before its first paint', () => {
   });
 
   it('waits for a Tool\'s first page to wear the theme as well as load', async () => {
-    proxyPlatform();
-    const onReady = vi.fn();
-    await act(async () => {
-      root.render(
-        <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
-          <WallActionsContext.Provider value={stubActions()}>
-            <IframePanel id="iframe-tool-paint" title="t" params={{ url: 'http://localhost:4173/', surfaceType: 'tool' }} onReady={onReady} />
-          </WallActionsContext.Provider>
-        </PaneWriteContext.Provider>,
-      );
-    });
-    const iframe = container.querySelector('iframe')!;
-    const themed = async () => {
+    vi.useFakeTimers();
+    try {
+      proxyPlatform();
+      const onReady = vi.fn();
       await act(async () => {
+        root.render(
+          <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+            <WallActionsContext.Provider value={stubActions()}>
+              <IframePanel id="iframe-tool-paint" title="t" params={{ url: 'http://localhost:4173/', surfaceType: 'tool' }} onReady={onReady} />
+            </WallActionsContext.Provider>
+          </PaneWriteContext.Provider>,
+        );
+      });
+      const iframe = container.querySelector('iframe')!;
+      act(() => { iframe.dispatchEvent(new Event('load')); });
+      expect(hidden(iframe)).toBe(true);
+      act(() => {
         window.dispatchEvent(new MessageEvent('message', { origin: PROXY, source: iframe.contentWindow, data: { __dormouse: 'themed' } }));
       });
-    };
-    await act(async () => { iframe.dispatchEvent(new Event('load')); });
-    expect(hidden(iframe)).toBe(true);
-    await themed();
-    expect(hidden(iframe)).toBe(false);
-    await nextFrame();
-    expect(onReady).toHaveBeenCalledOnce();
+      expect(hidden(iframe)).toBe(false);
+      act(() => { vi.advanceTimersToNextFrame(); });
+      expect(onReady).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a frame whose load never fires after a second', async () => {
@@ -938,6 +938,41 @@ describe('iframe failures offer a way out', () => {
     expect(button('Open in agent-browser')).toBeUndefined();
     await act(async () => { button('Open in webview')!.click(); });
     expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('iframe-https', 'webview');
+  });
+
+  // A page can raise it, so only Esc answers it, and it takes the keyboard from
+  // the frame of the pane the user is in rather than leave a grant under Enter.
+  it('takes the keyboard for a new-tab prompt in the pane the user is in, answering Esc alone', async () => {
+    proxyPlatform();
+    const onOpenBrowserPane = vi.fn();
+    await act(async () => {
+      root.render(
+        <PassthroughPaneIdContext.Provider value="iframe-raw">
+          <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+            <WallActionsContext.Provider value={stubActions({ onOpenBrowserPane })}>
+              <IframePanel {...paneProps('iframe-raw')} />
+            </WallActionsContext.Provider>
+          </PaneWriteContext.Provider>
+        </PassthroughPaneIdContext.Provider>,
+      );
+    });
+    const iframe = container.querySelector('iframe')!;
+    expect(document.activeElement).toBe(iframe);
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'open-window', url: `${PROXY}/docs` } }));
+    });
+    const prompt = container.querySelector<HTMLElement>('[data-pane-dialog]')!;
+    expect(document.activeElement).toBe(prompt);
+    // The Wall entering the pane focuses the prompt, not the frame under it.
+    act(() => iframe.focus());
+    act(() => focusSession('iframe-raw', true));
+    expect(document.activeElement).toBe(prompt);
+    const press = (key: string) => act(() => prompt.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    for (const key of ['Enter', ' ', '1']) press(key);
+    expect(onOpenBrowserPane).not.toHaveBeenCalled();
+    press('Escape');
+    expect(container.querySelector('[data-pane-dialog]')).toBeNull();
+    expect(onOpenBrowserPane).not.toHaveBeenCalled();
   });
 
   it('holds a new-tab prompt back while its pane is out of sight', async () => {
@@ -1276,6 +1311,16 @@ describe('external origins', () => {
     expect(container.textContent).toContain('add its range in Settings → Network');
     expect(button('Open in agent-browser')).toBeDefined();
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.startsWith('Allow'))).toBe(false);
+  });
+
+  it('declines on Esc, the one key its prompt answers', async () => {
+    const onKill = vi.fn();
+    await renderGated(`${EXTERNAL}/guide`, stubActions({ onKill }));
+    const prompt = container.querySelector<HTMLElement>('[data-pane-dialog]')!;
+    act(() => focusSession('iframe-external', true));
+    expect(document.activeElement).toBe(prompt);
+    act(() => prompt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(onKill).toHaveBeenCalledWith('iframe-external');
   });
 
   it('opens the browser and closes the pane on Open in browser when there is no page to go back to', async () => {

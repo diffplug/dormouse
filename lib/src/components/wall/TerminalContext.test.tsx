@@ -10,12 +10,13 @@ import { TerminalPanel } from './TerminalPanel';
 import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
-import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext, WorkspaceShownContext } from './wall-context';
-import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN } from './wall-test-utils';
+import { NO_TERMINAL_CONTEXT, TerminalContextContext, WallActionsContext, WorkspaceActiveContext, WorkspaceShownContext } from './wall-context';
+import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN, stubWallActions } from './wall-test-utils';
 import { registerAgentBrowserScreen } from './agent-browser-screen';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
+import { recordToolFiles } from '../../lib/tool-files-store';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { cfg } from '../../cfg';
 import { cwdFromOsc633, cwdFromOsc7, cwdFromOsc9_9 } from '../../lib/terminal-state';
@@ -697,19 +698,21 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   expect(container.textContent).not.toContain('[');
 });
 
-it('gives a serving Tool no port row, `i` for its declared renders, and `b` to Break it', async () => {
+it('gives a serving Tool no port row, and `i` for its declared renders and Break', async () => {
   const onDisplay = vi.fn();
   const onBreak = vi.fn();
-  props = { ...props, terminalRole: 'tool', onBreak, display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay } };
+  props = { ...props, terminalRole: 'tool', display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay, onBreak } };
   render();
   expect(container.querySelector('[data-context-ports]')).toBeNull();
   expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedsw[i]tch…');
   await press('i');
-  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast']);
+  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast', '[b]reak tool apart']);
   await press('2');
   expect(onDisplay).toHaveBeenCalledExactlyOnceWith('agent-browser-screencast');
   expect(props.onClose).toHaveBeenCalledOnce();
-  expect(button('Break this Tool apart').textContent).toBe('[b]reak tool apart');
+  await press('b');
+  expect(onBreak).not.toHaveBeenCalled();
+  await press('i');
   await press('b');
   expect(onBreak).toHaveBeenCalledOnce();
   expect(props.onClose).toHaveBeenCalledTimes(2);
@@ -728,18 +731,82 @@ it('gives a serving Tool no port row, `i` for its declared renders, and `b` to B
   expect(container.querySelector('[data-context-display], [data-context-ports]')).toBeNull();
 });
 
+it('lists what a Tool has open, each row\'s digit opening its numbered actions', async () => {
+  const onFile = vi.fn();
+  props = { ...props, terminalRole: 'tool', onFile, files: [
+    { label: 'before', path: '/Users/me/a/x.ts', display: '~/a/x.ts', canReveal: true, shownHere: true },
+    { label: 'after', path: '/Users/me/b/', display: '~/b/', canReveal: false },
+  ] };
+  render();
+  expect([...container.querySelectorAll('[data-context-file]')].map(row => row.textContent)).toEqual(['before~/a/x.ts[1]', 'after~/b/[2]']);
+  await press('1');
+  // No other pane for what this one already shows.
+  expect(rows('before: ~/a/x.ts')).toEqual(['[1]copy path', '[2]reveal in Finder', '[3]open a terminal there']);
+  await press('1');
+  expect(onFile).toHaveBeenLastCalledWith(props.files![0], 'copy');
+  await press('2');
+  expect(rows('after: ~/b/')).toEqual(['[1]copy path', '[2]reveal in Finder', '[3]open in another pane', '[4]open a terminal there']);
+  onFile.mockClear();
+  await press('2');
+  expect(onFile).not.toHaveBeenCalled();
+  await press('3');
+  expect(onFile).toHaveBeenLastCalledWith(props.files![1], 'open');
+  onFile.mockRejectedValueOnce(new Error('no such file'));
+  await click('Copy path of after: ~/b/');
+  expect(container.querySelector('[role="alert"]')!.textContent).toBe('no such file');
+  props.files = [];
+  render();
+  expect(container.querySelector('[data-context-files]')).toBeNull();
+});
+
+it('acts on a Tool\'s files as its own untrusted opens, and lists none for a terminal', async () => {
+  const platform = new FakePtyAdapter();
+  const terminalContext = vi.spyOn(platform, 'terminalContext').mockResolvedValue({ home: '/Users/me' });
+  setPlatform(platform);
+  const requests: { method: string; surfaceId?: string; params: Record<string, unknown>; oscOpen?: true; oscTrusted?: true; respond(result: unknown): void }[] = [];
+  const onRequest = (event: Event) => { const { detail } = event as CustomEvent; requests.push(detail); detail.respond({ ok: true, result: {} }); };
+  window.addEventListener('dormouse:control-request', onRequest);
+  const context = { ...NO_TERMINAL_CONTEXT, close: vi.fn() };
+  const onSplitH = vi.fn();
+  const show = (tool: boolean) => act(async () => root.render(<WallActionsContext.Provider value={stubWallActions({ onSplitH })}><TerminalContextContext.Provider value={context}><TerminalContext id="tool" mode="properties" tool={tool} /></TerminalContextContext.Provider></WallActionsContext.Provider>));
+  recordToolFiles('tool', [{ path: '/Users/me/a.md' }, { path: '/repo/' }, { path: '/repo/\u202Egnp.sh' }]);
+  try {
+    await show(false);
+    expect(container.querySelector('[data-context-files]')).toBeNull();
+    await show(true);
+    const rowText = [...container.querySelectorAll('[data-context-file]')].map(row => row.textContent);
+    expect(rowText.slice(0, 2)).toEqual(['~/a.md[1]', '/repo/[2]']);
+    expect(rowText[2]).not.toContain('\u202E');
+    await click('Open folder: ~/a.md'); await click('Open folder: /repo/');
+    expect(terminalContext.mock.calls.map(([request]) => request).filter(({ op }) => op !== 'home')).toEqual([
+      { op: 'revealFile', id: 'tool', path: '/Users/me/a.md' }, { op: 'openDirectory', id: 'tool', path: '/repo/' },
+    ]);
+    expect(context.close).not.toHaveBeenCalled();
+    await press('1'); await press('3');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ method: 'surface.tool', surfaceId: 'tool', oscOpen: true, params: { file: '/Users/me/a.md', cwd: '/Users/me' } });
+    expect(requests[0].oscTrusted).toBeUndefined();
+    await press('2'); await press('4');
+    expect(onSplitH).toHaveBeenCalledExactlyOnceWith('tool', 'mouse', '/repo/');
+    expect(context.close).toHaveBeenCalledTimes(2);
+  } finally { window.removeEventListener('dormouse:control-request', onRequest); recordToolFiles('tool', []); }
+});
+
+const SERVING_TOOL = { surfaceType: 'tool', url: 'http://localhost:5173/' };
+
 it('swaps a serving Tool\'s browser from its context, and offers no swap to a terminal or a Tool not serving', async () => {
   const setRenderMode = vi.fn();
   const screen = (id: string) => registerAgentBrowserScreen(id, { snapshot: STUB_SCREEN, chrome: STUB_CHROME, hostCapable: true, renderModes: ['agent-browser-screencast', 'iframe'],
     actions: { engageSync: vi.fn(), openModal: vi.fn(), setRenderMode }, chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() } });
   const display = () => container.querySelector('[data-context-display]');
-  await act(async () => root.render(<TerminalContext id="idle-tool" mode="properties" tool />));
-  expect(display()).toBeNull();
-  const registrations = [screen('serving-tool'), screen('plain-terminal')];
+  // A Tool's panel registers its screen before it has a page to show.
+  const registrations = [screen('idle-tool'), screen('serving-tool'), screen('plain-terminal')];
   try {
+    await act(async () => root.render(<TerminalContext id="idle-tool" mode="properties" tool params={{ surfaceType: 'tool' }} />));
+    expect(display()).toBeNull();
     await act(async () => root.render(<TerminalContext id="plain-terminal" mode="properties" />));
     expect(display()).toBeNull();
-    await act(async () => root.render(<TerminalContext id="serving-tool" mode="properties" tool />));
+    await act(async () => root.render(<TerminalContext id="serving-tool" mode="properties" tool params={SERVING_TOOL} />));
     await click('Switch where this page shows');
     await click('Open in iframe embed');
     expect(setRenderMode).toHaveBeenCalledExactlyOnceWith('iframe');
@@ -752,7 +819,7 @@ it('gives a serving Tool in a screencast the browser context\'s size row, whose 
     actions: { engageSync: vi.fn(), openModal, setRenderMode: vi.fn() }, chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() } });
   const close = vi.fn();
   try {
-    await act(async () => root.render(<TerminalContextContext.Provider value={{ ...NO_TERMINAL_CONTEXT, close }}><TerminalContext id="narrow-tool" mode="properties" tool /></TerminalContextContext.Provider>));
+    await act(async () => root.render(<TerminalContextContext.Provider value={{ ...NO_TERMINAL_CONTEXT, close }}><TerminalContext id="narrow-tool" mode="properties" tool params={SERVING_TOOL} /></TerminalContextContext.Provider>));
     expect(container.querySelector('[data-context-size]')).not.toBeNull();
     await press('v');
     await click('custom…');

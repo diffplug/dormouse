@@ -20,6 +20,7 @@ const meta: Meta<typeof ExternalPreviewStory> = {
   args: {
     width: 640,
     height: 360,
+    id: 'surface:1',
     origin: 'http://100.101.1.2:5173',
     publicAddress: false,
     offer: TAILSCALE,

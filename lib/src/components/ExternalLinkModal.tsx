@@ -45,7 +45,7 @@ export function ExternalLinkModal({
   onCancel,
   onConfirm,
   handlers = [],
-  userGesture = false,
+  deliberate = false,
   busy = false,
   error,
 }: {
@@ -54,10 +54,11 @@ export function ExternalLinkModal({
   /** Opens with `handlers[index]`; the first is the default. */
   onConfirm: (index?: number) => void;
   handlers?: OpenHandler[];
-  /** Raised by the user's own click on this link: its choices answer their
-   *  number keys, and the default takes the focus, so Enter opens. A dialog a
-   *  program can raise leaves both off and starts on Cancel. */
-  userGesture?: boolean;
+  /** Raised by a click that meant this link: its choices answer their number
+   *  keys, and the default takes the focus, so Enter opens. Any other dialog,
+   *  a program's or a plain click's on text hiding its target, leaves both off
+   *  and starts on Cancel. */
+  deliberate?: boolean;
   busy?: boolean;
   error?: string;
 }) {
@@ -78,8 +79,8 @@ export function ExternalLinkModal({
   // while its viewers load keeps it on Cancel once they arrive.
   const [startedBusy] = useState(busy);
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
-  const opensOnEnter = userGesture && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
-  const numberKey = (index: number) => userGesture ? digitKey(index) : undefined;
+  const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
+  const numberKey = (index: number) => deliberate ? digitKey(index) : undefined;
 
   const handleCopy = () => {
     void writeTextToClipboard(request.uri);

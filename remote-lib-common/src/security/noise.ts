@@ -13,19 +13,20 @@
  * message 1's length alone.
  *
  * ChaCha20-Poly1305 is `@noble/ciphers`, bundled because no interoperable
- * WebCrypto ChaChaPoly exists, and pinned to exactly **2.4.0**. It has two
+ * WebCrypto ChaChaPoly exists, and pinned to exactly **2.5.0**. It has two
  * import sites, this module and `push-seal.ts` (sealed Web Push); a version
  * bump moves both, and `scripts/e2e-lint.mjs` pins the count at two.
  *
  * Audit: Cure53 audited `@noble/ciphers` **1.0.0** in **September 2024**,
  * funded by OpenSats (the report is linked from the package README). The
- * pinned 2.4.0 is one major and several minor releases past the audited code.
+ * pinned 2.5.0 is one major and several minor releases past the audited code.
  *
- * What changed in the ChaCha20-Poly1305 path between 1.0.0 and 2.4.0 — read
+ * What changed in the ChaCha20-Poly1305 path between 1.0.0 and 2.5.0 — read
  * from the GitHub release notes and by diffing `src/_arx.ts`, `src/chacha.ts`,
- * and `src/_poly1305.ts` of both published tarballs (2026-09-01): the ARX
- * round function and the Poly1305 field arithmetic are unchanged; every
- * difference is around them.
+ * and `src/_poly1305.ts` of the published tarballs (1.0.0 → 2.4.0 on
+ * 2026-09-01, 2.4.0 → 2.5.0 on 2026-12-14): the ChaCha20 round function is
+ * unchanged; through 2.4.0 the Poly1305 field arithmetic was unchanged too,
+ * and 2.5.0 rewrote it and the AEAD composition (last two items below).
  *   - Argument validation moved into `wrapCipher`, and a cipher instance may
  *     be used only once (1.1.0).
  *   - Output-buffer handling: unaligned outputs fixed and outputs zeroized
@@ -41,7 +42,17 @@
  *     is unaffected.
  *   - Packaging and typing churn: ESM-only with `.js` specifiers, the `_micro`
  *     reference implementation removed, `Uint8Array` generics fixed (2.0.0,
- *     2.2.0).
+ *     2.2.0); `TArg`/`TRet` dropped from signatures, outputs typed
+ *     `Uint8Array<ArrayBuffer>` (2.5.0).
+ *   - Poly1305 moved from 13-bit limbs in a `Uint16Array` to 22-bit limbs in
+ *     a `Float64Array`, with a two-block unrolled loop on little-endian
+ *     machines for inputs of 128 bytes or more (2.5.0). The Cure53 audit
+ *     predates that rewrite.
+ *   - `chacha20poly1305` is no longer `chacha20` composed with `poly1305`
+ *     but a fused AEAD that keeps key, nonce, keystream, and Poly1305 state in
+ *     module-level scratch buffers wiped after each call; a caller-supplied
+ *     output overlapping key, nonce, or AAD is rejected (2.5.0). Neither import
+ *     site passes an output buffer.
  * The maintainer records a March 2026 *self*-audit of all files in the 2.2.0
  * notes ("no major issues found"); that is not an independent review.
  */
@@ -60,7 +71,7 @@ import {
 import {
   ML_KEM_768_CIPHERTEXT_LENGTH,
   ML_KEM_768_ENCAPSULATION_KEY_LENGTH,
-  mlKemDecapsulate,
+  type MlKemDecapsulator,
   mlKemEncapsulate,
   mlKemKeyPair,
 } from './ml-kem.js';
@@ -642,8 +653,8 @@ export class NoiseHandshake {
   #ephemeral: NoiseKeyPair | undefined;
   /** The injected KEM randomness, if any; {@link NoiseEphemerals.kemSeed}. */
   readonly #kemSeed: Uint8Array | undefined;
-  /** The initiator's `e1` decapsulation key, from writing message 1 until reading message 2. */
-  #kemDecapsulationKey: Uint8Array | undefined;
+  /** The initiator's `e1` decapsulator, from writing message 1 until reading message 2. */
+  #kemDecapsulator: MlKemDecapsulator | undefined;
   #remoteStatic: Uint8Array | undefined;
   #remoteEphemeral: Uint8Array | undefined;
   /** The responder's `re1`, from reading message 1 until writing message 2. */
@@ -795,11 +806,12 @@ export class NoiseHandshake {
       return await run();
     } catch (error) {
       this.#failed = true;
-      this.#forgetKemDecapsulationKey();
       // An ML-KEM input-check failure lands here too, as the same terminal
       // failure as any other.
       throw error instanceof NoiseError ? error : new NoiseError('handshake failed');
     } finally {
+      // A concurrent call can poison the handshake before key generation finishes.
+      if (this.#failed) this.#destroyKemDecapsulator();
       this.#inFlight = false;
     }
   }
@@ -837,8 +849,8 @@ export class NoiseHandshake {
     await symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
     const parts = [ephemeral.publicKey];
     if (this.#hfs) {
-      const { encapsulationKey, decapsulationKey } = await mlKemKeyPair(this.#kemSeed);
-      this.#kemDecapsulationKey = decapsulationKey;
+      const [encapsulationKey, decapsulator] = await mlKemKeyPair(this.#kemSeed);
+      this.#kemDecapsulator = decapsulator;
       parts.push(await symmetric.encryptAndHash(encapsulationKey));
     }
     parts.push(await symmetric.encryptAndHash(this.#static.publicKey));
@@ -907,8 +919,8 @@ export class NoiseHandshake {
       const ciphertext = await symmetric.decryptAndHash(
         message.subarray(offset, (offset += SEALED_KEM_CIPHERTEXT_LENGTH)),
       );
-      const sharedSecret = await mlKemDecapsulate(ciphertext, this.#kemDecapsulationKey!);
-      this.#forgetKemDecapsulationKey();
+      const sharedSecret = await this.#kemDecapsulator!.decap(ciphertext);
+      this.#destroyKemDecapsulator();
       await symmetric.mixKey(sharedSecret);
     }
     await symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteEphemeral));
@@ -927,15 +939,11 @@ export class NoiseHandshake {
     return this.#ephemeral;
   }
 
-  /**
-   * Best effort, like the module's other key handling: wiped once message 2 is
-   * read or the handshake fails, but a handshake abandoned mid-flight keeps it
-   * until garbage collection. The KEM shared secret, like each X25519 output,
-   * is mixed and left to the collector.
-   */
-  #forgetKemDecapsulationKey(): void {
-    this.#kemDecapsulationKey?.fill(0);
-    this.#kemDecapsulationKey = undefined;
+  // destroy() clears the bundled key or drops the native key reference. A
+  // handshake abandoned between messages still relies on garbage collection.
+  #destroyKemDecapsulator(): void {
+    this.#kemDecapsulator?.destroy();
+    this.#kemDecapsulator = undefined;
   }
 
   #dh(privateKey: CryptoKeyLike, publicKey: Uint8Array): Promise<Uint8Array> {

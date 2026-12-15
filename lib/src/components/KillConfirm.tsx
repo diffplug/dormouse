@@ -12,8 +12,6 @@ export interface ConfirmKill {
   /** What the letter confirms: a kill, or a Tool's Break
    *  (`docs/specs/dor-tool.md` -> Run end), which the same gate guards. */
   action?: 'kill' | 'break';
-  /** A Break's Tool had a page to reopen beside its terminal. */
-  serving?: boolean;
 }
 
 /** How long the closing animations play (`shake-x` in theme.css; `kill-overlay-confirm` in wall.css). */
@@ -76,7 +74,7 @@ export function KillConfirmModal({
         className="bg-app-bg py-2 px-6 rounded border border-border inline-block mb-2 cursor-pointer hover:border-foreground transition-colors"
       >
         <span
-          className={`text-xl font-bold${exit === 'confirm' ? ' kill-letter-flash' : ''}`}
+          className="text-xl font-bold"
           style={{ color: 'var(--color-error)' }}
         >
           {char}
@@ -116,9 +114,7 @@ export function KillConfirmOverlay({ confirmKill, paneElements, onConfirm, onCan
       targetElement={panelEl}
       {...(confirmKill.action === 'break' ? {
         title: 'Confirm break',
-        detail: confirmKill.serving
-          ? 'This Tool becomes a plain terminal, still running; its page opens in a browser pane beside it. They cannot be rejoined.'
-          : 'This Tool becomes a plain terminal, still running. It cannot become a Tool again.',
+        detail: 'This Tool becomes a plain terminal, still running; its page opens in a browser pane beside it. They cannot be rejoined.',
       } : {})}
     />
   );

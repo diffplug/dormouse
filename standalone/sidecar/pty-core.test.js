@@ -2875,6 +2875,43 @@ test('a chunk emitted just before list([id]) appears in the replay exactly once'
   assert.equal(events.filter((entry) => entry.event === 'data' && entry.data.data === 'mid-transfer').length, 1);
 });
 
+test('a live reload restores evicted input modes without changing the stream or a transfer', () => {
+  const pty = fakePtyModule();
+  const replays = [];
+  const mgr = create((event, data) => {
+    if (event === 'replay') replays.push(data.data);
+  }, pty.module, {
+    replay: true,
+    sliceSince: (chunks, held, received, mark) => chunks.join('').slice(Math.max(0, held - (received - mark))),
+  });
+  mgr.spawn('a');
+  const { data, exit } = pty.listeners.get('a');
+  const modes = '\x1b[?2004h\x1b[>5u\x1b[?1004h';
+  data(modes);
+  const tail = 'x'.repeat(200_000);
+  data(tail);
+  const mark = mgr.receivedChars('a');
+  assert.equal(mark, modes.length + tail.length);
+  assert.equal(mgr.outputSince('a', 0), tail);
+  mgr.list(['a']);
+  assert.ok(replays.pop().endsWith(tail));
+  mgr.list(['a']);
+  const prefix = replays.pop().slice(0, -tail.length);
+  assert.match(prefix, /\x1b\[>5u/);
+  assert.match(prefix, /\x1b\[\?2004h/);
+  assert.match(prefix, /\x1b\[\?1004h/);
+  data('next');
+  mgr.list(['a'], 'ws', 'transfer', { a: mark });
+  assert.equal(replays.pop(), 'next');
+  exit({ exitCode: 0 });
+  mgr.list(['a']);
+  assert.equal(replays.pop(), tail.slice(4) + 'next');
+  mgr.spawn('a');
+  pty.listeners.get('a').data('new shell');
+  mgr.list(['a']);
+  assert.equal(replays.pop(), 'new shell');
+});
+
 // A transfer's split point: everything a reader consumed before it saw the
 // `marked` line is at or before the mark, and a replay since that mark is
 // exactly the rest — so the two halves tile the stream with nothing lost and

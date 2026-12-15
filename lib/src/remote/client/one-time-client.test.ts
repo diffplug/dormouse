@@ -356,8 +356,12 @@ describe('OneTimeClient: the key', () => {
     expect(x25519.length).toBeGreaterThanOrEqual(4);
     expect(x25519.every(([, extractable]) => extractable === false)).toBe(true);
     for (const [format, key] of exportKey.mock.calls) {
-      expect(format).toBe('raw');
-      expect((key as CryptoKey).type).toBe('public');
+      const { type, algorithm } = key as CryptoKey;
+      expect(type).toBe('public');
+      expect([
+        ['X25519', 'raw'],
+        ['ML-KEM-768', 'raw-public'],
+      ]).toContainEqual([algorithm.name, format]);
     }
   });
 });

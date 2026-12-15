@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import type { DormouseTheme } from '../../lib/themes';
 import { digitKey, MenuRowKey, themePreviewButton } from '../design';
+import { useConfirmStep } from '../escape-layers';
 import { ScrollFades } from '../ScrollFades';
 import { getThemePreview, ThemePreview } from './ThemePreview';
 
@@ -31,6 +32,24 @@ export function ThemeList({
   const previews = themes.map((theme) => ({ theme, preview: getThemePreview(theme) }));
   const backgroundColor = previews.find(({ theme }) => theme.id === activeId)?.preview.style.backgroundColor
     ?? 'var(--color-terminal-bg)';
+  // Undone only by finding the extension in Open VSX again, so the × asks
+  // first, in its row. Its row then leaves, and the active theme's takes focus.
+  const uninstall = useConfirmStep<string>();
+  const uninstalled = useRef(false);
+  useLayoutEffect(() => {
+    if (!uninstalled.current) return;
+    uninstalled.current = false;
+    contentRef.current?.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]')?.focus();
+  }, [themes]);
+  // Inside a dialog its Escape reaches the step first; outside one, nothing
+  // above the step may hear Escape, or Tab, which closes a menu.
+  const onStepKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' && event.key !== 'Tab') return;
+    event.stopPropagation();
+    if (event.key === 'Tab') return;
+    event.preventDefault();
+    uninstall.cancel();
+  };
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current!;
@@ -79,20 +98,44 @@ export function ThemeList({
                   <ThemePreview colors={preview.swatch} label={theme.label} />
                   {menu && <MenuRowKey k={digitKey(index)} className="text-inherit! opacity-65" />}
                 </button>
-                {isInstalled ? (
+                {!isInstalled ? null : uninstall.asking === theme.id ? (
+                  <span role="group" aria-label={`Uninstall ${theme.label}?`} className="flex shrink-0 text-xs" onKeyDown={onStepKeyDown}>
+                    <button
+                      type="button"
+                      className={`${themePreviewButton({ kind: 'uninstall' })} font-semibold`}
+                      style={{ color: 'inherit' }}
+                      onClick={() => {
+                        uninstall.done();
+                        uninstalled.current = true;
+                        onUninstall(theme);
+                      }}
+                    >
+                      Uninstall
+                    </button>
+                    <button
+                      ref={uninstall.safeRef}
+                      type="button"
+                      className={themePreviewButton({ kind: 'uninstall' })}
+                      style={{ color: 'inherit' }}
+                      onClick={uninstall.cancel}
+                    >
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
                   <button
+                    ref={uninstall.askRef}
                     type="button"
                     aria-label={`Uninstall ${theme.label}`}
                     title={`Uninstall ${theme.label}`}
-                    // Keep a gap from selection: uninstall requires finding
-                    // the extension again in OpenVSX to undo.
+                    // Keep a gap from selection.
                     className={themePreviewButton({ kind: 'uninstall' })}
                     style={{ color: 'inherit' }}
-                    onClick={() => onUninstall(theme)}
+                    onClick={() => uninstall.ask(theme.id)}
                   >
                     <XIcon size={12} weight="bold" />
                   </button>
-                ) : null}
+                )}
               </div>
             );
           })}

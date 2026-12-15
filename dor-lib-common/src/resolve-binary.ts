@@ -1,5 +1,5 @@
 /**
- * Resolve an external binary to the file cross-spawn's `which` would run, so
+ * Resolve an external binary within the caller's absolute PATH entries so
  * callers spawn that absolute path rather than the bare name. Shared by `dor`
  * and the `lib` host; see docs/specs/dor-cli.md → "Spawning External Binaries".
  */
@@ -23,23 +23,14 @@ export function envValue(env: BinaryEnv, name: string, isWindows: boolean): stri
   return key === undefined ? undefined : env[key];
 }
 
-// Extensions a bare command name can carry on Windows, and the order to try
-// them in. This is `which@2`'s own hardcoded fallback — npm's list, deliberately
-// NOT cmd.exe's `.COM;.EXE;.BAT;.CMD` — because `resolveBinaryPath` picks the
-// file that gets spawned and has to choose the same one cross-spawn's `which`
-// would.
-// Source: `getPathInfo` in `which/which.js`. Shared by resolveBinaryPath (PATH
-// walk) and existsCandidate (explicit path, where order only affects reporting).
+// Preserve npm's historical fallback order (which@2, also cross-spawn 8).
+// cmd.exe orders .COM before .EXE and .BAT before .CMD.
 const WINDOWS_BIN_EXTS = ['.EXE', '.CMD', '.BAT', '.COM'];
 
 /**
- * Whether `candidate` is a file this platform would actually run. `which` (and
- * so cross-spawn) skips a directory or a non-executable file and keeps walking;
- * since the walk's answer is now the spawn target, a laxer test here would turn
- * a `PATH` entry `which` ignored into an EACCES/EISDIR failure. On Windows the
- * extension decides executability, so being a regular file is the whole test —
- * taken as an argument, like `binaryCandidateNames`, so both branches are
- * reachable from a Linux-only CI.
+ * Skip directories and non-executable files so an earlier PATH entry
+ * cannot mask a working install. On Windows the extension determines
+ * executability, so a regular file suffices here.
  */
 export function isExecutableFile(candidate: string, isWindows: boolean): boolean {
   try {
@@ -62,24 +53,13 @@ export function isDirectory(candidate: string): boolean {
 }
 
 /**
- * The filenames to try for a bare `binary`, in order — `which`'s extension logic,
- * which the walk has to reproduce because its answer is what gets spawned. Takes
- * `isWindows` rather than reading `process.platform` so the Windows ordering is
- * testable off Windows: every rule here is Windows-only, and a Linux-only CI
- * that could not exercise them would be asserting an unenforced claim.
- *
- * Mirrors `getPathInfo` in `which/which.js` on three points a hand-rolled walk
- * gets wrong: `||` (not `??`), so an *empty* PATHEXT falls back rather than
- * yielding no candidates; the fallback list is npm's, not `cmd.exe`'s; and an
- * empty extension comes first when the name already carries one, so
- * `agent-browser.exe` is tried as itself and not only as `agent-browser.exe.EXE`.
+ * Keep the Windows extension order stable across cross-spawn versions.
+ * An empty PATHEXT takes the fallback, and a dotted name is tried as-is
+ * before appending extensions.
  */
 export function binaryCandidateNames(binary: string, env: BinaryEnv, isWindows: boolean): string[] {
   if (!isWindows) return [binary];
-  // No `.filter(Boolean)`: `getPathInfo` splits without one, so a trailing
-  // separator — ordinary on Windows — leaves a final empty extension that tries
-  // the name unsuffixed. Nothing runnable lives there, but dropping it would make
-  // the walk report missing where `which` returned a path.
+  // A trailing separator in PATHEXT also tries the unsuffixed name.
   const exts = (envValue(env, 'PATHEXT', true) || WINDOWS_BIN_EXTS.join(';')).split(';');
   if (binary.includes('.')) exts.unshift('');
   return exts.map((ext) => `${binary}${ext}`);
@@ -108,7 +88,7 @@ export function resolveBinaryPath(binary: string, env: BinaryEnv, isWindows = pr
   if (!pathVar) return undefined;
   const names = binaryCandidateNames(binary, env, isWindows);
   for (const entry of pathVar.split(isWindows ? ';' : ':')) {
-    // `which` drops one pair of quotes around an entry, as cmd.exe does.
+    // Drop one pair of quotes around an entry, as cmd.exe does.
     const dir = isWindows && /^".*"$/.test(entry) ? entry.slice(1, -1) : entry;
     if (!dir || !isAbsolutePath(dir, isWindows)) continue;
     for (const name of names) {
@@ -136,7 +116,7 @@ export function browserBinaryIsMissing(
   }
   // Bare name: resolvedPath is the PATH walk's result. With no PATH to search
   // there is nowhere the binary could legitimately be, and falling through to
-  // the spawn would hand cross-spawn a bare name — whose `which` searches the
+  // the spawn would hand cross-spawn a bare name, which searches the
   // cwd first on Windows, the one thing spawning the resolved path exists to
   // prevent. So an absent PATH is "missing", not "ambiguous".
   if (!envValue(env, 'PATH', isWindows)) return true;

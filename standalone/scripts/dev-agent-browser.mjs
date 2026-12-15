@@ -11,7 +11,7 @@ import { treeKillCommand } from 'dor-lib-common';
 // `agent-browser`, which are `.cmd` shims on Windows that a bare-name spawn
 // can't resolve (ENOENT) and Node >=22 won't run directly (EINVAL). cross-spawn
 // handles both and is a no-op on POSIX. See docs/specs/dor-cli.md.
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 import { createInterface } from 'node:readline';
 // The bridge's security boundary, in its own module so it is testable —
 // see standalone/scripts/dev-host-guard.test.mjs.
@@ -605,8 +605,8 @@ async function callerToolId() {
 }
 
 /**
- * The inner app's agent-browser daemons, each with its browser. They never idle
- * out, and once their socket directory goes nothing can reach them again, so
+ * The inner app's agent-browser daemons, each with its browser. Once
+ * their socket directory goes nothing can reach them again, so
  * they go with the run. Every `<session>.pid` there was written during this run,
  * by a daemon the inner app started. The whole tree is read before any signal,
  * since a browser whose daemon dies first is reparented out of reach.

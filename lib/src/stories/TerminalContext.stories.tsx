@@ -4,7 +4,7 @@ import { expect, within, userEvent } from 'storybook/test';
 import { FrameCornersIcon, XIcon } from '@phosphor-icons/react';
 import { PANE_HEADER_HEIGHT_PX } from '../components/design';
 import { placeTerminalContext, type ContextSide } from '../components/wall/terminal-context-placement';
-import { TerminalContextView } from '../components/wall/TerminalContextView';
+import { TerminalContextView, type ContextFile } from '../components/wall/TerminalContextView';
 import { contextHostStyle } from '../components/wall/TerminalContextOverlay';
 import type { ContextMode } from '../components/wall/wall-context';
 import type { ProgramRecord } from '../lib/program-status';
@@ -36,6 +36,13 @@ const PROGRAM_RECORDS = [
   record({ id: 'shell-1', state: 'working', title: 'Run the test suite', progress: 40 }),
   record({ id: 'agent-1', state: 'working', app: 'subagent', title: 'Survey the alert specs' }),
 ];
+/** What the mock Tools say they have open, as their `files` message would carry it. */
+const FILES = {
+  viewer: [{ path: '~/projects/dormouse/docs/specs/dor-tool.md' }],
+  folder: [{ path: '~/projects/dormouse/docs/specs/' }],
+  differ: [{ label: 'before', path: '~/projects/dormouse/lib/src/components/wall/TerminalContext.tsx' }, { label: 'after', path: '~/projects/dormouse-fix/lib/src/components/wall/TerminalContext.tsx' }],
+  merge: [{ label: 'base', path: '/private/tmp/merge/base.json' }, { label: 'ours', path: '~/projects/dormouse/package.json' }, { label: 'theirs', path: '~/projects/dormouse-fix/package.json' }, { label: 'result', path: '~/projects/dormouse/package.merged.json' }],
+} satisfies Record<string, { label?: string; path: string }[]>;
 const AUX_DIR = '~/projects/dormouse-fix';
 
 function Prompt({ children, directory = PARENT_DIR }: { children?: ReactNode; directory?: string }) {
@@ -96,8 +103,8 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
   return <Prompt><Cursor /></Prompt>;
 }
 
-/** `tool`: a Tool's own terminal in place of an aux terminal, with improve and Break and no port row; `serving`, its page's switch row too. */
-function ContextPrototype({ scenario, initialMode, initialReset = false, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false }: { bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialReset?: boolean; paneWidth: number; paneHeight: number }) {
+/** `tool`: a Tool's own terminal in place of an aux terminal, with improve and no port row; `serving`, its page's switch row too, with Break in its list; `screencast`, the size row. */
+function ContextPrototype({ scenario, initialMode, initialReset = false, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false, screencast = false, files }: { files?: keyof typeof FILES; screencast?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialReset?: boolean; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState(initialMode);
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
@@ -109,8 +116,10 @@ function ContextPrototype({ scenario, initialMode, initialReset = false, paneWid
     <pre className="m-0 p-3 leading-6 text-muted">{'~/projects/dormouse ❯ pnpm dev\n\n  VITE ready\n  ➜  Local: http://localhost:5173/'}</pre>
     <div className="absolute flex flex-col" style={contextHostStyle(placement, mode)}>
       <TerminalContextView mode={mode} onModeChange={setMode} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
-        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {}, onBreak: () => {} }}
-        {...serving && { display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {} } }}
+        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {} }}
+        files={files && FILES[files].map((file): ContextFile => ({ ...file, display: file.path, canReveal: true }))} onFile={() => {}}
+        {...serving && { display: { url: 'http://localhost:5173/', current: screencast ? 'agent-browser-screencast' : 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {}, onBreak: () => {},
+          ...screencast && { size: { resize: true, presets: { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } }, onResize: () => {}, onPreset: () => {}, onCustom: () => {} } } } }}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
         todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }
           : scenario === 'programStatus' ? { title: null, body: BLOCKED_MSG, status: { state: 'blocked', kind: 'permission' } } : null}
@@ -128,7 +137,7 @@ function ContextPrototype({ scenario, initialMode, initialReset = false, paneWid
   </div>;
 }
 
-function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialReset = false, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false, serving = false }: { openList?: boolean; openSwitch?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialReset?: boolean; paneWidth?: number; paneHeight?: number }) {
+function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialReset = false, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false, serving = false, screencast = false, files }: { files?: keyof typeof FILES; screencast?: boolean; openFile?: boolean; openList?: boolean; openSwitch?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialReset?: boolean; paneWidth?: number; paneHeight?: number }) {
   const [scenario, setScenario] = useState(initialScenario);
   return <main className="min-h-screen bg-app-bg p-5 font-mono text-sm text-foreground">
     <div className="mb-3 w-[900px]">
@@ -137,7 +146,7 @@ function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'proper
         {SCENARIOS.map(item => <button key={item.id} type="button" aria-pressed={scenario === item.id} onClick={() => setScenario(item.id)} className={`rounded px-2 py-1 ${scenario === item.id ? 'bg-header-active-bg text-header-active-fg' : 'text-muted hover:bg-foreground/10'}`}>{item.label}</button>)}
       </div>
     </div>
-    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} serving={serving} scenario={scenario} initialMode={initialMode} initialReset={initialReset} paneWidth={paneWidth} paneHeight={paneHeight} />
+    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} serving={serving} screencast={screencast} files={files} scenario={scenario} initialMode={initialMode} initialReset={initialReset} paneWidth={paneWidth} paneHeight={paneHeight} />
   </main>;
 }
 
@@ -149,6 +158,7 @@ const meta = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     if (args.openList) await userEvent.click(canvas.getByRole('button', { name: 'Open in…' }));
+    if (args.openFile) await userEvent.keyboard('1');
     if (args.openSwitch) await userEvent.click(canvas.getByRole('button', { name: 'Switch where this page shows' }));
     if (args.initialScenario === 'launchPending' || args.initialScenario === 'launchFailed') {
       const launch = canvas.getByRole('button', { name: 'Open in…' });
@@ -179,8 +189,8 @@ const meta = {
     }
     const panel = canvasElement.querySelector<HTMLElement>('[data-terminal-context]')!;
     const bounds = panel.getBoundingClientRect();
-    // The header, Dir, Ports, switch, notification, Break, and aux header rows each stay on one line at every width.
-    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-display], [data-context-notification], [data-context-break], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
+    // The header, Dir, Ports, switch, notification, file, and aux header rows each stay on one line at every width.
+    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-display], [data-context-notification], [data-context-file], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
       expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
       expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     }
@@ -242,6 +252,17 @@ export const MinimumWidthToolContext: Story = { args: { tool: true, paneWidth: 2
 /** A serving Tool's page switches where it shows from its context at any width, from a list of its declared renders; it has no port row. */
 export const NarrowServingToolContext: Story = { args: { tool: true, serving: true, paneWidth: 380, paneHeight: 520 } };
 export const ServingToolSwitchList: Story = { args: { tool: true, serving: true, paneWidth: 380, paneHeight: 520, openSwitch: true } };
+
+/** What a Tool says it has open: one file, one folder, or several named by their part in a comparison. */
+export const ToolOpenFile: Story = { args: { tool: true, serving: true, files: 'viewer' } };
+export const ToolOpenFolder: Story = { args: { tool: true, serving: true, files: 'folder' } };
+export const ToolComparison: Story = { args: { tool: true, serving: true, files: 'differ' } };
+/** Every row a Tool's context can have. */
+export const ToolMerge: Story = { args: { tool: true, serving: true, screencast: true, files: 'merge' } };
+export const MinimumWidthToolMerge: Story = { args: { ...ToolMerge.args, paneWidth: 280, paneHeight: 720 } };
+export const ToolFileActions: Story = { args: { tool: true, serving: true, files: 'differ', openFile: true } };
+export const NarrowToolComparison: Story = { args: { tool: true, serving: true, files: 'differ', paneWidth: 380, paneHeight: 520 } };
+export const MinimumWidthToolComparison: Story = { args: { tool: true, serving: true, files: 'differ', paneWidth: 280, paneHeight: 620 } };
 
 /** The switch in each header leads to the other mode, and back. */
 export const SwitchModes: Story = {

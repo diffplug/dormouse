@@ -590,6 +590,9 @@ describe('Baseboard settings controls', () => {
     );
     expect(uninstall).not.toBeNull();
     act(() => uninstall?.click());
+    // The × asks first, in its row.
+    expect(getActiveThemeId()).toBe(INSTALLED_THEME.id);
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'Uninstall')!.click());
 
     expect(getActiveThemeId()).toBe(KIMBIE_DARK);
     expect(document.querySelector('[aria-label="Theme: Kimbie Dark"]')).not.toBeNull();

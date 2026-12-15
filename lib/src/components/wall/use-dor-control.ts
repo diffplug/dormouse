@@ -3,6 +3,7 @@ import { moveSurface } from './surface-move';
 import { messageOf } from '../../lib/errors';
 import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/tool-run-hold';
 import { recordToolDirty } from '../../lib/tool-dirty-store';
+import { recordToolFiles } from '../../lib/tool-files-store';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { getPlatform, PLATFORM_STRING } from '../../lib/platform';
 import { currentWindowRef, isWorkspaceShown } from '../../lib/workspace-store';
@@ -516,6 +517,7 @@ export async function restartSurfaceInPlace(
   const interrupted = await interruptToPrompt(id, signal);
   if (!interrupted.ok) return interrupted;
   recordToolDirty(id, null);
+  recordToolFiles(id, []);
   const restarted = await typeToolCommand(id, command, cwd, signal, { acceptCompletedRun: options.acceptCompletedRun === true, input });
   if (signal?.aborted || restarted === 'aborted') return RESTART_CANCELLED;
   if (restarted === 'timeout') return { ok: false, message: 'command did not restart' };
@@ -1496,8 +1498,7 @@ export function useDorControl({
               toolScope = lookup.scope;
               toolName = lookup.name;
               // Namespaced under the host-resolved tool name, so two tools in
-              // one repo with scope-only keys stay distinct and a runtime
-              // re-key cannot name another tool's key.
+              // one repo with scope-only keys stay distinct.
               key = namespacedToolKey(lookup.name, lookup.key);
               render = lookup.render;
               viewport = lookup.viewport;

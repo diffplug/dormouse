@@ -1,7 +1,7 @@
 /**
  * Per-Session record of the latest OSC 367 `state` report
  * (`docs/specs/dor-tool.md` -> Unsaved changes). Renderer-only state, fed by
- * `recordToolEvents` in `./tool-events.ts` and by hosts that forward reports.
+ * `recordToolEvents` in `./tool-events.ts`, a replay's `toolReports` among them.
  */
 
 const dirty = new Map<string, boolean>();

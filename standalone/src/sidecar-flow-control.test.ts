@@ -61,8 +61,10 @@ const YES = ['/usr/bin/yes', '/bin/yes'].find((candidate) => {
  * sees it start, and sees it blocked. `tail <counter> <cap> <tail> <pauseMs>`
  * writes `cap` chars as one line in one write, so the host pauses on its last
  * char with nothing left unread, then after `pauseMs` writes `tail` and exits
- * 7. Every argument is nonempty: an empty one does not survive every
- * platform's command line.
+ * 7. The count is rewritten in place at a fixed width, never truncated: a
+ * truncate-and-rewrite leaves the file empty for an instant, and a test reading
+ * then falls back on a count from before the phase it checks. Every argument
+ * is nonempty: an empty one does not survive every platform's command line.
  */
 const FLOOD_SCRIPT = `
 const fs = require('fs');
@@ -74,10 +76,12 @@ const write = (text) => {
     catch (error) { if (error.code !== 'EAGAIN') throw error; sleep(5); }
   }
 };
-fs.writeFileSync(counter, '0');
+const counterFd = fs.openSync(counter, 'w');
+const count = (n) => fs.writeSync(counterFd, String(n).padStart(12, '0'), 0);
+count(0);
 if (mode === 'tail') {
   write('y'.repeat(Number(cap)));
-  fs.writeFileSync(counter, cap);
+  count(cap);
   sleep(Number(pauseMs) || 0);
   write(tail);
   process.exit(7);
@@ -88,7 +92,7 @@ let written = 0;
 while (written < Number(cap)) {
   write(chunk);
   written += chunk.length;
-  fs.writeFileSync(counter, String(written));
+  count(written);
 }
 `;
 
@@ -190,8 +194,8 @@ function sidecar() {
   cleanup.push(() => live.dispose());
 
   const counterOf = (id: string) => path.join(dir, `${id}.count`);
-  // The most each counter has read: a read racing the program's rewrite of
-  // the file can see it empty or cut short.
+  // The most each counter has read: a read landing as the program creates
+  // the file sees it empty.
   const most = new Map<string, number>();
   /** How many chars the program behind `id` has written; -1 before it starts. */
   const written = (id: string) => {

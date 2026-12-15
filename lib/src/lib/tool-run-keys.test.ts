@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dehydrateSequence, openSequence, serveSequence, stateSequence, validToolKey } from '@dor-tools/api/osc';
+import { dehydrateSequence, openSequence, serveSequence, stateSequence, validToolKey, filesSequence } from '@dor-tools/api/osc';
 import { TerminalProtocolParser, type TerminalProtocolEvent } from './terminal-protocol';
 import { toolLaunchLine } from './tool-launch-line';
 import type { ToolEvent } from './tool-events';
@@ -53,9 +53,11 @@ describe('ToolRunKeys', () => {
     expect(events).toEqual([]);
     serve(key);
     runKeys.message(body(stateSequence({ dirty: true }, key)));
+    runKeys.message(body(filesSequence({ files: [{ path: '/repo/a.md' }] }, key)));
     runKeys.message(body(openSequence({ path: '/repo/a.md', place: 'preview', trusted: true }, key)));
     runKeys.message(body(dehydrateSequence({ x: 1 }, key)));
-    expect(kinds()).toEqual(['toolAnnounce', 'toolState', 'toolOpen', 'toolDehydrate']);
+    expect(kinds()).toEqual(['toolAnnounce', 'toolState', 'toolFiles', 'toolOpen', 'toolDehydrate']);
+    expect(runKeys.reports().map((event) => event.kind)).toEqual(['toolAnnounce', 'toolState', 'toolFiles']);
     expect(runKeys.saveEndpoint).toEqual({ port: 6006, path: '/t/save' });
   });
 

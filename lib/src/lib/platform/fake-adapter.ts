@@ -234,6 +234,7 @@ export class FakePtyAdapter implements PlatformAdapter {
         return { runsIn: actual === null ? null : cwdPathsEqual(actual, request.path) };
       }
       case 'openDirectory':
+      case 'revealFile':
         // Refused, so the context shows why its button did nothing.
         throw new Error('The playground has no file manager.');
     }

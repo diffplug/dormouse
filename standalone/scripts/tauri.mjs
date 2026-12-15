@@ -6,7 +6,7 @@
 //
 // cross-spawn (matches the other scripts here): resolves the local `tauri`
 // bin and behaves on Windows where a bare spawn('pnpm', …) can't.
-import spawn from 'cross-spawn';
+import { spawn, spawnSync } from 'cross-spawn';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveRelayOrigin } from '../../scripts/relay-origin.mjs';
@@ -52,7 +52,7 @@ const [subcommand, ...rest] = process.argv.slice(2);
 process.env.PATH = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`;
 
 if (subcommand === 'dev') {
-  const staged = spawn.sync('pnpm', ['run', 'stage:dev'], { stdio: 'inherit' });
+  const staged = spawnSync('pnpm', ['run', 'stage:dev'], { stdio: 'inherit' });
   if (staged.error) {
     console.error(staged.error);
     process.exit(1);
