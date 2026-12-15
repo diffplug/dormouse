@@ -21,9 +21,9 @@ import { Stage } from "./rsi-stage";
 import { CWD, FOLDERVIEW_PORT, FOLDERVIEW_TOOL } from "./project";
 
 const WORKSPACE_ID = "rsi-demo";
-/** The improve modal's size in the window, which the demo zooms past what
- *  it was laid out for. */
-const MODAL_SCALE = 0.6;
+/** The room the improve modal takes, its padding included, in app pixels: a
+ *  smaller Wall draws it scaled down to fit. */
+const MODAL_ROOM = { width: 608, height: 344 };
 const noop = () => {};
 
 const preview = (path: string) => ({ ...builtinFileParams(`${CWD}/${path}`), toolPreview: true });
@@ -117,6 +117,7 @@ export default function RsiWall() {
   const [staged, setStaged] = useState(false);
   const [modalBox, setModalBox] = useState<HTMLDivElement | null>(null);
   const [improving, setImproving] = useState(false);
+  const [modalScale, setModalScale] = useState(1);
   const [noWorker, setNoWorker] = useState(false);
 
   useEffect(() => {
@@ -184,6 +185,14 @@ export default function RsiWall() {
 
   useFramesOnly(rootRef, readerTurn);
 
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const fit = new ResizeObserver(() => setModalScale(Math.min(1, root.clientWidth / MODAL_ROOM.width, root.clientHeight / MODAL_ROOM.height)));
+    fit.observe(root);
+    return () => fit.disconnect();
+  }, []);
+
   return (
     <div
       ref={rootRef}
@@ -200,11 +209,11 @@ export default function RsiWall() {
         </div>
       ) : null}
       {/* Its transform holds the modal's fixed overlay to the window, and
-          lays it out larger than the zoomed window so it fits. */}
+          lays it out larger than a small Wall so it fits. */}
       <div
         ref={setModalBox}
         className="rsi-modal pointer-events-none absolute left-0 top-0 z-40"
-        style={{ width: `${100 / MODAL_SCALE}%`, height: `${100 / MODAL_SCALE}%`, transform: `scale(${MODAL_SCALE})`, transformOrigin: "0 0" }}
+        style={{ width: `${100 / modalScale}%`, height: `${100 / modalScale}%`, transform: `scale(${modalScale})`, transformOrigin: "0 0" }}
       />
       {improving && modalBox ? (
         <ModalContainerContext.Provider value={modalBox}>

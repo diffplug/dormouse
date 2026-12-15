@@ -12,7 +12,7 @@ const UNIT_SVH = 12;
 const TAIL = 3;
 const ASPECT = 0.62;
 /** How much larger than the app the window draws its type and chrome. */
-const ZOOM = 2;
+const ZOOM = 1.5;
 
 /** The chapter list beside the window: where the tour is, and a way to jump. */
 function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
