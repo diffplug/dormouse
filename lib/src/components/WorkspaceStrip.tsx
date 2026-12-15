@@ -50,7 +50,7 @@ import {
   subscribeToWorkspaces,
 } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
-import { WORKSPACE_MORE, workspaceTabElement } from './workspace-tab-elements';
+import { SHOWN_TAB_SELECTOR, WORKSPACE_MORE, workspaceTabElement } from './workspace-tab-elements';
 import { useWorkspaceTabTween } from './workspace-tab-tween';
 import { fitWorkspaceTabs } from './workspace-strip-fit';
 import { useMainColumnAlignment } from './workspace-strip-align';
@@ -101,6 +101,8 @@ export function WorkspaceStrip({
 
   const tabElementsRef = useRef(new Map<WorkspaceId, HTMLElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
+  /** The strip with the host's space after it: the room the fit divides. */
+  const roomRef = useRef<HTMLDivElement | null>(null);
   const sidebarSlotRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const moreRef = useRef<HTMLButtonElement | null>(null);
@@ -172,13 +174,15 @@ export function WorkspaceStrip({
       pinned: new Set(ids.filter((id) => isWorkspaceShown(id, state) || id === renaming || id === draggingRef.current)),
     }));
   }, []);
-  useLayoutEffect(fit);
+  // On what decides it — the tabs, which is shown, the rename, the drag. The
+  // observer below takes every change of width, an Activity mark's included.
+  useLayoutEffect(fit, [fit, snapshot, renamingId, draggingId]);
   // A tab's width can change without the strip rendering (its TODO pill), and
   // the window's resize never renders it.
   const [resizeObserver] = useState(() => (typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => fit())));
   useLayoutEffect(() => {
     if (!resizeObserver) return;
-    const elements = [stripRef.current, listRef.current, spacerRef.current, moreRef.current, controlsRef.current];
+    const elements = [roomRef.current, spacerRef.current, moreRef.current, controlsRef.current];
     for (const element of elements) if (element) resizeObserver.observe(element);
     // Each its own, never `disconnect`: the tabs' refs observe theirs.
     return () => { for (const element of elements) if (element) resizeObserver.unobserve(element); };
@@ -222,16 +226,9 @@ export function WorkspaceStrip({
       // A tab in the dropdown is no place to drag past.
       tabElement: (id) => {
         const element = tabElementsRef.current.get(id);
-        return element && !element.hasAttribute('data-workspace-tab-overflow') ? element : null;
+        return element?.matches(SHOWN_TAB_SELECTOR) ? element : null;
       },
-      // The tabs' part of the strip: a release over the host's space after
-      // `+` has left it, as it had before the strip filled the bar.
-      stripRect: () => {
-        const strip = stripRef.current?.getBoundingClientRect();
-        const space = spacerRef.current?.getBoundingClientRect();
-        if (!strip || !space) return strip ?? null;
-        return new DOMRect(strip.left, strip.top, space.left - strip.left, strip.height);
-      },
+      stripRect: () => stripRef.current?.getBoundingClientRect() ?? null,
       move: (id, toIndex) => { moveWorkspace(id, toIndex); },
       setDragging: setDraggingId,
       onDragOutsideWindow: (point) => windowHooksRef.current.onDragOutsideWindow?.(point),
@@ -287,6 +284,7 @@ export function WorkspaceStrip({
   };
 
   const menuWorkspace = menu ? workspaces.find((workspace) => workspace.id === menu.id) : undefined;
+  const hidden = new Set(overflowIds);
 
   // A tab's selected look and its `×` follow what is on screen; its rename on
   // click follows the keyboard.
@@ -299,7 +297,7 @@ export function WorkspaceStrip({
         name={workspace.name}
         nameIsAuto={workspace.nameIsAuto}
         shown={shown}
-        overflowed={overflowIds.includes(workspace.id)}
+        overflowed={hidden.has(workspace.id)}
         holdsKeyboard={workspace.id === activeId}
         sidebar={workspace.id === sidebar?.id ? (sidebar.collapsed ? 'collapsed' : 'expanded') : null}
         union={unionFor(workspace.id, membership.get(workspace.id) ?? [], shown)}
@@ -320,99 +318,98 @@ export function WorkspaceStrip({
     );
   };
   const pinned = sidebar ? workspaces.find((workspace) => workspace.id === sidebar.id) : undefined;
-  const hiddenWorkspaces = overflowIds.flatMap((id) => workspaces.find((workspace) => workspace.id === id) ?? []);
+  const hiddenWorkspaces = workspaces.filter((workspace) => hidden.has(workspace.id));
 
-  // The strip fills the host's room: tabs at their natural widths, "N more…"
-  // for those with no room, `+`, then the host's space. The sidebar's tab leads
+  // The strip and the host's space after it fill the host's room: tabs at
+  // their natural widths, "N more…" for those with no room, `+`. The sidebar's tab leads
   // them and never overflows, its slot reaching over the sidebar column while
   // expanded. The slot's padding, not a flex gap, spaces the main tabs from it,
   // so all the space between them is the slot's. The store keeps the sidebar
   // first, so DOM order is strip order.
   return (
-    <div
-      ref={stripRef}
-      data-workspace-strip
-      className={clsx('flex min-w-0 flex-1 items-end', className)}
-    >
-      {pinned && (
-        <div ref={sidebarSlotRef} {...gapAttributes} data-workspace-strip-sidebar className="flex shrink-0 items-end self-stretch pr-1.5">
-          {renderTab(pinned)}
+    <div ref={roomRef} className={clsx('flex min-w-0 flex-1 items-end', className)}>
+      <div ref={stripRef} data-workspace-strip className="flex min-w-0 items-end self-stretch">
+        {pinned && (
+          <div ref={sidebarSlotRef} {...gapAttributes} data-workspace-strip-sidebar className="flex shrink-0 items-end self-stretch pr-1.5">
+            {renderTab(pinned)}
+          </div>
+        )}
+        {/* `relative`: a hidden tab is placed, unseen, inside the list. Clipping
+            is the last resort of a shown tab wider than the whole room. */}
+        <div ref={listRef} className="relative flex min-w-0 items-end gap-1.5 overflow-hidden">
+          {workspaces.filter((workspace) => workspace !== pinned).map(renderTab)}
+          <WorkspaceMore
+            ref={moreRef}
+            count={overflowIds.length}
+            union={unionFor(WORKSPACE_MORE, overflowIds.flatMap((id) => membership.get(id) ?? []), false)}
+            open={overflowMenu}
+          />
+          <div ref={controlsRef} className="flex shrink-0 items-end gap-1.5">
+            <button
+              type="button"
+              data-workspace-new
+              className={chromeButton({ kind: 'icon', class: 'mb-0.5 shrink-0' })}
+              aria-label="New workspace"
+              title="New workspace"
+              onClick={() => { void enterWorkspace(createWorkspace().id); }}
+            >
+              <PlusIcon size={12} weight="bold" aria-hidden="true" />
+            </button>
+            {afterNew}
+          </div>
         </div>
-      )}
-      {/* `relative`: a hidden tab is placed, unseen, inside the list. Clipping
-          is the last resort of a shown tab wider than the whole room. */}
-      <div ref={listRef} className="relative flex min-w-0 items-end gap-1.5 overflow-hidden">
-        {workspaces.filter((workspace) => workspace !== pinned).map(renderTab)}
-        <WorkspaceMore
-          ref={moreRef}
-          count={overflowIds.length}
-          union={unionFor(WORKSPACE_MORE, overflowIds.flatMap((id) => membership.get(id) ?? []), false)}
-          open={overflowMenu}
-        />
-        <div ref={controlsRef} className="flex shrink-0 items-end gap-1.5">
-          <button
-            type="button"
-            data-workspace-new
-            className={chromeButton({ kind: 'icon', class: 'mb-0.5 shrink-0' })}
-            aria-label="New workspace"
-            title="New workspace"
-            onClick={() => { void enterWorkspace(createWorkspace().id); }}
-          >
-            <PlusIcon size={12} weight="bold" aria-hidden="true" />
-          </button>
-          {afterNew}
-        </div>
+        {overflowMenu && hiddenWorkspaces.length > 0 && (
+          <RowMenu
+            anchor={workspaceTabElement(WORKSPACE_MORE)}
+            widthPx={OVERFLOW_MENU_WIDTH_PX}
+            items={hiddenWorkspaces.map((workspace): RowMenuItem => ({
+              key: workspace.id,
+              label: workspace.name,
+              // The tab's own union, projected as it rendered above.
+              hint: attentionHint(unionsRef.current.get(workspace.id)!),
+              run: () => activate(workspace.id),
+            }))}
+            onClose={closeOverflowMenu}
+            rowAttribute="data-workspace-more-item"
+            label="More workspaces"
+            data-workspace-more-menu=""
+          />
+        )}
+        {menu && menuWorkspace && (
+          <WorkspaceTabMenu
+            // Beside the sidebar's tab, which is keyed by the same id.
+            key={`menu:${menu.id}`}
+            menu={menu}
+            workspace={menuWorkspace}
+            onMoveToNewWindow={onMoveToNewWindow}
+            onlyWorkspace={workspaces.length === 1}
+          />
+        )}
+        {/* Rename owns its input until it ends, and the confirmation waits behind
+            it; a refusal waits behind both (`docs/specs/layout.md` → "Workspace
+            lifecycle"). */}
+        {moveError && !confirmation && !renamingId && (
+          <ModalFrame titleId="workspace-move-error" targetElement={confirmTarget} initialFocusRef={moveErrorClose}
+            onEscape={() => setWorkspaceMoveError(null)} className={clsx("w-80 max-w-full overflow-auto text-sm", OVERLAY_MAX_HEIGHT.modal)}>
+            <h2 id="workspace-move-error" className="mb-2 font-semibold">Move could not complete</h2>
+            <p role="alert" className="mb-3 break-words">{moveError.reason}</p>
+            <ModalChoiceButton ref={moveErrorClose} choiceKey="Esc" onClick={() => setWorkspaceMoveError(null)}>Close</ModalChoiceButton>
+          </ModalFrame>
+        )}
+        {confirmation && !renamingId && (
+          <WorkspaceKillConfirm
+            char={confirmation.char}
+            title={confirmation.title}
+            detail={confirmation.detail}
+            cancelHint={confirmation.cancelHint}
+            canConfirm={confirmation.canConfirm}
+            targetElement={confirmTarget}
+            onConfirm={() => settleConfirmation(confirmation, true)}
+            onCancel={() => settleConfirmation(confirmation, false)}
+          />
+        )}
       </div>
       <div ref={spacerRef} {...gapAttributes} className="min-w-8 flex-1 self-stretch" />
-      {overflowMenu && hiddenWorkspaces.length > 0 && (
-        <RowMenu
-          anchor={workspaceTabElement(WORKSPACE_MORE)}
-          widthPx={OVERFLOW_MENU_WIDTH_PX}
-          items={hiddenWorkspaces.map((workspace): RowMenuItem => ({
-            key: workspace.id,
-            label: workspace.name,
-            hint: attentionHint(unionFor(workspace.id, membership.get(workspace.id) ?? [], false)),
-            run: () => activate(workspace.id),
-          }))}
-          onClose={closeOverflowMenu}
-          rowAttribute="data-workspace-more-item"
-          label="More workspaces"
-          data-workspace-more-menu=""
-        />
-      )}
-      {menu && menuWorkspace && (
-        <WorkspaceTabMenu
-          // Beside the sidebar's tab, which is keyed by the same id.
-          key={`menu:${menu.id}`}
-          menu={menu}
-          workspace={menuWorkspace}
-          onMoveToNewWindow={onMoveToNewWindow}
-          onlyWorkspace={workspaces.length === 1}
-        />
-      )}
-      {/* Rename owns its input until it ends, and the confirmation waits behind
-          it; a refusal waits behind both (`docs/specs/layout.md` → "Workspace
-          lifecycle"). */}
-      {moveError && !confirmation && !renamingId && (
-        <ModalFrame titleId="workspace-move-error" targetElement={confirmTarget} initialFocusRef={moveErrorClose}
-          onEscape={() => setWorkspaceMoveError(null)} className={clsx("w-80 max-w-full overflow-auto text-sm", OVERLAY_MAX_HEIGHT.modal)}>
-          <h2 id="workspace-move-error" className="mb-2 font-semibold">Move could not complete</h2>
-          <p role="alert" className="mb-3 break-words">{moveError.reason}</p>
-          <ModalChoiceButton ref={moveErrorClose} choiceKey="Esc" onClick={() => setWorkspaceMoveError(null)}>Close</ModalChoiceButton>
-        </ModalFrame>
-      )}
-      {confirmation && !renamingId && (
-        <WorkspaceKillConfirm
-          char={confirmation.char}
-          title={confirmation.title}
-          detail={confirmation.detail}
-          cancelHint={confirmation.cancelHint}
-          canConfirm={confirmation.canConfirm}
-          targetElement={confirmTarget}
-          onConfirm={() => settleConfirmation(confirmation, true)}
-          onCancel={() => settleConfirmation(confirmation, false)}
-        />
-      )}
     </div>
   );
 }
@@ -434,6 +431,19 @@ function attentionHint(union: WorkspaceUnion): string | undefined {
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 
+/** A union's marks on a tab-shaped control: the blocked mark, which takes the
+ *  TODO pill's place while any member is blocked (the TODO itself stands), the
+ *  pill, and the alarm inset's burst while `ringing` shows it. */
+function useUnionMarks(union: WorkspaceUnion, ringing: boolean) {
+  const blocked = union.phase === 'blocked';
+  const todoPill = useTodoPillContent(union.todo, blocked);
+  const burst = useAlertRingBurst(
+    ringing ? 'ringing' : null,
+    union.ringingSince === null ? null : { startedAt: union.ringingSince },
+  );
+  return { blocked, todoPill, burst };
+}
+
 /**
  * "N more…": the main tabs the strip has no room for, opening them as a
  * dropdown. It wears what they owe together, as one more hidden tab would: the
@@ -446,12 +456,7 @@ const WorkspaceMore = memo(function WorkspaceMore({ ref, count, union, open }: {
   union: WorkspaceUnion;
   open: boolean;
 }) {
-  const blocked = union.phase === 'blocked';
-  const todoPill = useTodoPillContent(union.todo, blocked);
-  const burst = useAlertRingBurst(
-    union.ringing ? 'ringing' : null,
-    union.ringingSince === null ? null : { startedAt: union.ringingSince },
-  );
+  const { blocked, todoPill, burst } = useUnionMarks(union, union.ringing);
   const shown = count > 0;
   const label = `${count} more ${count === 1 ? 'workspace' : 'workspaces'}${union.count > 0 ? `, ${union.count} needing attention` : ''}`;
   return (
@@ -571,20 +576,13 @@ const WorkspaceTab = memo(function WorkspaceTab({
   onPress: (id: WorkspaceId, event: ReactPointerEvent<HTMLElement>) => void;
   wasDragged: () => boolean;
 }) {
-  const blocked = union.phase === 'blocked';
-  // The blocked mark has the pill's place while any member is blocked, whichever
-  // member holds the TODO; the TODO itself stands.
-  const todoPill = useTodoPillContent(union.todo, blocked);
   // The TODO pill shows whichever Workspace is visible, as a pane's does. The
   // alarm inset is a hidden Workspace's summons: a shown one's panes ring.
   const showAlarmInset = !shown && union.ringing;
+  const { blocked, todoPill, burst } = useUnionMarks(union, showAlarmInset);
   const endSlot = sidebar !== null || shown;
   const toggleLabel = sidebar === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar';
   const showTodoPill = todoPill.visible;
-  const burst = useAlertRingBurst(
-    showAlarmInset ? 'ringing' : null,
-    union.ringingSince === null ? null : { startedAt: union.ringingSince },
-  );
   const named = [name, union.phase && programPhaseLabel(union.phase)].filter(Boolean).join(', ');
   const label = (showAlarmInset || union.todo) && union.count > 0
     ? `${named}, ${union.count} needing attention` : named;

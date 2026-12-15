@@ -23,6 +23,7 @@ import { MOTION_MS, PANE_GUTTER_PX, paneHeader } from './design';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
+import { mockStripLayout } from './workspace-strip-test-utils';
 import * as workspaceStore from '../lib/workspace-store';
 import * as workspaceMotion from './workspace-motion';
 import * as uiGeometry from '../lib/ui-geometry';
@@ -605,19 +606,8 @@ describe('WorkspaceWindow', () => {
   it('hands a highlighted tab that goes into the dropdown to "N more…", which Enter opens', async () => {
     createWorkspace({ id: 'workspace:2', activate: false });
     createWorkspace({ id: 'workspace:3', activate: false });
-    // jsdom lays nothing out: tabs 100 wide, "N more…" 60, and the strip's list
-    // given `room`, its host space at the floor.
     let room = 600;
-    const rect = HTMLElement.prototype.getBoundingClientRect;
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const width = this.dataset.workspaceTab ? 100 : this.dataset.workspaceMore ? 60 : null;
-      if (width === null) return rect.call(this);
-      return { left: 0, right: width, width, top: 0, bottom: 24, height: 24, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-    });
-    const isList = (element: Element | null) => !!element?.querySelector(':scope > div > [data-workspace-new]');
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      return isList(this) ? room : isList(this.previousElementSibling) ? 32 : 0;
-    });
+    mockStripLayout(() => room);
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
     for (const key of ['ArrowUp', 'ArrowRight']) {
       await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });

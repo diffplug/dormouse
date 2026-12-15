@@ -65,6 +65,7 @@ export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttri
     if (item.restoresFocus !== false) restoreFocus();
   };
 
+  let numbered = 0;
   return portalToBody(
     <PopupButtonRow
       {...attributes}
@@ -82,9 +83,9 @@ export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttri
       // menu event lands on it.
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item, index) => {
+      {items.map((item) => {
         // Numbered among the rows without a key of their own.
-        const key = item.shortcut?.key ?? digitKey(items.slice(0, index).filter((row) => !row.shortcut).length);
+        const key = item.shortcut?.key ?? digitKey(numbered++);
         return (
           <div key={item.key} className="contents">
             {item.separatorBefore && <div role="separator" className="my-1 border-t border-border" />}

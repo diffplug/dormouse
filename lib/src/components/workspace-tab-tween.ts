@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { motionIsInstant } from '../lib/ui-geometry';
 import { MOTION_EASE, MOTION_MS } from './design';
+import { SHOWN_MORE_SELECTOR, SHOWN_TAB_SELECTOR } from './workspace-tab-elements';
 import { getWorkspaceUiSnapshot, subscribeToWorkspaceUi } from '../lib/workspace-ui-store';
 import { getWorkspacesSnapshot, subscribeToWorkspaces, type WorkspacesState } from '../lib/workspace-store';
 
@@ -13,7 +14,7 @@ const TWEEN_EASING = MOTION_EASE.out;
  *  "N more…", and `+`. A tab arriving from the dropdown was not on screen, so
  *  it appears in place. */
 function tweenItems(strip: HTMLElement): [string, HTMLElement][] {
-  return [...strip.querySelectorAll<HTMLElement>('[data-workspace-tab]:not([data-workspace-tab-overflow]), [data-workspace-more="shown"], [data-workspace-new]')]
+  return [...strip.querySelectorAll<HTMLElement>(`${SHOWN_TAB_SELECTOR}, ${SHOWN_MORE_SELECTOR}, [data-workspace-new]`)]
     .map((element) => [element.dataset.workspaceTab ?? (element.dataset.workspaceMore ? '…' : '+'), element]);
 }
 

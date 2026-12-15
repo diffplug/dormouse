@@ -570,13 +570,16 @@ export function Wall({
   useEffect(() => {
     const reconcile = () => {
       const id = selectedIdRef.current;
+      const type = selectedTypeRef.current;
+      // Only a selection in the strip has anything to reconcile.
+      if (type === 'workspace-more') {
+        if (getWorkspaceUiSnapshot().overflowIds.length === 0) selectWorkspace(null);
+        return;
+      }
+      if (type !== 'workspace' || !id) return;
       const snapshot = getWorkspacesSnapshot();
       const { overflowIds } = getWorkspaceUiSnapshot();
-      if (selectedTypeRef.current === 'workspace-more') {
-        if (overflowIds.length === 0) selectWorkspace(null);
-      } else if (selectedTypeRef.current !== 'workspace' || !id) {
-        return;
-      } else if (!snapshot.workspaces.some(workspace => workspace.id === id)) {
+      if (!snapshot.workspaces.some(workspace => workspace.id === id)) {
         returnToPane();
       } else if (overflowIds.includes(id) && !isWorkspaceShown(id, snapshot)) {
         selectWorkspace(WORKSPACE_MORE);

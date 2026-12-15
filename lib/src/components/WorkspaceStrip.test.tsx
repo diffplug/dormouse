@@ -11,6 +11,7 @@ import { chromeKeyboardHeld, resetChromeKeyboardLeases } from './wall/chrome-key
 import { registerWallHandle, resetWallHandles, stubWallHandle, type WallHandle } from './wall/wall-handles';
 import { ensureResizeObserver, stubResizeObserver } from './wall/wall-test-utils';
 import { installFakeFrames } from './motion-test-utils';
+import { mockStripLayout } from './workspace-strip-test-utils';
 import { requestWorkspaceClose, toggleSidebarPin, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { clearTerminalActivity, getActivitySnapshot, setTerminalActivity } from '../lib/terminal-registry';
@@ -1565,19 +1566,7 @@ describe('the sidebar tab', () => {
 });
 
 describe('overflow', () => {
-  /** Lay the strip out as a browser would at `room` px for its tabs and "N
-   *  more…": tabs 100 wide, the control 60, `+` measured as nothing. */
-  function layOut(room: number): void {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const width = this.dataset.workspaceTab ? 100 : this.dataset.workspaceMore ? 60 : 0;
-      return { left: 0, right: width, width, top: 0, bottom: 24, height: 24, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-    });
-    const isList = (element: Element | null) => !!element?.querySelector(':scope > div > [data-workspace-new]');
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      // The host's space sits at its floor, so the list has all the room.
-      return isList(this) ? room : isList(this.previousElementSibling) ? 32 : 0;
-    });
-  }
+  const layOut = (room: number) => mockStripLayout(() => room);
 
   const hidden = () => tabs().filter((tab) => tab.hasAttribute('data-workspace-tab-overflow')).map((tab) => tab.dataset.workspaceTab);
   const more = () => container.querySelector<HTMLButtonElement>('[data-workspace-more]')!;
