@@ -17,6 +17,7 @@ import { APP_TYPE_SCALE, paintDemoTheme } from "../homepage-demos";
 import { RsiHost } from "./rsi-host";
 import { useRsiChapter } from "./chapters";
 import { DOOR_MS, FOLD_MS, TERMINAL_ID, tour } from "./rsi-tour";
+import { useFramesOnly } from "../demo-frames";
 
 const WORKSPACE_ID = "rsi-demo";
 const noop = () => {};
@@ -88,7 +89,7 @@ export default function RsiWall() {
   const cursorRef = useRef<HTMLDivElement>(null);
   const [generation, setGeneration] = useState(0);
   const [host, setHost] = useState<RsiHost | null>(null);
-  const { set: setChapter } = useRsiChapter();
+  const { set: setChapter, readerTurn, setReaderTurn, replays } = useRsiChapter();
   const [modalBox, setModalBox] = useState<HTMLDivElement | null>(null);
   const [improving, setImproving] = useState<ToolImproveFacts | null>(null);
 
@@ -105,12 +106,23 @@ export default function RsiWall() {
 
   const again = useCallback(() => {
     setHost(null);
+    setReaderTurn(false);
     setGeneration((g) => g + 1);
-  }, []);
+  }, [setReaderTurn]);
 
+  // The Replay button under the window.
+  const firstReplays = useRef(replays);
+  useEffect(() => {
+    if (replays !== firstReplays.current) again();
+  }, [replays, again]);
+
+  // Once the tour ends the Wall's pages are the reader's as they stand, until
+  // the window scrolls away or they ask to replay. Never mid-way: the tour's
+  // own opening of a page focuses its frame, as a reader's click would.
   useDemoTour(rootRef, cursorRef, async (finger, signal) => {
     await tour({ root: rootRef.current!, finger, signal, host: host!, chapter: { current: null, set: setChapter }, improve: setImproving });
-    again();
+    setChapter(null);
+    setReaderTurn(true);
   }, {
     enabled: host !== null,
     threshold: 0.5,
@@ -120,9 +132,10 @@ export default function RsiWall() {
       again();
     },
   });
+  useFramesOnly(rootRef, readerTurn);
 
   return (
-    <div ref={rootRef} data-rsi-wall className="relative flex h-full min-h-0 w-full" style={APP_TYPE_SCALE}>
+    <div ref={rootRef} data-rsi-wall className={`relative flex h-full min-h-0 w-full ${readerTurn ? "pointer-events-none [&_iframe]:pointer-events-auto" : ""}`} style={APP_TYPE_SCALE}>
       <style>{STAGE_CSS}</style>
       {host ? (
         <WorkspaceVisibleContext.Provider value={true}>

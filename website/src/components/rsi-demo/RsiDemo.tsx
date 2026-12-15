@@ -33,15 +33,32 @@ function ChapterRail() {
   );
 }
 
-/** The caption under the window on a narrow screen, where the rail is hidden. */
+/** Under the window: the chapter's line on a narrow screen, where the rail is
+ *  hidden, and, once the window is the reader's, what they can do with it. */
 function ChapterCaption() {
-  const { current } = useRsiChapter();
+  const { current, readerTurn, replay } = useRsiChapter();
   const chapter = CHAPTERS.find((c) => c.id === current);
+  if (readerTurn) {
+    return (
+      <div className="mt-4 flex min-h-[3.5rem] flex-wrap items-center justify-center gap-x-6 gap-y-2 font-display text-lg">
+        <p aria-live="polite">Your turn: click a file in folderview, or edit the one it opens.</p>
+        <button type="button" onClick={replay} className="rounded border border-[var(--color-text)]/25 px-3 py-1 text-base transition-colors hover:border-[var(--color-caramel)] hover:text-[var(--color-caramel)]">
+          ↻ Replay
+        </button>
+      </div>
+    );
+  }
   return (
     <p aria-live="polite" className="mt-4 min-h-[3.5rem] text-center font-display text-lg leading-snug lg:hidden">
       {chapter ? chapter.line : " "}
     </p>
   );
+}
+
+/** The window, its pages clickable once the tour hands them to the reader. */
+function DemoWindow() {
+  const { readerTurn } = useRsiChapter();
+  return <StandaloneDemoWindow tabs={[{ name: "acorn", shown: true }, { name: "api" }]} aspect={0.62} minWidth={980} wall={RsiWall} playable={readerTurn} />;
 }
 
 /**
@@ -56,7 +73,7 @@ export function RsiDemo({ className = "" }: { className?: string }) {
           <ChapterRail />
         </div>
         <div>
-          <StandaloneDemoWindow tabs={[{ name: "acorn", shown: true }, { name: "api" }]} aspect={0.62} minWidth={980} wall={RsiWall} />
+          <DemoWindow />
           <ChapterCaption />
         </div>
       </div>

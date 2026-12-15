@@ -21,14 +21,30 @@ export interface RsiChapter {
   set(id: ChapterId | null): void;
 }
 
-const ChapterContext = createContext<RsiChapter>({ current: null, set: () => {} });
+/** The demo's state the page around the window shows and drives. */
+export interface RsiDemoState extends RsiChapter {
+  /** The tour is over, or the reader took the window: its frames are theirs. */
+  readerTurn: boolean;
+  setReaderTurn(turn: boolean): void;
+  /** Counts the reader's asks to play the tour again from the start. */
+  replays: number;
+  replay(): void;
+}
+
+const ChapterContext = createContext<RsiDemoState>({
+  current: null, set: () => {}, readerTurn: false, setReaderTurn: () => {}, replays: 0, replay: () => {},
+});
 
 export function RsiChapterProvider({ children }: { children: ReactNode }) {
   const [current, set] = useState<ChapterId | null>(null);
-  const value = useMemo(() => ({ current, set }), [current]);
+  const [readerTurn, setReaderTurn] = useState(false);
+  const [replays, setReplays] = useState(0);
+  const value = useMemo(() => ({
+    current, set, readerTurn, setReaderTurn, replays, replay: () => setReplays((n) => n + 1),
+  }), [current, readerTurn, replays]);
   return <ChapterContext.Provider value={value}>{children}</ChapterContext.Provider>;
 }
 
-export function useRsiChapter(): RsiChapter {
+export function useRsiChapter(): RsiDemoState {
   return useContext(ChapterContext);
 }
