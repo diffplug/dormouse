@@ -209,9 +209,12 @@ A stream is what a launch or `attach` answers for a live browser — agent-brows
 
 **Must park hidden or unmounted panes after a debounce**, disconnecting only the viewer ([Resource Policy](#resource-policy), rationale). **Never park popouts.** **Must default agent-browser to finite idle expiry in both hosts and `dor`, renewing managed headless sessions even while parked** (rationale). **Must honor explicit `AGENT_BROWSER_IDLE_TIMEOUT_MS` without renewal.**
 
-**Must forward hover and wheel to the page over any screencast pane on screen, selected or not, in either mode, never selecting it or taking focus** (rationale). **Must end the page's hover when the pointer leaves the canvas**, except mid-drag of the canvas's own press (rationale).
+**Must forward hover and wheel to the page over any screencast pane on screen, selected or not, in either mode, never selecting it or taking focus** (rationale). **Must end the page's hover when the pointer leaves the canvas**, except mid-drag of the canvas's own press (rationale). **Must preserve a selection drag even when the press reports no held buttons** (rationale).
 
-**Must send a local paste as bounded `input_text` messages** (`viewerTextInputs`), never a key pair per character (rationale). Select-all, copy, cut, and opening, selecting, or closing a tab go through host operations (`edit`, `tab`): copy and cut write the OS clipboard, and select-all stands in for agent-browser below 0.45.0. The other macOS Cmd editing chords carry their editor command as a keyDown's `commands`, only from `VIEWER_KEY_COMMANDS`; agent-browser below 0.45.0 ignores it. **Never forward a keyup whose keydown the page never got**, such as a tab chord's or a paste's (rationale).
+- **Must send a local paste as bounded `input_text` messages**, discarding a clipboard read across navigation, tab change or relaunch (rationale).
+- **Must route select-all, copy and cut through `edit` and tab chords through `tab`.** Copy and cut take plain text from a cancelling page handler or the selection, leaving the OS clipboard alone for empty text and password fields.
+- **Must carry other macOS Cmd editing chords as keyDown commands from `VIEWER_KEY_COMMANDS` only.** agent-browser below 0.45.0 ignores them.
+- **Never forward a keyup whose keydown the page never got** (rationale).
 
 Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`Phase`, `driver`), `lib/src/components/wall/AgentBrowserPanel.tsx`, `lib/src/components/wall/agent-browser-input.ts`, `viewerTextInputs` in `lib/src/lib/platform/browser-automation.ts`, `onBrowserLaunchFailed` in `lib/src/components/Wall.tsx`.
 
@@ -270,6 +273,8 @@ Source of truth: `parseBrowserRequest` and `createBrowserHost` in `lib/src/host/
 
 agent-browser alone has a per-session daemon, state files beside its socket, and one fixed argv per operation. **Must state a Surface's mode (`--headed true|false`) on every agent-browser command Dormouse runs for its session**, unless the user's command gives its own: the host's from the mode it last launched the session in, else headless, and `dor`'s from the bound Surface the host reports (rationale). Its daemon's stream server and its browser's CDP port accept unauthenticated loopback TCP connections from any local process, refusing only a foreign `Origin`; Dormouse sets neither listener's flags (`docs/specs/security.md` -> "Known gaps").
 
+- **Must bridge plain text for the active screencast tab of a proven daemon** (rationale). Wait for a busy page without letting repeated pointer moves exhaust the input queue. Offer pasted text to its paste handler and insert it once unless cancelled. Without a page connection, fall back to stream keys and retry a timed-out attach on the next gesture.
+- **Must mirror a page's nonempty text copy only for a viewer click or keyboard activation**, discarding pending results on tab change or disconnect. **Never grant clipboard access or send local clipboard contents without a paste.**
 - **Must restart a headless daemon's screencast (`screencast_stop`, `screencast_start`) when its first viewer connects or its active tab changes**, once per change per browser, and stop it when its last viewer closes. **Never change the active tab during a restart** (rationale). **Must leave the stream unchanged on refusal.**
 - **Must close managed headless sessions at shutdown**, including in-flight launches, attaches and CLI handovers. **Never renew or close unmanaged or replaced headless sessions** ([Managed identity](#managed-identity)).
 - **Must send screencast, renewal and headless shutdown actions only to the proven daemon's Unix socket or Windows loopback port in `<session>.port`**, refusing missing, stale, or invalid port metadata.
@@ -280,7 +285,7 @@ agent-browser alone has a per-session daemon, state files beside its socket, and
 - **Must read the stream port in `dor agent-browser` after a command that may bind** (`stream status --json`) and hand it over (rationale). **Never carry a socket directory to the host**, which kills the pid it reads there; host-side operations and captures for a session in a socket directory the host does not share are refused, while its viewer socket still streams and a close still runs.
 - **Must warn, never refuse, below the version floor**, the oldest release Dormouse is verified against: `dor agent-browser` checks once per new browser, a GUI launch never. **Never warn above it.** **Must raise the floor only to a release at least six months old, verified against a real daemon, deleting fallbacks for older releases in the same change.** **Must use a release's new features as soon as it ships**, by feature test or by version, keeping the path for older releases until the floor passes them (rationale).
 
-Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`; `streamStatus` and `versionFloor` in `dor/src/commands/agent-browser.ts`.
+Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`, `clipboardInput` in `lib/src/host/browser-clipboard.ts`; `streamStatus` and `versionFloor` in `dor/src/commands/agent-browser.ts`.
 
 ### Playwright
 
