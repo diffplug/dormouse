@@ -22,6 +22,7 @@ import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CODEX_MODEL_ID } from '../../scripts/security-audit-report.mjs';
 import { CANARY_DOMAINS } from '../../scripts/security-audit-canary.mjs';
 
 export const REPO = 'diffplug/dormouse';
@@ -93,7 +94,7 @@ export function validateCodexRecord(record, id) {
   if (record.run_url !== runUrl(id)) throw new Error(`${where} links ${JSON.stringify(record.run_url)}, not ${runUrl(id)}`);
   const paired = /^https:\/\/github\.com\/diffplug\/dormouse\/actions\/runs\/([1-9]\d*)$/.exec(record.claude_run_url);
   if (!paired || record.claude_run_url !== runUrl(paired[1])) throw new Error(`${where} pairs with ${JSON.stringify(record.claude_run_url)}, not a run on ${REPO}`);
-  if (typeof record.model !== 'string' || !/^[a-z0-9][a-z0-9.-]{0,63}$/.test(record.model)) throw new Error(`${where}: invalid model`);
+  if (typeof record.model !== 'string' || !CODEX_MODEL_ID.test(record.model)) throw new Error(`${where}: invalid model`);
   return { model: record.model, url: record.run_url, claudeUrl: record.claude_run_url, seeded: record.seeded, caught: record.caught, either: record.either, unfinished: record.unfinished };
 }
 

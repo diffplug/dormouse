@@ -42,7 +42,7 @@ on:
         type: string
         default: ""
       retrospective_at:
-        description: "UTC date of a retrospective canary evaluation (YYYY-MM-DD); empty for an original run"
+        description: "For a historical backfill, the UTC date Codex evaluated the old commit (YYYY-MM-DD). Leave empty for an original run."
         type: string
         default: ""
       canary_unfinished:

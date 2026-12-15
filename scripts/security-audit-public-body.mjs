@@ -43,7 +43,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clampIssueBody } from './clamp-issue-body.mjs';
-import { dedupFindings, domains, judgeFragment, readFileStatus, readFragments, ruleIndex } from './security-audit-report.mjs';
+import { CODEX_MODEL_ID, dedupFindings, domains, judgeFragment, readFileStatus, readFragments, ruleIndex } from './security-audit-report.mjs';
 
 /** The label that finds the one status issue, and the one every disclosure carries. */
 export const STATUS_LABEL = 'security-audit-status';
@@ -352,7 +352,6 @@ export const previousOutcome = (body) => (typeof body === 'string' ? body.match(
 
 /** The marker opening every second-opinion comment on the status issue. */
 export const CODEX_MARKER = '<!-- codex-audit-report -->';
-const MODEL = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const COUNT = /^(?:0|[1-9]\d{0,5})$/;
 
 /** `domain=VERDICT …` read into pairs, every domain one the prompts name, each at most once. */
@@ -415,7 +414,7 @@ export function codexComment({ date, runUrl, commit, model, repo, verdicts, cana
   valid(repo, /^[\w.-]+\/[\w.-]+$/, 'repository');
   valid(runUrl, new RegExp(`^https://github\\.com/${repo.replace(/[.]/g, '\\.')}/actions/runs/\\d+$`), 'run URL');
   valid(commit, /^[0-9a-f]{40}$/, 'commit');
-  valid(model, MODEL, 'model');
+  valid(model, CODEX_MODEL_ID, 'model');
   const lines = [CODEX_MARKER, '', '## Second-opinion audit: Codex', '',
     `Reported at ${date} · model \`${model}\` · audited commit [\`${commit.slice(0, 7)}\`](https://github.com/${repo}/commit/${commit}) · [report run](${runUrl})`, '',
     'A maintainer ran these prompts on Codex. Its verdicts never gate a release; the nightly Claude audit does.'];
@@ -539,7 +538,7 @@ async function publishCodex(args) {
   const repo = valid(process.env.GITHUB_REPOSITORY, /^[\w.-]+\/[\w.-]+$/, 'repository');
   const R = ['--repo', repo];
   const commit = valid(args.commit, /^[0-9a-f]{40}$/, 'commit');
-  valid(args.model, MODEL, 'model');
+  valid(args.model, CODEX_MODEL_ID, 'model');
   const verdicts = parseVerdicts(args.verdicts ?? '');
   const canary = parseCanary({ run: args['canary-run'], seeded: args['canary-seeded'], caught: args['canary-caught'],
     either: args['canary-either'], unfinished: args['canary-unfinished'] }, CANARY_DOMAINS.length);
