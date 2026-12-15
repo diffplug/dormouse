@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { clipboardInput } from './browser-clipboard';
+import { INPUT_BACKLOG } from './browser-viewer';
 
 const press = { type: 'input_mouse', eventType: 'mousePressed', x: 1, y: 1, button: 'left', buttons: 1, clickCount: 1, modifiers: 0 } as const;
 const key = { type: 'input_keyboard', eventType: 'keyDown', key: 'a', code: 'KeyA', text: 'a', windowsVirtualKeyCode: 65, modifiers: 0 } as const;
@@ -58,6 +59,30 @@ it.each([false, true])('gives page paste handlers one chance before default inse
   f.event.resolve({ result: { value: cancelled } });
   await vi.waitFor(() => expect(f.forward.mock.calls).toEqual([[key]]));
   expect(f.call.mock.calls.filter(([name]) => name === 'Input.insertText')).toEqual(cancelled ? [] : [['Input.insertText', { text: paste.text }]]);
+});
+
+it('keeps a busy viewer connected through sustained pointer motion and scrolling without losing edits', async () => {
+  const f = fixture();
+  f.follow('t1');
+  f.input(press);
+  const drag = { ...press, eventType: 'mouseMoved' } as const;
+  const release = { ...press, eventType: 'mouseReleased', buttons: 0 } as const;
+  const hover = { ...drag, button: 'none', buttons: 0 } as const;
+  const wheel = { ...hover, eventType: 'mouseWheel', deltaX: -1, deltaY: 2 } as const;
+  const n = INPUT_BACKLOG * 2;
+  for (let x = 1; x <= n; x++) expect(f.input({ ...drag, x })).toBe(true);
+  f.input(release);
+  for (let x = 1; x <= n; x++) expect(f.input({ ...hover, x })).toBe(true);
+  f.input(paste);
+  for (let i = 0; i < n; i++) expect(f.input(wheel)).toBe(true);
+  f.input(key);
+  f.copy.resolve({ result: { value: '' } });
+  f.event.resolve({ result: { value: false } });
+  await vi.waitFor(() => expect(f.forward).toHaveBeenCalledWith(key));
+  expect(f.forward.mock.calls.map(([m]) => m)).toEqual([
+    press, { ...drag, x: n }, release, { ...hover, x: n }, { ...wheel, deltaX: -n, deltaY: n * 2 }, key,
+  ]);
+  expect(f.call).toHaveBeenCalledWith('Input.insertText', { text: paste.text });
 });
 
 it('retries a failed attach on the next clipboard gesture in the same tab', async () => {

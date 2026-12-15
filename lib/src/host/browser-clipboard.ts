@@ -190,6 +190,25 @@ export function clipboardInput(deps: ClipboardInputDeps) {
   // Keep each paste ahead of the following input across the two sockets.
   function input(message: ViewerBrowserInput): boolean {
     if (busy) {
+      // Pointer motion alone can exhaust the backlog in two seconds. Only
+      // combine adjacent samples, never across a press, release or edit.
+      const tail = queue.length - 1;
+      const last = queue[tail];
+      if (last?.type === 'input_mouse' && message.type === 'input_mouse' && last.eventType === message.eventType
+          && last.buttons === message.buttons && last.modifiers === message.modifiers) {
+        if (message.eventType === 'mouseMoved') {
+          queue[tail] = message;
+          return true;
+        }
+        if (message.eventType === 'mouseWheel' && last.x === message.x && last.y === message.y) {
+          queue[tail] = {
+            ...message,
+            deltaX: (last.deltaX ?? 0) + (message.deltaX ?? 0),
+            deltaY: (last.deltaY ?? 0) + (message.deltaY ?? 0),
+          };
+          return true;
+        }
+      }
       if (queue.length >= INPUT_BACKLOG) return false;
       queue.push(message);
       return true;
