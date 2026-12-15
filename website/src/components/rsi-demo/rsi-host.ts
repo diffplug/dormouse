@@ -5,6 +5,7 @@ import { isLoopbackHostname } from "dor-lib-common/ip-literal";
 import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
 import { toolAnnouncement } from "@dor-tools/scaffold/shared";
 import { dehydrateSequence } from "@dor-tools/api/osc";
+import { captureIframeTheme } from "dormouse-lib/lib/themes/iframe-theme";
 import { installViewerHost } from "../../lib/playground-fs/host";
 import { playgroundIframeUrl } from "../../lib/playground-fs/tool-control";
 import { VIEWER_SCOPE, type ViewerRequest, type ViewerResponse } from "../../lib/playground-fs/viewers";
@@ -43,7 +44,7 @@ export class RsiHost {
   private readonly spawned = new Set<string>();
   private readonly stopSpawn: () => void;
   /** The plain run's page, which its port frames. */
-  private plainPath: string | null = null;
+  private plain: { path: string; token: string } | null = null;
   /** Settles once the viewers' service worker is up; rejects where the
    *  browser runs none, such as a page previewed through a proxy. */
   readonly ready: Promise<unknown>;
@@ -59,14 +60,15 @@ export class RsiHost {
       const response = await handle(token, request);
       if (!response || request.method !== "GET" || request.route !== "" || typeof response.body !== "string") return response;
       if (!response.headers["Content-Type"]?.startsWith("text/html") || !response.body.includes('id="tree"')) return response;
-      return { ...response, body: folderviewUpgrade(this.version, response.body, this.fs) };
+      const body = folderviewUpgrade(this.version, response.body, this.fs);
+      return { ...response, body: token === this.plain?.token ? wearTheme(body) : body };
     };
     const toolControl = fake.toolControl!;
     fake.toolControl = (request) => this.toolControl(request, toolControl);
     fake.createIframeProxyUrl = async (target) => {
       const url = new URL(target);
-      if (this.plainPath && isLoopbackHostname(url.hostname) && Number(url.port) === FOLDERVIEW_PORT && !url.pathname.startsWith(VIEWER_SCOPE)) {
-        return { ok: true, url: `${location.origin}${this.plainPath}` };
+      if (this.plain && isLoopbackHostname(url.hostname) && Number(url.port) === FOLDERVIEW_PORT && !url.pathname.startsWith(VIEWER_SCOPE)) {
+        return { ok: true, url: `${location.origin}${this.plain.path}` };
       }
       return playgroundIframeUrl(target);
     };
@@ -165,16 +167,28 @@ export class RsiHost {
         this.listening.add(id);
         this.portWaiters.get(id)?.();
         this.portWaiters.delete(id);
-        if (!toolKey) this.plainPath = viewer.path;
+        if (!toolKey) this.plain = { path: viewer.path, token: viewer.token };
       },
       close: () => {
         this.own.viewers.close(viewer.token);
         this.fake.setOpenPorts(id, []);
         this.listening.delete(id);
-        if (this.plainPath === viewer.path) this.plainPath = null;
+        if (this.plain?.token === viewer.token) this.plain = null;
       },
     };
   }
+}
+
+/** The plain run's page in the window's colors. Dormouse themes only a Tool's
+ *  page, so an ordinary browser pane would show the browser's own white or
+ *  black; this folderview is styled to match, as a script of the reader's
+ *  could be. */
+function wearTheme(html: string): string {
+  const { vars, kind, scheme } = captureIframeTheme();
+  const declarations = Object.entries(vars).map(([name, value]) => `${name}:${value}`).join(";");
+  const theme = `<style>:root{color-scheme:${scheme};${declarations}}</style>`
+    + `<script>addEventListener("DOMContentLoaded",()=>document.body.classList.add(${JSON.stringify(kind)}))</script>`;
+  return html.includes("</head>") ? html.replace("</head>", `${theme}</head>`) : theme + html;
 }
 
 class Folderview implements InteractiveProgram {
