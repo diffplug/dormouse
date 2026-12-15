@@ -83,7 +83,6 @@ export async function tour(ctx: TourContext): Promise<void> {
   const { root, finger, host } = ctx;
   const chapter = {
     set: async (id: ChapterId) => {
-      if (import.meta.env.DEV) console.log("[rsi] chapter", id, Math.round(performance.now()));
       if (id === HOLD) await new Promise<never>(() => {});
       ctx.chapter.set(id);
     },
@@ -250,7 +249,7 @@ export async function tour(ctx: TourContext): Promise<void> {
 }
 
 /** The agent's run: read, edit folderview.js, then restart the Tool in place
- *  as an agent would, with `dor send`. */
+ *  as `dor skill tools` teaches, with `dor ensure --restart`. */
 function improveScript(ctx: TourContext, agentId: string, onDone: () => void): AgentScript {
   const { host } = ctx;
   let restarted = "";
