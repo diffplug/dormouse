@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MetaArgs } from "react-router";
 import SiteHeader from "../components/SiteHeader";
 import { RsiHero } from "../components/rsi-demo/RsiHero";
 import { RsiDemo } from "../components/rsi-demo/RsiDemo";
+import { Reveal, RsiSections } from "../components/rsi-demo/RsiSections";
 import { siteMeta } from "../lib/site-meta";
 
 export function meta({ location }: MetaArgs) {
@@ -10,32 +10,6 @@ export function meta({ location }: MetaArgs) {
     title: "RSI is here: Recursive Self Improve Your Tools — Dormouse",
     description: "A terminal and a browser, folded into one pane: a Dor Tool. Use it, wish it were different, and improve it from inside itself.",
   });
-}
-
-/** Fades its children in, rising a little, the first time they scroll into view. */
-function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setSeen(true);
-      observer.disconnect();
-    }, { threshold: 0.4 });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div
-      ref={ref}
-      className={`transition-[opacity,translate] duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${seen ? "" : "translate-y-4 opacity-0"} ${className}`}
-      style={{ transitionDelay: `${delay}ms` }}
-    >
-      {children}
-    </div>
-  );
 }
 
 export default function Rsi() {
@@ -53,6 +27,8 @@ export default function Rsi() {
       <section id="demo" className="mx-auto max-w-7xl px-4 py-16 md:px-6">
         <RsiDemo />
       </section>
+
+      <RsiSections />
     </div>
   );
 }

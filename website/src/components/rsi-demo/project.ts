@@ -29,10 +29,12 @@ export const FOLDERVIEW_JS = `#!/usr/bin/env node
 import { createServer } from "node:http";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { announce, openPreview } from "@dor-tools/api";
+import { TOOL_KEY_ENV, openSequence, serveSequence } from "@dor-tools/api/osc";
 
 const root = process.cwd();
 const PORT = 4173;
+// Set only when \`dor tool\` runs this: the key its OSC 367 lines must carry.
+const key = process.env[TOOL_KEY_ENV];
 
 const page = (entries) => \`<!doctype html>
 <ul id="tree">\${entries.map(row).join("")}</ul>
@@ -46,8 +48,10 @@ const icon = (kind) => (kind === "dir" ? "▸" : " ");
 const routes = {
   "GET /": async () => page(await list("")),
   "GET /list": async (url) => list(url.searchParams.get("dir") ?? ""),
-  // A click in the page: Dormouse opens the file in its preview slot.
-  "POST /select": async (url, body) => openPreview(join(root, body.path)),
+  // A click in the page: Dormouse opens the file in its preview pane.
+  "POST /select": async (url, body) => {
+    if (key) process.stdout.write(openSequence({ path: join(root, body.path), place: "preview", trusted: true }, key));
+  },
 };
 
 async function list(dir) {
@@ -65,10 +69,11 @@ createServer(async (req, res) => {
   if (!route) return res.writeHead(404).end();
   const body = req.method === "POST" ? JSON.parse(await text(req)) : null;
   const out = await route(url, body);
-  res.end(typeof out === "string" ? out : JSON.stringify(out));
+  res.end(typeof out === "string" ? out : JSON.stringify(out ?? null));
 }).listen(PORT, () => {
   console.log(\`folderview on http://localhost:\${PORT}\`);
-  announce({ port: PORT }); // OSC 367: lets a Dor Tool find its page
+  // Under \`dor tool\`, tell Dormouse which port to fold in front of this terminal.
+  if (key) process.stdout.write(serveSequence({ port: PORT }, key));
 });
 
 const text = async (req) => {

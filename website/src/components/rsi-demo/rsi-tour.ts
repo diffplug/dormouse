@@ -5,9 +5,9 @@ import { PlaygroundControlClient } from "../../lib/playground-fs/control-client"
 import type { ChapterId, RsiChapter } from "./chapters";
 import { toolImproveFacts, toolImprovePrompt, type ToolImproveFacts } from "dormouse-lib/components/wall/tool-improve-prompt";
 import { agent, type AgentScript } from "./rsi-agent";
-import { FOLDERVIEW_JS_V2 } from "./folderview-versions";
+import { AGENT_EDIT, FOLDERVIEW_JS_V2, workSummary } from "./folderview-versions";
 import type { RsiHost } from "./rsi-host";
-import { CWD, FOLDERVIEW_RUN, FOLDERVIEW_TOOL } from "./project";
+import { CWD, FOLDERVIEW_JS, FOLDERVIEW_RUN, FOLDERVIEW_TOOL } from "./project";
 
 /** What the reader asks the agent for. */
 const WISH = "show each file's line count, and what changed since main";
@@ -258,9 +258,9 @@ function improveScript(ctx: TourContext, agentId: string, onDone: () => void): A
     onDone,
     steps: [
       { ms: 700, print: agent.thinking("Reading the Tool") },
-      { ms: 900, print: agent.tool("Read", "folderview.js") + agent.result("Read 71 lines") },
-      { ms: 800, print: agent.tool("Bash", "git diff --numstat main") + agent.result("4 files changed, 35 insertions(+), 4 deletions(-)") },
-      { ms: 1300, print: agent.tool("Update", "folderview.js") + agent.result(`Updated folderview.js with 23 additions and 1 removal  ${agent.diff(23, 1)}`) },
+      { ms: 900, print: agent.tool("Read", "folderview.js") + agent.result(`Read ${FOLDERVIEW_JS.split("\n").length} lines`) },
+      { ms: 800, print: agent.tool("Bash", "git diff --stat main") + agent.result(workSummary()) },
+      { ms: 1300, print: agent.tool("Update", "folderview.js") + agent.result(`Updated folderview.js with ${AGENT_EDIT.add} additions and ${AGENT_EDIT.del} removal${AGENT_EDIT.del === 1 ? "" : "s"}  ${agent.diff(AGENT_EDIT.add, AGENT_EDIT.del)}`) },
       {
         ms: 0, act: () => {
           host.fs.write(`${CWD}/folderview.js`, FOLDERVIEW_JS_V2);

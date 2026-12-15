@@ -9,10 +9,10 @@ import { CWD, FOLDERVIEW_JS } from "./project";
  */
 export type FolderviewVersion = 1 | 2;
 
-/** What changed since `main`, as `git diff --numstat` would say. The agent's
- *  own edit to folderview.js is on the list: the tool shows its own change. */
-const CHANGED: Record<string, { status: "M" | "A"; add: number; del: number }> = {
-  "folderview.js": { status: "M", add: 23, del: 1 },
+type Change = { status: "M" | "A"; add: number; del: number };
+
+/** What the reader had changed since `main` before asking for anything. */
+const WORK: Record<string, Change> = {
   "src/streaks.ts": { status: "M", add: 6, del: 2 },
   "src/theme.ts": { status: "A", add: 5, del: 0 },
   "TODO.md": { status: "M", add: 1, del: 1 },
@@ -45,6 +45,36 @@ import { promisify } from "node:util";`)
 
 async function list(dir) {`)
   .replace(`import { readdir } from "node:fs/promises";`, `import { readdir, readFile } from "node:fs/promises";`);
+
+/** Lines added and removed going from `before` to `after`, counted as a
+ *  multiset of lines: enough for an edit that inserts and replaces lines. */
+function lineChange(before: string, after: string): { add: number; del: number } {
+  const count = new Map<string, number>();
+  for (const line of before.split("\n")) count.set(line, (count.get(line) ?? 0) + 1);
+  let add = 0;
+  for (const line of after.split("\n")) {
+    const left = count.get(line) ?? 0;
+    if (left > 0) count.set(line, left - 1);
+    else add++;
+  }
+  return { add, del: [...count.values()].reduce((sum, n) => sum + n, 0) };
+}
+
+/** The agent's edit to folderview.js. */
+export const AGENT_EDIT = lineChange(FOLDERVIEW_JS, FOLDERVIEW_JS_V2);
+
+/** What changed since `main` once the agent is done, as `git diff --numstat`
+ *  would say: the Tool shows its own change too. */
+const CHANGED: Record<string, Change> = { "folderview.js": { status: "M", ...AGENT_EDIT }, ...WORK };
+
+/** `git diff --stat main`'s summary line before the agent's edit: untracked
+ *  files are not in it. */
+export function workSummary(): string {
+  const tracked = Object.values(WORK).filter((change) => change.status === "M");
+  const add = tracked.reduce((sum, change) => sum + change.add, 0);
+  const del = tracked.reduce((sum, change) => sum + change.del, 0);
+  return `${tracked.length} files changed, ${add} insertions(+), ${del} deletions(-)`;
+}
 
 type Stat = { lines?: number; status?: string; add?: number; del?: number };
 
