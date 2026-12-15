@@ -13,7 +13,7 @@ Source of truth: `lib/src/components/wall/BrowserPanel.tsx`, `lib/src/components
 
 An automated renderer belongs to one provider, the CLI that drives its browser. **Must read every per-provider fact from the one registry** — render modes, CLI, binary for `dor`, the hosts and the webview; label and viewport hint for the GUI — never a ternary on the provider or a mode prefix. **Must spell provider names in full and lowercase in commands and renderer identifiers**, including public `render_mode` and `dormouse.yml` `render` values; abbreviated modes are not aliases. `parseRenderMode` reads anything but a provider's mode or `webview` as `iframe`.
 
-The remembered provider preference defaults to agent-browser, else an available provider; a port row's launch targets list it first, and choosing one of a provider's remembers that provider.
+The remembered provider preference defaults to agent-browser, else an available provider; [Open Targets](#open-targets) list it first, and choosing one of a provider's remembers that provider.
 
 Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/src/browser-providers.ts`; `BROWSER_PROVIDER_GUI` in `lib/src/components/wall/browser-automation.ts`; `BrowserProviderSwitch` in `lib/src/components/wall/BrowserProviderSwitch.tsx`.
 
@@ -76,11 +76,17 @@ A tab the user closes joins the Reopen record: `docs/specs/reopen.md` → "Brows
 
 Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `WebviewTabs` in `lib/src/components/wall/webview-tabs.ts`, `tabPages` in `lib/src/components/wall/browser-surface.ts`, `openTabs` in `lib/src/host/browser-host.ts`.
 
+## Open Targets
+
+**Must list where a page can open in one order**, in a context's port or display row and a link's dialog: native webview, iframe, each provider's screencast then popout, the current one's first, the system browser, [Push to phone](#push-to-phone). The dialog omits pushes and what this host cannot show; the Display modal keeps its own grouping.
+
+Source of truth: `urlTargets` in `lib/src/components/wall/TerminalContextView.tsx`.
+
 ## Browser Context
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
 
-- **Must list as display targets what the Display modal offers, each provider's listed apart, then the system browser and [Push to phone](#push-to-phone)**, the current renderer marked and its provider's first, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must list as display targets what the Display modal offers, as [Open Targets](#open-targets)**, the current renderer marked, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)).
 - **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else that no terminal matched the page's port.
 - **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
 - **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.
@@ -95,7 +101,6 @@ A display action of the browser context and of a terminal context's port row, of
 - **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to each of this machine's allowed addresses, per context opening.
 - **The push reaches the phones an alarm's does, sealed alike, the URL beside its title** (`docs/specs/alert.md` -> "Push notifications"). **Burrow and worker each accept only an `http:` or `https:` URL within `MAX_PUSH_URL_LENGTH`** (`pushUrl`), so the plaintext stays inside the seal's bound.
 - **Must open the page on a notification tap.** On iOS and iPadOS, Pocket hands HTTPS to Safari. The worker opens HTTP unchanged without asking a running Pocket to navigate (`docs/specs/pocket-app.md` -> "Installable web app"). One collapse key serves every pushed page, and a replacement still alerts.
-- A send no phone took stays in the context, saying why; one that reached a phone closes it.
 
 Source of truth: `phoneUrls` in `lib/src/host/remote/phone-url.ts`; `sendUrlPush` in `lib/src/remote/burrow/push-delivery.ts`; `pushUrl` in `remote-lib-common/src/security/push.ts`; `PortLaunchActions` in `lib/src/components/wall/TerminalContextView.tsx`.
 
