@@ -296,7 +296,7 @@ export class ChangelogRunner implements InteractiveProgram {
     const detailLines = this.getDetailLines();
 
     let frame = `${CURSOR_HOME}${CLEAR_SCREEN}`;
-    frame += `${BOLD}Dormouse changelog${RESET}  ${DIM}${RELEASES.length} releases · q to quit · ↑↓ select · wheel scrolls${RESET}\r\n`;
+    frame += `${this.header()}\r\n`;
     frame += "\r\n";
 
     for (let r = 0; r < bodyH; r++) {
@@ -323,6 +323,21 @@ export class ChangelogRunner implements InteractiveProgram {
     const more = this.detailOffset + bodyH < detailLines.length ? "↓ more" : "";
     frame += `${DIM}${more}${RESET}`;
     this.write(frame);
+  }
+
+  /** The title, then as many hints as fit: a header wider than the terminal
+   *  wraps, and its extra row scrolls the title off the alt screen and puts
+   *  every list row one below where `listIndexAt` looks for it. */
+  private header(): string {
+    const { cols } = this.size;
+    const title = "Dormouse changelog".slice(0, cols);
+    let hints = "";
+    for (const hint of [`${RELEASES.length} releases`, "q to quit", "↑↓ select", "wheel scrolls"]) {
+      const next = hints ? `${hints} · ${hint}` : hint;
+      if (title.length + 2 + next.length > cols) break;
+      hints = next;
+    }
+    return `${BOLD}${title}${RESET}${hints ? `  ${DIM}${hints}${RESET}` : ""}`;
   }
 
   private write(data: string): void {

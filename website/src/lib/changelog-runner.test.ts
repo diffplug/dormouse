@@ -44,6 +44,19 @@ describe("ChangelogRunner", () => {
     expect(header).not.toContain("`");
   });
 
+  it("fits its frame to a narrow terminal, so the title stays on screen", () => {
+    const adapter = new FakePtyAdapter();
+    let output = "";
+    adapter.onPtyData(({ data }) => { output += data; });
+    adapter.spawnPty("changelog", { cols: 40, rows: 14 });
+    new ChangelogRunner({ adapter, terminalId: "changelog", onExit: () => {} }).start();
+    const frames = output.split("\x1b[2J");
+    const lines = frames[frames.length - 1].replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\r\n");
+    expect(lines[0]).toContain("Dormouse changelog");
+    expect(lines).toHaveLength(14);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(40);
+  });
+
   it("keeps the selection and the detail's end in view after a resize", () => {
     const adapter = new FakePtyAdapter();
     adapter.spawnPty("changelog", { cols: 40, rows: 14 });
