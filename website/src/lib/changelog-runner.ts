@@ -48,6 +48,33 @@ function stripLinks(text: string): string {
   return text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
 }
 
+/** `text` cut to `cols` visible columns, its escape sequences kept, then
+ *  reset: a row wider than the terminal wraps, and the extra row scrolls the
+ *  title off the alt screen and puts every list row one below where
+ *  `listIndexAt` looks for it. */
+function clip(text: string, cols: number): string {
+  let out = "";
+  let width = 0;
+  for (let i = 0; i < text.length; ) {
+    const escape = /^\x1b\[[0-9;?]*[A-Za-z]/.exec(text.slice(i));
+    if (escape) {
+      out += escape[0];
+      i += escape[0].length;
+      continue;
+    }
+    const ch = String.fromCodePoint(text.codePointAt(i)!);
+    // Widths as the terminal's `UnicodeGraphemesAddon` counts them: a
+    // variation selector takes no column, and an emoji, or a character the
+    // selector gives emoji presentation, takes two.
+    const w = ch === "\uFE0F" ? 0 : /\p{Emoji_Presentation}/u.test(ch) || text[i + ch.length] === "\uFE0F" ? 2 : 1;
+    if (width + w > cols) return `${out}${RESET}`;
+    out += ch;
+    width += w;
+    i += ch.length;
+  }
+  return out;
+}
+
 interface ChangelogRunnerOptions {
   adapter: FakePtyAdapter;
   terminalId: string;
@@ -292,11 +319,12 @@ export class ChangelogRunner implements InteractiveProgram {
     this.hoverIndex = this.lastMousePos
       ? this.listIndexAt(this.lastMousePos.col, this.lastMousePos.row)
       : null;
+    const { cols } = this.size;
     const bodyH = this.bodyHeight();
     const detailLines = this.getDetailLines();
 
     let frame = `${CURSOR_HOME}${CLEAR_SCREEN}`;
-    frame += `${BOLD}Dormouse changelog${RESET}  ${DIM}${RELEASES.length} releases · q to quit · ↑↓ select · wheel scrolls${RESET}\r\n`;
+    frame += `${this.header()}\r\n`;
     frame += "\r\n";
 
     for (let r = 0; r < bodyH; r++) {
@@ -317,12 +345,26 @@ export class ChangelogRunner implements InteractiveProgram {
         leftCell = " ".repeat(LIST_WIDTH);
       }
       const detailLine = detailLines[this.detailOffset + r] ?? "";
-      frame += `${leftCell}${DIM}${SEPARATOR}${RESET}${detailLine}\r\n`;
+      frame += `${clip(`${leftCell}${DIM}${SEPARATOR}${RESET}${detailLine}`, cols)}\r\n`;
     }
 
     const more = this.detailOffset + bodyH < detailLines.length ? "↓ more" : "";
     frame += `${DIM}${more}${RESET}`;
     this.write(frame);
+  }
+
+  /** The title, then as many hints as fit, rather than `clip`ping the hints
+   *  mid-word. */
+  private header(): string {
+    const { cols } = this.size;
+    const title = "Dormouse changelog".slice(0, cols);
+    let hints = "";
+    for (const hint of [`${RELEASES.length} releases`, "q to quit", "↑↓ select", "wheel scrolls"]) {
+      const next = hints ? `${hints} · ${hint}` : hint;
+      if (title.length + 2 + next.length > cols) break;
+      hints = next;
+    }
+    return `${BOLD}${title}${RESET}${hints ? `  ${DIM}${hints}${RESET}` : ""}`;
   }
 
   private write(data: string): void {
