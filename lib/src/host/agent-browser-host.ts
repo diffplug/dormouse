@@ -868,7 +868,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * it does not share is watched, never captured, and that directory never
    * read.
    */
-  async function viewStream(b: ProviderBinding, port: number, headed: boolean, sink: ViewerSink, writeClipboardText?: BrowserHostDeps['writeClipboardText']): Promise<Upstream> {
+  async function viewStream(b: ProviderBinding, port: number, headed: boolean, sink: ViewerSink, writeClipboardText: BrowserHostDeps['writeClipboardText']): Promise<Upstream> {
     const capturable = (await liveDaemon(b))?.stream === port;
     const socket = new WebSocket(`ws://127.0.0.1:${port}`, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
     let opened = false;
@@ -892,11 +892,11 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         signal.addEventListener('abort', () => client.close(), { once: true });
         client.on('error', () => client.terminate());
         const call = cdpCalls(client);
-        const opened = await new Promise<boolean>((resolve) => {
+        const connected = await new Promise<boolean>((resolve) => {
           client.once('open', () => resolve(true));
           client.once('close', () => resolve(false));
         });
-        if (!opened) return;
+        if (!connected) return;
         const answer = await within(call('Target.attachToTarget', { targetId, flatten: true }), STREAM_CONNECT_TIMEOUT_MS, 'clipboard attach');
         const session = (answer as { sessionId?: unknown })?.sessionId;
         if (typeof session !== 'string') { client.close(); return; }

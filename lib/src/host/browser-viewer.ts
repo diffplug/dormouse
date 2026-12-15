@@ -74,6 +74,10 @@ export function measuredViewport(value: unknown): MeasuredViewport | undefined {
 }
 
 /** A provider's subscription behind one viewer socket. */
+/** Input an `Upstream` may hold waiting on its browser before `input`
+ *  answers false and the viewer socket closes. */
+export const INPUT_BACKLOG = 256;
+
 export interface Upstream {
   /** Whether the host can capture this browser: false for one it can only
    *  watch, an agent-browser daemon in a socket directory it does not share. */

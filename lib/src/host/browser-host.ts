@@ -118,7 +118,7 @@ export interface BrowserProvider<B = unknown> {
   /** Subscribe `sink` to the browser at `stream` (a `find` or `probe`
    *  answer): its changed frames — none for a `headed` viewer — and state.
    *  Rejects when that browser is not live. */
-  view(b: B, stream: number, opts: { headed: boolean; writeClipboardText?: BrowserHostDeps['writeClipboardText'] }, sink: ViewerSink): Promise<Upstream>;
+  view(b: B, stream: number, opts: { headed: boolean; writeClipboardText: BrowserHostDeps['writeClipboardText'] }, sink: ViewerSink): Promise<Upstream>;
   /** Adopt a live session even if its viewer parks. If shutdown already
    *  started, finish closing it instead. */
   retain?(b: B, stream: number): void | Promise<void>;

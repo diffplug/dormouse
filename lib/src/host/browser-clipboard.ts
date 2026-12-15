@@ -1,5 +1,6 @@
 import type { ViewerBrowserInput } from '../lib/platform/browser-automation';
 import { within } from '../lib/settle-within';
+import { INPUT_BACKLOG } from './browser-viewer';
 
 // Fixed scripts run in the page. Keep clipboard text out of script source
 // (and the provider CLI's argv): a paste takes it as a CDP value argument.
@@ -37,7 +38,7 @@ export function copyScript(op: 'copy' | 'cut'): string {
     const event = new ClipboardEvent('${op}', { clipboardData, bubbles: true, cancelable: true, composed: true });
     if (!el.dispatchEvent(event)) return clipboardData.getData('text/plain');
     const text = selection();
-    if (text && '${op}' === 'cut' && !el.readOnly && !el.disabled) doc.execCommand('delete');
+    ${op === 'cut' ? "if (text && !el.readOnly && !el.disabled) doc.execCommand('delete');" : ''}
     return text;
   })()`;
 }
@@ -103,13 +104,16 @@ const WATCH_CLICK = `new Promise(resolve => {
   window.addEventListener('click', click, true);
 })`;
 
+// The most a page's own click may put on the OS clipboard.
+const CLICK_COPY_MAX = 1_048_576;
+
 type PageCall = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 type Evaluation = { result?: { objectId?: string; value?: unknown } };
 
 interface ClipboardInputDeps {
   connect(targetId: string, signal: AbortSignal): Promise<PageCall | undefined>;
   forward(message: ViewerBrowserInput): void;
-  writeClipboardText?(text: string): void | Promise<void>;
+  writeClipboardText(text: string): void | Promise<void>;
   log(message: string): void;
 }
 
@@ -159,8 +163,8 @@ export function clipboardInput(deps: ClipboardInputDeps) {
     const answer = call('Runtime.awaitPromise', { promiseObjectId, returnByValue: true });
     void within(answer, 1500, 'clipboard click').then(async value => {
       const text = (value as Evaluation | undefined)?.result?.value;
-      if (current !== gesture || typeof text !== 'string' || !text || text.length > 1_048_576) return;
-      await deps.writeClipboardText?.(text);
+      if (current !== gesture || typeof text !== 'string' || !text || text.length > CLICK_COPY_MAX) return;
+      await deps.writeClipboardText(text);
     }).catch(() => deps.log('[agent-browser] clipboard click failed'))
       .finally(() => call('Runtime.releaseObject', { objectId: promiseObjectId }));
   }
@@ -184,14 +188,14 @@ export function clipboardInput(deps: ClipboardInputDeps) {
   // Keep each paste ahead of the following input across the two sockets.
   function input(message: ViewerBrowserInput): boolean {
     if (busy) {
-      if (queue.length >= 256) return false;
+      if (queue.length >= INPUT_BACKLOG) return false;
       queue.push(message);
       return true;
     }
     const activation = message.type === 'input_mouse' ? message.eventType === 'mousePressed' && message.button === 'left'
       : message.type === 'input_keyboard' && message.eventType === 'keyDown' && (message.key === 'Enter' || message.key === ' ');
     const active = page;
-    if (!active || (!activation && message.type !== 'input_text')) {
+    if (!active || active.controller.signal.aborted || (!activation && message.type !== 'input_text')) {
       deps.forward(message);
       return true;
     }
