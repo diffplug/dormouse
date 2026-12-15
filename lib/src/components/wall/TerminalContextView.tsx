@@ -1,7 +1,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLeftIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, DeviceMobileIcon, FileIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
-import { digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
+import { CHOICE_KEY_SLOT_CLASS, digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { pressKeyed, stepFocus } from '../focus-step';
 import { activateContextKey, BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
@@ -547,9 +547,8 @@ export function useContextAttempt() {
 /** One row of a context dialog's list; `label` names it, and is its tooltip, where `text` does not (an unavailable row's reason). */
 export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; icon?: ReactNode; onChoose(): void }
 
-/** In a list with icons, a row's key in a slot as wide as `[Esc]`, then its icon in one as wide as
- *  the widest display glyph (robot and presentation), right-aligned, so every label lines up. */
-const CHOICE_KEY_SLOT = 'w-[5ch] shrink-0';
+/** In a list with icons, a row's icon follows its key slot, in one as wide as the widest display
+ *  glyph (provider and presentation), right-aligned, so every label lines up. */
 const CHOICE_ICON_SLOT = 'flex w-[30px] shrink-0 justify-end';
 
 /** A choice row's box; the row Enter chooses is drawn as `data-active` however the dialog opened, a window without focus included. */
@@ -565,8 +564,12 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
 }) {
   const root = useRef<HTMLDivElement>(null);
   const workspaceActive = useContext(WorkspaceActiveContext);
-  // The row focus starts on, then follows focus; the escape row is `choices.length`.
   const icons = choices.some(choice => choice.icon);
+  /** A row's key, and in a list with icons its icon, each in its slot. */
+  const lead = (k: string | undefined, icon: ReactNode) => icons
+    ? <><span className={CHOICE_KEY_SLOT_CLASS}><KeyHint k={k} /></span><span className={CHOICE_ICON_SLOT}>{icon}</span></>
+    : <KeyHint k={k} />;
+  // The row focus starts on, then follows focus; the escape row is `choices.length`.
   const [active, setActive] = useState(() => { const first = choices.findIndex(choice => !choice.disabled); return first < 0 ? choices.length : first; });
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -600,14 +603,14 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
           <button type="button" data-choice data-choice-key={key} disabled={choice.disabled} aria-label={choice.label ?? choice.text} title={choice.label}
             aria-current={choice.current || undefined} aria-busy={choice.busy || undefined} aria-disabled={choice.busy || undefined} onClick={choice.busy ? undefined : choice.onChoose}
             data-active={index === active || undefined} onFocus={() => setActive(index)} className={CHOICE_ROW_CLASS}>
-            {icons ? <><span className={CHOICE_KEY_SLOT}><KeyHint k={key} /></span><span className={CHOICE_ICON_SLOT}>{choice.icon}</span></> : <KeyHint k={key} />}
+            {lead(key, choice.icon)}
             <span className="truncate">{choice.text}</span>
             {choice.current && <span className="flex shrink-0 items-center gap-1 text-muted"><CheckIcon size={12} weight="bold" />current</span>}
           </button>
         </Fragment>;
       })}
         <button type="button" data-choice-escape onClick={onClose} data-active={active === choices.length || undefined} onFocus={() => setActive(choices.length)} className={`${CHOICE_ROW_CLASS} text-muted`}>
-          {icons ? <><span className={CHOICE_KEY_SLOT}><KeyHint k={CONTEXT_KEYS.close} /></span><span className={CHOICE_ICON_SLOT}>{escape === 'back' ? <ArrowLeftIcon size={14} /> : <XIcon size={14} />}</span></> : <KeyHint k={CONTEXT_KEYS.close} />}
+          {lead(CONTEXT_KEYS.close, escape === 'back' ? <ArrowLeftIcon size={14} /> : <XIcon size={14} />)}
           {escape}
         </button>
       </ContextKeysContext.Provider>

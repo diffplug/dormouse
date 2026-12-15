@@ -9,7 +9,7 @@ import {
 } from '@phosphor-icons/react';
 import { BROWSER_PROVIDER_IDS, BROWSER_PROVIDERS, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { chromeButton } from '../design';
-import { BROWSER_VIEWS, displayModeFor, displayView, type BrowserDisplayMode, type BrowserView } from './agent-browser-screen';
+import { BROWSER_VIEWS, displayModeFor, displayProvider, displayView, type BrowserDisplayMode, type BrowserView } from './agent-browser-screen';
 
 const VIEW_LABEL: Record<BrowserView, string> = { resize: 'resizes with pane', fixed: 'fixed size', popout: 'popout' };
 /** How the human view is presented: one glyph per view, the embed framed like
@@ -31,7 +31,7 @@ export const BROWSER_DISPLAY_LABEL = Object.fromEntries([
 ]) as Record<BrowserDisplayMode, string>;
 
 /** Compact custom robot whose wide silhouette survives the 12–14px chrome. */
-export function AgentRobotIcon({
+function AgentRobotIcon({
   size,
   className,
 }: {
@@ -93,13 +93,14 @@ export function BrowserDisplayIcon({
   size: number;
   className?: string;
 }) {
+  const provider = displayProvider(mode);
   return (
     <span
       aria-hidden="true"
       data-browser-display-mode={mode}
       className={clsx('inline-flex shrink-0 items-center gap-0.5', className)}
     >
-      {mode !== 'iframe' && mode !== 'webview' && <BrowserProviderIcon provider={mode.slice(0, mode.lastIndexOf('-')) as BrowserAutomationProvider} size={size} />}
+      {provider && <BrowserProviderIcon provider={provider} size={size} />}
       <BrowserPresentationIcon mode={mode} size={size} />
     </span>
   );

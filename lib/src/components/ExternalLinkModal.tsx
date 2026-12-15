@@ -14,6 +14,7 @@ import {
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
+  CHOICE_KEY_SLOT_CLASS,
   digitKey,
   MODAL_OVERLAY_INSET,
   ModalChoiceButton,
@@ -33,9 +34,8 @@ export interface ExternalLinkModalRequest {
   note?: string;
 }
 
-/** A stacked choice: its key in a slot as wide as `[Esc]`, so every label lines up. */
+/** A stacked choice: its key in `CHOICE_KEY_SLOT_CLASS`, then its icon and label. */
 const ROW = 'flex items-baseline gap-2 text-left';
-const KEY_SLOT = 'w-[5ch] shrink-0';
 /** A row's icon, its bottom on the label's baseline, nudged onto the label line. */
 const ROW_ICON = 'shrink-0 translate-y-1';
 
@@ -167,30 +167,27 @@ export function ExternalLinkModal({
 
       {openableDecision && !isDeceptive ? (
         <div className="mt-4 flex flex-col gap-1.5 text-xs">
-          {(handlers.length ? handlers : [null]).map((handler, index) => {
-            // Nothing answers a number while the viewers load.
-            const choiceKey = busy && !handler ? undefined : numberKey(index);
-            return <ModalChoiceButton
+          {(handlers.length ? handlers : [null]).map((handler, index) => (
+            <ModalChoiceButton
               key={handler?.tool ?? ''}
               ref={index === 0 ? defaultRef : undefined}
-              choiceKey={choiceKey}
-              keyClassName={KEY_SLOT}
+              // Nothing answers a number while the viewers load.
+              choiceKey={busy && !handler ? undefined : numberKey(index)}
+              keyClassName={CHOICE_KEY_SLOT_CLASS}
               tone={index === 0 && opensOnEnter ? 'primary' : 'secondary'}
               disabled={busy}
               onClick={() => onConfirm(index)}
               className={ROW}
             >
-              {/* An unnumbered choice keeps the key's slot, so its label lines up with Cancel's. */}
-              {!choiceKey && <span className={KEY_SLOT} />}
               {rowIcons && <RowIcon icon={handler ? HANDLER_ICON[handler.tool] : plainIcon} />}
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
                 {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
               </span>
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
-            </ModalChoiceButton>;
-          })}
-          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={KEY_SLOT} onClick={onCancel} className={ROW}>
+            </ModalChoiceButton>
+          ))}
+          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={CHOICE_KEY_SLOT_CLASS} onClick={onCancel} className={ROW}>
             {rowIcons && <RowIcon icon={XIcon} />}
             <span className="flex-1">Cancel</span>
             {!opensOnEnter && <Shortcut>Enter</Shortcut>}
