@@ -1652,6 +1652,34 @@ function releaseExitedWindowsPty(p) {
 }
 module.exports.releaseExitedWindowsPty = releaseExitedWindowsPty;
 
+// node-pty 1.2.0-beta.19 on POSIX writes the master by its fd number, and its
+// read socket closes that fd without stopping the writer: a write still in
+// libuv's pool, or queued behind one, then lands on whatever next takes the
+// number, such as the next terminal's input (#2366). So the socket's close
+// drops the queue and waits for a write in flight to return. A node-pty without
+// these internals is left as it is. Remove once a release we adopt fixes
+// microsoft/node-pty#987.
+function closeWriterWithMaster(p) {
+  const socket = p?._socket;
+  const writer = p?._writeStream;
+  const destroy = socket?._destroy;
+  if (typeof destroy !== 'function' || !Array.isArray(writer?._writeQueue)) return;
+  socket._destroy = function (error, callback) {
+    // A queued write with no EAGAIN retry pending is in the pool. Its callback
+    // calls `_processWriteQueue`, or empties the queue on an error.
+    let returned = writer._writeQueue.length === 0 || writer._writeImmediate !== undefined;
+    clearImmediate(writer._writeImmediate);
+    writer.write = () => {};
+    writer._processWriteQueue = () => { returned = true; };
+    const close = () => {
+      if (!returned && writer._writeQueue.length > 0) return void setTimeout(close, 1);
+      writer._writeQueue.length = 0;
+      destroy.call(this, error, callback);
+    };
+    close();
+  };
+}
+
 /** Whether `pid` still runs. An unknown pid reads as running: ConPTY names its
  *  shell's only once connected. EPERM is a process this one may not signal. */
 function isProcessAlive(pid) {
@@ -1852,6 +1880,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       failSpawn(id, err);
       return;
     }
+    if (platform !== 'win32') closeWriterWithMaster(p);
 
     cancelRepaint(id);
     cancelInput(id);
