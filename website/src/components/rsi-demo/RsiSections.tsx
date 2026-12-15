@@ -1,55 +1,40 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../site-tokens";
+import { between, easeOut, riseProgress, throughProgress, useOnScroll } from "./scroll";
 
 const BLOG_URL = "https://nedshed.dev/p/2ef23d17-a4f5-4200-8a99-425d04128220";
 const DOR_TOOLS_URL = "https://github.com/diffplug/dor-tools";
 const H2_CLASS = "font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] leading-tight";
 const BODY_CLASS = "text-lg leading-relaxed text-[var(--color-text)]/70";
 
-/** True once `ref` has been half on screen. */
-function useSeen<T extends Element>(threshold = 0.4) {
-  const ref = useRef<T>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setSeen(true);
-      observer.disconnect();
-    }, { threshold });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [threshold]);
-  return [ref, seen] as const;
-}
-
-/** Fades its children in, rising a little, the first time they scroll into view. */
-export function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
-  const [ref, seen] = useSeen<HTMLDivElement>();
+/** Its children, fading in and rising a little as they come up the screen,
+ *  and going back down as they leave it the way they came. */
+export function Rise({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  useOnScroll(() => {
+    if (!ref.current || !innerRef.current) return;
+    const t = easeOut(riseProgress(ref.current));
+    innerRef.current.style.opacity = String(t);
+    innerRef.current.style.translate = `0 ${(1 - t) * 16}px`;
+  });
   return (
-    <div
-      ref={ref}
-      className={`transition-[opacity,translate] duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${seen ? "" : "translate-y-4 opacity-0"} ${className}`}
-      style={{ transitionDelay: `${delay}ms` }}
-    >
-      {children}
+    <div ref={ref} className={className}>
+      <div ref={innerRef} style={{ opacity: 0 }}>{children}</div>
     </div>
   );
 }
 
 const LOOP_STEPS = ["use", "wish", "improve"] as const;
 
-/** use → wish → improve → use, with a mark running the ring. */
+/** use → wish → improve → use, with a mark that runs the ring as the reader
+ *  scrolls past it. */
 function LoopRing() {
-  const [ref, seen] = useSeen<HTMLDivElement>();
-  const [step, setStep] = useState(0);
-  useEffect(() => {
-    if (!seen) return;
-    const timer = setInterval(() => setStep((at) => (at + 1) % LOOP_STEPS.length), 1600);
-    return () => clearInterval(timer);
-  }, [seen]);
+  const ref = useRef<HTMLDivElement>(null);
+  const [turn, setTurn] = useState(0);
+  useOnScroll(() => ref.current && setTurn(between(throughProgress(ref.current), 0.2, 0.8) * LOOP_STEPS.length));
+  const step = Math.round(turn) % LOOP_STEPS.length;
   const radius = 120;
   const at = (index: number) => {
     const angle = (index / LOOP_STEPS.length) * 2 * Math.PI - Math.PI / 2;
@@ -62,10 +47,8 @@ function LoopRing() {
         <circle
           cx="160" cy="160" r={radius} fill="none" stroke="var(--color-caramel)" strokeWidth="3" strokeLinecap="round"
           pathLength={LOOP_STEPS.length * 100} strokeDasharray={`70 ${LOOP_STEPS.length * 100 - 70}`}
-          strokeDashoffset={-step * 100 - 15}
+          strokeDashoffset={-turn * 100 - 15}
           transform="rotate(-90 160 160)"
-          className="transition-[stroke-dashoffset] duration-[1200ms] ease-[cubic-bezier(0.65,0,0.35,1)] motion-reduce:transition-none"
-          style={{ opacity: seen ? 1 : 0 }}
         />
       </svg>
       {LOOP_STEPS.map((label, index) => {
@@ -74,7 +57,7 @@ function LoopRing() {
         return (
           <span
             key={label}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded bg-[var(--color-bg)] px-2 text-xl transition-colors duration-500 ${current ? "text-[var(--color-caramel)]" : "text-[var(--color-text)]/50"}`}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded bg-[var(--color-bg)] px-2 text-xl ${current ? "text-[var(--color-caramel)]" : "text-[var(--color-text)]/50"}`}
             style={{ left: `${(x / 320) * 100}%`, top: `${(y / 320) * 100}%` }}
           >
             {label}
@@ -318,18 +301,13 @@ function Innerdogfood() {
   );
 }
 
-/** Panes inside panes, each a little smaller, drifting. */
+/** Panes inside panes, each a little smaller. */
 function Droste() {
   return (
     <div className="pointer-events-none absolute -right-6 -top-6 size-40 opacity-40" aria-hidden="true">
       {[0, 1, 2, 3, 4].map((depth) => (
-        <div
-          key={depth}
-          className="absolute rounded border border-[var(--color-caramel)] motion-safe:animate-[rsi-droste_9s_ease-in-out_infinite]"
-          style={{ inset: `${depth * 14}px`, animationDelay: `${depth * -0.6}s`, opacity: 1 - depth * 0.15 }}
-        />
+        <div key={depth} className="absolute rounded border border-[var(--color-caramel)]" style={{ inset: `${depth * 14}px`, rotate: `${depth * 2}deg`, opacity: 1 - depth * 0.15 }} />
       ))}
-      <style>{"@keyframes rsi-droste { 50% { transform: rotate(4deg) scale(.97); } }"}</style>
     </div>
   );
 }

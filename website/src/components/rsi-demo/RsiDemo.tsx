@@ -1,31 +1,41 @@
-import { lazy } from "react";
+import { lazy, useRef, type RefObject } from "react";
 import { StandaloneDemoWindow } from "../vscode-demo/StandaloneDemoWindow";
-import { CHAPTERS, RsiChapterProvider, useRsiChapter } from "./chapters";
+import { CHAPTER_STARTS, CHAPTERS, DemoStoreProvider, TOUR_LENGTH, chapterAt, useDemoStore, useDemoView, type ChapterId } from "./chapters";
+import { clamp01, useOnScroll } from "./scroll";
 
 export const loadRsiWall = () => import("./RsiWall");
 const RsiWall = lazy(loadRsiWall);
 
-/** The chapter list beside the window: where the tour is, and what it means. */
-function ChapterRail() {
-  const { current } = useRsiChapter();
-  const index = CHAPTERS.findIndex((c) => c.id === current);
+/** One scroll unit, in svh: the tour is `TOUR_LENGTH` of them long. */
+const UNIT_SVH = 12;
+/** Scroll units the window stays pinned after the tour, for the reader's turn. */
+const TAIL = 3;
+const ASPECT = 0.62;
+
+/** The chapter list beside the window: where the tour is, and a way to jump. */
+function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
+  const current = useDemoView((view) => chapterAt(view.x));
+  const index = current ? CHAPTERS.findIndex((c) => c.id === current) : CHAPTERS.length;
   return (
     <ol className="flex flex-col gap-1" aria-label="What the demo shows">
       {CHAPTERS.map((chapter, i) => {
         const state = i === index ? "now" : i < index ? "done" : "next";
         return (
-          <li
-            key={chapter.id}
-            data-state={state}
-            className="group grid grid-cols-[1.75rem_1fr] items-baseline rounded-md px-2 py-1.5 transition-[background-color,opacity] duration-300 data-[state=next]:opacity-45 data-[state=now]:bg-[color-mix(in_srgb,var(--color-caramel)_16%,transparent)]"
-          >
-            <span className="font-display text-sm tabular-nums text-[var(--color-caramel)]">{String(i + 1).padStart(2, "0")}</span>
-            <span>
-              <span className="block font-display text-base leading-snug text-[var(--color-text)]">{chapter.title}</span>
-              <span className="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 group-data-[state=now]:grid-rows-[1fr] group-data-[state=now]:opacity-75">
-                <span className="overflow-hidden text-sm leading-relaxed">{chapter.line}</span>
+          <li key={chapter.id}>
+            <button
+              type="button"
+              data-state={state}
+              onClick={() => onPick(chapter.id)}
+              className="group grid w-full grid-cols-[1.75rem_1fr] items-baseline rounded-md px-2 py-1.5 text-left transition-[background-color,opacity] duration-300 hover:opacity-100 data-[state=next]:opacity-45 data-[state=now]:bg-[color-mix(in_srgb,var(--color-caramel)_16%,transparent)]"
+            >
+              <span className="font-display text-sm tabular-nums text-[var(--color-caramel)]">{String(i + 1).padStart(2, "0")}</span>
+              <span>
+                <span className="block font-display text-base leading-snug text-[var(--color-text)]">{chapter.title}</span>
+                <span className="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 group-data-[state=now]:grid-rows-[1fr] group-data-[state=now]:opacity-75">
+                  <span className="overflow-hidden text-sm leading-relaxed">{chapter.line}</span>
+                </span>
               </span>
-            </span>
+            </button>
           </li>
         );
       })}
@@ -33,50 +43,85 @@ function ChapterRail() {
   );
 }
 
-/** Under the window: the chapter's line on a narrow screen, where the rail is
- *  hidden, and, once the window is the reader's, what they can do with it. */
-function ChapterCaption() {
-  const { current, readerTurn, replay } = useRsiChapter();
+/** Under the window: how far through the tour the reader is, that scrolling
+ *  plays it, and, once it is theirs, what they can do with it. */
+function Progress({ barRef }: { barRef: RefObject<HTMLDivElement | null> }) {
+  const current = useDemoView((view) => chapterAt(view.x));
+  const readerTurn = useDemoView((view) => view.readerTurn);
   const chapter = CHAPTERS.find((c) => c.id === current);
-  if (readerTurn) {
-    return (
-      <div className="mt-4 flex min-h-[3.5rem] flex-wrap items-center justify-center gap-x-6 gap-y-2 font-display text-lg">
-        <p aria-live="polite">Your turn: click a file in folderview, or edit the one it opens.</p>
-        <button type="button" onClick={replay} className="rounded border border-[var(--color-text)]/25 px-3 py-1 text-base transition-colors hover:border-[var(--color-caramel)] hover:text-[var(--color-caramel)]">
-          ↻ Replay
-        </button>
-      </div>
-    );
-  }
   return (
-    <p aria-live="polite" className="mt-4 min-h-[3.5rem] text-center font-display text-lg leading-snug lg:hidden">
-      {chapter ? chapter.line : " "}
-    </p>
+    <div className="mt-4 font-display">
+      <div className="flex items-center gap-4">
+        <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--color-text)]/15">
+          <div ref={barRef} className="h-full origin-left bg-[var(--color-caramel)]" style={{ transform: "scaleX(0)" }} />
+        </div>
+        <span className="flex items-center gap-1.5 text-sm uppercase tracking-[0.2em] text-[var(--color-text)]/45" aria-hidden="true">
+          {readerTurn ? "your turn" : "scroll to play"}
+          {readerTurn ? null : <svg width="12" height="7" viewBox="0 0 14 8"><path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
+        </span>
+      </div>
+      <p aria-live="polite" className="mt-3 min-h-[3.5rem] text-center text-lg leading-snug">
+        {readerTurn ? "Your turn: click a file in folderview, or edit the one it opens." : <span className="lg:hidden">{chapter?.line}</span>}
+      </p>
+    </div>
   );
 }
 
 /** The window, its pages clickable once the tour hands them to the reader. */
 function DemoWindow() {
-  const { readerTurn } = useRsiChapter();
-  return <StandaloneDemoWindow tabs={[{ name: "acorn", shown: true }, { name: "api" }]} aspect={0.62} minWidth={980} wall={RsiWall} playable={readerTurn} />;
+  const readerTurn = useDemoView((view) => view.readerTurn);
+  return <StandaloneDemoWindow tabs={[{ name: "acorn", shown: true }, { name: "api" }]} aspect={ASPECT} minWidth={980} wall={RsiWall} playable={readerTurn} />;
+}
+
+function PinnedDemo() {
+  const store = useDemoStore();
+  const sectionRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const unit = () => (innerHeight * UNIT_SVH) / 100;
+
+  useOnScroll(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const x = Math.max(0, -section.getBoundingClientRect().top / unit());
+    store.update({ x });
+    if (barRef.current) barRef.current.style.transform = `scaleX(${clamp01(x / TOUR_LENGTH)})`;
+  });
+
+  const pick = (id: ChapterId) => {
+    const section = sectionRef.current;
+    if (!section) return;
+    // A little into the chapter, so its first beat is on screen.
+    const top = section.getBoundingClientRect().top + scrollY + (CHAPTER_STARTS[id] + 0.05) * unit();
+    scrollTo({ top, behavior: "smooth" });
+  };
+
+  return (
+    <section ref={sectionRef} id="demo" className="relative" style={{ height: `${(TOUR_LENGTH + TAIL) * UNIT_SVH + 100}svh` }}>
+      <div className="sticky top-0 flex h-[100svh] items-center pt-16 md:pt-20">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-[minmax(0,1fr)] gap-8 px-4 md:px-6 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:items-center">
+          <div className="hidden lg:block">
+            <ChapterRail onPick={pick} />
+          </div>
+          {/* As wide as fits the window and what is under it on one screen. */}
+          <div className="mx-auto w-full" style={{ maxWidth: `calc((100svh - 14rem) / ${ASPECT})` }}>
+            <DemoWindow />
+            <Progress barRef={barRef} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 /**
- * The /rsi page's demo: a picture of the standalone app around the real
- * Wall (`./RsiWall.tsx`), and the beats its tour plays.
+ * The /rsi page's demo: a picture of the standalone app around the real Wall
+ * (`./RsiWall.tsx`), pinned while the reader scrolls through its tour, which
+ * plays as far as they have scrolled and no further.
  */
-export function RsiDemo({ className = "" }: { className?: string }) {
+export function RsiDemo() {
   return (
-    <RsiChapterProvider>
-      <div className={`grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:items-start ${className}`}>
-        <div className="hidden lg:sticky lg:top-24 lg:block">
-          <ChapterRail />
-        </div>
-        <div>
-          <DemoWindow />
-          <ChapterCaption />
-        </div>
-      </div>
-    </RsiChapterProvider>
+    <DemoStoreProvider>
+      <PinnedDemo />
+    </DemoStoreProvider>
   );
 }

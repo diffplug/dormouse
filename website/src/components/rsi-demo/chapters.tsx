@@ -1,50 +1,81 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 
 /** The /rsi demo's beats, in the order its tour plays them, each with the line
- *  the page shows while it plays. */
+ *  the page shows while it plays and its length down the page, in scroll units. */
 export const CHAPTERS = [
-  { id: "run", title: "Run a script", line: "A script that serves this folder as a page." },
-  { id: "open", title: "Open its port", line: "Right-click the terminal: it knows the port. Open it beside it." },
-  { id: "fold", title: "Fold it", line: "Fold the terminal back behind the browser. That's a Dor Tool." },
-  { id: "code", title: "Click a source file", line: "A click previews the file: the Tool's own source, in a real code editor." },
-  { id: "markdown", title: "Click a Markdown file", line: "Markdown opens as a document you can edit, not as text." },
-  { id: "explode", title: "Look behind", line: "Each of these is just an iframe in front of a terminal." },
-  { id: "wish", title: "Wish it were different", line: "Wish it showed what changed? Right-click: Improve this Tool." },
-  { id: "agent", title: "Ask for it", line: "An agent opens at the Tool's source, edits it, and restarts it in place." },
-  { id: "improved", title: "Keep going", line: "The Tool you were using is now the one you wished for." },
+  { id: "run", span: 3, title: "Run a script", line: "A script that serves this folder as a page." },
+  { id: "open", span: 4, title: "Open its port", line: "Right-click the terminal: it knows the port. Open it beside it." },
+  { id: "fold", span: 4, title: "Fold it", line: "Fold the terminal back behind the browser. That's a Dor Tool." },
+  { id: "code", span: 3, title: "Click a source file", line: "A click previews the file: the Tool's own source, in a real code editor." },
+  { id: "markdown", span: 3, title: "Click a Markdown file", line: "Markdown opens as a document you can edit, not as text." },
+  { id: "explode", span: 4.5, title: "Look behind", line: "Each of these is just an iframe in front of a terminal." },
+  { id: "wish", span: 6, title: "Wish it were different", line: "Wish it showed what changed? Right-click: Improve this Tool." },
+  { id: "agent", span: 9, title: "Ask for it", line: "An agent opens at the Tool's source, edits it, and restarts it in place." },
+  { id: "improved", span: 2.5, title: "Keep going", line: "The Tool you were using is now the one you wished for." },
 ] as const;
 
 export type ChapterId = (typeof CHAPTERS)[number]["id"];
 
-export interface RsiChapter {
-  current: ChapterId | null;
-  set(id: ChapterId | null): void;
+/** Where each chapter starts, in scroll units. */
+export const CHAPTER_STARTS: Record<ChapterId, number> = {} as Record<ChapterId, number>;
+export const TOUR_LENGTH = CHAPTERS.reduce((x, chapter) => {
+  CHAPTER_STARTS[chapter.id] = x;
+  return x + chapter.span;
+}, 0);
+
+/** The chapter at `x` scroll units; null past the last. */
+export function chapterAt(x: number): ChapterId | null {
+  if (x >= TOUR_LENGTH) return null;
+  return [...CHAPTERS].reverse().find((chapter) => x >= CHAPTER_STARTS[chapter.id])?.id ?? "run";
 }
 
-/** The demo's state the page around the window shows and drives. */
-export interface RsiDemoState extends RsiChapter {
-  /** The tour is over, or the reader took the window: its frames are theirs. */
+interface DemoView {
+  /** Where the reader has scrolled to, in scroll units. */
+  x: number;
+  /** The tour is over and caught up: the Wall's pages are the reader's. */
   readerTurn: boolean;
-  setReaderTurn(turn: boolean): void;
-  /** Counts the reader's asks to play the tour again from the start. */
-  replays: number;
-  replay(): void;
+  /** The Wall is replaying to where the reader scrolled back to. */
+  rewinding: boolean;
 }
 
-const ChapterContext = createContext<RsiDemoState>({
-  current: null, set: () => {}, readerTurn: false, setReaderTurn: () => {}, replays: 0, replay: () => {},
-});
+/** The demo's state, shared between the page that scrolls it and the Wall
+ *  that plays it, without re-rendering either on every scrolled frame. */
+export class DemoStore {
+  private view: DemoView = { x: 0, readerTurn: false, rewinding: false };
+  private readonly listeners = new Set<() => void>();
 
-export function RsiChapterProvider({ children }: { children: ReactNode }) {
-  const [current, set] = useState<ChapterId | null>(null);
-  const [readerTurn, setReaderTurn] = useState(false);
-  const [replays, setReplays] = useState(0);
-  const value = useMemo(() => ({
-    current, set, readerTurn, setReaderTurn, replays, replay: () => setReplays((n) => n + 1),
-  }), [current, readerTurn, replays]);
-  return <ChapterContext.Provider value={value}>{children}</ChapterContext.Provider>;
+  get(): DemoView {
+    return this.view;
+  }
+
+  update(patch: Partial<DemoView>): void {
+    const next = { ...this.view, ...patch };
+    if ((Object.keys(next) as (keyof DemoView)[]).every((key) => next[key] === this.view[key])) return;
+    this.view = next;
+    for (const listener of this.listeners) listener();
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
 }
 
-export function useRsiChapter(): RsiDemoState {
-  return useContext(ChapterContext);
+const StoreContext = createContext<DemoStore | null>(null);
+
+export function DemoStoreProvider({ children }: { children: ReactNode }) {
+  const [store] = useState(() => new DemoStore());
+  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+}
+
+export function useDemoStore(): DemoStore {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error("no DemoStoreProvider");
+  return store;
+}
+
+/** One value read from the demo's state, re-rendering only when it changes. */
+export function useDemoView<T>(select: (view: DemoView) => T): T {
+  const store = useDemoStore();
+  return useSyncExternalStore(store.subscribe, () => select(store.get()), () => select(store.get()));
 }

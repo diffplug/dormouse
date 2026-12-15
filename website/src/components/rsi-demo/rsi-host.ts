@@ -8,11 +8,11 @@ import { dehydrateSequence } from "@dor-tools/api/osc";
 import { installViewerHost } from "../../lib/playground-fs/host";
 import { playgroundIframeUrl } from "../../lib/playground-fs/tool-control";
 import { VIEWER_SCOPE, type ViewerRequest, type ViewerResponse } from "../../lib/playground-fs/viewers";
-import { VirtualFs, textOf } from "../../lib/playground-fs/vfs";
+import { VirtualFs } from "../../lib/playground-fs/vfs";
 import { TutorialShell, type InteractiveProgram } from "../../lib/tutorial-shell";
 import { disposeDemoSessions } from "../homepage-demos";
 import { CWD, FOLDERVIEW_PORT, FOLDERVIEW_RUN, FOLDERVIEW_TOOL, PROJECT_FILES } from "./project";
-import { AGENT_PROGRAM, startAgent, type AgentScript } from "./rsi-agent";
+import { AGENT_PROGRAM, startAgent } from "./rsi-agent";
 import { folderviewUpgrade, type FolderviewVersion } from "./folderview-versions";
 
 const FOLDER_ARGV = builtinHandler("tool", "builtin:folder")!.argv;
@@ -40,8 +40,6 @@ export class RsiHost {
   private readonly stopSpawn: () => void;
   /** The plain run's page, which `localhost:4173` frames. */
   private plainPath: string | null = null;
-  /** What the agent's next run does. */
-  agentScript: AgentScript | null = null;
   /** Which folderview the next page load serves: the one the agent improved. */
   version: FolderviewVersion = 1;
 
@@ -84,6 +82,11 @@ export class RsiHost {
     this.shells.get(id)?.handleInput(text);
   }
 
+  /** Writes `text` to terminal `id`, as its program would. */
+  print(id: string, text: string): void {
+    this.fake.sendOutput(id, text);
+  }
+
   hasShell(id: string): boolean {
     return this.shells.has(id);
   }
@@ -107,7 +110,7 @@ export class RsiHost {
       (name, args, onExit, toolKey) => {
         if (name === "dor") return this.own.startDor(id, args, shell.cwd ?? CWD, onExit, toolKey);
         if (name === "node" && args.length === 1 && args[0] === "folderview.js") return new Folderview(this, id, send, onExit, toolKey);
-        if (name === AGENT_PROGRAM && this.agentScript) return startAgent(this.agentScript, send, onExit);
+        if (name === AGENT_PROGRAM) return startAgent(send, onExit);
         return null;
       },
       { fs: this.own.shellFs.fs, cwd: CWD, redeemToolLaunch: (launch) => this.fake.redeemToolLaunch(id, launch) },
@@ -150,12 +153,6 @@ export class RsiHost {
         if (this.plainPath === viewer.path) this.plainPath = null;
       },
     };
-  }
-
-  /** The text of a project file, for the tour to check what it shows. */
-  read(path: string): string | null {
-    const data = this.fs.data(`${CWD}/${path}`);
-    return data === null ? null : textOf(data);
   }
 }
 
