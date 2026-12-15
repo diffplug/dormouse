@@ -124,7 +124,7 @@ const lines = (...rows: string[]) => rows.join("\r\n");
 export const ran = (command: string) =>
   `${oscCwd(CWD)}${OSC_PROMPT_START}${PROMPT}${OSC_PROMPT_END}${command}\r\n${oscCommandLine(command)}${OSC_COMMAND_START}`;
 
-const listening = (port: number, pid: number): OpenPort => ({ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port, pid, processName: "node" });
+export const listening = (port: number, pid: number): OpenPort => ({ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port, pid, processName: "node" });
 
 const vite = (port: number, ...after: string[]) => lines(
   "",

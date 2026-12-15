@@ -4,6 +4,8 @@
  * its root. Every file here is served by the product's own viewers.
  */
 
+import { BOLD, CLEAR_SCREEN, CURSOR_HOME, ESC, RESET, fg, promptFor } from "dormouse-lib/lib/ansi";
+
 export const CWD = "/Users/you/acorn";
 
 /** The port `node folderview.js` gets when it asks for the first one free,
@@ -13,6 +15,15 @@ export const FOLDERVIEW_PORT = 52_417;
 /** The Tool's name in the project's `dormouse.yml`. */
 export const FOLDERVIEW_TOOL = "folderview";
 export const FOLDERVIEW_RUN = "node folderview.js";
+
+/** The demo's shell prompt, at the project. */
+export const PROMPT = promptFor("~/acorn");
+
+/** Clears a terminal's screen and scrollback, for a screen written whole. */
+export const CLEAR = `${CLEAR_SCREEN}${ESC}3J${CURSOR_HOME}`;
+
+/** What `node folderview.js` prints once it listens. */
+export const LISTENING = `${fg(32)}➜${RESET}  folderview on ${fg(36)}http://localhost:${BOLD}${FOLDERVIEW_PORT}${RESET}${fg(36)}/${RESET}\r\n`;
 
 export const DORMOUSE_YML = `# Tools for this repo. \`dor tool --list\` shows them.
 tools:

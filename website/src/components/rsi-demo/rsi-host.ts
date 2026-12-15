@@ -1,6 +1,6 @@
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import type { ToolControlResult, ToolHostRequest } from "dormouse-lib/lib/platform/tool-types";
-import { BOLD, DIM, RESET, fg, promptFor } from "dormouse-lib/lib/ansi";
+import { BOLD, DIM, RESET, fg } from "dormouse-lib/lib/ansi";
 import { isLoopbackHostname } from "dor-lib-common/ip-literal";
 import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
 import { toolAnnouncement } from "@dor-tools/scaffold/shared";
@@ -12,14 +12,15 @@ import { VIEWER_SCOPE, type ViewerRequest, type ViewerResponse } from "../../lib
 import { VirtualFs } from "../../lib/playground-fs/vfs";
 import { TutorialShell, type InteractiveProgram } from "../../lib/tutorial-shell";
 import { disposeDemoSessions } from "../homepage-demos";
-import { CWD, FOLDERVIEW_JS, FOLDERVIEW_PORT, FOLDERVIEW_RUN, FOLDERVIEW_TOOL, PROJECT_FILES } from "./project";
+import { CLEAR, CWD, FOLDERVIEW_JS, FOLDERVIEW_PORT, FOLDERVIEW_RUN, FOLDERVIEW_TOOL, LISTENING, PROJECT_FILES, PROMPT } from "./project";
+import { listening } from "../vscode-demo/scenes";
 import { FOLDERVIEW_JS_V2, folderviewUpgrade } from "./folderview-versions";
+import type { FakePtyResizeDetail } from "dormouse-lib/lib/platform/fake-adapter";
 import { IDS } from "./rsi-tour";
 
 const FOLDER_ARGV = builtinHandler("tool", "builtin:folder")!.argv;
 const INTERRUPT = "\x03";
 const GREEN = fg(32);
-const CYAN = fg(36);
 const RED = fg(31);
 const YELLOW = fg(33);
 
@@ -63,7 +64,7 @@ export class RsiHost {
       if (!response || request.method !== "GET" || request.route !== "" || typeof response.body !== "string") return response;
       if (!response.headers["Content-Type"]?.startsWith("text/html") || !response.body.includes('id="tree"')) return response;
       if (token === this.plain.token) return { ...response, body: wearTheme(response.body) };
-      return { ...response, body: folderviewUpgrade(this.improved.has(token) ? 2 : 1, response.body, this.fs) };
+      return this.improved.has(token) ? { ...response, body: folderviewUpgrade(response.body, this.fs) } : response;
     };
     const toolControl = fake.toolControl!;
     fake.toolControl = (request) => this.toolControl(request, toolControl);
@@ -95,8 +96,13 @@ export class RsiHost {
   }
 
   /** The terminal's server has its port open, or not. */
-  listen(id: string, listening: boolean): void {
-    this.fake.setOpenPorts(id, listening ? [{ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port: FOLDERVIEW_PORT, pid: 4173, processName: "node" }] : []);
+  listen(id: string, open: boolean): void {
+    this.fake.setOpenPorts(id, open ? [listening(FOLDERVIEW_PORT, 4173)] : []);
+  }
+
+  /** Calls `listener` whenever a terminal is fit to a new size. */
+  onResize(listener: (detail: FakePtyResizeDetail) => void): () => void {
+    return this.fake.onPtyResize(listener);
   }
 
   /** folderview.js on disk is the agent's, or the original. */
@@ -126,7 +132,7 @@ export class RsiHost {
       (name, args, onExit, toolKey) => {
         // The line typed under its Tool key shows as the command it runs,
         // for the terminal the tour lifts its page off.
-        if (toolKey) send(`\x1b[H\x1b[2J\x1b[3J${promptFor("~/acorn")}${[name, ...args].join(" ")}\r\n`);
+        if (toolKey) send(`${CLEAR}${PROMPT}${[name, ...args].join(" ")}\r\n`);
         if (name === "dor") return this.own.startDor(id, args, shell.cwd ?? CWD, onExit, toolKey);
         if (name === "node" && args.length === 1 && args[0] === "folderview.js") return new Folderview(this, id, send, onExit, toolKey);
         return null;
@@ -206,7 +212,7 @@ class Folderview implements InteractiveProgram {
     run.ready.then(() => {
       if (this.done) return;
       run.listen();
-      this.send(`${GREEN}➜${RESET}  folderview on ${CYAN}http://localhost:${BOLD}${FOLDERVIEW_PORT}${RESET}${CYAN}/${RESET}\r\n`);
+      this.send(LISTENING);
       if (this.toolKey) this.send(toolAnnouncement({ port: FOLDERVIEW_PORT, path: run.path }, this.toolKey, { title: FOLDERVIEW_TOOL, dehydrate: true }));
     }, (error: unknown) => {
       this.send(`${RED}folderview: ${String(error)}${RESET}\r\n`);

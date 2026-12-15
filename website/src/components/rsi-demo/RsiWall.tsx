@@ -26,10 +26,15 @@ const WORKSPACE_ID = "rsi-demo";
 const MODAL_SCALE = 0.6;
 const noop = () => {};
 
-/** The Tool panes, each with a shell that runs its command. */
-const TOOLS = [IDS.tool, IDS.improved, IDS.code, IDS.markdown];
-
 const preview = (path: string) => ({ ...builtinFileParams(`${CWD}/${path}`), toolPreview: true });
+
+/** The Tool panes, each with a shell that runs its command, and its title. */
+const TOOLS: Record<string, [string, Record<string, unknown>]> = {
+  [IDS.tool]: [FOLDERVIEW_TOOL, TOOL_PARAMS],
+  [IDS.improved]: [FOLDERVIEW_TOOL, TOOL_PARAMS],
+  [IDS.code]: ["folderview.js", preview("folderview.js")],
+  [IDS.markdown]: ["README.md", preview("README.md")],
+};
 
 const row = (...ids: string[]) => ({ kind: "split" as const, dir: "row" as const, children: ids.map((id) => ({ node: { kind: "leaf" as const, id }, weight: 1 / ids.length })) });
 
@@ -51,10 +56,7 @@ const LAYOUT: LathPersistedLayout = {
     [IDS.terminal]: terminalLeafMeta(),
     [IDS.agent]: terminalLeafMeta(),
     [IDS.browser]: browserLeafMeta(`localhost:${FOLDERVIEW_PORT}`, { url: `http://localhost:${FOLDERVIEW_PORT}/` }),
-    [IDS.tool]: toolLeafMeta(FOLDERVIEW_TOOL, TOOL_PARAMS),
-    [IDS.improved]: toolLeafMeta(FOLDERVIEW_TOOL, TOOL_PARAMS),
-    [IDS.code]: toolLeafMeta("folderview.js", preview("folderview.js")),
-    [IDS.markdown]: toolLeafMeta("README.md", preview("README.md")),
+    ...Object.fromEntries(Object.entries(TOOLS).map(([id, [title, params]]) => [id, toolLeafMeta(title, params)])),
   },
 };
 
@@ -124,11 +126,11 @@ export default function RsiWall() {
     // the reader's own turn moves them in time.
     const animate = cfg.layout.animate;
     cfg.layout.animate = false;
-    const rsi = new RsiHost(fake, TOOLS);
+    const rsi = new RsiHost(fake, Object.keys(TOOLS));
     rsi.ready.catch(() => setNoWorker(true));
     // Each Tool's command typed at its shell's first prompt, as a cold
     // restore types it, under a fresh Tool key.
-    for (const id of TOOLS) restoreTerminal(id, { cwd: CWD, shell: "/bin/zsh", command: LAYOUT.leafMeta![id].params!.command as string });
+    for (const [id, [, { command }]] of Object.entries(TOOLS)) restoreTerminal(id, { cwd: CWD, shell: "/bin/zsh", command: command as string });
     setHost(rsi);
     return () => {
       rsi.dispose();

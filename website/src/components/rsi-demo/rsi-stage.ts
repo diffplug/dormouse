@@ -3,7 +3,7 @@ import { easeInOut, offsetWithin, type Point } from "../pocket-demo/finger";
 import { runPlaygroundCli } from "../../lib/playground-fs/cli";
 import { PlaygroundControlClient } from "../../lib/playground-fs/control-client";
 import { between, lerp } from "./scroll";
-import { CWD } from "./project";
+import { CLEAR, CWD } from "./project";
 import type { RsiHost } from "./rsi-host";
 import { IDS, type Frame, type Target } from "./rsi-tour";
 
@@ -12,8 +12,6 @@ const IN_DORMOUSE = '[data-terminal-context] button[aria-label="Open in iframe e
 const CONTEXT_CLOSE = 'button[aria-label="Close terminal context"]';
 const IMPROVE = 'button[aria-label="Improve this Tool"]';
 const MODAL = '[aria-labelledby="tool-improve-title"]';
-/** Clears a terminal's screen and scrollback, for a screen written whole. */
-const CLEAR = "\x1b[H\x1b[2J\x1b[3J";
 
 /** What each page shows once it is drawn, which the stage waits on before
  *  showing anything. */
@@ -36,8 +34,12 @@ const PAGES: [string, string][] = [
  */
 export class Stage {
   private frame: Frame | null = null;
-  /** What the Wall shows, as far as the stage has taken it. */
-  private shown = { terminal: "", agent: "", layout: "", menu: null as Frame["menu"], hinge: false };
+  /** What the Wall shows, as far as the stage has taken it; a field left
+   *  undefined is set again on the next paint. */
+  private shown: {
+    terminal: string; agent: string; layout: string; menu: Frame["menu"]; srcOpen: boolean;
+    hinge: boolean; doors?: number; selected?: Frame["selected"];
+  } = { terminal: "", agent: "", layout: "", menu: null, srcOpen: false, hinge: false };
   private working = false;
   private focused: string | null = null;
   /** Where each target was last found. */
@@ -49,7 +51,16 @@ export class Stage {
     private readonly host: RsiHost,
     private readonly improve: (shown: boolean) => void,
     private readonly signal: AbortSignal,
-  ) {}
+  ) {
+    // A terminal fit to a new width has its screen written again at it.
+    const stop = host.onResize(({ id }) => {
+      const screen = id === IDS.terminal ? "terminal" : id === IDS.agent ? "agent" : null;
+      if (!screen || !this.frame) return;
+      this.shown[screen] = "";
+      this.paint();
+    });
+    signal.addEventListener("abort", stop);
+  }
 
   /** Resolves once every page is drawn. */
   async loaded(): Promise<void> {
@@ -67,9 +78,11 @@ export class Stage {
   private paint(): void {
     const f = this.frame!;
     for (const screen of ["terminal", "agent"] as const) {
-      if (this.shown[screen] === f[screen]) continue;
+      const was = this.shown[screen];
+      if (was === f[screen]) continue;
       this.shown[screen] = f[screen];
-      this.host.print(IDS[screen], CLEAR + f[screen]);
+      // Typed or printed on: only what is new. Anything else: the screen whole.
+      this.host.print(IDS[screen], was && f[screen].startsWith(was) ? f[screen].slice(was.length) : CLEAR + f[screen]);
     }
     this.host.listen(IDS.terminal, f.listening);
     this.host.edit(f.edited);
@@ -89,9 +102,11 @@ export class Stage {
         const f = this.frame!;
         if (this.shown.layout !== f.layout) await this.arrange(f.layout);
         else if (this.shown.menu !== f.menu) await this.menu(f.menu);
-        else if (!(await this.openSrc(f.srcOpen))) break;
+        else if (this.shown.srcOpen !== f.srcOpen) await this.openSrc(f.srcOpen);
+        else break;
         this.signal.throwIfAborted();
-        // What the step moved, the cursor's targets with it.
+        // What the step moved, the panes and the cursor's targets with them.
+        this.shown.doors = this.shown.selected = undefined;
         this.paint();
       }
     } catch (error) {
@@ -110,15 +125,8 @@ export class Stage {
       await this.dor("set", keep, "--focus");
       this.focused = keep;
     }
-    const before = this.shown.layout.match(/surface:\d+/g)?.sort().join() ?? "";
     await this.dor("arrange", layout, "--minimize-others");
     this.shown.layout = layout;
-    if (ids.sort().join() !== before) {
-      // A terminal shown again is fit to its pane a frame later: write its
-      // screen again once it is, at that width.
-      await new Promise(requestAnimationFrame);
-      this.shown.terminal = this.shown.agent = "";
-    }
   }
 
   /** Opens the terminal context the frame shows, closing any other. */
@@ -140,19 +148,19 @@ export class Stage {
     this.shown.menu = menu;
   }
 
-  /** Opens or closes the improved Tool's `src` folder as a click on it does;
-   *  false once it is as the frame shows it. */
-  private async openSrc(open: boolean): Promise<boolean> {
-    const row = this.row(IDS.improved, "src");
-    if (!row || (row.parentElement!.getAttribute("aria-expanded") === "true") === open) return false;
-    row.click();
-    await new Promise(requestAnimationFrame);
-    return true;
+  /** Opens or closes the improved Tool's `src` folder as a click on it does. */
+  private async openSrc(open: boolean): Promise<void> {
+    const row = this.row(IDS.improved, "src")?.row;
+    if (row && (row.parentElement!.getAttribute("aria-expanded") === "true") !== open) {
+      row.click();
+      await new Promise(requestAnimationFrame);
+    }
+    this.shown.srcOpen = open;
   }
 
   /** The terminal folded back behind the page beside it, and once it is
    *  gone behind it, hidden while that page fills the window. */
-  private fold({ fold, folded }: Frame): void {
+  private fold({ fold }: Frame): void {
     const terminal = this.leaf(IDS.terminal);
     const front = this.leaf(IDS.browser) ?? this.leaf(IDS.tool);
     const folding = fold > 0 && !!terminal && !!front;
@@ -166,7 +174,7 @@ export class Stage {
     for (const leaf of this.root.querySelectorAll("[data-lath-leaf]")) {
       leaf.toggleAttribute("data-rsi-front", folding && leaf === front);
       leaf.toggleAttribute("data-rsi-fold", folding && leaf === terminal);
-      leaf.toggleAttribute("data-rsi-folded", folded && leaf === terminal);
+      leaf.toggleAttribute("data-rsi-folded", fold >= 1 && leaf === terminal);
     }
     terminal?.style.setProperty("--rsi-fold", String(easeInOut(fold)));
   }
@@ -174,6 +182,8 @@ export class Stage {
   /** Each page lifted off the terminal behind it, and settled back. */
   private doors(t: number): void {
     const open = easeInOut(between(t, 0, 0.3)) * (1 - easeInOut(between(t, 0.8, 1)));
+    if (this.shown.doors === open) return;
+    this.shown.doors = open;
     this.root.toggleAttribute("data-rsi-open", open > 0);
     for (const id of [IDS.tool, IDS.markdown]) {
       const leaf = this.leaf(id);
@@ -190,7 +200,9 @@ export class Stage {
 
   /** The row the Tool's page shows selected: as a click selects it, without
    *  the preview a click on a file opens. */
-  private select(name: string | null): void {
+  private select(name: Frame["selected"]): void {
+    if (this.shown.selected === name) return;
+    this.shown.selected = name;
     const doc = this.page(IDS.tool, "#tree li")?.doc;
     for (const li of doc?.querySelectorAll("li[role=treeitem]") ?? []) {
       const selected = li.querySelector(":scope > .row > .name")?.textContent === name;
@@ -199,11 +211,13 @@ export class Stage {
   }
 
   private point({ cursor }: Frame): void {
-    const from = this.find(cursor.from);
-    const to = this.find(cursor.to);
-    this.cursor.style.translate = `${lerp(from.x, to.x, cursor.k)}px ${lerp(from.y, to.y, cursor.k)}px`;
     this.cursor.style.opacity = cursor.shown ? "1" : "0";
     this.cursor.dataset.pressed = String(cursor.pressed);
+    // Hidden, it stays put: the next glide finds where it starts from.
+    if (!cursor.shown) return;
+    const to = this.find(cursor.to);
+    const from = cursor.k < 1 ? this.find(cursor.from) : to;
+    this.cursor.style.translate = `${lerp(from.x, to.x, cursor.k)}px ${lerp(from.y, to.y, cursor.k)}px`;
   }
 
   /** Where `target` is drawn, else where it was last. */
@@ -276,17 +290,18 @@ export class Stage {
     return frame && doc?.querySelector(ready) ? { frame, doc } : null;
   }
 
-  private row(id: string, name: string): HTMLElement | null {
-    const doc = this.page(id, "#tree li")?.doc;
-    return [...doc?.querySelectorAll<HTMLElement>("li[role=treeitem] > .row") ?? []].find((r) => r.querySelector(".name")?.textContent === name) ?? null;
+  /** Folder row `name` in pane `id`'s page, and the frame it is drawn in. */
+  private row(id: string, name: string) {
+    const page = this.page(id, "#tree li");
+    const row = [...page?.doc.querySelectorAll<HTMLElement>("li[role=treeitem] > .row") ?? []].find((r) => r.querySelector(".name")?.textContent === name);
+    return page && row ? { row, frame: page.frame } : null;
   }
 
   private rowAt(id: string, name: string): Point | null {
-    const row = this.row(id, name);
-    const frame = row && this.page(id, "#tree li")?.frame;
-    if (!row || !frame || !this.leaf(id)) return null;
-    const at = offsetWithin(frame, this.root);
-    const box = row.getBoundingClientRect();
+    const found = this.leaf(id) && this.row(id, name);
+    if (!found) return null;
+    const at = offsetWithin(found.frame, this.root);
+    const box = found.row.getBoundingClientRect();
     return { x: at.x + box.left + Math.min(70, box.width / 3), y: at.y + box.top + box.height / 2 };
   }
 

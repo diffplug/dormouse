@@ -1,9 +1,9 @@
-import { BOLD, DIM, OSC_COMMAND_START, OSC_PROMPT_END, OSC_PROMPT_START, RESET, fg, oscCommandLine, oscCwd, promptFor } from "dormouse-lib/lib/ansi";
+import { BOLD, DIM, OSC_COMMAND_START, OSC_PROMPT_END, OSC_PROMPT_START, RESET, fg, oscCommandLine, oscCwd } from "dormouse-lib/lib/ansi";
 import { toolImproveFacts, toolImprovePrompt } from "dormouse-lib/components/wall/tool-improve-prompt";
 import { CHAPTERS, TOUR_LENGTH, type ChapterId } from "./chapters";
 import { agent } from "./rsi-agent";
 import { AGENT_EDIT, workSummary } from "./folderview-versions";
-import { CWD, FOLDERVIEW_JS, FOLDERVIEW_PORT, FOLDERVIEW_RUN, FOLDERVIEW_TOOL } from "./project";
+import { CWD, FOLDERVIEW_JS, FOLDERVIEW_RUN, FOLDERVIEW_TOOL, LISTENING, PROMPT } from "./project";
 import { between, easeInOut, lerp } from "./scroll";
 
 /**
@@ -62,10 +62,8 @@ export interface Frame {
   /** The terminal context open on a pane: its menu, or its Open in… list. */
   menu: "terminal" | "openIn" | "tool" | null;
   improve: boolean;
-  /** How far the terminal has folded behind the browser, and whether it is
-   *  gone behind it. */
+  /** How far the terminal has folded behind the browser: at 1, gone behind it. */
   fold: number;
-  folded: boolean;
   /** How far each page is lifted off its terminal. */
   doors: number;
   /** The row the Tool's page shows selected. */
@@ -85,8 +83,6 @@ interface Beat {
 }
 
 const GREEN = fg(32);
-const CYAN = fg(36);
-const PROMPT = promptFor("~/acorn");
 
 /** A shell's prompt, with what is typed at it so far. */
 const prompt = (typed = "") => `${oscCwd(CWD)}${OSC_PROMPT_START}${PROMPT}${OSC_PROMPT_END}${typed}`;
@@ -96,8 +92,6 @@ const ran = (command: string) => `${prompt(command)}\r\n${oscCommandLine(command
 
 /** One request the plain run's server answered, as it logs one. */
 const served = (time: string, path: string) => `${DIM}${time}${RESET} ${BOLD}GET${RESET} ${path} ${GREEN}200${RESET}\r\n`;
-
-const LISTENING = `${GREEN}➜${RESET}  folderview on ${CYAN}http://localhost:${BOLD}${FOLDERVIEW_PORT}${RESET}${CYAN}/${RESET}\r\n`;
 
 const beat = (chapter: ChapterId, weight: number, apply: (f: Frame, t: number) => void): Beat => ({ chapter, weight, apply });
 
@@ -120,12 +114,12 @@ const typing = (chapter: ChapterId, screen: "terminal" | "agent", text: string, 
     f[screen] += text.slice(0, Math.round(between(t, 0, 0.9) * text.length));
   });
 
-/** `left` beside `right`, `right`'s share going from `from` to `to` percent:
- *  a split opening or closing as the reader scrolls. */
-const share = (left: string, right: string, from: number, to: number) => (f: Frame, t: number) => {
+/** `left` beside `right`, `right`'s share `t` of the way from `from` to `to`
+ *  percent: a split opening or closing as the reader scrolls. */
+function share(f: Frame, t: number, left: string, right: string, from: number, to: number): void {
   const k = Math.round(lerp(from, to, easeInOut(t)));
   f.layout = k >= 100 ? right : k <= 0 ? left : `${left} ${100 - k}% | ${right} ${k}%`;
-};
+}
 
 /** The agent prints `text`. */
 const says = (text: string, weight = 0.7): Beat => beat("agent", weight, (f) => { f.agent += text; });
@@ -148,7 +142,7 @@ const BEATS: Beat[] = [
   glide("open", "inDormouse", 0.4),
   press("open", 1.4, (f, t) => {
     f.menu = null;
-    share(IDS.terminal, IDS.browser, 0, 50)(f, between(t, 0, 0.6));
+    share(f, between(t, 0, 0.6), IDS.terminal, IDS.browser, 0, 50);
     if (t > 0.3) f.terminal += served("10:24:07", "/") + served("10:24:07", "/list?dir=");
   }),
 
@@ -158,16 +152,13 @@ const BEATS: Beat[] = [
     f.cursor.shown = false;
     f.fold = t;
   }),
-  beat("fold", 1.4, (f, t) => {
-    f.folded = true;
-    share(IDS.terminal, IDS.tool, 50, 100)(f, t);
-  }),
+  beat("fold", 1.4, (f, t) => share(f, t, IDS.terminal, IDS.tool, 50, 100)),
 
   // 4. A click in the folder previews the file: the Tool's own source.
   glide("code", "codeRow"),
   press("code", 2.4, (f, t) => {
     f.selected = "folderview.js";
-    share(IDS.tool, IDS.code, 0, 50)(f, between(t, 0, 0.5));
+    share(f, between(t, 0, 0.5), IDS.tool, IDS.code, 0, 50);
   }),
 
   // 5. Markdown opens as a document, in the same preview pane.
@@ -185,7 +176,7 @@ const BEATS: Beat[] = [
 
   // 7. Wish it were different: close the preview, and improve the Tool from its context.
   glide("wish", "previewClose"),
-  press("wish", 0.8, (f, t) => share(IDS.tool, IDS.markdown, 50, 0)(f, between(t, 0, 0.6))),
+  press("wish", 0.8, (f, t) => share(f, between(t, 0, 0.6), IDS.tool, IDS.markdown, 50, 0)),
   glide("wish", "toolHeader"),
   press("wish", 0.5, (f) => { f.menu = "tool"; }),
   glide("wish", "improve", 0.5),
@@ -199,7 +190,7 @@ const BEATS: Beat[] = [
   press("wish", 1, (f, t) => {
     f.improve = false;
     f.agent = prompt();
-    share(IDS.tool, IDS.agent, 0, 50)(f, between(t, 0, 0.6));
+    share(f, between(t, 0, 0.6), IDS.tool, IDS.agent, 0, 50);
   }),
 
   // 8. An agent at the Tool's source: paste the prompt, say what you want.
@@ -254,7 +245,6 @@ export function frameAt(x: number): Frame {
     menu: null,
     improve: false,
     fold: 0,
-    folded: false,
     doors: 0,
     selected: null,
     srcOpen: false,

@@ -3,11 +3,9 @@ import { textOf } from "../../lib/playground-fs/vfs";
 import { CWD, FOLDERVIEW_JS } from "./project";
 
 /**
- * The folderview a reader improves in the /rsi demo, one version per wish.
- * Each version is the product's own folder viewer page plus what the agent
- * added to it; version 1 is the page as it ships.
+ * The folderview a reader improves in the /rsi demo: the product's own
+ * folder viewer page as it ships, and after the agent's edit.
  */
-export type FolderviewVersion = 1 | 2;
 
 type Change = { status: "M" | "A"; add: number; del: number };
 
@@ -134,10 +132,9 @@ const V2_SCRIPT = `(function () {
   decorate();
 })();`;
 
-/** The page `version` serves: the shipped folder viewer's `html`, plus the
- *  agent's additions. */
-export function folderviewUpgrade(version: FolderviewVersion, html: string, fs: VirtualFs): string {
-  if (version === 1) return html;
+/** The improved page: the shipped folder viewer's `html`, plus the agent's
+ *  additions. */
+export function folderviewUpgrade(html: string, fs: VirtualFs): string {
   const json = JSON.stringify(stats(fs)).replace(/</g, "\\u003c");
   const added = `<style>${V2_STYLE}</style><script>window.__rsiStats=${json};${V2_SCRIPT}</script>`;
   return html.includes("</body>") ? html.replace("</body>", `${added}</body>`) : html + added;
