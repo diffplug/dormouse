@@ -76,7 +76,7 @@ describe('validateCodexRecord', () => {
     const written = codexRecord({ runUrl: URL(9), commit: 'a'.repeat(40), model: 'gpt-6-sol', repo: 'diffplug/dormouse',
       canary: { run: '7', seeded: 8, caught: 5, either: 7, unfinished: 0 } });
     expect(Object.keys(written).sort()).toEqual(CODEX_FIELDS);
-    expect(validateCodexRecord(written, 9)).toEqual({ url: URL(9), claudeUrl: URL(7), seeded: 8, caught: 5, either: 7, unfinished: 0 });
+    expect(validateCodexRecord(written, 9)).toEqual({ model: 'gpt-6-sol', url: URL(9), claudeUrl: URL(7), seeded: 8, caught: 5, either: 7, unfinished: 0 });
   });
 
   it('keeps an either count that was not computed as null, never zero', () => {
@@ -106,14 +106,24 @@ describe('summarize with the second-opinion audit', () => {
       { id: 12, record: codex(12, 1) },
     ] });
     expect(snapshot.runs).toEqual([{ at: daysAgo(3), url: URL(7), seeded: 8, caught: 6, unfinished: 0,
-      codex: { url: URL(11), caught: 5, either: 7, unfinished: 0 } }]);
+      codex: { model: 'gpt-6-sol', url: URL(11), caught: 5, either: 7, unfinished: 0 } }]);
   });
 
   it('pairs a record whose either count was not computed, and keeps it so', () => {
     const snapshot = summarize([{ id: 7, createdAt: daysAgo(3), record: record(7) }], { now: NOW, codex: [
       { id: 9, record: codex(9, 7, { caught: 2, either: null }) },
     ] });
-    expect(snapshot.runs[0].codex).toEqual({ url: URL(9), caught: 2, either: null, unfinished: 0 });
+    expect(snapshot.runs[0].codex).toEqual({ model: 'gpt-6-sol', url: URL(9), caught: 2, either: null, unfinished: 0 });
+  });
+
+  it('retains explicit retrospective dates independently of the original run and the report', () => {
+    const run = { id: 7, createdAt: daysAgo(14), record: record(7) };
+    const paired = day => summarize([run], { now: NOW, codex: [{
+      id: 9, createdAt: daysAgo(1), record: codex(9, 7, { retrospective_at: day }),
+    }] }).runs[0].codex;
+    expect(paired('2026-10-12')).toMatchObject({ retrospectiveAt: '2026-10-12', reportedAt: daysAgo(1) });
+    for (const invalid of ['2026-09-31', '2026-10-02', '2026-10-17', '2026-10-12x', null])
+      expect(() => paired(invalid)).toThrow(/retrospective/);
   });
 
   it('refuses a pairing its canary record cannot support', () => {

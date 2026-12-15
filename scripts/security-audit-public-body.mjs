@@ -410,7 +410,7 @@ export function checkAgainstClaude(canary, { commit, repo, claudeRun, claude, ca
 const percent = (n, of) => `${Math.round((n / of) * 100)}%`;
 
 /** The comment the second-opinion audit's report posts on the status issue. */
-export function codexComment({ date, runUrl, commit, model, repo, verdicts, canary, claude }) {
+export function codexComment({ date, runUrl, commit, model, repo, verdicts, canary, claude, retrospectiveAt }) {
   valid(date, /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/, 'date');
   valid(repo, /^[\w.-]+\/[\w.-]+$/, 'repository');
   valid(runUrl, new RegExp(`^https://github\\.com/${repo.replace(/[.]/g, '\\.')}/actions/runs/\\d+$`), 'run URL');
@@ -424,6 +424,7 @@ export function codexComment({ date, runUrl, commit, model, repo, verdicts, cana
   }
   if (canary) {
     const claudeUrl = `https://github.com/${repo}/actions/runs/${canary.run}`;
+    if (retrospectiveAt) lines.push('', `Retrospective canary evaluation on ${retrospectiveAt} UTC.`);
     const together = canary.either === null ? '; how many the two caught together was not computed' : `, and the two together ${canary.either} (${percent(canary.either, canary.seeded)})`;
     lines.push('', `**Canary**, on the seeds of [canary run ${canary.run}](${claudeUrl}): Claude caught ${claude.caught} of ${canary.seeded} (${percent(claude.caught, canary.seeded)}), Codex ${canary.caught} (${percent(canary.caught, canary.seeded)})${together}.`);
     if (canary.unfinished > 0) lines.push('', `${plural(canary.unfinished, 'Codex domain')} left no finished report; ${canary.unfinished === 1 ? 'its' : 'their'} seeds count as missed.`);
@@ -432,8 +433,8 @@ export function codexComment({ date, runUrl, commit, model, repo, verdicts, cana
 }
 
 /** The second-opinion audit's recall record, which website/scripts/generate-canary-recall.js reads; `either` null when not computed. */
-export function codexRecord({ runUrl, commit, model, repo, canary }) {
-  return { claude_run_url: `https://github.com/${repo}/actions/runs/${canary.run}`, commit, model,
+export function codexRecord({ runUrl, commit, model, repo, canary, retrospectiveAt }) {
+  return { claude_run_url: `https://github.com/${repo}/actions/runs/${canary.run}`, commit, model, ...(retrospectiveAt ? { retrospective_at: retrospectiveAt } : {}),
     seeded: canary.seeded, caught: canary.caught, either: canary.either, unfinished: canary.unfinished, run_url: runUrl };
 }
 
@@ -534,7 +535,7 @@ function publish(args) {
  */
 async function publishCodex(args) {
   const { CANARY_DOMAINS } = await import('./security-audit-canary.mjs');
-  const { CANARY_TITLE, validateRecord } = await import('../website/scripts/generate-canary-recall.js');
+  const { CANARY_TITLE, validateRecord, checkRetrospectiveDay } = await import('../website/scripts/generate-canary-recall.js');
   const repo = valid(process.env.GITHUB_REPOSITORY, /^[\w.-]+\/[\w.-]+$/, 'repository');
   const R = ['--repo', repo];
   const commit = valid(args.commit, /^[0-9a-f]{40}$/, 'commit');
@@ -550,15 +551,18 @@ async function publishCodex(args) {
   // Only a commit on this repository's `main`, so a report names code that shipped there.
   const compare = JSON.parse(gh(['api', `repos/${repo}/compare/${commit}...main`, '--jq', '{status}']));
   if (!['identical', 'ahead'].includes(compare.status)) throw new Error(`${commit} is not on main`);
+  const retrospectiveAt = args['retrospective-at'];
+  if (retrospectiveAt && !canary) throw new Error('a retrospective date requires a canary');
   let claude = null;
   if (canary) {
     const claudeRun = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${canary.run}`]));
+    if (retrospectiveAt) checkRetrospectiveDay(retrospectiveAt, claudeRun.created_at, args.date);
     const dir = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'canary-recall-'));
     gh(['run', 'download', canary.run, ...R, '-n', 'canary-recall', '-D', dir]);
     claude = checkAgainstClaude(canary, { commit, repo, claudeRun, claude: JSON.parse(readFileSync(join(dir, 'canary-recall.json'), 'utf8')),
       canaryTitle: CANARY_TITLE, validateRecord });
   }
-  const fields = { date: args.date, runUrl: args['run-url'], commit, model: args.model, repo, verdicts, canary, claude };
+  const fields = { date: args.date, runUrl: args['run-url'], commit, model: args.model, repo, verdicts, canary, claude, retrospectiveAt };
   const body = codexComment(fields);
   const record = canary ? codexRecord(fields) : null;
   const statuses = JSON.parse(gh(['issue', 'list', ...R, '--label', STATUS_LABEL, '--state', 'open', '--limit', '100', '--json', 'number']))
