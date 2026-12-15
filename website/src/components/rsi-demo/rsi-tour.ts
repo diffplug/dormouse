@@ -2,6 +2,7 @@ import { headerPoint } from "../demo-cursor";
 import { easeInOut, offsetWithin, type Point } from "../pocket-demo/finger";
 import { runPlaygroundCli } from "../../lib/playground-fs/cli";
 import { PlaygroundControlClient } from "../../lib/playground-fs/control-client";
+import { cfg } from "dormouse-lib/cfg";
 import { toolImproveFacts, toolImprovePrompt, type ToolImproveFacts } from "dormouse-lib/components/wall/tool-improve-prompt";
 import { CHAPTERS, TOUR_LENGTH, type ChapterId } from "./chapters";
 import { agent } from "./rsi-agent";
@@ -300,10 +301,18 @@ const BEATS: Beat[] = [
     s.root.setAttribute("data-rsi-hide-doors", "");
     // The browser has focus, which an arrange never minimizes.
     await dorAs(s, TERMINAL_ID, "set", TERMINAL_ID, "--focus");
-    await dorAs(s, TERMINAL_ID, "arrange", `${TERMINAL_ID} 50% | ${tool} 50%`, "--minimize-others");
-    leafOf(s, tool)?.setAttribute("data-rsi-front", "");
     await find(s, () => framePage(s, tool, "#tree li"));
-    await dorAs(s, TERMINAL_ID, "kill", s.ids.browser!, "--confirm-dangerously");
+    // The Tool takes the browser's place in one frame, drawn and identical to
+    // it: restored with motion, it would grow in from its Door.
+    const animate = cfg.layout.animate;
+    cfg.layout.animate = false;
+    try {
+      await dorAs(s, TERMINAL_ID, "arrange", `${TERMINAL_ID} 50% | ${tool} 50%`, "--minimize-others");
+      leafOf(s, tool)?.setAttribute("data-rsi-front", "");
+      await dorAs(s, TERMINAL_ID, "kill", s.ids.browser!, "--confirm-dangerously");
+    } finally {
+      cfg.layout.animate = animate;
+    }
     await dorAs(s, TERMINAL_ID, "kill", TERMINAL_ID, "--confirm-dangerously");
     await find(s, () => (!headerOf(s, s.ids.browser) && !headerOf(s, TERMINAL_ID)) || null);
     s.root.removeAttribute("data-rsi-folding");
