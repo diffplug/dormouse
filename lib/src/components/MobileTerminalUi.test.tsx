@@ -411,19 +411,37 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('types nothing while Paste\'s confirmation is open', () => {
+  // A key answers it on the release of a press made while it shows, so a held
+  // key's repeats never do; every other key does nothing, and none is typed.
+  it('answers Paste\'s confirmation with Esc and Enter alone, typing nothing', () => {
     const onSendInput = vi.fn();
-    const { container, terminal } = renderUi({ onSendInput });
+    const onPaste = vi.fn();
+    const { container, terminal } = renderUi({ onSendInput, onPaste });
     vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
       state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
       action: { kind: 'paste' },
     });
-    act(() => {
+    const ask = () => act(() => {
       terminal.dispatchEvent(pointerEvent('pointerdown'));
       terminal.dispatchEvent(pointerEvent('pointerup'));
     });
-    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(keydown(document.body, { key: 'Enter' }).defaultPrevented).toBe(false);
+    const press = (init: KeyboardEventInit, target: EventTarget = document.body) => {
+      keydown(target, init);
+      act(() => target.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, ...init, repeat: false })));
+    };
+    const open = () => container.querySelector('[role="dialog"]') !== null;
+    ask();
+    for (const init of [{ key: 'c', ctrlKey: true }, { key: 'a' }, { key: '1' }, { key: 'Enter', shiftKey: true }, { key: 'Enter', isComposing: true }, { key: 'Enter', repeat: true }]) press(init);
+    // A focused button answers Enter itself.
+    press({ key: 'Enter' }, container.querySelector('[role="dialog"] button')!);
+    expect(open()).toBe(true);
+    press({ key: 'Enter' });
+    expect(onPaste).toHaveBeenCalledTimes(1);
+    expect(open()).toBe(false);
+    ask();
+    press({ key: 'Escape' });
+    expect(open()).toBe(false);
+    expect(onPaste).toHaveBeenCalledTimes(1);
     expect(onSendInput).not.toHaveBeenCalled();
   });
 

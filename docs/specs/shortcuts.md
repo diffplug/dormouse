@@ -151,6 +151,7 @@ Live as the terminal context's are.
 | `Esc` (Sessions, Settings) | Back | One screen. |
 | `⌘↵` / `Ctrl+↵` (Type) | Send | |
 | `1` / `2` (Save changes?) | Save / Discard | |
+| `Enter` / `Esc` (Paste?) | Paste / Cancel | |
 
 ## VS Code host
 
