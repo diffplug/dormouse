@@ -6,7 +6,7 @@ import { openPushedPages } from './pushed-page';
 afterEach(() => vi.unstubAllGlobals());
 
 it.each([
-  ['http://100.64.0.1:5173/rsi/?a=1#b', 'http://100.64.0.1:5173/rsi/?a=1#b'],
+  ['http://100.64.0.1:5173/rsi/', ''],
   ['https://example.com/', 'x-safari-https://example.com/'],
   ['javascript:alert(1)', ''],
 ])('handles a pushed page in a running Pocket (%s)', (pushedPage, expected) => {

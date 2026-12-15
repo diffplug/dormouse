@@ -94,7 +94,7 @@ Pocket ships a web app manifest and a service worker, so it installs to a home s
 - **Every delivery ends in a notification.** `userVisibleOnly: true` promises it (rationale), so a push with no payload, an unknown `burrowId`, a `pairing-required` record, a failed decrypt, or malformed plaintext shows the generic content-free notice rather than returning early. What does decrypt is re-validated and re-bounded here ([alert.md](./alert.md) -> Push notifications owns the rule).
 - **Registration is best-effort and never awaited**: a failure warns and boot continues (rationale) — ordinary without support and on an insecure origin, since service workers need a secure context.
 - **Must focus an existing app window on notification click, preserving its screen, or open `/` if none exists.** Pushes carry no Pane navigation target; a pushed page opens itself instead (`docs/specs/dor-browser.md` -> "Push to phone").
-- **The open page, `/open/`, must open only a page the worker handed it, once**, by a nonce in its address, so a link to it opens nothing.
+- **The open page, `/open/`, must hand Safari only an HTTPS page the worker handed it, once**, by a nonce in its address, so a link to it opens nothing.
 
 **The installed app is a separate storage partition from the browser tab** — iOS Safari and a Home Screen web app share no cookies, `localStorage`, or IndexedDB — so the install mints its own per-Burrow statics, signs in once on its own, and is a *different Client*, **needing its own pairing approval on each Burrow**. (rationale) **The two cannot be merged**, so Pocket's pairing label, from `PAIRING_DEVICE_LABELS`, names the mode for the laptop's approval modal and Alarm settings.
 

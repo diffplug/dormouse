@@ -4,14 +4,14 @@
  * page cannot supply a destination of its own.
  */
 
-import { claimPushedPage, pushedPageHref } from './pushed-page';
+import { claimPushedPage, safariHref } from './pushed-page';
 
 const nonce = location.hash.slice(1);
 history.replaceState(null, '', location.pathname);
 
 /** Settles after the navigation attempt, for tests. */
 export const opening = claimPushedPage(nonce).catch(() => null).then((claimed) => {
-  const href = pushedPageHref(claimed);
+  const href = safariHref(claimed);
   if (!href) return;
   const link = document.getElementById('open') as HTMLAnchorElement;
   link.href = href;

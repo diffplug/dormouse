@@ -1,7 +1,6 @@
 /**
- * On iOS and iPadOS, the worker messages a running Pocket or opens
- * `OPEN_PAGE_PATH` with a one-time nonce. Both pages use the same rules
- * to choose between normal navigation and the HTTPS hand-off to Safari.
+ * To launch Safari for HTTPS on iOS and iPadOS, the worker messages a
+ * running Pocket or opens `OPEN_PAGE_PATH` with a one-time nonce.
  */
 
 import { pushUrl, randomBase64Url } from 'remote-lib-common';
@@ -16,15 +15,15 @@ export const OPEN_PAGE_PATH = '/open/';
  */
 export const SAFARI_HANDOFF_PARAM = 'safari';
 
-/** Safari rejects x-safari-http: for plain HTTP servers. Let iOS open those in-app. */
-export function pushedPageHref(value: unknown): string | null {
+/** Only HTTPS has a working Safari scheme. Recheck even messages from an older worker. */
+export function safariHref(value: unknown): string | null {
   const url = pushUrl(value);
-  return url?.startsWith('https:') ? `x-safari-${url}` : url;
+  return url?.startsWith('https:') ? `x-safari-${url}` : null;
 }
 
 export function openPushedPages(): void {
   navigator.serviceWorker?.addEventListener('message', (event) => {
-    const href = pushedPageHref((event.data as Record<string, unknown> | null)?.[PUSHED_PAGE_KEY]);
+    const href = safariHref((event.data as Record<string, unknown> | null)?.[PUSHED_PAGE_KEY]);
     if (href) window.location.href = href;
   });
 }
