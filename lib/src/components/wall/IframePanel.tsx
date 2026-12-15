@@ -77,7 +77,7 @@ function clearWhenActivationLapses() {
 type Resolution =
   | { kind: 'empty' }
   | { kind: 'resolving' }
-  | { kind: 'proxied'; src: string; origin: string }
+  | { kind: 'proxied'; src: string; origin: string; upstream: string }
   // The host can't run a proxy (e.g. the web host) — keep the blind raw-iframe
   // fallback rather than hiding the surface.
   | { kind: 'raw'; src: string }
@@ -129,7 +129,7 @@ async function allowNetworks(prefixes: readonly string[]): Promise<boolean> {
 
 /** What the panel shows for the host's answer to framing `url`. */
 function resolutionOf(url: string, result: IframeProxyResult): Resolution {
-  if (result.ok) return { kind: 'proxied', src: result.url, origin: originOf(result.url) };
+  if (result.ok) return { kind: 'proxied', src: result.url, origin: originOf(result.url), upstream: url };
   if (result.reason !== 'external') return { kind: 'error', reason: result.reason, detail: result.detail };
   return { kind: 'external', origin: originOf(url) || url, publicAddress: result.publicAddress === true, offer: result.offer };
 }
@@ -197,11 +197,15 @@ function historyStep(nav: unknown): (history: IframeHistory, nextUrl: string) =>
   return nav === 'replace' ? replaceHistory : nav === 'traverse' ? traverseHistory : appendHistory;
 }
 
-function upstreamUrlFromFrameLocation(frameUrl: unknown, targetUrl: string, proxyOrigin: string): string | null {
-  if (typeof frameUrl !== 'string' || !targetUrl || !proxyOrigin) return null;
+/** The upstream address of a frame at `frameUrl`: the page framed, when the
+ *  frame is still at the `src` the proxy gave it, since a proxy may serve it
+ *  from another path; else the same path on the upstream's origin. */
+function upstreamUrlFromFrameLocation(frameUrl: unknown, targetUrl: string, proxied: Extract<Resolution, { kind: 'proxied' }> | null): string | null {
+  if (typeof frameUrl !== 'string' || !targetUrl || !proxied) return null;
   try {
     const frame = new URL(frameUrl);
-    if (frame.origin !== proxyOrigin) return null;
+    if (frame.origin !== proxied.origin) return null;
+    if (frame.href === new URL(proxied.src).href) return proxied.upstream;
     const target = new URL(targetUrl);
     return `${target.origin}${frame.pathname}${frame.search}${frame.hash}`;
   } catch {
@@ -474,7 +478,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const openInRemedy = openInWebview ?? openInProvider;
 
   // Trust postMessage from this frame's origin only while the proxied surface is live.
-  const proxyOrigin = resolution.kind === 'proxied' ? resolution.origin : null;
+  const proxied = resolution.kind === 'proxied' ? resolution : null;
+  const proxyOrigin = proxied?.origin ?? null;
 
   // A new frame source starts over: no verdict until its shim reports.
   useEffect(() => {
@@ -506,7 +511,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       return document.activeElement === frame && e.source === frame?.contentWindow;
     };
     const onMessage = (e: MessageEvent) => {
-      if (e.origin !== proxyOrigin) return;
+      // Its own frame, at its own proxy origin: panes that share an origin
+      // (the website's playground frames every page from its own) never speak
+      // for one another.
+      if (e.origin !== proxyOrigin || e.source !== iframeRef.current?.contentWindow) return;
       const data = e.data as { __dormouse?: unknown; url?: unknown; loaded?: unknown; nav?: unknown; from?: unknown } | null;
       if (data?.__dormouse === 'pointerdown' || data?.__dormouse === 'leader' || data?.__dormouse === 'sidebar-toggle') {
         if (!fromFocusedFrame(e)) return;
@@ -523,7 +531,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         // The framed page chose this string, so the scheme is checked here and
         // not left to the confirm prompt — which is consent, not a boundary.
         const mapped = browserSurfaceUrl(
-          upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin) ?? data.url,
+          upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxied) ?? data.url,
         );
         if (!mapped) return;
         // A click is behind it: this window's transient activation, which a
@@ -542,13 +550,13 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         // Any document on the proxy origin can send this, not only the proxy's
         // redirect page, so it is a URL-bar entry: re-checked, then gated.
         const next = browserSurfaceUrl(data.url);
-        if (next) followRedirect(upstreamUrlFromFrameLocation(data.from, liveUrl || sourceUrl, proxyOrigin), next);
+        if (next) followRedirect(upstreamUrlFromFrameLocation(data.from, liveUrl || sourceUrl, proxied), next);
         return;
       }
       if (data?.__dormouse === 'location') {
         // Only a location on the proxy origin is the shim reporting its own
         // document; a clicked link's href can name anywhere.
-        const reported = upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin);
+        const reported = upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxied);
         if (!reported) return;
         // A Tool page's address before it drops what its first load carried.
         const nextUrl = isTool ? withoutRehydrateParam(reported) : reported;
@@ -563,7 +571,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [id, isTool, proxyOrigin, actions, liveUrl, sourceUrl, observeFrameUrl, observeFrameLoad, followRedirect]);
+  }, [id, isTool, proxied, proxyOrigin, actions, liveUrl, sourceUrl, observeFrameUrl, observeFrameLoad, followRedirect]);
 
   // Raw fallback frames have no injected shim, but focusing a cross-origin
   // iframe still blurs the parent window while the document itself remains

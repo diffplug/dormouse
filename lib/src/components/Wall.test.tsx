@@ -2297,7 +2297,7 @@ describe('Wall on the Lath engine', () => {
 
   /** An iframe page's new-tab request for `url`, from the proxy. */
   const requestNewTab = (url: string) => act(async () => {
-    window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url } }));
+    window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', source: container.querySelector('iframe')?.contentWindow ?? null, data: { __dormouse: 'open-window', url } }));
   });
   const confirmNewTab = async () => {
     await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!.click(); });
@@ -5871,7 +5871,7 @@ describe('Wall on the Lath engine', () => {
       const iframe = await dispatchIframe('http://localhost:5173/');
       const openTab = async (url: string) => {
         await act(async () => {
-          window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url } }));
+          window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', source: container.querySelector('iframe')?.contentWindow ?? null, data: { __dormouse: 'open-window', url } }));
         });
         const button = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in agent-browser')!;
         await act(async () => { button.click(); });

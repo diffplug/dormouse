@@ -54,7 +54,7 @@ The attacker is the page inside a browser pane.
 
 Where Windows screenshots and pasted images land is a known gap (`docs/specs/security.md` -> "Known gaps").
 
-**Every listener the webview realm exposes to a framed page checks the sender's origin before it acts** — `IframePanel` against its own panel's proxy origin (`docs/specs/dor-browser.md` -> "Iframe Shim"). **That separates a proxied frame from any other, never the injected shim from the page it runs in** (rationale), so a page can send every shim message with no gesture, and what bounds it is how far each one reaches. A browser can still give a frame focus on the page's own call (`docs/specs/security.md` -> "Known gaps").
+**Every listener the webview realm exposes to a framed page checks the sender's origin before it acts** — `IframePanel` against its own panel's proxy origin, and its own frame as the sender (`docs/specs/dor-browser.md` -> "Iframe Shim"). **That separates a proxied frame from any other, never the injected shim from the page it runs in** (rationale), so a page can send every shim message with no gesture, and what bounds it is how far each one reaches. A browser can still give a frame focus on the page's own call (`docs/specs/security.md` -> "Known gaps").
 
 **A framed page cannot forge a *host* message.** The VS Code webview authenticates every host→webview message with a per-boot token (`docs/specs/vscode.md` -> "Webview message authentication"). **The standalone adapters have no forgeable inbox**: host events arrive over Tauri IPC or the dev harness's own event stream, never `window.postMessage`.
 
