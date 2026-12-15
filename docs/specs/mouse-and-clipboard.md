@@ -343,7 +343,7 @@ Neither `params` nor the URI is parsed at the PTY boundary.
 
 **Must start on cancel/close, unnumbered, unless a click meant the link — held Cmd, Ctrl, Alt, or Shift, or hit display text matching its target: then numbered, an Openable one on its first open choice once known**, script questions excepted (`docs/specs/dor-tool.md` -> "Terminal links"; rationale). **Long targets must wrap and scroll untruncated.** **Must show the target, display text, and any error with those characters escaped** (`printableExact`). **The confirmation host must reject deceptive verdicts even if its callback runs.** **Every external-URL adapter must revalidate through `normalizeExternalUri` before opening** (VS Code before `vscode.env.openExternal`).
 
-`docs/specs/dor-tool.md` → "Terminal links" owns confirmed file opening and viewer selection; `docs/specs/webview-pane.md` → "Entry points" where a confirmed `http(s)` link opens.
+`docs/specs/dor-tool.md` → "Terminal links" owns confirmed file opening and viewer selection; `docs/specs/dor-browser.md` → "Open Targets" where a confirmed `http(s)` link opens.
 
 Source of truth: `normalizeExternalUri` in `lib/src/lib/external-links.ts` (pinned by `lib/src/lib/external-links.test.ts`), `lib/src/components/ExternalLinkModal.tsx`, and the host's own verdict re-check in `lib/src/components/ExternalLinkModalHost.tsx`.
 
