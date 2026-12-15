@@ -765,7 +765,10 @@ describe('agent-browser host viewer', () => {
     daemon.send({ type: 'status', connected: true, screencasting: true, viewportWidth: 800, viewportHeight: 600 });
     daemon.send(tabs);
     daemon.send(tabs);
-    // Input opens the window in which every changed frame paints at once.
+    // Input opens the window in which every changed frame paints at once. The
+    // host's clock holds still until they land, so a slow runner never closes it.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
+    onTestFinished(() => clock.mockRestore());
     viewer.send({ type: 'input_mouse', eventType: 'mouseMoved', x: 1, y: 1 });
     await vi.waitFor(() => expect(daemon.received).toHaveLength(1));
     daemon.send(frame(1));
@@ -781,6 +784,7 @@ describe('agent-browser host viewer', () => {
     daemon.send({ type: 'url', url: 'https://example.com/' });
     daemon.send({ type: 'url', url: 'https://example.com/' });
     await vi.waitFor(() => expect(viewer.states).toHaveLength(4));
+    clock.mockRestore();
     expect(viewer.states).toEqual([
       { type: 'status', connected: true, screencasting: true, viewportWidth: 800, viewportHeight: 600 },
       { ...tabs, tabs: [{ ...tabs.tabs[0] }] },
