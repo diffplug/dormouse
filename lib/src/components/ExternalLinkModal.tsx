@@ -4,6 +4,7 @@ import { printableExact } from 'dor/commands/terminal-text';
 import {
   ArrowSquareOutIcon,
   CopyIcon,
+  FileIcon,
   GlobeIcon,
   type Icon,
   ProhibitIcon,
@@ -103,7 +104,10 @@ export function ExternalLinkModal({
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
   const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
   const numberKey = (index: number) => deliberate ? digitKey(index) : undefined;
-  const rowIcons = handlers.every(handler => HANDLER_ICON[handler.tool]);
+  // A file link's viewers load as Tool rows, which have no icon, so the wait shows none either.
+  const rowIcons = !(busy && !handlers.length) && handlers.every(handler => HANDLER_ICON[handler.tool]);
+  // A file link opens inside Dormouse through `dor open`; any other hands off to another app.
+  const plainIcon = openableDecision?.scheme === 'file' ? FileIcon : ArrowSquareOutIcon;
 
   const handleCopy = () => {
     void writeTextToClipboard(request.uri);
@@ -176,7 +180,7 @@ export function ExternalLinkModal({
               onClick={() => onConfirm(index)}
               className={ROW}
             >
-              {rowIcons && <RowIcon icon={handler ? HANDLER_ICON[handler.tool] : ArrowSquareOutIcon} />}
+              {rowIcons && <RowIcon icon={handler ? HANDLER_ICON[handler.tool] : plainIcon} />}
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
                 {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
