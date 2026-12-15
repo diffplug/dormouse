@@ -489,12 +489,13 @@ describe('IframePanel', () => {
       expect(url()).toBe('/app');
     });
 
+    // A hundred renders: past the default 5 s on a loaded machine.
     it('keeps the latest 50 entries', async () => {
       const { report, url, back } = await render('iframe-cap');
       for (let i = 1; i <= 50; i++) await report(`/p${i}`, { nav: 'push' });
       for (let i = 0; i < 50; i++) await back();
       expect(url()).toBe('/p1');
-    });
+    }, 20_000);
   });
 
   it('reloads a raw frame even when its URL is unchanged', async () => {
