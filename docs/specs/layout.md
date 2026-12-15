@@ -21,7 +21,7 @@ Pane drag scopes: `docs/specs/tiling-engine.md` → "Hierarchical drag and drop"
 
 **Must keep a Tool's unsaved-change dot visible in its Pane header and minimized Door**, across header widths and faces (`docs/specs/dor-tool.md` → Unsaved changes): in a Pane it rides in Kill, else at the right edge where the tier or the rename editor hides Kill.
 
-**Must mark the Workspace's preview slot in its Pane header and Door**, naming it Preview in the label's tooltip and the Door's accessible name. **Must keep the slot on a double-click of its Pane header whose first press lands in the header itself, off its controls** (every button, and an open rename; rationale). **Must offer Keep open in its terminal context too**, only while it is the slot. Slot semantics: `docs/specs/dor-tool.md` → Preview slot.
+**Must mark every preview slot in its Pane header and Door**, naming it Preview in the label's tooltip and the Door's accessible name. **Must keep the slot on a double-click of its Pane header whose first press lands in the header itself, off its controls** (every button, and an open rename; rationale). **Must offer Keep open in its terminal context too**, only while it is the slot. Slot semantics: `docs/specs/dor-tool.md` → Preview slot.
 
 **Must hold the slot's header while a switch holds its ghost** (`docs/specs/dor-tool.md` → Switching the slot): the ghost's face and Display glyph stay until the new view is ready. A terminal face's label keeps its name until the retarget, then shows the Tool's name (`docs/specs/dor-tool.md` → Naming); derivation resumes once ready. A serving Tool's name, read from its params, needs no hold (rationale).
 

@@ -13,6 +13,19 @@ vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof imp
 const context = { cwd: '/repo', here: '/repo', args: [] as string[] };
 const entry = { name: 'viewer', run: ['viewer', '$ARGS'], dedupeTemplate: null };
 
+describe('a key with $ARGS', () => {
+  const pridm = { name: 'pridm', run: ['node', '/repo/main.ts'], dedupeTemplate: ['pridm', '$HERE', '$ARGS'] };
+  it('keys each set of arguments apart, appended to the run as before', async () => {
+    expect(await resolveToolInput(pridm, { ...context, args: ['12'] }))
+      .toEqual({ run: ['node', '/repo/main.ts', '12'], key: ['pridm', '/repo', '12'], target: undefined });
+    expect((await resolveToolInput(pridm, { ...context, args: ['13'] })).key).toEqual(['pridm', '/repo', '13']);
+  });
+  it('keys a launch without arguments as the key without $ARGS did', async () => {
+    expect((await resolveToolInput(pridm, context)).key)
+      .toEqual((await resolveToolInput({ ...pridm, dedupeTemplate: ['pridm', '$HERE'] }, context)).key);
+  });
+});
+
 describe('Tool argv safety', () => {
   it.each([...Array.from({ length: 32 }, (_, code) => code), 127])('rejects terminal control byte %i before quoting', async code => {
     await expect(resolveToolInput(entry, { ...context, args: [`file${String.fromCharCode(code)}name`] }))

@@ -142,6 +142,8 @@ A derived URL or browser daemon binding belongs to one execution. Reusing it aft
 
 A Workspace transfer carries the live browser binding separately from its durable record. The arrival record can reach disk while the windows coordinate, whereas the content channel stays in memory; reusing the saved-record projection alone would reopen a Tool browser and lose its current page state. Pending approvals and unfinished browser startup still own asynchronous work in the source window, so the move waits for the user to resolve the approval or retry after startup.
 
+A keyed slot persists its key in `previewSlot` rather than in `preview`: a build without keys validates a persisted `preview` as `true` alone (`isPersistedToolMetadataShape` in `lib/src/lib/session-types.ts`) and would reject the row for a string there, but it ignores an unknown field, and it reads a leaf's `toolPreview` as a slot only when it is `true`, so a keyed slot restores there as a pinned Tool (read 2026-12).
+
 ## OSC 367
 
 Every wire limit counts UTF-8 bytes because a host written in Rust or Go measures bytes or code points, never JavaScript's UTF-16 units, and would disagree with a JavaScript host on any text outside ASCII (decided 2026-12).
@@ -188,3 +190,12 @@ Ned chose an end on command exit over an end on the next different command (2026
 
 Kill stays Kill so it keeps coordinating with the deferred-kill restore window; Break is the separate gesture. Break asks for the kill confirmation's letter, since an accidental Break has no rejoin (Ned, 2026-10-03). Break splits into parts rather than stopping the run, because what users reach for is the page's browser chrome and renderer (a Storybook renderer swap, Back), which a plain browser Surface already has; Tool headers keep no navigation ([Pane header](layout.rationale.md)).
 
+## Keyed preview slots
+
+Decided 2026-12, for pridm's review queue: a Tool pane stays one terminal and one browser, so each pinned pull request runs its own process, and a preview switches by retargeting as files do. Views of one running Tool, which would have made a switch a page load, were rejected for that reason. Every request that names no key keeps the slot it had, so no existing caller changes.
+
+A key is a string the requester names, not a slot owned by the requesting Surface. A pull request shown in the queue's slot retargets that same slot for Previous and Next, which only a shared name allows. An owned slot also needed rules for its owner closing, moving Workspace, or running another Tool. A Tool that wants an owned slot names its own Surface id (`DORMOUSE_SURFACE_ID`).
+
+Keys are not namespaced by Tool, and a key grants nothing: any Tool can already retarget the unkeyed slot, so a collision only shares a preview pane.
+
+The unkeyed slot's own Session pins it rather than retarget it, so a folder viewer shown in the slot keeps showing the folder, and the `dor` its page ran, awaiting the answer, is not killed by the interrupt. A keyed slot's own preview means replace me, which the pin would defeat. Answering first is what makes the retarget safe: the reply is the last thing the asking `dor` needs, and the dispatcher forgets a request once answered, so the hang-up the interrupt causes cancels nothing (`dispatchDorControlRequest` in `lib/src/lib/platform/dor-control-dispatch.ts`, read 2026-12). The cost is a reply that can be wrong: a slot kept or superseded after the answer leaves the caller told `retargeted`, but that caller is the run being replaced, and nobody reads its output. Waiting for the typed line, as other retargets do, would have the interrupt kill the waiting `dor` first, and the retarget with it, since the preview's ticket follows the request's cancellation.

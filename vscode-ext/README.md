@@ -53,7 +53,7 @@ Dormouse drives the agent-browser or Playwright CLI you already have rather than
 
 ## Read the plan, see the running app
 
-`dor open` shows a local file or folder in a pane: Markdown in an editor that draws its tables and Mermaid diagrams, PNG and JPEG in an image editor to mark up, redact, or crop, and source in a code editor. HTML and media open in viewers, and a folder as a list you can click through. `--preview` reuses one preview pane without taking focus.
+`dor open` shows a local file or folder in a pane: Markdown in an editor that draws its tables and Mermaid diagrams, PNG and JPEG in an image editor to mark up, redact, or crop, and source in a code editor. HTML and media open in viewers, and a folder as a list you can click through. `--preview` reuses one preview pane, or one per `--slot` key, without taking focus.
 
 Those editors are Dor Tools, and your agents can run `dor open` too. See the [`dor open` reference](https://dormouse.sh/dor#open).
 

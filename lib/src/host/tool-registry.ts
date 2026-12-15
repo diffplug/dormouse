@@ -149,6 +149,10 @@ export function parseBrowserSection(text: string, path: string): BrowserConfigLa
  *  as a constant string dedupes across every worktree on the machine. */
 const SUBSTITUTIONS = ['$HERE', '$CWD', '$TARGET'] as const;
 
+/** A whole `run` or `prespawn_dedupe` element standing for the invocation's
+ *  arguments, none or many; anywhere else it is an unknown substitution. */
+export const ARGS_ELEMENT = '$ARGS';
+
 const unknownSubstitution = (token: string) => `unknown substitution '${token}' (known: ${SUBSTITUTIONS.join(', ')})`;
 
 // `$` followed by an identifier. Matches the whole token so an unknown one can
@@ -249,7 +253,7 @@ export function parseToolFile(
         throw new ToolFileError(`${where}: 'run' must be a non-empty argument list`);
       }
       if (run.some(hasControlOrFormatCharacters)) throw new ToolFileError(`${where}: run cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
-      validateSubstitutions(run.filter(arg => arg !== '$ARGS'), where);
+      validateSubstitutions(run.filter(arg => arg !== ARGS_ELEMENT), where);
     } else if (typeof run !== 'string' || run.trim() === '') {
       throw new ToolFileError(`${where}: 'run' is required and must be a non-empty string or argument list`);
     } else if (hasControlOrFormatCharacters(run.trim())) {
@@ -264,9 +268,10 @@ export function parseToolFile(
       if (dedupeTemplate.some(hasControlOrFormatCharacters)) {
         throw new ToolFileError(`${where}: prespawn_dedupe cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
       }
-      validateSubstitutions(dedupeTemplate, where);
-      if (typeof run === 'string' && usesTarget(dedupeTemplate)) {
-        throw new ToolFileError(`${where}: $TARGET in prespawn_dedupe requires an argument-list run`);
+      // `$ARGS` only as a whole element, as in `run`.
+      validateSubstitutions(dedupeTemplate.filter(element => element !== ARGS_ELEMENT), where);
+      if (typeof run === 'string' && (usesTarget(dedupeTemplate) || dedupeTemplate.includes(ARGS_ELEMENT))) {
+        throw new ToolFileError(`${where}: ${usesTarget(dedupeTemplate) ? '$TARGET' : '$ARGS'} in prespawn_dedupe requires an argument-list run`);
       }
       if (Array.isArray(run) && usesTarget(run) && !usesTarget(dedupeTemplate)) {
         warnings.push(`${where}: prespawn_dedupe has no $TARGET, so different files reuse the first file's Tool`);
@@ -413,12 +418,15 @@ function parseOpenRules(
 /**
  * Render an entry's key for one invocation. Returns `null` when the entry
  * declared no template — a tool has an identity if and only if it was given
- * one, so a null key means a fresh Surface every time.
+ * one, so a null key means a fresh Surface every time. A `$ARGS` element
+ * becomes the invocation's arguments, so with none the key is the template's
+ * without it.
  */
 export function resolveDedupeKey(
   entry: Pick<ToolEntry, 'name' | 'dedupeTemplate'>,
-  context: SubstitutionContext,
+  context: SubstitutionContext & { readonly args?: readonly string[] },
 ): string[] | null {
   if (!entry.dedupeTemplate) return null;
-  return entry.dedupeTemplate.map((element) => substituteToolTokens(element, context, entry.name));
+  return entry.dedupeTemplate.flatMap((element) => element === ARGS_ELEMENT
+    ? [...context.args ?? []] : [substituteToolTokens(element, context, entry.name)]);
 }

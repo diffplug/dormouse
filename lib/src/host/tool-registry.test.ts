@@ -241,6 +241,16 @@ describe('resolveDedupeKey', () => {
     expect(a).not.toEqual(b);
   });
 
+  it('expands a whole $ARGS element to the arguments, and to nothing without any', () => {
+    const template = ['pridm', '$HERE', '$ARGS'];
+    expect(resolveDedupeKey(entry(template), { here: '/repo', cwd: '/x', args: ['12', '--draft'] }))
+      .toEqual(['pridm', '/repo', '12', '--draft']);
+    // A key that gains $ARGS keeps matching the Tool its no-argument launch keyed.
+    expect(resolveDedupeKey(entry(template), { here: '/repo', cwd: '/x', args: [] }))
+      .toEqual(resolveDedupeKey(entry(['pridm', '$HERE']), { here: '/repo', cwd: '/x' }));
+    expect(resolveDedupeKey(entry(template), { here: '/repo', cwd: '/x' })).toEqual(['pridm', '/repo']);
+  });
+
   it('throws rather than emitting the retired $PROJECT_ROOT as a literal', () => {
     expect(() => resolveDedupeKey(entry(['t', '$PROJECT_ROOT']), { here: '/repo', cwd: '/x' })).toThrow(
       /unknown substitution '\$PROJECT_ROOT'/,
@@ -306,6 +316,16 @@ describe("this repo's own dormouse.yml", () => {
 it('rejects a shell command with a target-only dedupe key at declaration time', () => {
   expect(() => parse('tools:\n  viewer:\n    run: view\n    prespawn_dedupe: [$TARGET]\n'))
     .toThrow('$TARGET in prespawn_dedupe requires an argument-list run');
+  expect(() => parse('tools:\n  viewer:\n    run: view\n    prespawn_dedupe: [viewer, $ARGS]\n'))
+    .toThrow('$ARGS in prespawn_dedupe requires an argument-list run');
+});
+
+it('accepts $ARGS in a key only as a whole element, as in run', () => {
+  const file = parse('tools:\n  pridm:\n    run: [node, $HERE/main.ts]\n    prespawn_dedupe: [pridm, $HERE, $ARGS]\n');
+  expect(file.tools.get('pridm')?.dedupeTemplate).toEqual(['pridm', '$HERE', '$ARGS']);
+  expect(file.warnings).toEqual([]);
+  expect(() => parse('tools:\n  pridm:\n    run: [node, $HERE/main.ts]\n    prespawn_dedupe: [pridm, pr-$ARGS]\n'))
+    .toThrow("unknown substitution '$ARGS'");
 });
 
 it('keeps project associations inert and validates user associations at declaration time', () => {
