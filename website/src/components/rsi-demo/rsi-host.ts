@@ -27,7 +27,7 @@ const clock = () => new Date().toTimeString().slice(0, 8);
 /**
  * Everything the /rsi demo's Wall runs on, over the fake PTY: the project's
  * files behind the product's own viewers, a shell in every terminal the Wall
- * spawns, `node folderview.js` serving the real folder viewer on port 4173,
+ * spawns, `node folderview.js` serving the real folder viewer on the first port free,
  * the project's `dormouse.yml` declaring it as the Tool `folderview`, and a
  * request log in each viewer's terminal, as a real server would print one.
  */
@@ -42,7 +42,7 @@ export class RsiHost {
   /** Every Session the Wall spawned here, which this host ends with it. */
   private readonly spawned = new Set<string>();
   private readonly stopSpawn: () => void;
-  /** The plain run's page, which `localhost:4173` frames. */
+  /** The plain run's page, which its port frames. */
   private plainPath: string | null = null;
   /** Which folderview the next page load serves: the one the agent improved. */
   version: FolderviewVersion = 1;
@@ -149,7 +149,7 @@ export class RsiHost {
     this.fake.sendOutput(id, `${DIM}${clock()}${RESET} ${BOLD}${method}${RESET} /${route}${search} ${color}${status}${RESET}\r\n`);
   }
 
-  /** `node folderview.js`: the folder viewer on this folder, on port 4173. */
+  /** `node folderview.js`: the folder viewer on this folder, on its port. */
   startFolderview(id: string, toolKey: string | undefined) {
     const viewer = this.own.viewers.open(id, FOLDER_ARGV, [CWD], CWD, toolKey);
     if (viewer instanceof Error) return viewer;

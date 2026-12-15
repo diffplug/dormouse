@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 export const CHAPTERS = [
   { id: "run", span: 3, title: "Run a script", line: "A script that serves this folder as a page." },
   { id: "open", span: 4, title: "Open its port", line: "Right-click the terminal: it knows the port. Open it beside it." },
-  { id: "fold", span: 4, title: "Fold it", line: "Fold the terminal back behind the browser. That's a Dor Tool." },
+  { id: "fold", span: 4, title: "Fold it", line: "Fold the terminal behind the browser. A Dor Tool is a terminal which asks for that." },
   { id: "code", span: 3, title: "Click a source file", line: "A click previews the file: the Tool's own source, in a real code editor." },
   { id: "markdown", span: 3, title: "Click a Markdown file", line: "Markdown opens as a document you can edit, not as text." },
   { id: "explode", span: 4.5, title: "Look behind", line: "Each of these is just an iframe in front of a terminal." },

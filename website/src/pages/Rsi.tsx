@@ -8,7 +8,7 @@ import { siteMeta } from "../lib/site-meta";
 export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {
     title: "RSI is here: Recursive Self Improve Your Tools — Dormouse",
-    description: "A terminal and a browser, folded into one pane: a Dor Tool. Use it, wish it were different, and improve it from inside itself.",
+    description: "A Dor Tool is a terminal which asks to be covered with a browser. Use it, wish it were different, and improve it from inside itself.",
   });
 }
 

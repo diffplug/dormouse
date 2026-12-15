@@ -82,7 +82,7 @@ function TheLoop() {
           Dogfooding is using what you make. Inner dogfooding is making it from inside the thing you are using.
         </p>
         <p className={BODY_CLASS}>
-          A Dor Tool is a browser folded in front of the terminal that serves it. The page you click, the process behind it, and the agent who
+          A Dor Tool is a terminal which asks to be covered with a browser. The page you click, the process behind it, and the agent who
           can change both are all in the pane you are already looking at. So the distance from "I wish it did" to "it does" is one right-click.
         </p>
         <p className={BODY_CLASS}>
@@ -98,16 +98,23 @@ function TheLoop() {
   );
 }
 
-const YML = `tools:
+const DEV_YML = `tools:
+  dev:
+    run: npm run dev
+    port: auto`;
+
+const FOLDERVIEW_YML = `tools:
   folderview:
     run: node folderview.js
     port: announced`;
 
-const SERVE = `import { TOOL_KEY_ENV, serveSequence } from "@dor-tools/api/osc";
+const SERVE = `import { tellHost } from "@dor-tools/scaffold/server";
+import { serveSequence } from "@dor-tools/api/osc";
 
-const key = process.env[TOOL_KEY_ENV];
-server.listen(4173, () => {
-  if (key) process.stdout.write(serveSequence({ port: 4173 }, key));
+// Port 0: the first one free. Then say which.
+server.listen(0, () => {
+  const { port } = server.address();
+  tellHost((key) => serveSequence({ port }, key));
 });`;
 
 function CodeCard({ label, children }: { label: string; children: string }) {
@@ -123,20 +130,30 @@ function ToolIsSmall() {
   return (
     <section className="mx-auto max-w-5xl space-y-8 px-6 py-24">
       <div className="max-w-3xl space-y-5">
-        <h2 className={H2_CLASS}>A Tool is a server that says its port</h2>
+        <h2 className={H2_CLASS}>A Tool asks for its browser</h2>
         <p className={BODY_CLASS}>
-          Anything that serves a page can be a Tool: a script you wrote this morning, the dev server you already run, something an agent wrote
-          for you a minute ago. Declare it in <code className={SITE_CODE_CLASS}>dormouse.yml</code>, and{" "}
-          <code className={SITE_CODE_CLASS}>dor tool folderview</code> folds it into one pane.
+          A Dor Tool is a terminal which asks to be covered with a browser. Declare one in <code className={SITE_CODE_CLASS}>dormouse.yml</code>,
+          and <code className={SITE_CODE_CLASS}>dor tool &lt;name&gt;</code> runs it in one pane, which shows the terminal until it asks.
         </p>
       </div>
+      <div className="grid gap-4 md:grid-cols-[2fr_3fr] md:items-center">
+        <CodeCard label="dormouse.yml">{DEV_YML}</CodeCard>
+        <p className={BODY_CLASS}>
+          The dev server you already run asks by opening a port. With <code className={SITE_CODE_CLASS}>port: auto</code>, the browser covers the
+          terminal at the one port its command opens. Nothing in the project changes.
+        </p>
+      </div>
+      <p className={`${BODY_CLASS} max-w-3xl`}>
+        A script of your own can ask in words. folderview listens on the first port free, then writes it in the serve sequence. With{" "}
+        <code className={SITE_CODE_CLASS}>port: announced</code>, Dormouse covers the terminal only once it hears that.
+      </p>
       <div className="grid gap-4 md:grid-cols-[2fr_3fr]">
-        <CodeCard label="dormouse.yml">{YML}</CodeCard>
+        <CodeCard label="dormouse.yml">{FOLDERVIEW_YML}</CodeCard>
         <CodeCard label="folderview.js">{SERVE}</CodeCard>
       </div>
       <p className={`${BODY_CLASS} max-w-3xl`}>
-        Commit <code className={SITE_CODE_CLASS}>dormouse.yml</code> and everyone who clones the repo gets the Tool, and the right-click that
-        improves it. The protocol is a few escape sequences, MIT licensed in{" "}
+        Commit <code className={SITE_CODE_CLASS}>dormouse.yml</code> and everyone who clones the repo gets the Tool, and the right-click that improves
+        it. The protocol is a few escape sequences, MIT licensed in{" "}
         <a href={DOR_TOOLS_URL} className={SITE_LINK_CLASS}>dor-tools</a>; the{" "}
         <a href={sitePath("/agent-skill") + "#dor-tools"} className={SITE_LINK_CLASS}>agent skill</a> teaches it to your agent, so you can just
         ask for one.

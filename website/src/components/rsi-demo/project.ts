@@ -6,8 +6,9 @@
 
 export const CWD = "/Users/you/acorn";
 
-/** The port `node folderview.js` listens on, as its own log says. */
-export const FOLDERVIEW_PORT = 4173;
+/** The port `node folderview.js` gets when it asks for the first one free,
+ *  as its own log says. */
+export const FOLDERVIEW_PORT = 52_417;
 
 /** The Tool's name in the project's `dormouse.yml`. */
 export const FOLDERVIEW_TOOL = "folderview";
@@ -29,12 +30,11 @@ export const FOLDERVIEW_JS = `#!/usr/bin/env node
 import { createServer } from "node:http";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { TOOL_KEY_ENV, openSequence, serveSequence } from "@dor-tools/api/osc";
+import { openSequence, serveSequence } from "@dor-tools/api/osc";
+// Writes to this terminal, and only when \`dor tool\` runs this.
+import { tellHost } from "@dor-tools/scaffold/server";
 
 const root = process.cwd();
-const PORT = 4173;
-// Set only when \`dor tool\` runs this: the key its OSC 367 lines must carry.
-const key = process.env[TOOL_KEY_ENV];
 
 const page = (entries) => \`<!doctype html>
 <ul id="tree">\${entries.map(row).join("")}</ul>
@@ -50,7 +50,7 @@ const routes = {
   "GET /list": async (url) => list(url.searchParams.get("dir") ?? ""),
   // A click in the page: Dormouse opens the file in its preview pane.
   "POST /select": async (url, body) => {
-    if (key) process.stdout.write(openSequence({ path: join(root, body.path), place: "preview", trusted: true }, key));
+    tellHost((key) => openSequence({ path: join(root, body.path), place: "preview", trusted: true }, key));
   },
 };
 
@@ -62,7 +62,7 @@ async function list(dir) {
     .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "dir" ? -1 : 1));
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const route = routes[\`\${req.method} \${url.pathname}\`];
   console.log(req.method, url.pathname + url.search, route ? 200 : 404);
@@ -70,10 +70,13 @@ createServer(async (req, res) => {
   const body = req.method === "POST" ? JSON.parse(await text(req)) : null;
   const out = await route(url, body);
   res.end(typeof out === "string" ? out : JSON.stringify(out ?? null));
-}).listen(PORT, () => {
-  console.log(\`folderview on http://localhost:\${PORT}\`);
-  // Under \`dor tool\`, tell Dormouse which port to fold in front of this terminal.
-  if (key) process.stdout.write(serveSequence({ port: PORT }, key));
+});
+
+// Port 0: the first one free. Then ask Dormouse to cover this terminal with it.
+server.listen(0, () => {
+  const { port } = server.address();
+  console.log(\`folderview on http://localhost:\${port}\`);
+  tellHost((key) => serveSequence({ port }, key));
 });
 
 const text = async (req) => {
@@ -134,6 +137,7 @@ export const PACKAGE_JSON = `{
   },
   "dependencies": {
     "@dor-tools/api": "^1.0.0",
+    "@dor-tools/scaffold": "^1.0.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   }
