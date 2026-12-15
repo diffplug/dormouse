@@ -48,6 +48,32 @@ function stripLinks(text: string): string {
   return text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
 }
 
+/** `text` cut to `cols` visible columns, its escape sequences kept, then
+ *  reset: a row wider than the terminal wraps, and the extra row scrolls the
+ *  title off the alt screen and puts every list row one below where
+ *  `listIndexAt` looks for it. */
+function clip(text: string, cols: number): string {
+  let out = "";
+  let width = 0;
+  for (let i = 0; i < text.length; ) {
+    const escape = /^\x1b\[[0-9;?]*[A-Za-z]/.exec(text.slice(i));
+    if (escape) {
+      out += escape[0];
+      i += escape[0].length;
+      continue;
+    }
+    const ch = String.fromCodePoint(text.codePointAt(i)!);
+    // xterm.js's default (Unicode 6) widths: a variation selector takes no
+    // column, and the changelog's emoji take one.
+    const w = ch === "\uFE0F" ? 0 : 1;
+    if (width + w > cols) return `${out}${RESET}`;
+    out += ch;
+    width += w;
+    i += ch.length;
+  }
+  return out;
+}
+
 interface ChangelogRunnerOptions {
   adapter: FakePtyAdapter;
   terminalId: string;
@@ -292,6 +318,7 @@ export class ChangelogRunner implements InteractiveProgram {
     this.hoverIndex = this.lastMousePos
       ? this.listIndexAt(this.lastMousePos.col, this.lastMousePos.row)
       : null;
+    const { cols } = this.size;
     const bodyH = this.bodyHeight();
     const detailLines = this.getDetailLines();
 
@@ -317,7 +344,7 @@ export class ChangelogRunner implements InteractiveProgram {
         leftCell = " ".repeat(LIST_WIDTH);
       }
       const detailLine = detailLines[this.detailOffset + r] ?? "";
-      frame += `${leftCell}${DIM}${SEPARATOR}${RESET}${detailLine}\r\n`;
+      frame += `${clip(`${leftCell}${DIM}${SEPARATOR}${RESET}${detailLine}`, cols)}\r\n`;
     }
 
     const more = this.detailOffset + bodyH < detailLines.length ? "↓ more" : "";
@@ -325,9 +352,8 @@ export class ChangelogRunner implements InteractiveProgram {
     this.write(frame);
   }
 
-  /** The title, then as many hints as fit: a header wider than the terminal
-   *  wraps, and its extra row scrolls the title off the alt screen and puts
-   *  every list row one below where `listIndexAt` looks for it. */
+  /** The title, then as many hints as fit, rather than `clip`ping the hints
+   *  mid-word. */
   private header(): string {
     const { cols } = this.size;
     const title = "Dormouse changelog".slice(0, cols);

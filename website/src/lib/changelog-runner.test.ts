@@ -44,17 +44,32 @@ describe("ChangelogRunner", () => {
     expect(header).not.toContain("`");
   });
 
-  it("fits its frame to a narrow terminal, so the title stays on screen", () => {
-    const adapter = new FakePtyAdapter();
-    let output = "";
-    adapter.onPtyData(({ data }) => { output += data; });
-    adapter.spawnPty("changelog", { cols: 40, rows: 14 });
-    new ChangelogRunner({ adapter, terminalId: "changelog", onExit: () => {} }).start();
-    const frames = output.split("\x1b[2J");
-    const lines = frames[frames.length - 1].replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\r\n");
-    expect(lines[0]).toContain("Dormouse changelog");
-    expect(lines).toHaveLength(14);
-    for (const line of lines) expect(line.length).toBeLessThanOrEqual(40);
+  it("fits every frame to a narrow terminal, so the title stays on screen", () => {
+    for (const cols of [26, 40]) {
+      const adapter = new FakePtyAdapter();
+      let output = "";
+      adapter.onPtyData(({ data }) => { output += data; });
+      adapter.spawnPty("changelog", { cols, rows: 14 });
+      const runner = new ChangelogRunner({ adapter, terminalId: "changelog", onExit: () => {} });
+      const check = () => {
+        const lines = output.slice(output.lastIndexOf("\x1b[2J")).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\r\n");
+        expect(lines[0]).toContain("Dormouse changelog");
+        expect(lines).toHaveLength(14);
+        // Columns as xterm.js's default Unicode 6 widths count them.
+        for (const line of lines) expect([...line.replace(/\uFE0F/g, "")].length, `${cols} cols: ${line}`).toBeLessThanOrEqual(cols);
+      };
+      runner.start();
+      check();
+      // Every release, and every page of its detail: long unbroken words
+      // overflow the detail column of only some of them.
+      for (let i = 0; i < 40; i++) {
+        for (const key of ["\x1b[6~", "\x1b[6~", "\x1b[6~", "\x1b[B"]) {
+          output = "";
+          runner.handleInput(key);
+          if (output) check();
+        }
+      }
+    }
   });
 
   it("keeps the selection and the detail's end in view after a resize", () => {
