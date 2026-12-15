@@ -38,7 +38,7 @@ const SNAPSHOT: CanaryRecallSnapshot = {
   ],
 };
 // The second-opinion audit paired with runs 2 and 3: Oct 5's week is all paired,
-// Oct 12's in part, so its either line adds run 5's Claude catches alone.
+// Oct 12's in part. Only its paired run contributes to the union.
 const SECOND_OPINION: CanaryRecallSnapshot = {
   ...SNAPSHOT,
   runs: SNAPSHOT.runs.map((run) =>
@@ -109,13 +109,12 @@ describe("recallWeeks", () => {
 });
 
 describe("the second-opinion audit", () => {
-  it("scores Codex over its paired runs, and either over every counted run", () => {
+  it("uses the same paired denominator for Codex and caught by either", () => {
     const week = Object.fromEntries(recallWeeks(SECOND_OPINION).map((w) => [w.start, w]));
-    expect(week["2026-10-05"].codex).toEqual({ runs: 1, unfinished: 0, seeded: 8, caught: 5, percent: 63, either: 8, eitherPercent: 100 });
-    // Codex did not see run 5: its 8 Claude catches join run 3's 7 caught by either.
-    expect(week["2026-10-12"].codex).toEqual({ runs: 1, unfinished: 1, seeded: 8, caught: 4, percent: 50, either: 15, eitherPercent: 94 });
+    expect(week["2026-10-05"].codex).toEqual({ runs: 1, unfinished: 0, seeded: 8, caught: 5, percent: 63, either: 8, eitherPercent: 100, eitherInferred: false, eitherUnfinished: 0 });
+    expect(week["2026-10-12"].codex).toEqual({ runs: 1, unfinished: 1, seeded: 8, caught: 4, percent: 50, either: 7, eitherPercent: 88, eitherInferred: false, eitherUnfinished: 2 });
     expect(week["2026-09-21"].codex).toBeNull();
-    for (const w of recallWeeks(SECOND_OPINION)) if (w.codex) expect(w.codex.eitherPercent).toBeGreaterThanOrEqual(w.percent!);
+    for (const w of recallWeeks(SECOND_OPINION)) if (w.codex) expect(w.codex.eitherPercent).toBeGreaterThanOrEqual(w.codex.percent);
   });
 
   it("says all three in each description", () => {
@@ -125,15 +124,16 @@ describe("the second-opinion audit", () => {
     );
   });
 
-  it("shows the Codex row only when paired and leaves either off the plot", () => {
+  it("plots the paired union with its own key and count row", () => {
     const html = renderToStaticMarkup(<CanaryRecall snapshot={SECOND_OPINION} />);
     const shown = text(html);
     expect(shown).toContain("Claude 3 of 6 No score 7 of 8 14 of 16*");
     expect(shown).toContain("Codex No report No report 5 of 8 4 of 8*");
     // Codex spans Oct 5 and Oct 12; Claude keeps its own two segments.
     const lines = [...html.matchAll(/<polyline points="([^"]+)"/g)].map(([, points]) => points);
-    expect(lines).toEqual([`${slot(2, 4)},37 ${slot(3, 4)},50`, `${slot(0, 4)},50`, `${slot(2, 4)},12 ${slot(3, 4)},12`]);
-    expect(html).not.toContain("stroke-dasharray");
+    expect(lines).toEqual([`${slot(2, 4)},0 ${slot(3, 4)},12`, `${slot(2, 4)},37 ${slot(3, 4)},50`, `${slot(0, 4)},50`, `${slot(2, 4)},12 ${slot(3, 4)},12`]);
+    expect(html).toContain('stroke-dasharray="5 4"');
+    expect(shown).toContain("Caught by either No report No report 8 of 8 7 of 8*");
     const plain = text(renderToStaticMarkup(<CanaryRecall snapshot={SNAPSHOT} />));
     expect(plain).not.toContain("Codex");
   });
@@ -148,18 +148,38 @@ describe("an either count that was not computed", () => {
   const week = Object.fromEntries(recallWeeks(UNCOMPUTED).map((w) => [w.start, w]));
 
   it("leaves that week's either empty, never zero, and keeps Codex's own count", () => {
-    expect(week["2026-10-12"].codex).toEqual({ runs: 1, unfinished: 1, seeded: 8, caught: 4, percent: 50, either: null, eitherPercent: null });
-    expect(week["2026-10-05"].codex).toMatchObject({ either: 8, eitherPercent: 100 });
+    expect(week["2026-10-12"].codex).toEqual({ runs: 1, unfinished: 1, seeded: 8, caught: 4, percent: 50, either: null, eitherPercent: null, eitherInferred: false, eitherUnfinished: 2 });
+    expect(week["2026-10-05"].codex).toMatchObject({ either: 8, eitherPercent: 100, eitherInferred: false, eitherUnfinished: 0 });
     expect(weekFacts(week["2026-10-12"], true)).toEqual([
       "Claude caught 14 of 16 over 2 runs (88%)", "Codex caught 4 of 8 over 1 run (50%)",
-      "Claude had 1 unfinished report on Oct 12", "Codex had 1 unfinished report on Oct 12", "No record on Oct 14",
+      "Overlap between the reports is unknown", "Claude had 1 unfinished report on Oct 12", "Codex had 1 unfinished report on Oct 12", "No record on Oct 14",
     ]);
   });
 
-  it("omits either from the whole chart when no run computed it", () => {
+  it("shows gaps in the union row when neither overlap is known", () => {
     const none = { ...SECOND_OPINION, runs: SECOND_OPINION.runs.map((run) => (run.codex ? { ...run, codex: { ...run.codex, either: null } } : run)) };
-    expect(text(renderToStaticMarkup(<CanaryRecall snapshot={none} />))).not.toContain("Either audit");
+    expect(text(renderToStaticMarkup(<CanaryRecall snapshot={none} />))).toContain("Caught by either No report No report Unknown Unknown");
   });
+});
+
+it("derives an exact union only when the two totals settle it, including a real zero", () => {
+  const evaluate = (claude: number, codex: number) => recallWeeks({
+    ...BASE, runs: [{ at: "2026-10-16T10:00:00Z", url: RUN(1), seeded: 8, caught: claude, unfinished: 0,
+      codex: { url: RUN(2), caught: codex, either: null, unfinished: 0 } }],
+  })[0];
+  for (const [a, b, expected] of [[8, 7, 8], [5, 0, 5], [0, 0, 0], [0, 6, 6], [7, 8, 8]]) {
+    const week = evaluate(a, b);
+    expect(week.codex).toMatchObject({ either: expected, eitherInferred: true });
+    expect(weekFacts(week, true).join(" ")).toContain("exact from the individual counts");
+  }
+  expect(evaluate(7, 6).codex?.either).toBeNull();
+});
+
+it("distinguishes a retrospective date from its historical week and filing date", () => {
+  const run = SECOND_OPINION.runs.find(r => r.codex)!;
+  const codex = { ...run.codex!, retrospectiveAt: "2026-10-19", reportedAt: "2026-10-20T00:00:00Z", model: "gpt-6-sol" };
+  const week = recallWeeks({ ...BASE, runs: [{ ...run, codex }] })[0];
+  expect(weekFacts(week, true).join(" ")).toContain("gpt-6-sol, retrospective evaluation on 2026-10-19, report filed 2026-10-20 UTC");
 });
 
 describe("week labels", () => {

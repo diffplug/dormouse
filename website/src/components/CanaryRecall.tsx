@@ -16,7 +16,15 @@ export type CanaryRecallSnapshot = {
  * The second-opinion audit's counts over one canary run's seeds
  * (docs/specs/security-audit.md -> "Second-opinion audit"); `either` null when not computed.
  */
-export type CodexCounts = { url: string; caught: number; either: number | null; unfinished: number };
+export type CodexCounts = {
+  url: string;
+  caught: number;
+  either: number | null;
+  unfinished: number;
+  model?: string;
+  reportedAt?: string;
+  retrospectiveAt?: string;
+};
 
 /** One run inside a week. `seeded` and `caught` are null for a run that left no record. */
 export type RecallRun = {
@@ -46,9 +54,8 @@ export type RecallWeek = {
   unrecorded: number;
   /**
    * The second-opinion audit, over that week's runs it was paired with; null when
-   * none was. `either` is over every counted run, a run Codex did not see
-   * adding Claude's catches alone, so it never falls below `percent`; null
-   * when a paired run did not compute it, which leaves it out of the details.
+   * none was. Either uses the same paired seeds. A missing overlap on any
+   * pair leaves the week open unless the aggregate counts determine it exactly.
    */
   codex: {
     runs: number;
@@ -58,6 +65,8 @@ export type RecallWeek = {
     percent: number;
     either: number | null;
     eitherPercent: number | null;
+    eitherInferred: boolean;
+    eitherUnfinished: number;
   } | null;
 };
 
@@ -98,9 +107,23 @@ export function recallWeeks(snapshot: CanaryRecallSnapshot): RecallWeek[] {
     const paired = counted.filter((run) => run.codex);
     const codexSeeded = paired.reduce((n, run) => n + run.seeded!, 0);
     const codexCaught = paired.reduce((n, run) => n + run.codex!.caught, 0);
-    const either = paired.some((run) => run.codex!.either === null)
-      ? null
-      : counted.reduce((n, run) => n + (run.codex ? run.codex.either! : run.caught!), 0);
+    let either: number | null = 0;
+    let eitherInferred = false;
+    for (const run of paired) {
+      const codex = run.codex!;
+      if (codex.either !== null) {
+        either += codex.either;
+        continue;
+      }
+      const lower = Math.max(run.caught!, codex.caught);
+      const upper = Math.min(run.seeded!, run.caught! + codex.caught);
+      if (lower !== upper) {
+        either = null;
+        break;
+      }
+      either += lower;
+      eitherInferred = true;
+    }
     weeks.push({
       start: isoDay(monday),
       runs: mine,
@@ -117,7 +140,9 @@ export function recallWeeks(snapshot: CanaryRecallSnapshot): RecallWeek[] {
             caught: codexCaught,
             percent: Math.round((codexCaught / codexSeeded) * 100),
             either,
-            eitherPercent: either === null ? null : Math.round((either / seeded) * 100),
+            eitherPercent: either === null ? null : Math.round((either / codexSeeded) * 100),
+            eitherInferred: either !== null && eitherInferred,
+            eitherUnfinished: paired.reduce((n, run) => n + run.unfinished + run.codex!.unfinished, 0),
           }
         : null,
     });
@@ -139,15 +164,21 @@ const GRID = [100, 50, 0];
 const SERIES = {
   claude: { label: "Claude", stroke: "var(--docs-accent)" },
   codex: { label: "Codex", stroke: "var(--docs-card-text-muted)" },
+  either: { label: "Caught by either", stroke: "var(--color-text)" },
 } as const;
 type Series = keyof typeof SERIES;
-const score = (week: RecallWeek, series: Series) => series === "claude" ? week : week.codex;
+function score(week: RecallWeek, series: Series) {
+  if (series === "claude") return week;
+  const pair = week.codex;
+  if (series === "codex" || !pair) return pair;
+  return { caught: pair.either, percent: pair.eitherPercent, seeded: pair.seeded, unfinished: pair.eitherUnfinished };
+}
 
 export function weekLabel(week: RecallWeek, series: Series): string {
   if (week.runs.length === 0) return "No run";
   const result = score(week, series);
   if (!result) return "No report";
-  if (result.percent === null) return "No score";
+  if (result.percent === null) return series === "either" ? "Unknown" : "No score";
   return `${result.caught} of ${result.seeded}${result.unfinished ? "*" : ""}`;
 }
 
@@ -162,7 +193,8 @@ export function weekFacts(week: RecallWeek, showCodex: boolean): string[] {
   if (week.codex) {
     const { caught, seeded, runs, percent, either, eitherPercent } = week.codex;
     facts.push(`Codex caught ${caught} of ${seeded} over ${plural(runs, "run")} (${percent}%)`);
-    if (either !== null) facts.push(`Either audit caught ${either} of ${week.seeded} (${eitherPercent}%)`);
+    if (either !== null) facts.push(`Either audit caught ${either} of ${seeded} (${eitherPercent}%)${week.codex.eitherInferred ? ", exact from the individual counts" : ""}`);
+    else facts.push("Overlap between the reports is unknown");
   } else if (showCodex && week.percent !== null) {
     facts.push("No Codex report");
   }
@@ -171,6 +203,12 @@ export function weekFacts(week: RecallWeek, showCodex: boolean): string[] {
     if (run.seeded === null) facts.push(`No record${when}`);
     else if (!run.seeded) facts.push(`No seeds${when}`);
     if (run.unfinished) facts.push(`Claude had ${plural(run.unfinished, "unfinished report")}${when}`);
+    if (run.codex?.model) {
+      const { model, retrospectiveAt, reportedAt } = run.codex;
+      const evaluated = retrospectiveAt ? `, retrospective evaluation on ${retrospectiveAt}` : "";
+      const reported = reportedAt ? `, report filed ${reportedAt.slice(0, 10)} UTC` : "";
+      facts.push(`Codex model for ${dayOf(run.at)}: ${model}${evaluated}${reported}`);
+    }
     if (run.codex?.unfinished) facts.push(`Codex had ${plural(run.codex.unfinished, "unfinished report")}${when}`);
   }
   return facts;
@@ -195,6 +233,9 @@ function segmentsOf(values: (number | null)[], x: (i: number) => number): string
 /** The row keys and the plotted points use the same shape, even without color. */
 function Marker({ series, unfinished = false, overlap = false }: { series: Series; unfinished?: boolean; overlap?: boolean }) {
   const color = SERIES[series].stroke;
+  if (series === "either") {
+    return <span className="block size-3.5 shrink-0 rotate-45 border-2 sm:size-4" style={{ borderColor: color, borderStyle: unfinished ? "dashed" : "solid" }} />;
+  }
   return (
     <span
       className={`block shrink-0 border-2 ${series === "claude" ? "size-2.5 rounded-full" : overlap ? "size-4" : "size-2.5"}`}
@@ -207,7 +248,7 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
   const n = weeks.length;
   const x = (i: number) => ((i + 0.5) / n) * 100;
   const showCodex = weeks.some((week) => week.codex);
-  const series: Series[] = showCodex ? ["claude", "codex"] : ["claude"];
+  const series: Series[] = showCodex ? ["claude", "codex", "either"] : ["claude"];
   const [shown, setShown] = useState<number | null>(null);
   const pick = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -240,7 +281,7 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
             style={{ top: `${100 - pct}%` }}
           />
         ))}
-        {/* Draw the square first so a tie shows both the square and the circle. */}
+        {/* Layer the diamond, square and circle so tied scores keep their markers. */}
         {[...series].reverse().map((key) => {
           const values = weeks.map((week) => score(week, key)?.percent ?? null);
           return (
@@ -252,7 +293,8 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
                     points={segment.join(" ")}
                     fill="none"
                     style={{ stroke: SERIES[key].stroke }}
-                    strokeWidth={2}
+                    strokeWidth={key === "either" ? 4 : 2}
+                    strokeDasharray={key === "either" ? "5 4" : undefined}
                     strokeLinejoin="round"
                     vectorEffect="non-scaling-stroke"
                   />
@@ -373,6 +415,13 @@ export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnaps
         <p className="mt-2">{weeks.length ? "No canary scores are available." : "No canary ran in this window."}</p>
       )}
       {weeks.length > 0 ? <RecallGraph weeks={weeks} /> : null}
+      {weeks.some((w) => w.codex) ? (
+        <p className={`mt-3 text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+          Caught by either counts each seed once across paired reports.
+          {weeks.some((w) => w.codex?.eitherInferred) && ` Individual scores determine the exact total for ${weeks.filter((w) => w.codex?.eitherInferred).map(weekDates).join(", ")}.`}
+          {weeks.some((w) => w.codex && w.codex.either === null) && " Unknown means the reports do not give their overlap."}
+        </p>
+      ) : null}
       {unfinished.length > 0 || unrecorded.length > 0 ? (
         <div className={`mt-4 space-y-1 border-t border-[var(--color-text)]/15 pt-3 text-sm ${CARD_MUTED_TEXT_CLASS}`}>
           {unfinished.length > 0 ? (

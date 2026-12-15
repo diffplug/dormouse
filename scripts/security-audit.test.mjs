@@ -2228,6 +2228,15 @@ test('the second-opinion report comments once on the status issue and writes its
     seeded: 8, caught: 5, either: 7, unfinished: 0, run_url: 'https://github.com/fixture/repo/actions/runs/5' });
 });
 
+test('a retrospective canary preserves its evaluation date in the artifact and public comment', (t) => {
+  const { dir, env } = codexFixture(t, { run: { created_at: '2026-10-10T12:00:00Z' } });
+  const result = runCodex(dir, env, [...CODEX_ARGS, '--retrospective-at', '2026-10-19']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'codex-recall.json'), 'utf8')).retrospective_at, '2026-10-19');
+  const calls = readFileSync(join(dir, 'gh-calls.jsonl'), 'utf8');
+  assert.match(calls, /Retrospective canary evaluation on 2026-10-19 UTC/);
+});
+
 // Published without Claude's scorecard: the either count is not computed,
 // which the record keeps as null and the comment says, never as zero.
 test('the second-opinion report publishes a canary whose either count was not computed', (t) => {

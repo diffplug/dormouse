@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-14",
+  "asOf": "2026-12-15",
   "windowDays": 30,
   "runsUrl": "https://github.com/diffplug/dormouse/actions/workflows/security-audit.yaml?query=branch%3Amain",
   "seeded": 40,
@@ -26,10 +26,12 @@
       "caught": 7,
       "unfinished": 0,
       "codex": {
+        "model": "gpt-6-sol",
         "url": "https://github.com/diffplug/dormouse/actions/runs/46382907998",
         "caught": 6,
         "either": null,
-        "unfinished": 1
+        "unfinished": 1,
+        "reportedAt": "2026-11-30T08:34:46Z"
       }
     },
     {
@@ -39,10 +41,12 @@
       "caught": 5,
       "unfinished": 0,
       "codex": {
+        "model": "gpt-6-sol",
         "url": "https://github.com/diffplug/dormouse/actions/runs/45125740785",
         "caught": 0,
         "either": null,
-        "unfinished": 4
+        "unfinished": 4,
+        "reportedAt": "2026-11-23T06:40:54Z"
       }
     },
     {
@@ -52,10 +56,12 @@
       "caught": 8,
       "unfinished": 0,
       "codex": {
+        "model": "gpt-6-sol",
         "url": "https://github.com/diffplug/dormouse/actions/runs/43832592899",
         "caught": 7,
         "either": null,
-        "unfinished": 0
+        "unfinished": 0,
+        "reportedAt": "2026-11-16T08:36:25Z"
       }
     }
   ],

@@ -41,6 +41,10 @@ on:
         description: "Seeds Claude or Codex caught; empty when not computed"
         type: string
         default: ""
+      retrospective_at:
+        description: "For a historical backfill, the UTC date Codex evaluated the old commit (YYYY-MM-DD). Leave empty for an original run."
+        type: string
+        default: ""
       canary_unfinished:
         description: "Codex domains that left no finished report"
         type: string
@@ -90,6 +94,7 @@ jobs:
           CANARY_RUN: ${{ inputs.canary_run }}
           CANARY_SEEDED: ${{ inputs.canary_seeded }}
           CANARY_CAUGHT: ${{ inputs.canary_caught }}
+          RETROSPECTIVE_AT: ${{ inputs.retrospective_at }}
           CANARY_EITHER: ${{ inputs.canary_either }}
           CANARY_UNFINISHED: ${{ inputs.canary_unfinished }}
         run: |
@@ -99,7 +104,7 @@ jobs:
             --commit "$COMMIT" --model "$MODEL" --verdicts "$VERDICTS" \
             --canary-run "$CANARY_RUN" --canary-seeded "$CANARY_SEEDED" \
             --canary-caught "$CANARY_CAUGHT" --canary-either "$CANARY_EITHER" \
-            --canary-unfinished "$CANARY_UNFINISHED" \
+            --retrospective-at "$RETROSPECTIVE_AT" --canary-unfinished "$CANARY_UNFINISHED" \
             --record "$RUNNER_TEMP/codex-recall/codex-recall.json"
 
       # The counts website/scripts/generate-canary-recall.js reads beside the
