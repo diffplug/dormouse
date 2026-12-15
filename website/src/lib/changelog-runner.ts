@@ -63,9 +63,10 @@ function clip(text: string, cols: number): string {
       continue;
     }
     const ch = String.fromCodePoint(text.codePointAt(i)!);
-    // xterm.js's default (Unicode 6) widths: a variation selector takes no
-    // column, and the changelog's emoji take one.
-    const w = ch === "\uFE0F" ? 0 : 1;
+    // Widths as the terminal's `UnicodeGraphemesAddon` counts them: a
+    // variation selector takes no column, and an emoji, or a character the
+    // selector gives emoji presentation, takes two.
+    const w = ch === "\uFE0F" ? 0 : /\p{Emoji_Presentation}/u.test(ch) || text[i + ch.length] === "\uFE0F" ? 2 : 1;
     if (width + w > cols) return `${out}${RESET}`;
     out += ch;
     width += w;

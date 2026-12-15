@@ -45,7 +45,7 @@ describe("ChangelogRunner", () => {
   });
 
   it("fits every frame to a narrow terminal, so the title stays on screen", () => {
-    for (const cols of [26, 40]) {
+    for (const cols of [20, 26, 40]) {
       const adapter = new FakePtyAdapter();
       let output = "";
       adapter.onPtyData(({ data }) => { output += data; });
@@ -55,8 +55,12 @@ describe("ChangelogRunner", () => {
         const lines = output.slice(output.lastIndexOf("\x1b[2J")).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\r\n");
         expect(lines[0]).toContain("Dormouse changelog");
         expect(lines).toHaveLength(14);
-        // Columns as xterm.js's default Unicode 6 widths count them.
-        for (const line of lines) expect([...line.replace(/\uFE0F/g, "")].length, `${cols} cols: ${line}`).toBeLessThanOrEqual(cols);
+        // Columns as the terminal's `UnicodeGraphemesAddon` counts them: an
+        // emoji, with or without its variation selector, takes two.
+        for (const line of lines) {
+          const width = [...line.replace(/\p{Extended_Pictographic}\uFE0F|\p{Emoji_Presentation}/gu, "  ")].length;
+          expect(width, `${cols} cols: ${line}`).toBeLessThanOrEqual(cols);
+        }
       };
       runner.start();
       check();
