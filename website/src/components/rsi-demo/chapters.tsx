@@ -10,7 +10,7 @@ export const CHAPTERS = [
   { id: "markdown", title: "Click a Markdown file", line: "Markdown opens as a document you can edit, not as text." },
   { id: "explode", title: "Look behind", line: "Each of these is just an iframe in front of a terminal." },
   { id: "wish", title: "Wish it were different", line: "Wish it showed what changed? Right-click: Improve this Tool." },
-  { id: "agent", title: "Ask for it", line: "An agent opens at the Tool's source and edits it." },
+  { id: "agent", title: "Ask for it", line: "An agent opens at the Tool's source, edits it, and restarts it in place." },
   { id: "improved", title: "Keep going", line: "The Tool you were using is now the one you wished for." },
 ] as const;
 

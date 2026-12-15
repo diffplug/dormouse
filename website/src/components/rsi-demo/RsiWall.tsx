@@ -8,6 +8,9 @@ import { initAlertStateReceiver } from "dormouse-lib/lib/terminal-registry";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
 import type { LathPersistedLayout } from "dormouse-lib/lib/lath/persistence";
 import "dormouse-lib/wall.css";
+import { ModalContainerContext } from "dormouse-lib/components/design";
+import { ToolImproveModal } from "dormouse-lib/components/wall/ToolImproveModal";
+import type { ToolImproveFacts } from "dormouse-lib/components/wall/tool-improve-prompt";
 import { Cursor } from "../demo-cursor";
 import { useDemoTour } from "../demo-tour";
 import { APP_TYPE_SCALE, paintDemoTheme } from "../homepage-demos";
@@ -16,6 +19,7 @@ import { useRsiChapter } from "./chapters";
 import { DOOR_MS, FOLD_MS, TERMINAL_ID, tour } from "./rsi-tour";
 
 const WORKSPACE_ID = "rsi-demo";
+const noop = () => {};
 
 const LAYOUT: LathPersistedLayout = {
   version: 1,
@@ -61,7 +65,12 @@ const STAGE_CSS = `
 .lath-leaf[data-rsi-door] [data-tool-half="browser"]::after { left: 50%; top: -34px; translate: -50% 0; font-size: 22px; }
 .lath-leaf[data-rsi-door] [data-tool-half="terminal"]::after { left: 12px; bottom: 12px; }
 .lath-leaf[data-rsi-door="open"] [data-tool-half]::after { opacity: 1; transition-delay: ${DOOR_MS * 0.6}ms; }
+.rsi-modal > div { align-items: flex-start; padding-top: 44px; animation: rsi-veil 240ms ease-out both; }
+.rsi-modal [role="dialog"] { transform-origin: 18% 0; animation: rsi-modal-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes rsi-veil { from { background-color: transparent; } }
+@keyframes rsi-modal-in { from { opacity: 0; transform: translateY(-18px) scale(0.92); } }
 @media (prefers-reduced-motion: reduce) {
+  .rsi-modal > div, .rsi-modal [role="dialog"] { animation: none; }
   .lath-leaf[data-rsi-fold], .lath-leaf[data-rsi-fold]::after, .lath-leaf[data-rsi-door] [data-tool-half="browser"] { transition: none; }
 }
 `;
@@ -80,6 +89,8 @@ export default function RsiWall() {
   const [generation, setGeneration] = useState(0);
   const [host, setHost] = useState<RsiHost | null>(null);
   const { set: setChapter } = useRsiChapter();
+  const [modalBox, setModalBox] = useState<HTMLDivElement | null>(null);
+  const [improving, setImproving] = useState<ToolImproveFacts | null>(null);
 
   useEffect(() => {
     const fake = initPlatform("fake");
@@ -98,13 +109,14 @@ export default function RsiWall() {
   }, []);
 
   useDemoTour(rootRef, cursorRef, async (finger, signal) => {
-    await tour({ root: rootRef.current!, finger, signal, host: host!, chapter: { current: null, set: setChapter } });
+    await tour({ root: rootRef.current!, finger, signal, host: host!, chapter: { current: null, set: setChapter }, improve: setImproving });
     again();
   }, {
     enabled: host !== null,
     threshold: 0.5,
     onStop: () => {
       setChapter(null);
+      setImproving(null);
       again();
     },
   });
@@ -116,6 +128,13 @@ export default function RsiWall() {
         <WorkspaceVisibleContext.Provider value={true}>
           <Wall key={generation} workspaceId={WORKSPACE_ID} restoredLathLayout={LAYOUT} initialMode="passthrough" active={false} />
         </WorkspaceVisibleContext.Provider>
+      ) : null}
+      {/* Its transform holds the modal's fixed overlay to the window. */}
+      <div ref={setModalBox} className="rsi-modal pointer-events-none absolute inset-0 z-40" style={{ transform: "translateZ(0)" }} />
+      {improving && modalBox ? (
+        <ModalContainerContext.Provider value={modalBox}>
+          <ToolImproveModal facts={improving} home="/Users/you" onCopy={noop} onOpenTerminal={noop} onOpenPage={noop} onClose={() => setImproving(null)} />
+        </ModalContainerContext.Provider>
       ) : null}
       <Cursor ref={cursorRef} />
     </div>

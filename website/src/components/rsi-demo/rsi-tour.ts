@@ -3,8 +3,14 @@ import { offsetWithin, type Finger, type Point } from "../pocket-demo/finger";
 import { runPlaygroundCli } from "../../lib/playground-fs/cli";
 import { PlaygroundControlClient } from "../../lib/playground-fs/control-client";
 import type { ChapterId, RsiChapter } from "./chapters";
+import { toolImproveFacts, toolImprovePrompt, type ToolImproveFacts } from "dormouse-lib/components/wall/tool-improve-prompt";
+import { agent, type AgentScript } from "./rsi-agent";
+import { FOLDERVIEW_JS_V2 } from "./folderview-versions";
 import type { RsiHost } from "./rsi-host";
 import { CWD, FOLDERVIEW_RUN, FOLDERVIEW_TOOL } from "./project";
+
+/** What the reader asks the agent for. */
+const WISH = "show each file's line count, and what changed since main";
 
 export interface TourContext {
   root: HTMLElement;
@@ -12,6 +18,9 @@ export interface TourContext {
   signal: AbortSignal;
   host: RsiHost;
   chapter: RsiChapter;
+  /** Shows the Wall's improve modal for these facts, or closes it: an
+   *  inactive Wall renders none of its own. */
+  improve(facts: ToolImproveFacts | null): void;
 }
 
 export const TERMINAL_ID = "surface:1";
@@ -31,19 +40,22 @@ async function typeOut(ctx: TourContext, id: string, text: string): Promise<void
   }
 }
 
-/** Runs the real `dor` CLI against the Wall, as `surface:1` would, and returns its output. */
-async function dor(ctx: TourContext, ...args: string[]): Promise<string> {
+/** Runs the real `dor` CLI against the Wall, as a command in terminal `caller`
+ *  would, and returns its output. */
+async function dorAs(ctx: TourContext, caller: string, ...args: string[]): Promise<string> {
   const { exitCode, stdout, stderr } = await runPlaygroundCli(args, {
     fs: ctx.host.fs,
     cwd: CWD,
-    terminalId: TERMINAL_ID,
-    client: new PlaygroundControlClient(TERMINAL_ID),
+    terminalId: caller,
+    client: new PlaygroundControlClient(caller),
     terminal: { columns: () => 80, rows: () => 24, write: () => {}, listen: () => () => {} },
   });
   ctx.signal.throwIfAborted();
   if (exitCode !== 0) throw new Error(`dor ${args.join(" ")}: ${stderr || stdout}`);
   return stdout;
 }
+
+const dor = (ctx: TourContext, ...args: string[]) => dorAs(ctx, TERMINAL_ID, ...args);
 
 const createdId = (out: string) => /\bsurface:\d+/.exec(out)?.[0] ?? null;
 
@@ -170,6 +182,98 @@ export async function tour(ctx: TourContext): Promise<void> {
   for (const leaf of doors) leaf.removeAttribute("data-rsi-door");
   root.removeAttribute("data-rsi-open");
   await finger.sleep(1200);
+
+  // 7. Wish it were different: close the preview, and improve the Tool from its context.
+  await chapter.set("wish");
+  finger.show(true);
+  await finger.tap(await find(q(`[data-pane-header-for="${previewId}"] button[aria-label="Close"], [data-pane-header-for="${previewId}"] button[aria-label="Kill"]`)), 650);
+  await find(() => paneIds(root).length === 1 || null);
+  await finger.sleep(1000);
+  const toolHeader = await find(q(`[data-pane-header-for="${toolId}"]`));
+  await finger.moveTo(headerPoint(root, toolHeader), 650);
+  await finger.sleep(180);
+  await finger.rightClick(toolHeader);
+  await finger.sleep(1800);
+  const improveButton = await find(q('button[aria-label="Improve this Tool"]'));
+  await finger.moveTo(finger.center(improveButton), 500);
+  await finger.sleep(180);
+  finger.hold(true);
+  await finger.sleep(110);
+  finger.hold(false);
+  const facts = toolImproveFacts(toolId, {
+    surfaceType: "tool", toolName: FOLDERVIEW_TOOL, toolOrigin: { file: `${CWD}/dormouse.yml` },
+    toolLaunch: { cwd: CWD }, command: FOLDERVIEW_RUN,
+  })!;
+  ctx.improve(facts);
+  root.querySelector<HTMLElement>('button[aria-label="Close terminal context"]')?.click();
+  const dialog = await find(q('[aria-labelledby="tool-improve-title"]'));
+  await finger.sleep(1600);
+  const button = (label: string) => find(() => [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes(label)));
+  await finger.tap(await button("Copy prompt"), 600);
+  await finger.sleep(900);
+  const openTerminal = await button("Open terminal at source");
+  await finger.moveTo(finger.center(openTerminal), 550);
+  await finger.sleep(200);
+  finger.hold(true);
+  await finger.sleep(110);
+  finger.hold(false);
+  await finger.sleep(250);
+  ctx.improve(null);
+  const agentId = createdId(await dorAs(ctx, toolId, "split", "--from", toolId, "--right"))!;
+  finger.show(false);
+
+  // 8. An agent at the Tool's source: paste the prompt, say what you want.
+  await chapter.set("agent");
+  await find(() => host.hasShell(agentId) || null);
+  await finger.sleep(700);
+  let agentDone!: () => void;
+  const finished = new Promise<void>((resolve) => { agentDone = resolve; });
+  host.agentScript = improveScript(ctx, agentId, agentDone);
+  await typeOut(ctx, agentId, "claude");
+  host.type(agentId, "\r");
+  await finger.sleep(1100);
+  host.type(agentId, `\x1b[200~${toolImprovePrompt(facts, "modify")}\x1b[201~`);
+  await finger.sleep(600);
+  await typeOut(ctx, agentId, WISH);
+  await finger.sleep(500);
+  host.type(agentId, "\r");
+  await finished;
+
+  // 9. The Tool, restarted in place, is the one the reader wished for.
+  await chapter.set("improved");
+  const improved = await find(() => framePage(root, toolId, ".rsi-stat"));
+  await finger.sleep(1500);
+  await clickRow(ctx, toolId, improved, "src");
+  await finger.sleep(5000);
+  finger.show(false);
+  await finger.sleep(800);
+}
+
+/** The agent's run: read, edit folderview.js, then restart the Tool in place
+ *  as an agent would, with `dor send`. */
+function improveScript(ctx: TourContext, agentId: string, onDone: () => void): AgentScript {
+  const { host } = ctx;
+  let restarted = "";
+  return {
+    onDone,
+    steps: [
+      { ms: 700, print: agent.thinking("Reading the Tool") },
+      { ms: 900, print: agent.tool("Read", "folderview.js") + agent.result("Read 71 lines") },
+      { ms: 800, print: agent.tool("Bash", "git diff --numstat main") + agent.result("4 files changed, 35 insertions(+), 4 deletions(-)") },
+      { ms: 1300, print: agent.tool("Update", "folderview.js") + agent.result(`Updated folderview.js with 23 additions and 1 removal  ${agent.diff(23, 1)}`) },
+      {
+        ms: 0, act: () => {
+          host.fs.write(`${CWD}/folderview.js`, FOLDERVIEW_JS_V2);
+          host.version = 2;
+        },
+      },
+      { ms: 700, print: agent.say("A GET /stats route gives each file its line count and its change since main; the page badges each row from it.", "Restarting the Tool so you can see it:") },
+      { ms: 700, print: agent.tool("Bash", `dor ensure --restart --cwd ~/acorn -- node folderview.js`) },
+      { ms: 0, act: async () => { restarted = await dorAs(ctx, agentId, "ensure", "--restart", "--cwd", CWD, "--", ...FOLDERVIEW_RUN.split(" ")); } },
+      { ms: 300, print: () => agent.result(restarted.trim()) },
+      { ms: 600, print: agent.say("Done. Every row shows its line count; changed files show +/− and M or A, and a folder sums what changed inside it.") + agent.done(14) },
+    ],
+  };
 }
 
 /** Moves to the folder page's row named `name` and clicks it. */
