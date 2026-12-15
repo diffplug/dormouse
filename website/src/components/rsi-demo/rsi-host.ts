@@ -44,6 +44,9 @@ export class RsiHost {
   private readonly stopSpawn: () => void;
   /** The plain run's page, which its port frames. */
   private plainPath: string | null = null;
+  /** Settles once the viewers' service worker is up; rejects where the
+   *  browser runs none, such as a page previewed through a proxy. */
+  readonly ready: Promise<unknown>;
   /** Which folderview the next page load serves: the one the agent improved. */
   version: FolderviewVersion = 1;
 
@@ -74,7 +77,7 @@ export class RsiHost {
       const minted = await mint(id, command);
       return minted && { ...minted, shell: minted.shell ?? "/bin/zsh" };
     };
-    void this.own.connect().catch((error: unknown) => console.error(error));
+    this.ready = this.own.connect();
     this.stopSpawn = fake.onPtySpawn(({ id, aux }) => {
       this.spawned.add(id);
       if (!aux) this.attach(id);

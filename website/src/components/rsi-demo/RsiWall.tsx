@@ -83,12 +83,14 @@ export default function RsiWall() {
   const [host, setHost] = useState<RsiHost | null>(null);
   const [modalBox, setModalBox] = useState<HTMLDivElement | null>(null);
   const [improving, setImproving] = useState<ToolImproveFacts | null>(null);
+  const [noWorker, setNoWorker] = useState(false);
 
   useEffect(() => {
     const fake = initPlatform("fake");
     seedSurfaceIds(1);
     initAlertStateReceiver();
     const rsi = new RsiHost(fake);
+    rsi.ready.catch(() => setNoWorker(true));
     setHost(rsi);
     return () => rsi.dispose();
   }, [generation]);
@@ -153,6 +155,11 @@ export default function RsiWall() {
         </ModalContainerContext.Provider>
       ) : null}
       <Cursor ref={cursorRef} />
+      {noWorker ? (
+        <p className="absolute inset-0 z-50 flex items-center justify-center bg-app-bg p-8 text-center text-sm leading-relaxed text-app-fg">
+          This demo serves its pages from a service worker, which this browser won't run here. Open the page in a browser tab to play it.
+        </p>
+      ) : null}
     </div>
   );
 }
