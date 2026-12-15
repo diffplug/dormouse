@@ -12,15 +12,6 @@ export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export { easeInOut } from "../pocket-demo/finger";
 
-export const easeOut = (t: number) => 1 - (1 - t) ** 3;
-
-/** How far `element` has come up the viewport: 0 as its top enters at the
- *  bottom, 1 once its top is `at` of the way up from the bottom. */
-export function riseProgress(element: HTMLElement, at = 0.35): number {
-  const top = element.getBoundingClientRect().top;
-  return clamp01((innerHeight - top) / (innerHeight * at));
-}
-
 /** How far `element` has travelled through the viewport: 0 as its top enters
  *  at the bottom, 1 as its bottom leaves at the top. */
 export function throughProgress(element: HTMLElement): number {

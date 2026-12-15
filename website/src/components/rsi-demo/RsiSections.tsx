@@ -1,32 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
 import { sitePath } from "dormouse-lib/site/site-paths";
-import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../site-tokens";
-import { between, easeOut, riseProgress, throughProgress, useOnScroll } from "./scroll";
+import { between, throughProgress, useOnScroll } from "./scroll";
 
 const BLOG_URL = "https://nedshed.dev/p/2ef23d17-a4f5-4200-8a99-425d04128220";
 const DOR_TOOLS_URL = "https://github.com/diffplug/dor-tools";
 const H2_CLASS = "font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] leading-tight";
 const BODY_CLASS = "text-lg leading-relaxed text-[var(--color-text)]/70";
-
-/** Its children, fading in and rising a little as they come up the screen,
- *  and going back down as they leave it the way they came; under reduced
- *  motion they only fade. */
-export function Rise({ children, className = "" }: { children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
-  useOnScroll(() => {
-    if (!ref.current || !innerRef.current) return;
-    const t = easeOut(riseProgress(ref.current));
-    innerRef.current.style.opacity = String(t);
-    if (!prefersReducedMotion()) innerRef.current.style.translate = `0 ${(1 - t) * 16}px`;
-  });
-  return (
-    <div ref={ref} className={className}>
-      <div ref={innerRef} style={{ opacity: 0 }}>{children}</div>
-    </div>
-  );
-}
 
 const LOOP_STEPS = ["use", "want", "get"] as const;
 
