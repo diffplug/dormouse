@@ -924,7 +924,7 @@ fn finish_window_close(app: &AppHandle, label: &str) {
 /// graceful stop: no window is left to wait for that stop's acknowledgement,
 /// and one still tearing down owns its PTYs through `pty_graceful_kill`.
 ///
-/// Reached whenever a window goes away still owning shells — the close
+/// Reached, outside a quit, whenever a window goes away still owning shells — the close
 /// ack-timeout path ran no teardown at all, and a teardown that overran its
 /// budget can leave stragglers. Unowned output routes nowhere
 /// (`routing::owner`), so without this they would run on invisibly.
@@ -4929,7 +4929,12 @@ pub fn run() {
                         // Drop label-keyed ownership synchronously; only the
                         // returned arrivals need the blocking journal worker.
                         let (lost, orphaned) = state.drop_window(&label);
-                        reap_orphaned_ptys(app, &label, orphaned);
+                        // A quit's teardowns leave their stopped PTYs owned, and
+                        // its exit stops the sidecar with every PTY, so a reap
+                        // here would only log a false orphan.
+                        if !quit_walking(app) && !quit_approved(app) {
+                            reap_orphaned_ptys(app, &label, orphaned);
+                        }
                         change_registry(app, &state, |registry| workspaces::forget_window(registry, &label));
                         lost
                     } else { Vec::new() };
