@@ -365,9 +365,10 @@ const DISTRO_ONLY = Symbol('distro-only');
 function hostDirectory(dir, { platform, shell }) {
   if (platform !== 'win32' || typeof dir !== 'string' || !/^\/(?!\/)/.test(dir)) return dir;
   const stem = shellStem(shell);
-  const drive = (stem === 'wsl' ? /^\/mnt\/([a-z])(?:\/(.*))?$/i : stem === 'bash' ? /^\/([a-z])(?:\/(.*))?$/i : null)?.exec(dir);
-  if (drive) return `${drive[1].toUpperCase()}:\\${(drive[2] || '').replace(/\//g, '\\')}`;
-  return stem === 'wsl' ? DISTRO_ONLY : dir;
+  if (stem === 'bash') return canonicalizeWindowsCwd(dir);
+  if (stem !== 'wsl') return dir;
+  const drive = /^\/mnt\/([a-z])(?:\/(.*))?$/i.exec(dir);
+  return drive ? `${drive[1].toUpperCase()}:\\${(drive[2] || '').replace(/\//g, '\\')}` : DISTRO_ONLY;
 }
 
 // Enable OSC 633 shell integration for shells that support reliable injection,
