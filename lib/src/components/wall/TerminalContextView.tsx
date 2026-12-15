@@ -1,18 +1,18 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FileIcon, FolderSimpleIcon, InfoIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLeftIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, DeviceMobileIcon, FileIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { pressKeyed, stepFocus } from '../focus-step';
 import { activateContextKey, BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
-import { BROWSER_DISPLAY_LABEL } from './BrowserDisplayIcon';
+import { BROWSER_DISPLAY_LABEL, BrowserDisplayIcon } from './BrowserDisplayIcon';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { preferredBrowserProvider, rememberBrowserProvider } from './BrowserProviderSwitch';
 import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 import type { PortUrlEntry } from './port-url';
-import type { RenderMode } from './agent-browser-screen';
+import { browserDisplayMode, type RenderMode } from './agent-browser-screen';
 import { usePhoneUrls } from './push-to-phone';
 import type { PhoneUrl } from '../../host/remote/service-protocol';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
@@ -33,7 +33,13 @@ export type ContextScan = { status: 'scanning' | 'failed' } | { status: 'loaded'
 type Action = () => void | Promise<void>;
 
 /** A launch target or (`push`) a page to push to a phone; `label` names an unavailable one's reason. */
-type PortAction = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean };
+type PortAction = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean; icon: ReactNode };
+
+/** A launch target's glyph: a renderer's display identity as its Door shows it (a screencast as it
+ *  first opens, resizing with its pane), the system browser leaving the app. */
+const portIcon = (mode: PortMode) => mode === 'system'
+  ? <ArrowSquareOutIcon size={14} />
+  : <BrowserDisplayIcon mode={browserDisplayMode({ renderMode: mode, syncEngaged: true })} size={14} />;
 
 /** Every launch target, `providers`' in order, named as the Display modal names them, so the
  *  terminal's port row and the browser context number a renderer alike; the system browser, which leaves the app, last. */
@@ -49,14 +55,14 @@ function portActions(providers: readonly BrowserAutomationProvider[], offered: r
     })),
     { mode: 'system', text: 'system browser', unavailable: null },
   ];
-  return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable }));
+  return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable, icon: portIcon(target.mode) }));
 }
 
 /** One push action per URL a phone can open the page at, each named by its network where there are several. */
 function phoneActions(urls: readonly PhoneUrl[]): PortAction[] {
   return urls.map(({ url, network, refusal }) => ({
     push: url, text: urls.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
-    label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal,
+    label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal, icon: <DeviceMobileIcon size={14} />,
   }));
 }
 
@@ -330,7 +336,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
       if (provider) rememberBrowserProvider(provider);
       return onPort(mode!);
     }) }));
-  if (onBreak) choices.push({ text: 'break tool apart', label: 'Break this Tool apart', key: CONTEXT_KEYS.break, onChoose: onBreak });
+  if (onBreak) choices.push({ text: 'break tool apart', label: 'Break this Tool apart', key: CONTEXT_KEYS.break, icon: <LinkBreakIcon size={14} />, onChoose: onBreak });
   const text = current ? 'switch…' : 'open in…';
   return <>
     {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
@@ -539,7 +545,12 @@ export function useContextAttempt() {
 }
 
 /** One row of a context dialog's list; `label` names it, and is its tooltip, where `text` does not (an unavailable row's reason). */
-export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; onChoose(): void }
+export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; icon?: ReactNode; onChoose(): void }
+
+/** In a list with icons, a row's key in a slot as wide as `[Esc]`, then its icon in one as wide as
+ *  the widest display glyph (robot and presentation), right-aligned, so every label lines up. */
+const CHOICE_KEY_SLOT = 'w-[5ch] shrink-0';
+const CHOICE_ICON_SLOT = 'flex w-[30px] shrink-0 justify-end';
 
 /** A choice row's box; the row Enter chooses is drawn as `data-active` however the dialog opened, a window without focus included. */
 const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS} data-active:text-link data-active:bg-current/10 data-active:outline data-active:outline-focus-ring`;
@@ -555,6 +566,7 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
   const root = useRef<HTMLDivElement>(null);
   const workspaceActive = useContext(WorkspaceActiveContext);
   // The row focus starts on, then follows focus; the escape row is `choices.length`.
+  const icons = choices.some(choice => choice.icon);
   const [active, setActive] = useState(() => { const first = choices.findIndex(choice => !choice.disabled); return first < 0 ? choices.length : first; });
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -588,12 +600,16 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
           <button type="button" data-choice data-choice-key={key} disabled={choice.disabled} aria-label={choice.label ?? choice.text} title={choice.label}
             aria-current={choice.current || undefined} aria-busy={choice.busy || undefined} aria-disabled={choice.busy || undefined} onClick={choice.busy ? undefined : choice.onChoose}
             data-active={index === active || undefined} onFocus={() => setActive(index)} className={CHOICE_ROW_CLASS}>
-            {choice.key ? <Mnemonic text={choice.text} k={choice.key} /> : <><KeyHint k={key} /><span className="truncate">{choice.text}</span></>}
+            {icons && <><span className={CHOICE_KEY_SLOT}>{!choice.key && <KeyHint k={key} />}</span><span className={CHOICE_ICON_SLOT}>{choice.icon}</span></>}
+            {choice.key ? <Mnemonic text={choice.text} k={choice.key} /> : <>{!icons && <KeyHint k={key} />}<span className="truncate">{choice.text}</span></>}
             {choice.current && <span className="flex shrink-0 items-center gap-1 text-muted"><CheckIcon size={12} weight="bold" />current</span>}
           </button>
         </Fragment>;
       })}
-        <button type="button" data-choice-escape onClick={onClose} data-active={active === choices.length || undefined} onFocus={() => setActive(choices.length)} className={`${CHOICE_ROW_CLASS} text-muted`}><KeyHint k={CONTEXT_KEYS.close} />{escape}</button>
+        <button type="button" data-choice-escape onClick={onClose} data-active={active === choices.length || undefined} onFocus={() => setActive(choices.length)} className={`${CHOICE_ROW_CLASS} text-muted`}>
+          {icons ? <><span className={CHOICE_KEY_SLOT}><KeyHint k={CONTEXT_KEYS.close} /></span><span className={CHOICE_ICON_SLOT}>{escape === 'back' ? <ArrowLeftIcon size={14} /> : <XIcon size={14} />}</span></> : <KeyHint k={CONTEXT_KEYS.close} />}
+          {escape}
+        </button>
       </ContextKeysContext.Provider>
     </div>
   </div>;
