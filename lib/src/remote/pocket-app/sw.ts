@@ -177,14 +177,13 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
 
   scope.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    // A pushed page opens itself, rechecked at this sink; on iOS by way of a
-    // page of Pocket's, the one place that can hand it to Safari: a running
-    // Pocket by message, else the open page, which takes the page only from
-    // this worker, by a nonce it claims once. Known gap: a Pocket launched from
-    // its Home Screen icon never sees this event on iOS 26, until it is killed
-    // and a tap launches it.
+    // On iOS 26 a Pocket launched from its Home Screen icon can miss this
+    // event until it is closed and a tap launches it.
+    // Recheck the URL on tap. Only HTTPS needs a page of Pocket's to
+    // launch Safari. Open HTTP directly from the worker so a running Pocket
+    // never navigates its own window away from a live session.
     const url = pushUrl(event.notification.data?.url);
-    if (url && opensInsideApp(scope)) {
+    if (url?.startsWith('https:') && opensInsideApp(scope)) {
       event.waitUntil(scope.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
         for (const client of windows) client.postMessage({ [PUSHED_PAGE_KEY]: url });
         const [running] = windows;
@@ -213,10 +212,9 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
 }
 
 /**
- * An iOS Home Screen app opens every page inside itself, even one
- * `openWindow` names, and accepts an `x-safari-` URL there without opening
- * anything; only its own page can hand one to Safari. The page says so on this
- * worker's URL (`SAFARI_HANDOFF_PARAM`).
+ * An iOS Home Screen app opens web links in-app. Only a page can launch
+ * Safari for HTTPS: the worker's openWindow accepts x-safari-https: but
+ * opens nothing. The app identifies itself via SAFARI_HANDOFF_PARAM.
  */
 function opensInsideApp(scope: WorkerScope): boolean {
   return new URL(scope.location.href).searchParams.has(SAFARI_HANDOFF_PARAM);
