@@ -3,7 +3,6 @@ import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
 import {
   ArrowSquareOutIcon,
-  CopyIcon,
   FileIcon,
   GlobeIcon,
   type Icon,
@@ -168,26 +167,29 @@ export function ExternalLinkModal({
 
       {openableDecision && !isDeceptive ? (
         <div className="mt-4 flex flex-col gap-1.5 text-xs">
-          {(handlers.length ? handlers : [null]).map((handler, index) => (
-            <ModalChoiceButton
+          {(handlers.length ? handlers : [null]).map((handler, index) => {
+            // Nothing answers a number while the viewers load.
+            const choiceKey = busy && !handler ? undefined : numberKey(index);
+            return <ModalChoiceButton
               key={handler?.tool ?? ''}
               ref={index === 0 ? defaultRef : undefined}
-              // Nothing answers a number while the viewers load.
-              choiceKey={busy && !handler ? undefined : numberKey(index)}
+              choiceKey={choiceKey}
               keyClassName={KEY_SLOT}
               tone={index === 0 && opensOnEnter ? 'primary' : 'secondary'}
               disabled={busy}
               onClick={() => onConfirm(index)}
               className={ROW}
             >
+              {/* An unnumbered choice keeps the key's slot, so its label lines up with Cancel's. */}
+              {!choiceKey && <span className={KEY_SLOT} />}
               {rowIcons && <RowIcon icon={handler ? HANDLER_ICON[handler.tool] : plainIcon} />}
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
                 {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
               </span>
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
-            </ModalChoiceButton>
-          ))}
+            </ModalChoiceButton>;
+          })}
           <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={KEY_SLOT} onClick={onCancel} className={ROW}>
             {rowIcons && <RowIcon icon={XIcon} />}
             <span className="flex-1">Cancel</span>
@@ -197,8 +199,8 @@ export function ExternalLinkModal({
       ) : (
         <div className="mt-4 flex justify-end gap-2 text-xs">
           {isDeceptive && (
-            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy} className="inline-flex items-center gap-1">
-              <CopyIcon size={14} aria-hidden />Copy deceptive URL to clipboard
+            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy}>
+              Copy deceptive URL to clipboard
             </ModalChoiceButton>
           )}
           <ModalChoiceButton

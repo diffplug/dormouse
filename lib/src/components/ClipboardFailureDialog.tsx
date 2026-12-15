@@ -1,5 +1,4 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import {
   CLIPBOARD_FAILURE_ISSUE_URL,
@@ -83,8 +82,8 @@ export function ClipboardFailureDialog({ failure, onClose }: { failure: Clipboar
       )}
       <div className="mt-4 flex justify-end gap-2 text-xs">
         {failure.insecure ? null : (
-          <ModalChoiceButton ref={focusRef} choiceKey="1" tone="primary" onClick={() => void copyDetails()} className="inline-flex min-w-[7rem] items-center justify-center gap-1">
-            {copyState === 'copied' ? <><CheckIcon size={14} weight="bold" aria-hidden />Copied</> : <><CopyIcon size={14} aria-hidden />Copy details</>}
+          <ModalChoiceButton ref={focusRef} choiceKey="1" tone="primary" onClick={() => void copyDetails()} className="min-w-[7rem]">
+            {copyState === 'copied' ? 'Copied' : 'Copy details'}
           </ModalChoiceButton>
         )}
         <ModalChoiceButton ref={failure.insecure ? focusRef : undefined} choiceKey="Esc" onClick={onClose} className="min-w-[5rem]">

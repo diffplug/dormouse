@@ -1,10 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react';
 import { ModalChoiceButton, ModalFrame } from './design';
 import { useDialogKeyboardOwner } from './wall/wall-context';
 import { decideEditorClose, getEditorClosePrompt, subscribeEditorClosePrompt } from '../lib/tool-editor';
-
-const ICON_CHOICE = 'inline-flex items-center gap-1';
 
 export function ToolEditorCloseModalHost() {
   const pending = useSyncExternalStore(subscribeEditorClosePrompt, getEditorClosePrompt);
@@ -29,8 +26,8 @@ export function ToolEditorCloseModalHost() {
     </ul>
     {pending.error && <p role="alert" className="mb-3 text-sm">{pending.error}</p>}
     <div className="flex justify-end gap-2">
-      <ModalChoiceButton ref={save} choiceKey={pending.userGesture ? '1' : undefined} tone={pending.userGesture ? 'primary' : 'secondary'} disabled={pending.saving} onClick={() => void decideEditorClose('save')} className={ICON_CHOICE}><FloppyDiskIcon size={14} aria-hidden />{pending.saving ? 'Saving…' : 'Save'}</ModalChoiceButton>
-      <ModalChoiceButton choiceKey={pending.userGesture ? '2' : undefined} disabled={pending.saving} onClick={() => void decideEditorClose('discard')} className={ICON_CHOICE}><TrashIcon size={14} aria-hidden />Discard</ModalChoiceButton>
+      <ModalChoiceButton ref={save} choiceKey={pending.userGesture ? '1' : undefined} tone={pending.userGesture ? 'primary' : 'secondary'} disabled={pending.saving} onClick={() => void decideEditorClose('save')}>{pending.saving ? 'Saving…' : 'Save'}</ModalChoiceButton>
+      <ModalChoiceButton choiceKey={pending.userGesture ? '2' : undefined} disabled={pending.saving} onClick={() => void decideEditorClose('discard')}>Discard</ModalChoiceButton>
       <ModalChoiceButton ref={cancel} choiceKey="Esc" disabled={pending.saving} onClick={() => void decideEditorClose('cancel')}>Cancel</ModalChoiceButton>
     </div>
   </ModalFrame>;
