@@ -4,13 +4,9 @@ import { printableExact } from 'dor/commands/terminal-text';
 import {
   ArrowSquareOutIcon,
   CopyIcon,
-  FileCodeIcon,
-  FileIcon,
-  FolderSimpleIcon,
   GlobeIcon,
   type Icon,
   ProhibitIcon,
-  PuzzlePieceIcon,
   WarningIcon,
   WarningOctagonIcon,
   XIcon,
@@ -43,13 +39,11 @@ const KEY_SLOT = 'w-[5ch] shrink-0';
 /** A row's icon, its bottom on the label's baseline, nudged onto the label line. */
 const ROW_ICON = 'shrink-0 translate-y-1';
 
-/** Each built-in handler's glyph; a user Tool takes the puzzle piece. */
+/** The web link handlers' glyphs. A Tool has none of its own, so its rows,
+ *  and their Cancel, go without. */
 const HANDLER_ICON: Record<string, Icon> = {
   webview: GlobeIcon,
   'system browser': ArrowSquareOutIcon,
-  'builtin:file': FileIcon,
-  'builtin:code': FileCodeIcon,
-  'builtin:folder': FolderSimpleIcon,
 };
 
 function RowIcon({ icon: Glyph }: { icon: Icon }) {
@@ -109,6 +103,7 @@ export function ExternalLinkModal({
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
   const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
   const numberKey = (index: number) => deliberate ? digitKey(index) : undefined;
+  const rowIcons = handlers.every(handler => HANDLER_ICON[handler.tool]);
 
   const handleCopy = () => {
     void writeTextToClipboard(request.uri);
@@ -181,7 +176,7 @@ export function ExternalLinkModal({
               onClick={() => onConfirm(index)}
               className={ROW}
             >
-              <RowIcon icon={handler ? HANDLER_ICON[handler.tool] ?? PuzzlePieceIcon : ArrowSquareOutIcon} />
+              {rowIcons && <RowIcon icon={handler ? HANDLER_ICON[handler.tool] : ArrowSquareOutIcon} />}
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
                 {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
@@ -190,7 +185,7 @@ export function ExternalLinkModal({
             </ModalChoiceButton>
           ))}
           <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={KEY_SLOT} onClick={onCancel} className={ROW}>
-            <RowIcon icon={XIcon} />
+            {rowIcons && <RowIcon icon={XIcon} />}
             <span className="flex-1">Cancel</span>
             {!opensOnEnter && <Shortcut>Enter</Shortcut>}
           </ModalChoiceButton>
