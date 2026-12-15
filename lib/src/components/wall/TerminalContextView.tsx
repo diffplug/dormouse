@@ -600,8 +600,8 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
           <button type="button" data-choice data-choice-key={key} disabled={choice.disabled} aria-label={choice.label ?? choice.text} title={choice.label}
             aria-current={choice.current || undefined} aria-busy={choice.busy || undefined} aria-disabled={choice.busy || undefined} onClick={choice.busy ? undefined : choice.onChoose}
             data-active={index === active || undefined} onFocus={() => setActive(index)} className={CHOICE_ROW_CLASS}>
-            {icons && <><span className={CHOICE_KEY_SLOT}>{!choice.key && <KeyHint k={key} />}</span><span className={CHOICE_ICON_SLOT}>{choice.icon}</span></>}
-            {choice.key ? <Mnemonic text={choice.text} k={choice.key} /> : <>{!icons && <KeyHint k={key} />}<span className="truncate">{choice.text}</span></>}
+            {icons ? <><span className={CHOICE_KEY_SLOT}><KeyHint k={key} /></span><span className={CHOICE_ICON_SLOT}>{choice.icon}</span></> : <KeyHint k={key} />}
+            <span className="truncate">{choice.text}</span>
             {choice.current && <span className="flex shrink-0 items-center gap-1 text-muted"><CheckIcon size={12} weight="bold" />current</span>}
           </button>
         </Fragment>;
