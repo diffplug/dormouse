@@ -53,7 +53,7 @@ function RowIcon({ icon: Glyph }: { icon: Icon }) {
 
 // "Open ___" button label suffix: the scheme noun sits next to the cursor, so
 // the user sees what they're committing to. Another app's scheme is shown as is.
-const STANDARD_NOUNS: Record<string, string> = { http: 'URL', https: 'URL', file: 'file', mailto: 'email' };
+const STANDARD_NOUNS: Record<string, string> = { http: 'URL in system browser', https: 'URL in system browser', file: 'file', mailto: 'email' };
 
 function pickOpenButtonNoun({ scheme, uri, otherApp }: { scheme: string; uri: string; otherApp: boolean }): React.ReactNode {
   return otherApp ? <code className="font-mono">{schemePrefix(scheme, uri)}</code> : STANDARD_NOUNS[scheme];
