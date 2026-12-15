@@ -60,6 +60,42 @@ it.each([false, true])('gives page paste handlers one chance before default inse
   expect(f.call.mock.calls.filter(([name]) => name === 'Input.insertText')).toEqual(cancelled ? [] : [['Input.insertText', { text: paste.text }]]);
 });
 
+it('retries a failed attach on the next clipboard gesture in the same tab', async () => {
+  const f = fixture();
+  f.connect.mockRejectedValueOnce(new Error('clipboard attach timed out'));
+  f.follow('t1');
+  f.input(paste);
+  f.input(paste);
+  f.event.resolve({ result: { value: false } });
+  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('Input.insertText', { text: paste.text }));
+  expect(f.forward.mock.calls).toEqual([[paste]]);
+  expect(f.connect).toHaveBeenCalledTimes(2);
+});
+
+it.each([press, paste])('waits for a busy page on $type and keeps the clipboard working on that tab', async first => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    const evaluated = Promise.withResolvers<unknown>();
+    f.call.mockImplementationOnce(() => evaluated.promise);
+    f.follow('t1');
+    f.input(first);
+    f.input(first === press ? paste : press);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.forward).not.toHaveBeenCalled();
+    expect(f.connect.mock.calls[0][1].aborted).toBe(false);
+    evaluated.resolve({ result: { objectId: first === press ? 'promise' : 'doc' } });
+    f.event.resolve({ result: { value: false } });
+    f.copy.resolve({ result: { value: 'button' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.forward.mock.calls).toEqual([[press]]);
+    expect(f.writeClipboardText.mock.calls).toEqual([['button']]);
+    expect(f.call.mock.calls.filter(([name]) => name === 'Input.insertText')).toEqual([['Input.insertText', { text: paste.text }]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it.each(['tab switch', 'navigation'])('still forwards a press in flight and the keys behind it across a %s, dropping queued text', async change => {
   const f = fixture();
   const evaluated = Promise.withResolvers<unknown>();

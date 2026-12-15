@@ -136,16 +136,18 @@ export function clipboardInput(deps: ClipboardInputDeps) {
   function follow(id: string | undefined) {
     if (page?.id === id) return;
     page?.controller.abort();
-    page = undefined;
     navigated();
-    if (!id) return;
+    page = id ? connect(id) : undefined;
+  }
+
+  function connect(id: string): Page {
     const controller = new AbortController();
     const ready = deps.connect(id, controller.signal).catch(() => {
       controller.abort();
       deps.log('[agent-browser] clipboard unavailable');
       return undefined;
     });
-    page = { id, controller, ready };
+    return { id, controller, ready };
   }
 
   // Wait only for the listener to be installed before forwarding the press.
@@ -194,23 +196,25 @@ export function clipboardInput(deps: ClipboardInputDeps) {
     }
     const activation = message.type === 'input_mouse' ? message.eventType === 'mousePressed' && message.button === 'left'
       : message.type === 'input_keyboard' && message.eventType === 'keyDown' && (message.key === 'Enter' || message.key === ' ');
-    const active = page;
-    if (!active || active.controller.signal.aborted || (!activation && message.type !== 'input_text')) {
+    if (!page || (!activation && message.type !== 'input_text')) {
       deps.forward(message);
       return true;
     }
+    // A failed attach can be retried on the next gesture in the same tab.
+    if (page.controller.signal.aborted) page = connect(page.id);
     busy = true;
     const start = gesture;
-    const work = active.ready.then(async call => {
+    // Only connection setup has a deadline. A busy renderer may take time
+    // to run the edit. Socket close settles CDP calls, and INPUT_BACKLOG
+    // bounds the queue while we wait.
+    void page.ready.then(async call => {
       if (!call || gesture !== start) return false;
       if (message.type === 'input_text') return paste(call, message.text, start);
       await watch(call);
       return true;
-    });
-    void within(work, 2000, 'clipboard input').catch(() => {
-      active.controller.abort();
-      gesture++;
-      deps.log('[agent-browser] clipboard input timed out');
+    }).catch(() => {
+      // Never replay a paste the page may already have handled.
+      deps.log('[agent-browser] clipboard input failed');
       return true;
     }).then(handled => {
       // Text the page never took falls back to stream keys, unless its
