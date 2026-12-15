@@ -56,4 +56,8 @@ it('keeps the latest list of open files for its run alone, dropping a path that 
   expect(getToolFiles(id)).toHaveLength(2);
   recordToolEvents(id, [start]);
   expect(getToolFiles(id)).toEqual([]);
+  // A synthetic start, here a programmatic launch, retires them too.
+  recordToolEvents(id, [files('/repo/a.md')]);
+  seedLaunchedCommand(id, 'pnpm dev');
+  expect(getToolFiles(id)).toEqual([]);
 });
