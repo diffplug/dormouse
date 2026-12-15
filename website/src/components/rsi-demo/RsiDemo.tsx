@@ -51,7 +51,7 @@ function ChapterCaption() {
 export function RsiDemo({ className = "" }: { className?: string }) {
   return (
     <RsiChapterProvider>
-      <div className={`grid gap-8 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:items-start ${className}`}>
+      <div className={`grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:items-start ${className}`}>
         <div className="hidden lg:sticky lg:top-24 lg:block">
           <ChapterRail />
         </div>
