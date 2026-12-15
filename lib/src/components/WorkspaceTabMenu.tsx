@@ -3,11 +3,13 @@ import { workspaceTabElement } from './workspace-tab-elements';
 import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebar, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
-import { getWorkspacesSnapshot, type WorkspaceMeta } from '../lib/workspace-store';
+import { getWorkspacesSnapshot, moveWorkspace, type WorkspaceMeta } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
 const MENU_WIDTH_PX = 224;
+/** Why the sidebar's own tab never reorders (`docs/specs/layout.md` → "Sidebar"). */
+const SIDEBAR_REORDER_REFUSAL = 'The sidebar always leads';
 
 /**
  * A Workspace tab's context menu (`docs/specs/layout.md` → "Workspace tabs").
@@ -32,8 +34,12 @@ export function WorkspaceTabMenu({
   onlyWorkspace: boolean;
 }) {
   const { id } = workspace;
-  const sidebar = getWorkspacesSnapshot().sidebar;
+  const { sidebar, workspaces } = getWorkspacesSnapshot();
   const isSidebar = sidebar?.id === id;
+  // The main tabs' ends: the store keeps the sidebar ahead of them.
+  const index = workspaces.findIndex((entry) => entry.id === id);
+  const first = sidebar ? 1 : 0;
+  const last = workspaces.length - 1;
   const items: RowMenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },
     {
@@ -49,6 +55,21 @@ export function WorkspaceTabMenu({
       run: () => { toggleSidebarPin(id); },
     },
     { key: 'copy-id', label: 'Copy id', hint: id, run: () => { void writeTextToClipboard(id); } },
+    {
+      key: 'first',
+      label: 'Reorder to first',
+      separatorBefore: true,
+      shortcut: { key: 'ArrowLeft', glyph: '←' },
+      disabledReason: isSidebar ? SIDEBAR_REORDER_REFUSAL : index === first ? 'Already first' : undefined,
+      run: () => { moveWorkspace(id, first); },
+    },
+    {
+      key: 'last',
+      label: 'Reorder to last',
+      shortcut: { key: 'ArrowRight', glyph: '→' },
+      disabledReason: isSidebar ? SIDEBAR_REORDER_REFUSAL : index === last ? 'Already last' : undefined,
+      run: () => { moveWorkspace(id, last); },
+    },
     ...(onMoveToNewWindow
       ? [{
           key: 'new-window',

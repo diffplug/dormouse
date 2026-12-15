@@ -9,10 +9,12 @@ const TWEEN_DURATION_MS = MOTION_MS.fast;
 /** `HEADER_PALETTE_TRANSITION_CLASS`'s curve, so the strip moves as one. */
 const TWEEN_EASING = MOTION_EASE.out;
 
-/** The strip's tweened items — every tab, keyed by its Workspace id, and `+`. */
+/** The strip's tweened items — every tab on screen, keyed by its Workspace id,
+ *  "N more…", and `+`. A tab arriving from the dropdown was not on screen, so
+ *  it appears in place. */
 function tweenItems(strip: HTMLElement): [string, HTMLElement][] {
-  return [...strip.querySelectorAll<HTMLElement>('[data-workspace-tab], [data-workspace-new]')]
-    .map((element) => [element.dataset.workspaceTab ?? '+', element]);
+  return [...strip.querySelectorAll<HTMLElement>('[data-workspace-tab]:not([data-workspace-tab-overflow]), [data-workspace-more="shown"], [data-workspace-new]')]
+    .map((element) => [element.dataset.workspaceTab ?? (element.dataset.workspaceMore ? '…' : '+'), element]);
 }
 
 /** Whether two states draw the same strip: the same tabs in the same order,

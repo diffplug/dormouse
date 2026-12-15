@@ -1,6 +1,8 @@
 import { createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot } from '../../../lib/workspace-store';
 import { activateWorkspaceTab, enterWorkspace, requestWorkspaceClose, requestWorkspaceRename } from '../workspace-lifecycle';
 import { commandKey, type WallKeyboardCtx } from './types';
+import { isWorkspaceSelection } from '../wall-types';
+import { openOverflowMenu } from '../../../lib/workspace-ui-store';
 
 /** Command-mode Workspace navigation, close, and rename. Bare Walls leave these keys unbound. */
 export function handleWorkspaceShortcuts(e: KeyboardEvent, ctx: WallKeyboardCtx): boolean {
@@ -24,10 +26,11 @@ export function handleWorkspaceShortcuts(e: KeyboardEvent, ctx: WallKeyboardCtx)
   }
   if (e.key === 'Enter') {
     const kind = ctx.selectedTypeRef.current;
-    if (kind === 'workspace' || kind === 'workspace-new') {
+    if (isWorkspaceSelection(kind)) {
       e.preventDefault();
       e.stopPropagation();
-      if (kind === 'workspace-new') void enterWorkspace(createWorkspace().id);
+      if (kind === 'workspace-more') openOverflowMenu();
+      else if (kind === 'workspace-new') void enterWorkspace(createWorkspace().id);
       else {
         const id = ctx.selectedIdRef.current;
         if (id === getActiveWorkspaceId()) void enterWorkspace(id);

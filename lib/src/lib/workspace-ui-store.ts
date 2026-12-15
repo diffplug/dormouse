@@ -39,9 +39,15 @@ export interface WorkspaceUiState {
   /** The open tab context menu. It yields to everything else here: a rename,
    *  a confirmation, and any close or move starting dismiss it. */
   menu: WorkspaceMenu | null;
+  /** The main tabs the strip has no room for, in store order: they show in its
+   *  "N more…" dropdown instead (`docs/specs/layout.md` → "Workspace tabs"). */
+  overflowIds: readonly WorkspaceId[];
+  /** The "N more…" dropdown is open. It yields as the tab menu does, and the
+   *  two never show together. */
+  overflowMenu: boolean;
 }
 
-const EMPTY: WorkspaceUiState = { renamingId: null, confirmation: null, moveError: null, menu: null };
+const EMPTY: WorkspaceUiState = { renamingId: null, confirmation: null, moveError: null, menu: null, overflowIds: [], overflowMenu: false };
 
 let state: WorkspaceUiState = EMPTY;
 let confirmationGeneration = 0;
@@ -66,11 +72,28 @@ export function getWorkspaceUiSnapshot(): WorkspaceUiState {
 
 export function setRenamingWorkspace(id: WorkspaceId | null): void {
   if (state.renamingId === id) return;
-  emit({ ...state, renamingId: id, menu: id === null ? state.menu : null });
+  emit({ ...state, renamingId: id, ...(id === null ? {} : { menu: null, overflowMenu: false }) });
 }
 
 export function openWorkspaceMenu(menu: WorkspaceMenu): void {
-  emit({ ...state, menu });
+  emit({ ...state, menu, overflowMenu: false });
+}
+
+/** The strip's measured overflow; the same ids leave the state untouched. */
+export function setOverflowWorkspaces(ids: readonly WorkspaceId[]): void {
+  const previous = state.overflowIds;
+  if (ids.length === previous.length && ids.every((id, index) => id === previous[index])) return;
+  emit({ ...state, overflowIds: ids, overflowMenu: ids.length > 0 && state.overflowMenu });
+}
+
+/** Open the "N more…" dropdown, never over a rename or a pending confirmation. */
+export function openOverflowMenu(): void {
+  if (state.overflowIds.length === 0 || state.overflowMenu || state.renamingId !== null || state.confirmation !== null) return;
+  emit({ ...state, overflowMenu: true, menu: null });
+}
+
+export function closeOverflowMenu(): void {
+  if (state.overflowMenu) emit({ ...state, overflowMenu: false });
 }
 
 export function closeWorkspaceMenu(): void {
@@ -83,17 +106,17 @@ export function requestConfirmation(next: WorkspaceConfirmation): void {
   const previous = state.confirmation;
   state = { ...state, confirmation: null };
   previous?.answer(false);
-  emit({ ...state, confirmation: next, menu: null });
+  emit({ ...state, confirmation: next, menu: null, overflowMenu: false });
 }
 
 /** Close and move verbs call this as they start. Answer the pending question no
- *  and dismiss the tab menu; the returned guard prevents asynchronous preparation from raising an older
+ *  and dismiss the menus; the returned guard prevents asynchronous preparation from raising an older
  *  question or acting after a newer verb starts, even when no question was up. */
 export function cancelPendingConfirmation(): () => boolean {
   const generation = ++confirmationGeneration;
   const previous = state.confirmation;
-  if (previous || state.menu) {
-    emit({ ...state, confirmation: null, menu: null });
+  if (previous || state.menu || state.overflowMenu) {
+    emit({ ...state, confirmation: null, menu: null, overflowMenu: false });
     previous?.answer(false);
   }
   return () => generation === confirmationGeneration;
@@ -125,6 +148,7 @@ export function dismissWorkspaceUi(id: WorkspaceId): void {
   const { renamingId, confirmation, moveError, menu } = state;
   if (renamingId !== id && confirmation?.id !== id && moveError?.id !== id && menu?.id !== id) return;
   emit({
+    ...state,
     renamingId: renamingId === id ? null : renamingId,
     confirmation: confirmation?.id === id ? null : confirmation,
     moveError: moveError?.id === id ? null : moveError,

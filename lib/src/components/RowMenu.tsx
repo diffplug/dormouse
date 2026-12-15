@@ -12,6 +12,9 @@ export interface RowMenuItem {
   /** Why the row does nothing, which also makes it inert. */
   disabledReason?: string;
   separatorBefore?: boolean;
+  /** A key of its own in place of a number (`key` as `KeyboardEvent.key`,
+   *  `glyph` as shown); the numbers go to the other rows. */
+  shortcut?: { key: string; glyph: string };
   /** False when the action puts focus somewhere itself (the rename editor). */
   restoresFocus?: boolean;
   run(): void;
@@ -20,7 +23,7 @@ export interface RowMenuItem {
 /**
  * A context menu of numbered rows under `anchor`, left edges aligned, or right
  * edges where it would run off the window's right. Every row is always there,
- * so its number never moves; one that does not apply says why. A close hands
+ * so its number or key never moves; one that does not apply says why. A close hands
  * focus to `focusReturn`'s element, else whatever held it as the menu opened.
  */
 export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttribute, label, isolate, ...attributes }: {
@@ -79,27 +82,31 @@ export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttri
       // menu event lands on it.
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item, index) => (
-        <div key={item.key} className="contents">
-          {item.separatorBefore && <div role="separator" className="my-1 border-t border-border" />}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            {...{ [rowAttribute]: item.key }}
-            aria-keyshortcuts={digitKey(index)}
-            aria-disabled={item.disabledReason ? true : undefined}
-            aria-description={item.disabledReason}
-            title={item.disabledReason}
-            className={POPUP_MENU_ITEM_CLASS}
-            onClick={() => activate(item)}
-          >
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.hint && <span className="min-w-0 shrink truncate pl-4 text-muted">{item.hint}</span>}
-            <MenuRowKey k={digitKey(index)} />
-          </button>
-        </div>
-      ))}
+      {items.map((item, index) => {
+        // Numbered among the rows without a key of their own.
+        const key = item.shortcut?.key ?? digitKey(items.slice(0, index).filter((row) => !row.shortcut).length);
+        return (
+          <div key={item.key} className="contents">
+            {item.separatorBefore && <div role="separator" className="my-1 border-t border-border" />}
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              {...{ [rowAttribute]: item.key }}
+              aria-keyshortcuts={key}
+              aria-disabled={item.disabledReason ? true : undefined}
+              aria-description={item.disabledReason}
+              title={item.disabledReason}
+              className={POPUP_MENU_ITEM_CLASS}
+              onClick={() => activate(item)}
+            >
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.hint && <span className="min-w-0 shrink truncate pl-4 text-muted">{item.hint}</span>}
+              <MenuRowKey k={item.shortcut?.glyph ?? key} />
+            </button>
+          </div>
+        );
+      })}
     </PopupButtonRow>,
   );
 }

@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlePaneNavigation } from './handle-pane-navigation';
 import { handlePaneShortcuts } from './handle-pane-shortcuts';
 import { getActiveWorkspaceId, setWorkspaces } from '../../../lib/workspace-store';
-import { getWorkspaceUiSnapshot, resetWorkspaceUi } from '../../../lib/workspace-ui-store';
+import { getWorkspaceUiSnapshot, resetWorkspaceUi, setOverflowWorkspaces } from '../../../lib/workspace-ui-store';
+import { WORKSPACE_MORE } from '../../workspace-tab-elements';
 import type { NavHistoryRef, WallKeyboardCtx } from './types';
 
 function context(): WallKeyboardCtx {
@@ -15,9 +16,9 @@ function context(): WallKeyboardCtx {
     doorsRef: { current: [{ id: 'door-a' }] },
     selectPane: vi.fn(), selectDoor: vi.fn(), returnToPane: vi.fn(),
   } as unknown as WallKeyboardCtx;
-  ctx.selectWorkspace = vi.fn(id => {
-    ctx.selectedIdRef.current = id ?? '+';
-    ctx.selectedTypeRef.current = id === null ? 'workspace-new' : 'workspace';
+  ctx.selectWorkspace = vi.fn(target => {
+    ctx.selectedIdRef.current = target === null ? '+' : target === WORKSPACE_MORE ? '…' : target;
+    ctx.selectedTypeRef.current = target === null ? 'workspace-new' : target === WORKSPACE_MORE ? 'workspace-more' : 'workspace';
   });
   return ctx;
 }
@@ -71,7 +72,31 @@ describe('workspace row navigation', () => {
     expect(ctx.selectWorkspace).not.toHaveBeenCalled();
   });
 
-  it.each(['workspace', 'workspace-new'] as const)('does not dispatch pane actions against a %s selection', kind => {
+  it('passes over tabs in the dropdown, stopping at "N more…" before +', () => {
+    setWorkspaces({ workspaces: ['ws-a', 'ws-b', 'ws-c'].map(id => ({ id, name: id, nameIsAuto: false })), activeId: 'ws-a' });
+    setOverflowWorkspaces(['ws-b', 'ws-c']);
+    const ctx = context();
+    ctx.selectWorkspace('ws-a');
+    const press = (key: string) => handlePaneNavigation(new KeyboardEvent('keydown', { key }), ctx, { current: null });
+    press('ArrowRight');
+    expect(ctx.selectedTypeRef.current).toBe('workspace-more');
+    press('ArrowRight');
+    expect(ctx.selectedTypeRef.current).toBe('workspace-new');
+    press('ArrowLeft');
+    press('ArrowLeft');
+    expect(ctx.selectedIdRef.current).toBe('ws-a');
+  });
+
+  it('opens the dropdown on `?` from "N more…"', () => {
+    setWorkspaces({ workspaces: ['ws-a', 'ws-b'].map(id => ({ id, name: id, nameIsAuto: false })), activeId: 'ws-a' });
+    setOverflowWorkspaces(['ws-b']);
+    const ctx = context();
+    ctx.selectWorkspace(WORKSPACE_MORE);
+    handlePaneShortcuts(new KeyboardEvent('keydown', { key: '?', cancelable: true }), ctx, { current: null });
+    expect(getWorkspaceUiSnapshot()).toMatchObject({ overflowMenu: true, menu: null });
+  });
+
+  it.each(['workspace', 'workspace-more', 'workspace-new'] as const)('does not dispatch pane actions against a %s selection', kind => {
     const ctx = context();
     ctx.selectedTypeRef.current = kind;
     // Independent of the production filter so an omitted binding fails here.

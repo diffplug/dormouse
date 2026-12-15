@@ -194,7 +194,8 @@ export function useAnchoredMenu(
     else if (key === 'Escape' || key === 'Tab') onClose();
     // A bare digit is consumed whether or not a row answers it.
     else if (/^[0-9]$/.test(key) && !event.metaKey && !event.ctrlKey && !event.altKey) pressKeyed(event.currentTarget, 'aria-keyshortcuts', key, event.code);
-    else return;
+    // Any other bare key a row claims as its own (a tab menu's arrows).
+    else if (event.metaKey || event.ctrlKey || event.altKey || !pressKeyed(event.currentTarget, 'aria-keyshortcuts', key, event.code)) return;
     event.preventDefault();
     event.stopPropagation();
   };

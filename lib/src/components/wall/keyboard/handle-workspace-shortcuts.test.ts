@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleWorkspaceShortcuts } from './handle-workspace-shortcuts';
-import { getWorkspaceUiSnapshot, resetWorkspaceUi } from '../../../lib/workspace-ui-store';
+import { getWorkspaceUiSnapshot, resetWorkspaceUi, setOverflowWorkspaces } from '../../../lib/workspace-ui-store';
 import {
   createWorkspace,
   getActiveWorkspaceId,
@@ -75,6 +75,20 @@ describe('handleWorkspaceShortcuts', () => {
     expect(getWorkspacesSnapshot()).toBe(before);
     expect(getWorkspaceUiSnapshot().renamingId).toBeNull();
     expect(getWorkspaceUiSnapshot().confirmation).toBeNull();
+  });
+
+  it('opens the dropdown on Enter from "N more…", closing nothing and renaming nothing on its other keys', () => {
+    createWorkspace({ id: 'ws-2', activate: false });
+    setOverflowWorkspaces(['ws-2']);
+    ctx.selectedTypeRef.current = 'workspace-more';
+    const before = getWorkspacesSnapshot();
+    for (const key of ['x', 'k', ',']) handleWorkspaceShortcuts(keydown(key), ctx);
+    expect(getWorkspacesSnapshot()).toBe(before);
+    expect(getWorkspaceUiSnapshot()).toMatchObject({ renamingId: null, confirmation: null, overflowMenu: false });
+    const event = keydown('Enter');
+    expect(handleWorkspaceShortcuts(event, ctx)).toBe(true);
+    expect(event.defaultPrevented).toBe(true);
+    expect(getWorkspaceUiSnapshot().overflowMenu).toBe(true);
   });
 
   it.each(['active', 'inactive'])('renames the selected %s Workspace without activating it', target => {
