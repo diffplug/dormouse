@@ -39,7 +39,8 @@ function LoopRing() {
   const step = Math.round(turn) % LOOP_STEPS.length;
   const radius = 120;
   const at = (index: number) => {
-    const angle = (index / LOOP_STEPS.length) * 2 * Math.PI - Math.PI / 2;
+    // "want" at the top, "use" before it and "get" after, clockwise.
+    const angle = ((index - 1) / LOOP_STEPS.length) * 2 * Math.PI - Math.PI / 2;
     return { x: 160 + radius * Math.cos(angle), y: 160 + radius * Math.sin(angle) };
   };
   return (
@@ -50,7 +51,7 @@ function LoopRing() {
           cx="160" cy="160" r={radius} fill="none" stroke="var(--color-caramel)" strokeWidth="3" strokeLinecap="round"
           pathLength={LOOP_STEPS.length * 100} strokeDasharray={`70 ${LOOP_STEPS.length * 100 - 70}`}
           strokeDashoffset={-turn * 100 - 15}
-          transform="rotate(-90 160 160)"
+          transform={`rotate(${-90 - 360 / LOOP_STEPS.length} 160 160)`}
         />
       </svg>
       {LOOP_STEPS.map((label, index) => {
