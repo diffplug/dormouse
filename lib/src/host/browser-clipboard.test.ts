@@ -1,0 +1,75 @@
+// @vitest-environment node
+import { expect, it, vi } from 'vitest';
+import { clipboardInput } from './browser-clipboard';
+
+const press = { type: 'input_mouse', eventType: 'mousePressed', x: 1, y: 1, button: 'left', buttons: 1, clickCount: 1, modifiers: 0 } as const;
+const key = { type: 'input_keyboard', eventType: 'keyDown', key: 'a', code: 'KeyA', text: 'a', windowsVirtualKeyCode: 65, modifiers: 0 } as const;
+const paste = { type: 'input_text', text: "line 1\n'quoted' 🙂" } as const;
+
+function fixture() {
+  const copy = Promise.withResolvers<unknown>();
+  const event = Promise.withResolvers<unknown>();
+  const forward = vi.fn();
+  const writeClipboardText = vi.fn();
+  const call = vi.fn(async (method: string, args: Record<string, unknown>) => {
+    if (method === 'Runtime.evaluate') return { result: { objectId: args.expression === 'document' ? 'doc' : 'promise' } };
+    if (method === 'Runtime.awaitPromise') return copy.promise;
+    if (method === 'Runtime.callFunctionOn') return event.promise;
+    return {};
+  });
+  const connect = vi.fn(async (_id: string, _signal: AbortSignal) => call);
+  const bridge = clipboardInput({ forward, connect, log: vi.fn(), writeClipboardText });
+  return { ...bridge, connect, forward, writeClipboardText, call, copy, event };
+}
+
+it('leaves the stream alone without a page target and never arms a copy for hover or ordinary typing', async () => {
+  const f = fixture();
+  f.input(paste);
+  f.follow('t1');
+  const hover = { ...press, eventType: 'mouseMoved' as const };
+  f.input(hover);
+  f.input(key);
+  await Promise.resolve();
+  expect(f.forward.mock.calls).toEqual([[paste], [hover], [key]]);
+  expect(f.call).not.toHaveBeenCalled();
+});
+
+it.each(['t2', undefined, 't1'])('accepts a button copy only while its viewer remains on the same target (%s)', async next => {
+  const f = fixture();
+  f.follow('t1');
+  f.input(press);
+  await vi.waitFor(() => expect(f.forward).toHaveBeenCalledWith(press));
+  f.follow(next);
+  f.copy.resolve({ result: { value: 'button' } });
+  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('Runtime.releaseObject', { objectId: 'promise' }));
+  expect(f.connect.mock.calls[0][1].aborted).toBe(next !== 't1');
+  expect(f.writeClipboardText.mock.calls).toEqual(next === 't1' ? [['button']] : []);
+});
+
+it.each([false, true])('gives page paste handlers one chance before default insertion (cancelled=%s)', async cancelled => {
+  const f = fixture();
+  f.follow('t1');
+  f.input(paste);
+  f.input(key);
+  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('Runtime.callFunctionOn', expect.objectContaining({
+    objectId: 'doc', arguments: [{ value: paste.text }], functionDeclaration: expect.not.stringContaining(paste.text),
+  })));
+  expect(f.forward).not.toHaveBeenCalled();
+  f.event.resolve({ result: { value: cancelled } });
+  await vi.waitFor(() => expect(f.forward.mock.calls).toEqual([[key]]));
+  expect(f.call.mock.calls.filter(([name]) => name === 'Input.insertText')).toEqual(cancelled ? [] : [['Input.insertText', { text: paste.text }]]);
+});
+
+it.each(['tab switch', 'navigation'])('drops the default insertion and queued text on a %s', async change => {
+  const f = fixture();
+  f.follow('t1');
+  f.input(paste);
+  f.input(paste);
+  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('Runtime.callFunctionOn', expect.anything()));
+  if (change === 'tab switch') f.follow('t2');
+  else f.navigated();
+  f.event.resolve({ result: { value: false } });
+  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('Runtime.releaseObject', { objectId: 'doc' }));
+  expect(f.call.mock.calls.map(([name]) => name)).toEqual(['Runtime.evaluate', 'Runtime.callFunctionOn', 'Runtime.releaseObject']);
+  expect(f.forward).not.toHaveBeenCalled();
+});

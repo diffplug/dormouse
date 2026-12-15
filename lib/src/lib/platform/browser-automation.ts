@@ -233,8 +233,8 @@ export const VIEWER_TEXT_INPUT_MAX = 8192;
 
 /**
  * A paste as viewer socket messages, each inserted whole by the host
- * (Playwright: CDP `Input.insertText`; agent-browser: a key pair per
- * character, sent to its daemon host-side): one message per
+ * (agent-browser falls back to daemon keys without a page connection).
+ * One message per
  * `VIEWER_TEXT_INPUT_MAX` characters, never a key down and up per character
  * from the webview, which a long paste would push past the host's input queue
  * cap. Line endings become `\n`, and a message never ends inside a surrogate

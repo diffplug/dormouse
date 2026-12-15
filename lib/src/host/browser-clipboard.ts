@@ -1,0 +1,220 @@
+import type { ViewerBrowserInput } from '../lib/platform/browser-automation';
+import { within } from '../lib/settle-within';
+
+// Fixed scripts run in the page. Keep clipboard text out of script source
+// (and the provider CLI's argv): a paste takes it as a CDP value argument.
+const FOCUS = `
+  let doc = document, el = doc.activeElement || doc.body;
+  while (el) {
+    if (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    else if (el.tagName === 'IFRAME' && el.contentDocument) {
+      doc = el.contentDocument;
+      el = doc.activeElement || doc.body;
+    } else break;
+  }
+`;
+const SELECTION = `
+  const selection = () => el?.selectionStart != null
+    ? el.value.slice(el.selectionStart, el.selectionEnd)
+    : String(doc.getSelection() || '');
+`;
+
+export const SELECT_ALL = `(() => {
+  ${FOCUS}
+  if (el?.select && 'value' in el) el.select();
+  else doc.execCommand('selectAll');
+  return '';
+})()`;
+
+// Custom editors can own the selection outside the DOM. Give their handlers
+// first refusal, just as the browser does before its default selection edit.
+export function copyScript(op: 'copy' | 'cut'): string {
+  return `(() => {
+    ${FOCUS}
+    ${SELECTION}
+    if (!el || el.type === 'password') return '';
+    const clipboardData = new DataTransfer();
+    const event = new ClipboardEvent('${op}', { clipboardData, bubbles: true, cancelable: true, composed: true });
+    if (!el.dispatchEvent(event)) return clipboardData.getData('text/plain');
+    const text = selection();
+    if (text && '${op}' === 'cut' && !el.readOnly && !el.disabled) doc.execCommand('delete');
+    return text;
+  })()`;
+}
+
+const PASTE = `function(text) {
+  ${FOCUS}
+  if (!el || el.tagName === 'IFRAME') return false;
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true, composed: true });
+  return !el.dispatchEvent(event);
+}`;
+
+// Headless Chrome keeps a private clipboard. Observe just the next trusted
+// click, restoring the page's methods after its handlers run. Never read the
+// browser clipboard or give the page a host binding or a permission.
+const WATCH_CLICK = `new Promise(resolve => {
+  const key = Symbol.for('dormouse.pendingClick');
+  window[key]?.();
+  function stop() {
+    window.removeEventListener('click', click, true);
+    if (window[key] === stop) delete window[key];
+  }
+  window[key] = stop;
+  setTimeout(() => { stop(); resolve(''); }, 1000);
+  function click(event) {
+    if (!event.isTrusted) return;
+    stop();
+    const clipboard = navigator.clipboard;
+    const restore = [];
+    function watch(name, read) {
+      const original = clipboard?.[name];
+      if (!original) return;
+      const own = Object.getOwnPropertyDescriptor(clipboard, name);
+      function write(value) {
+        const result = original.apply(this, arguments);
+        result.then(() => read(value)).then(resolve, () => {});
+        return result;
+      }
+      Object.defineProperty(clipboard, name, { configurable: true, writable: true, value: write });
+      restore.push(() => {
+        if (clipboard[name] !== write) return;
+        if (own) Object.defineProperty(clipboard, name, own);
+        else delete clipboard[name];
+      });
+    }
+    function copied(e) {
+      if (!e.isTrusted) return;
+      ${FOCUS}
+      ${SELECTION}
+      if (el?.type === 'password') return;
+      const text = selection();
+      queueMicrotask(() => resolve(e.defaultPrevented ? e.clipboardData.getData('text/plain') : text));
+    }
+    window.addEventListener('copy', copied, true);
+    setTimeout(() => {
+      window.removeEventListener('copy', copied, true);
+      for (const undo of restore) undo();
+    }, 0);
+    watch('writeText', text => text);
+    watch('write', async items => (await items[0].getType('text/plain')).text());
+  }
+  window.addEventListener('click', click, true);
+})`;
+
+type PageCall = (method: string, params: Record<string, unknown>) => Promise<unknown>;
+type Evaluation = { result?: { objectId?: string; value?: unknown } };
+
+interface ClipboardInputDeps {
+  connect(targetId: string, signal: AbortSignal): Promise<PageCall | undefined>;
+  forward(message: ViewerBrowserInput): void;
+  writeClipboardText?(text: string): void | Promise<void>;
+  log(message: string): void;
+}
+
+/** One active page per viewer. Its CDP session and pending gestures end
+ * together when the tab changes, the pane parks or the stream closes. */
+export function clipboardInput(deps: ClipboardInputDeps) {
+  type Page = { id: string; controller: AbortController; ready: Promise<PageCall | undefined> };
+  let page: Page | undefined;
+  let gesture = 0;
+  const queue: ViewerBrowserInput[] = [];
+  let busy = false;
+
+  function navigated() {
+    // The same CDP session now targets another document.
+    if (page) page = { ...page };
+    gesture++;
+    queue.length = 0;
+    busy = false;
+  }
+
+  function follow(id: string | undefined) {
+    if (page?.id === id) return;
+    page?.controller.abort();
+    page = undefined;
+    navigated();
+    if (!id) return;
+    const controller = new AbortController();
+    const ready = deps.connect(id, controller.signal).catch(() => {
+      controller.abort();
+      deps.log('[agent-browser] clipboard unavailable');
+      return undefined;
+    });
+    page = { id, controller, ready };
+  }
+
+  // Wait only for the listener to be installed before forwarding the press.
+  // Waiting for the actual copy would block the click that produces it.
+  async function watch(call: PageCall) {
+    const current = ++gesture;
+    const result = await call('Runtime.evaluate', { expression: WATCH_CLICK }) as Evaluation | undefined;
+    const promiseObjectId = result?.result?.objectId;
+    if (!promiseObjectId) return;
+    if (current !== gesture) {
+      void call('Runtime.releaseObject', { objectId: promiseObjectId });
+      return;
+    }
+    const answer = call('Runtime.awaitPromise', { promiseObjectId, returnByValue: true });
+    void within(answer, 1500, 'clipboard click').then(async value => {
+      const text = (value as Evaluation | undefined)?.result?.value;
+      if (current !== gesture || typeof text !== 'string' || !text || text.length > 1_048_576) return;
+      await deps.writeClipboardText?.(text);
+    }).catch(() => deps.log('[agent-browser] clipboard click failed'))
+      .finally(() => call('Runtime.releaseObject', { objectId: promiseObjectId }));
+  }
+
+  async function paste(call: PageCall, text: string, active: Page) {
+    const answer = await call('Runtime.evaluate', { expression: 'document' }) as Evaluation | undefined;
+    const objectId = answer?.result?.objectId;
+    if (!objectId) return false;
+    try {
+      if (page !== active || active.controller.signal.aborted) return true;
+      const result = await call('Runtime.callFunctionOn', {
+        objectId, functionDeclaration: PASTE, arguments: [{ value: text }], returnByValue: true,
+      }) as Evaluation | undefined;
+      if (page === active && !active.controller.signal.aborted && result?.result?.value === false) await call('Input.insertText', { text });
+      return true;
+    } finally {
+      void call('Runtime.releaseObject', { objectId });
+    }
+  }
+
+  // Keep each paste ahead of the following input across the two sockets.
+  function input(message: ViewerBrowserInput): boolean {
+    if (busy) {
+      if (queue.length >= 256) return false;
+      queue.push(message);
+      return true;
+    }
+    const activation = message.type === 'input_mouse' ? message.eventType === 'mousePressed' && message.button === 'left'
+      : message.type === 'input_keyboard' && message.eventType === 'keyDown' && (message.key === 'Enter' || message.key === ' ');
+    const active = page;
+    if (!active || (!activation && message.type !== 'input_text')) {
+      deps.forward(message);
+      return true;
+    }
+    busy = true;
+    const work = active.ready.then(async call => {
+      if (page !== active || !call || active.controller.signal.aborted) return false;
+      if (message.type === 'input_text') return paste(call, message.text, active);
+      await watch(call);
+      return true;
+    });
+    void within(work, 2000, 'clipboard input').catch(() => {
+      if (page !== active) return true;
+      active.controller.abort();
+      gesture++;
+      deps.log('[agent-browser] clipboard input timed out');
+      return true;
+    }).then(handled => {
+      if (page !== active) return;
+      if (activation || !handled) deps.forward(message);
+      busy = false;
+      while (!busy && queue.length) input(queue.shift()!);
+    });
+    return true;
+  }
+  return { follow, input, navigated };
+}

@@ -39,6 +39,7 @@ import {
   type BrowserResult,
   type BrowserTabPages,
 } from '../lib/platform/browser-automation';
+import { copyScript, SELECT_ALL } from './browser-clipboard';
 import { createBrowserCaptures } from './browser-capture';
 import { neutralBrowserCwdPath } from './browser-neutral-cwd';
 import { createCaptureBudget, type CaptureClaim } from './browser-capture-budget';
@@ -117,7 +118,7 @@ export interface BrowserProvider<B = unknown> {
   /** Subscribe `sink` to the browser at `stream` (a `find` or `probe`
    *  answer): its changed frames — none for a `headed` viewer — and state.
    *  Rejects when that browser is not live. */
-  view(b: B, stream: number, opts: { headed: boolean }, sink: ViewerSink): Promise<Upstream>;
+  view(b: B, stream: number, opts: { headed: boolean; writeClipboardText?: BrowserHostDeps['writeClipboardText'] }, sink: ViewerSink): Promise<Upstream>;
   /** Adopt a live session even if its viewer parks. If shutdown already
    *  started, finish closing it instead. */
   retain?(b: B, stream: number): void | Promise<void>;
@@ -146,9 +147,9 @@ export interface BrowserHostDeps {
 // selected text; selectAll returns ''. Inputs/textareas use selection ranges;
 // everything else falls back to the Selection API + execCommand.
 const EDIT_SCRIPTS: Record<BrowserEditOp, string> = {
-  selectAll: `(()=>{const el=document.activeElement;if(el&&'select'in el&&'value'in el){el.select();}else{document.execCommand('selectAll');}return'';})()`,
-  copy: `(()=>{const el=document.activeElement;if(el&&'selectionStart'in el&&el.selectionStart!=null){return el.value.slice(el.selectionStart,el.selectionEnd);}return String(window.getSelection()||'');})()`,
-  cut: `(()=>{const el=document.activeElement;if(el&&'selectionStart'in el&&el.selectionStart!=null){const s=el.selectionStart,e=el.selectionEnd,t=el.value.slice(s,e);el.setRangeText('',s,e,'end');el.dispatchEvent(new Event('input',{bubbles:true}));return t;}const sel=String(window.getSelection()||'');if(sel)document.execCommand('delete');return sel;})()`,
+  selectAll: SELECT_ALL,
+  copy: copyScript('copy'),
+  cut: copyScript('cut'),
 };
 const VIEWPORT_MEASURE_SCRIPT = '({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})';
 
@@ -713,7 +714,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     open.add(view);
     // Terminal: nothing here may reject, or the host process would go down
     // with an unhandled rejection.
-    const opening = bound.p.view(bound.b, stream, { headed: isHeaded }, view).then(
+    const opening = bound.p.view(bound.b, stream, { headed: isHeaded, writeClipboardText: deps.writeClipboardText }, view).then(
       (upstream) => {
         view.attach(upstream);
         // A CLI handover can skip both launch and attach. Only the provider's
