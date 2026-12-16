@@ -15,7 +15,7 @@ Runs a command in a new surface and watches the ports it opens. When the command
 
 Two forms. `dor tool <name>` runs an entry from the nearest dormouse.yml, walking up from the working directory, falling back to user-global tools. --global skips project discovery. The user file is $XDG_CONFIG_HOME/dormouse/dormouse.yml, or ~/.config/dormouse/dormouse.yml. `dor tool -- <command>` designates any command as a tool without a registry entry. Named tools accept arguments: `dor tool <name> [args...]`, or `dor tool <name> -- <args...>` for arguments beginning with a dash. Use an argument-list `run` in the configuration to accept inputs.
 
-A tool has an identity if and only if its dormouse.yml entry gave it one, via prespawn_dedupe. With a key, a second invocation whose key matches reveals the running surface instead of starting a duplicate. Without one — and for every `dor tool -- <command>` — each invocation creates a fresh surface. Nothing is keyed on the command or the working directory: run the same command twice and you get two tools.
+A tool has an identity if and only if its dormouse.yml entry gave it one, via prespawn_dedupe. With a key, a second invocation whose key matches reveals the running surface instead of starting a duplicate. Without one, each invocation creates a fresh surface unless a preview slot in this Workspace already shows that tool with the same arguments (see --preview below), and every `dor tool -- <command>` creates one. Nothing is keyed on the command or the working directory: run the same command twice and you get two tools.
 
 --fresh ignores a declared key and always creates.
 
