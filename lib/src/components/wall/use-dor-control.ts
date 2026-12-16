@@ -82,6 +82,7 @@ import {
   isPreviewSlotParams,
   isToolParams,
   matchesToolKey,
+  previewSlotKeyFromParams,
   namespacedToolKey,
   resolveRenderMode,
   surfaceKindFromParams,
@@ -1006,12 +1007,20 @@ export function useDorControl({
     return token === null ? null : { id: slot.id, token };
   }, [findSurfaceByParams, lath]);
   // Slot id -> the run a retarget interrupted and never replaced, because a
-  // newer preview superseded it or it was cancelled: that run is on its way
-  // out, though its shell may report it running a while longer. The request
-  // that finishes with no preview left to come types its command again.
-  const interruptedSlotRuns = useRef(new Map<string, InterruptedRun>());
-  // Previews dispatched and not yet finished, counted before their queue.
-  const pendingPreviews = useRef(0);
+  // newer preview superseded it or it was cancelled, with the slot's key (''
+  // unkeyed): that run is on its way out, though its shell may report it
+  // running a while longer. The request that finishes with no preview left to
+  // come for that key types its command again.
+  const interruptedSlotRuns = useRef(new Map<string, InterruptedRun & { slotKey: string }>());
+  // Previews dispatched and not yet finished, per slot key ('' unkeyed),
+  // counted before their queue: one held on another key's dialog never holds
+  // this key's recovery.
+  const pendingPreviews = useRef(new Map<string, number>());
+  const countPendingPreview = useCallback((slotKey: string, by: 1 | -1) => {
+    const count = (pendingPreviews.current.get(slotKey) ?? 0) + by;
+    if (count > 0) pendingPreviews.current.set(slotKey, count);
+    else pendingPreviews.current.delete(slotKey);
+  }, []);
   // Surface id -> stops watching an interrupted run for a late prompt.
   const lateRestores = useRef(new Map<string, () => void>());
   useEffect(() => () => {
@@ -1061,7 +1070,7 @@ export function useDorControl({
    *  again, once its shell is back at a prompt: within the grace, under the
    *  caller's launch lock; later, off it (`restoreOnLatePrompt`). No request's
    *  signal stops it. */
-  const restoreInterruptedRun = useCallback(async (id: string, run = interruptedSlotRuns.current.get(id)): Promise<void> => {
+  const restoreInterruptedRun = useCallback(async (id: string, run: InterruptedRun | undefined = interruptedSlotRuns.current.get(id)): Promise<void> => {
     interruptedSlotRuns.current.delete(id);
     const command = toolCommandFromParams(lath.getMeta(id)?.params);
     if (!command) return;
@@ -1344,7 +1353,7 @@ export function useDorControl({
       // Taken before the queue, so a newer preview for its key supersedes this
       // one while it waits there or while it interrupts the slot.
       const previewSignal = booleanParam(params.preview) ? supersedePreviews(detail.signal, slotKey) : null;
-      if (previewSignal) pendingPreviews.current += 1;
+      if (previewSignal) countPendingPreview(slotKey ?? '', 1);
       // Acknowledged at once, before lookup: the slot holds what it shows as a
       // ghost. This request's retarget commits the switch; anything else ends
       // it, which is a no-op once it has committed or a newer preview has
@@ -1839,7 +1848,7 @@ export function useDorControl({
           const run = running ? { id: running.id, at: Date.now(), input } : undefined;
           // This retarget owns the slot now, whatever an earlier one left.
           lateRestores.current.get(slotId)?.();
-          if (run) interruptedSlotRuns.current.set(slotId, run);
+          if (run) interruptedSlotRuns.current.set(slotId, { ...run, slotKey: previewSlotKeyFromParams(lath.getMeta(slotId)?.params) ?? '' });
           const interrupted = await interruptToPrompt(slotId, previewSignal ?? detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(slotId));
           // The run is on its way out until a successor's line is written; one
           // that survived the interrupt is live.
@@ -2075,11 +2084,11 @@ export function useDorControl({
         try {
           await launch(released);
         } finally {
-          if (previewSignal) pendingPreviews.current -= 1;
+          if (previewSignal) countPendingPreview(slotKey ?? '', -1);
           // A superseded or cancelled retarget left a run interrupted; with no
-          // newer preview to own the slot, it runs its own command again.
-          if (pendingPreviews.current === 0) {
-            for (const id of [...interruptedSlotRuns.current.keys()]) await restoreInterruptedRun(id);
+          // newer preview for its key to own the slot, it runs its own command again.
+          for (const [id, run] of [...interruptedSlotRuns.current]) {
+            if (!pendingPreviews.current.has(run.slotKey)) await restoreInterruptedRun(id);
           }
         }
       }).finally(() => {

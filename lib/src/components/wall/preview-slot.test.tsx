@@ -2420,6 +2420,31 @@ describe('keyed preview slots', () => {
     expect(focusOf('surface:a')).toBe('true');
   });
 
+  it('types a keyed slot\'s interrupted viewer again without waiting on another key\'s open dialog', async () => {
+    installHost();
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolPreview: 'a' }) }, { id: 'surface:c', params: viewerParams('c.md', { toolPreview: undefined }) }]);
+    shell('surface:a', null);
+    shell('surface:slot', 'view /repo/a.md');
+    shell('surface:c', 'view /repo/c.md');
+    // An unkeyed preview held on the script question, the launch queue released.
+    const held = dispatch(SURFACE_CONTROL_METHODS.tool, { file: 'page.html', preview: true, cwd: '/repo' }, 'surface:a', { terminalLink: true });
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/repo/page.html');
+    const minted = Promise.withResolvers<MintedLaunch | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const first = await request({ file: 'b.md', preview: true, slot: 'a' });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    // A newer preview of key a reveals the pinned c.md: nothing replaces a.md.
+    const second = await request({ file: 'c.md', preview: true, slot: 'a' });
+    await act(async () => minted.resolve({ launch: '0123456789abcdef0123456789abcdef' }));
+    expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:slot' });
+    expect(await answer(second)).toMatchObject({ surfaceId: 'surface:c' });
+    await waitUntil(() => typed['surface:slot'].length === 2);
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/a.md\r']);
+    expect(held).not.toHaveBeenCalled();
+    act(() => dialogButton('Cancel').click());
+    await waitUntil(() => held.mock.calls.length > 0);
+  });
+
   it('lets a preview supersede only its own key\'s', async () => {
     installKeyedHost();
     await mountWall([{ id: 'surface:k', params: pridmParams('1', 'k'), title: 'pridm' }, { id: 'surface:j', params: pridmParams('5', 'j'), title: 'pridm' }]);
