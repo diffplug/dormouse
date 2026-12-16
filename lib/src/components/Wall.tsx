@@ -2356,17 +2356,18 @@ export function Wall({
         selectPane(id);
       }
     },
-    onOpenBrowserPane: (id, url) => {
+    onOpenBrowserPane: (id, url, mode) => {
       // A new-tab request from the iframe shim, with a click behind it or
-      // confirmed: in a pane webview as its `dor webview`, else in a new pane
-      // beside the source.
+      // confirmed, or a confirmed terminal link: in a pane webview as its
+      // `dor webview`, else in a new pane beside the source.
       const reference = buildDorSurfaces().find((s) => s.id === id);
-      if (!reference) return;
-      const renderMode = newTabRenderMode(url);
+      if (!reference) throw new Error('The originating pane is no longer available.');
+      const renderMode = mode ?? newTabRenderMode(url);
       const plain = renderMode === 'webview' || renderMode === 'iframe';
       // A launch that fails takes its pane with it.
-      openBrowserPage({ surfaceType: 'browser', renderMode, url, ...(plain ? {} : { launchFallback: 'close' }) },
-        { minimized: false, focus: true, fresh: renderMode !== 'webview', place: () => ({ ok: true, value: reference }) });
+      const opened = openBrowserPage({ surfaceType: 'browser', renderMode, url, ...(plain ? {} : { launchFallback: 'close' }) },
+        { minimized: false, focus: mode ? undefined : true, fresh: renderMode !== 'webview', preserveSource: true, place: () => ({ ok: true, value: reference }) });
+      if (!opened.ok) throw new Error(opened.message);
     },
     onBreakTool: (id: string) => {
       if (transferRefusal(id)) return;

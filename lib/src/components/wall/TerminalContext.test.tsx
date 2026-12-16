@@ -271,7 +271,7 @@ it('numbers list rows by position, a disabled row too, and keys a row by its own
   render();
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
   await press('w');
-  expect(rows('Move to workspace')).toEqual(['[1]workspace:2 — refused', '[2]workspace:3 — notes', '[N]ew workspace', '[4]workspace:4', '[5]workspace:5', '[6]workspace:6', '[7]workspace:7', '[8]workspace:8', '[9]workspace:9', 'workspace:10']);
+  expect(rows('Move to workspace')).toEqual(['[1]workspace:2 — refused', '[2]workspace:3 — notes', '[n]New workspace', '[4]workspace:4', '[5]workspace:5', '[6]workspace:6', '[7]workspace:7', '[8]workspace:8', '[9]workspace:9', 'workspace:10']);
   expect(button('Refused').title).toBe('Refused');
   // Focus lands on the first enabled row, so Enter takes it.
   expect(document.activeElement).toBe(button('workspace:3 — notes'));
@@ -706,7 +706,7 @@ it('gives a serving Tool no port row, and `i` for its declared renders and Break
   expect(container.querySelector('[data-context-ports]')).toBeNull();
   expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedsw[i]tch…');
   await press('i');
-  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast', '[b]reak tool apart']);
+  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast', '[b]break tool apart']);
   await press('2');
   expect(onDisplay).toHaveBeenCalledExactlyOnceWith('agent-browser-screencast');
   expect(props.onClose).toHaveBeenCalledOnce();

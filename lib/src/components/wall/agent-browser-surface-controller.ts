@@ -378,6 +378,8 @@ export class AgentBrowserSurfaceController {
   private tabOpening: Promise<unknown> | null = null;
   /** The tabs a pane's own select showed before the stream confirmed them. */
   private selectionShown: StreamTab[] | null = null;
+  /** Invalidate pending clipboard reads even across a same-URL reload. */
+  private clipboardPage = 0;
   /** Keys whose keydown reached the page: only their keyup may follow. */
   private readonly forwardedKeys = new Set<string>();
 
@@ -1286,9 +1288,12 @@ export class AgentBrowserSurfaceController {
   }
 
   private setTabs(next: StreamTab[]): void {
+    const previous = this.activeTab();
     this.tabs = next;
+    const active = this.activeTab();
+    if (previous?.tabId !== active?.tabId || previous?.url !== active?.url) this.clipboardPage++;
     // An empty list is a browser going, not tabs closing.
-    if (next.length > 0) this.recordPage((next.find((t) => t.active) ?? next[0]).url, next);
+    if (active) this.recordPage(active.url, next);
     this.recomputeChrome();
     this.updateTitle();
     this.emitView();
@@ -1425,6 +1430,7 @@ export class AgentBrowserSurfaceController {
   // the previous page's title no longer describes it, so the tab falls back to
   // its URL until the load completes and `tabs` brings the real title.
   private applyStreamUrl(url: string): void {
+    this.clipboardPage++; // A same-URL reload also replaces the paste target.
     if (!isShownUrl(url)) return;
     this.recordPage(url);
     const active = this.activeTab();
@@ -1780,11 +1786,11 @@ export class AgentBrowserSurfaceController {
     // quoted-insert and interrupt).
     const platformMod = hasPrimaryModifier(e);
     if (platformMod && e.key.toLowerCase() === 'v') {
-      // A slow read must not land in a browser relaunched meanwhile.
-      const { phase, connection } = this;
+      // A slow read belongs only to the document that received the chord.
+      const { phase, connection, clipboardPage } = this;
       if (phase.k !== 'live' || !connection) return true;
       void readTextFromClipboard().then((text) => {
-        if (text && this.phase === phase && this.connection === connection) this.insertText(text);
+        if (text && this.phase === phase && this.connection === connection && this.clipboardPage === clipboardPage) this.insertText(text);
       });
       return true;
     }

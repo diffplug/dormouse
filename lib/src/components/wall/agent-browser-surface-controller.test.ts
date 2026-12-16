@@ -313,6 +313,18 @@ describe('painting', () => {
     expect(drawImage).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['switch', 'reload'])('drops a pending clipboard read across a tab %s', async (change) => {
+    const { controller } = await paintFixture('private clipboard text');
+    const socket = streamSocket(4321)!;
+    const url = 'https://example.com/';
+    const tabs = (tabId: string) => ({ type: 'tabs', tabs: [{ tabId, title: null, url, active: true }] });
+    socket.emitMessage(JSON.stringify(tabs('t1')));
+    controller.handleKeyDownLike({ key: 'v', code: 'KeyV', ctrlKey: !IS_MAC, metaKey: IS_MAC, altKey: false, shiftKey: false });
+    socket.emitMessage(JSON.stringify(change === 'switch' ? tabs('t2') : { type: 'url', url }));
+    await flushMicrotasks();
+    expect(socket.sent.map(raw => JSON.parse(raw).type)).not.toContain('input_text');
+  });
+
   it('drops a pending clipboard read when the browser relaunches before it resolves', async () => {
     const { host, controller } = await paintFixture();
     let resolveClipboard!: (text: string) => void;

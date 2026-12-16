@@ -86,6 +86,8 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **Why a leave is a move to (-1, -1).** CDP's `Input.dispatchMouseEvent` has no leave type; a `mouseMoved` past the viewport's top-left corner fires `mouseleave` on the hovered element and the document (measured through Playwright 1.63's CDP and agent-browser 0.31.1's stream, 2026-10).
 
+**How a drag loses its selection.** In the macOS standalone dev build under Computer Use (2026-12-15), WKWebView reported zero buttons even on the left press. Trusting the next move's mask dropped the drag and its release. A press that reports its button still needs the mask to recover from a missed release outside the window.
+
 **Why a paste is text, not keys.** agent-browser's stream takes only key and mouse events, so a paste once went from the webview as a key down and up per character. Sent to the Playwright host, whose input queue closes the viewer (1008) at 256 queued messages, any paste over about 128 characters arriving as one burst truncated and dropped the pane into a 2 s reconnect (static reading, 2026-09).
 
 **Why the connection is dropped at relaunch start rather than left to fail.** The host closes the browser and kills the daemon, so the old socket's close is certain. Left connected, its three reconnect failures flagged the pane "ended" about three seconds into a pop-in that a slow page could hold open for 25s.
@@ -169,6 +171,8 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 **Why every call in a browser's queue is bounded.** A close ran inside the browser's lifecycle queue with no time limit, and agent-browser's `close` queues behind an `open` stalled on a slow page: a hung daemon held the close forever, every later attach, relaunch and pop of that session waited behind it, each webview request gave up at 40 s, and shutdown never settled (review of #777, 2026-09). A launch already bounded its stop by its deadline.
 
 ## agent-browser
+
+**Why a click needs its own clipboard path.** In macOS standalone with agent-browser 0.45.0 (2026-12-15), a local page's `writeText` resolved and its button reported success, but the terminal pasted the previous OS clipboard value. The daemon's `clipboard read` failed with `NotAllowedError`. Watching the write during the click avoids a read grant. In the other direction each simulated character produced a separate input, a newline acted as Enter, and the page received no paste event. A cancellable paste followed by whole-text insertion also covers editors that handle the event themselves.
 
 Windows daemon endpoints (2026-10-21): agent-browser 0.27.0 and 0.31.1 write the actual loopback control port to `<session>.port` ([upstream `resolve_port`](https://github.com/vercel-labs/agent-browser/blob/v0.31.1/cli/src/connection.rs)). Reading that file avoids copying the CLI's fallback hash, whose input changed between those versions. The host previously refused all Windows screencast actions; a TCP daemon fixture reproduced the missing restart and now exercises the same action protocol as the Unix socket fixture.
 

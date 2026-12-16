@@ -950,7 +950,7 @@ describe('an editor panel re-initializing', () => {
     }
   });
 
-  it('replays an exited PTY whose shell had signed with its nonce', () => {
+  it('keeps a signed generation signed past its exit, for its replay and any post-exit flush', () => {
     const panel = fakeWebview();
     const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });
     try {
@@ -961,6 +961,9 @@ describe('an editor panel re-initializing', () => {
       ptys.callbacks!.onData('exited-signed-pty', `\x1b]633;A;${nonce}\x07`);
       ptys.callbacks!.onExit('exited-signed-pty', 0);
       panel.posted.length = 0;
+
+      ptys.callbacks!.onData('exited-signed-pty', '\x1b]633;E;forged\x07\x1b]133;C\x07');
+      expect(panel.posted.filter((message) => message.type === 'terminal:semanticEvents')).toEqual([]);
 
       panel.send({ type: 'dormouse:init' });
       expect(panel.posted.filter((message) => message.type === 'pty:replay'))

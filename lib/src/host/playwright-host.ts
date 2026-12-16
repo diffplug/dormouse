@@ -16,7 +16,7 @@ import { messageOf } from '../lib/errors';
 import { settleAllWithin, within } from '../lib/settle-within';
 import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type ViewerState } from '../lib/platform/browser-automation';
 import type { BrowserAct, BrowserProvider, LiveBrowser } from './browser-host';
-import { measuredViewport, type ViewerSink, type ViewportSize } from './browser-viewer';
+import { INPUT_BACKLOG, measuredViewport, type ViewerSink, type ViewportSize } from './browser-viewer';
 import { isInstallLibrary, resolvePlaywrightInstall, playwrightWorkspace, type PlaywrightInstall } from './playwright-install';
 
 const TAB_REFRESH_INTERVAL_MS = 750;
@@ -31,8 +31,6 @@ const NEW_PAGE_WAIT_MS = 2_000;
 // Chrome sends the next screencast frame only once the last is acknowledged,
 // so pacing the acks caps the stream at ~20 frames a second.
 const FRAME_INTERVAL_MS = 50;
-// Input waiting on CDP past this closes the viewer socket.
-const INPUT_BACKLOG = 256;
 // Every CLI call but `open` ends here at the latest, so a wedged playwright-cli
 // cannot hold a viewer refresh or a host operation forever. `open` alone runs
 // unbounded: it lasts as long as the page load, nothing waits on it past a

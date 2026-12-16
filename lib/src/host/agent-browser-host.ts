@@ -15,6 +15,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
+import { within } from '../lib/settle-within';
+import { clipboardInput } from './browser-clipboard';
 import { tcpAccepts } from './tcp-accepts';
 // All external spawns go through dor-lib-common's spawnAndCapture, which owns the
 // Windows recipe (cross-spawn for PATHEXT/.cmd, windowsHide, exit-vs-close). The
@@ -37,8 +39,8 @@ import { WebSocket } from 'ws';
 import { isAllowedAgentBrowserBinary } from '../lib/agent-browser-binary';
 import { neutralBrowserCwd } from './browser-neutral-cwd';
 import { parseAgentBrowserTabs, type AgentBrowserTab, type ListedTab } from '../lib/agent-browser-tab';
-import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerInput, type ViewerState } from '../lib/platform/browser-automation';
-import type { BrowserAct, BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
+import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type ViewerInput, type ViewerState } from '../lib/platform/browser-automation';
+import type { BrowserHostDeps, BrowserAct, BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
 import { CAPTURE_TIMEOUT_MS } from './browser-capture';
 import { measuredViewport, type MeasuredViewport, type Upstream, type ViewerSink } from './browser-viewer';
 
@@ -817,7 +819,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       return { path: out };
     },
 
-    view: (b, port, { headed }, sink) => viewStream(b, port, headed, sink),
+    view: (b, port, { headed, writeClipboardText }, sink) => viewStream(b, port, headed, sink, writeClipboardText),
 
     retain,
     async shutdown() {
@@ -866,12 +868,41 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * it does not share is watched, never captured, and that directory never
    * read.
    */
-  async function viewStream(b: ProviderBinding, port: number, headed: boolean, sink: ViewerSink): Promise<Upstream> {
+  async function viewStream(b: ProviderBinding, port: number, headed: boolean, sink: ViewerSink, writeClipboardText: BrowserHostDeps['writeClipboardText']): Promise<Upstream> {
     const capturable = (await liveDaemon(b))?.stream === port;
     const socket = new WebSocket(`ws://127.0.0.1:${port}`, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
     let opened = false;
     let closing = false;
     let observer: { close(): void } | null = null;
+    const forward = (message: ViewerBrowserInput) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    };
+    const clipboard = clipboardInput({
+      writeClipboardText, log,
+      forward(message) {
+        // Older streams without target ids and watch-only sessions still take
+        // text the only way the daemon's stream accepts it.
+        if (message.type === 'input_text') for (const key of keyPairTextInputs(message.text)) forward(key);
+        else forward(message);
+      },
+      async connect(targetId, signal) {
+        const url = await cdpEndpoint(b, port);
+        if (!url || signal.aborted) return;
+        const client = new WebSocket(url, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
+        signal.addEventListener('abort', () => client.close(), { once: true });
+        client.on('error', () => client.terminate());
+        const call = cdpCalls(client);
+        const connected = await new Promise<boolean>((resolve) => {
+          client.once('open', () => resolve(true));
+          client.once('close', () => resolve(false));
+        });
+        if (!connected) return;
+        const answer = await within(call('Target.attachToTarget', { targetId, flatten: true }), STREAM_CONNECT_TIMEOUT_MS, 'clipboard attach');
+        const session = (answer as { sessionId?: unknown })?.sessionId;
+        if (typeof session !== 'string') { client.close(); return; }
+        return (method, params) => call(method, params, session);
+      },
+    });
     let lastFrame: Buffer | undefined;
     // The last frame passed on: its base64 image and metadata size.
     let lastImage: { data: string; width: unknown; height: unknown } | undefined;
@@ -920,6 +951,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         resolve();
       });
       socket.on('close', () => {
+        clipboard.follow(undefined);
         unwatch?.();
         observer?.close();
         if (!opened) reject(new Error(`no agent-browser stream answers on port ${port}`));
@@ -954,7 +986,10 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       }
       if (message.type === 'url') {
         // A commit edge, never deduplicated: a reload commits the same URL.
-        if (typeof message.url === 'string') sink.state({ type: 'url', url: message.url });
+        if (typeof message.url === 'string') {
+          clipboard.navigated();
+          sink.state({ type: 'url', url: message.url });
+        }
         return;
       }
       if (message.type !== 'status' && message.type !== 'tabs') return;
@@ -968,7 +1003,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         if (headed) sendWindowTabs();
         else sink.state({ type: 'tabs', tabs: stripped() });
         // The daemon's tab ids (`t1`, `t2`, …) are never reused while it runs.
-        const active = listed.find((tab) => tab.active)?.tabId;
+        const shown = listed.find((tab) => tab.active);
+        if (!headed && capturable && !closing) clipboard.follow(shown?.targetId);
+        const active = shown?.tabId;
         if (active !== undefined && !closing) {
           sink.shown(active);
           followActiveTab(b, port, streamActive, active, !rebinds);
@@ -1003,18 +1040,12 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         },
       });
     }
-    const forward = (message: object) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-    };
     return {
       capturable,
-      input(message) {
-        if (message.type === 'input_text') for (const key of keyPairTextInputs(message.text)) forward(key);
-        else forward(message);
-        return true;
-      },
+      input: clipboard.input,
       close() {
         closing = true;
+        clipboard.follow(undefined);
         unwatch?.();
         observer?.close();
         socket.close();

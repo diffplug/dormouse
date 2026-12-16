@@ -19,7 +19,7 @@ import { requestDorControl } from '../../lib/platform/dor-control-dispatch';
 import { getToolFiles, subscribeToToolFiles } from '../../lib/tool-files-store';
 import { directoryOf } from '../../lib/tool-open-requests';
 import { listenerUrlsByPort } from './port-url';
-import { offeredRenderModes } from './browser-automation';
+import { hostPageModes } from './browser-automation';
 import { ToolNavigationButtons } from './ToolNavigationButtons';
 import { browserUrlFromParams, isToolParams, toolFace } from './browser-surface';
 import { useAgentBrowserScreenController, useAgentBrowserScreenSnapshot } from './agent-browser-screen';
@@ -127,7 +127,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     commandTitle={(state.currentCommand ?? state.lastCommand)?.displayCommand ?? DEFAULT_COMMAND_TITLE}
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
-    offered={offeredRenderModes(false, null).filter(mode => mode !== 'iframe' || !!platform.createIframeProxyUrl)}
+    offered={hostPageModes()}
     display={screen && showing ? { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') screen.actions.setRenderMode?.(mode); }, size, onBreak: actions.onBreakTool && (() => actions.onBreakTool!(id)) } : undefined}
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
