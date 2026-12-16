@@ -1113,7 +1113,7 @@ describe('tab context menu', () => {
     expect(item('hide').getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('hides the main tab while the keyboard is in the sidebar, showing the next main tab', async () => {
+  it('hides the main tab while the keyboard is in the sidebar, showing the next main tab and leaving the keyboard there', async () => {
     for (const n of [2, 3, 4]) createWorkspace({ id: `workspace:${n}`, activate: false });
     await act(async () => {
       pinSidebar('workspace:4');
@@ -1123,7 +1123,7 @@ describe('tab context menu', () => {
     await rightClick('workspace:1');
     expect(item('hide').getAttribute('aria-disabled')).toBeNull();
     await key(menuEl()!, { key: 'h', code: 'KeyH' });
-    expect(getWorkspacesSnapshot()).toMatchObject({ mainId: 'workspace:2' });
+    expect(getWorkspacesSnapshot()).toMatchObject({ mainId: 'workspace:2', activeId: 'workspace:4' });
     expect(getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id)).toEqual(['workspace:4', 'workspace:2', 'workspace:3', 'workspace:1']);
   });
 
