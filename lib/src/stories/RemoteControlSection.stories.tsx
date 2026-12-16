@@ -423,7 +423,7 @@ export const NotEntitled: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByText('Your Hosted plan doesn’t include remote control right now.');
+    await canvas.findByText('Your Hosted plan doesn’t include remote control right now. Renew it, then Reconnect.');
     await canvas.findByRole('button', { name: 'Reconnect' });
   },
 };
