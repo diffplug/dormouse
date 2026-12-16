@@ -3252,3 +3252,40 @@ test('the removed-directory notice is kept in the replay a reconnecting webview 
   assert.equal(events.find((e) => e.event === 'replay').data.data, notice);
   assert.equal(mgr.receivedChars('pane-1'), notice.length);
 });
+
+// libuv's pool runs a write when a worker frees, which on a loaded machine is
+// after the terminal it was for has closed and the next one has opened on the
+// same fd number (#2366). Held here, a write in the pool must reach nothing.
+test('a write still in the pool when a POSIX terminal closes never reaches the fd its master leaves', {
+  skip: process.platform === 'win32', timeout: 10_000,
+}, async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const nodePty = require('node-pty');
+  let master;
+  const write = fs.write;
+  t.mock.method(fs, 'write', (fd, ...rest) => (fd === master ? setTimeout(() => write(fd, ...rest), 200) : write(fd, ...rest)));
+  let exited;
+  const exit = new Promise((resolve) => { exited = resolve; });
+  const mgr = create((event) => { if (event === 'exit') exited(); }, {
+    spawn: (...args) => { const p = nodePty.spawn(...args); master = p.fd; return p; },
+  });
+  t.after(() => mgr.killAll());
+  mgr.spawn('pane-1', { shell: '/bin/sleep', args: ['30'] });
+  mgr.write('pane-1', 'typed into pane-1\r');
+  mgr.kill('pane-1');
+  await exit;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dormouse-fd-'));
+  const file = path.join(dir, 'next');
+  // Opened until one takes the closed master's number.
+  const opened = [];
+  try {
+    do opened.push(fs.openSync(file, 'w')); while (opened.at(-1) < master);
+    assert.equal(opened.at(-1), master);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(fs.readFileSync(file, 'utf8'), '');
+  } finally {
+    for (const fd of opened) fs.closeSync(fd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

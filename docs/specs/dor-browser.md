@@ -13,7 +13,7 @@ Source of truth: `lib/src/components/wall/BrowserPanel.tsx`, `lib/src/components
 
 An automated renderer belongs to one provider, the CLI that drives its browser. **Must read every per-provider fact from the one registry** — render modes, CLI, binary for `dor`, the hosts and the webview; label and viewport hint for the GUI — never a ternary on the provider or a mode prefix. **Must spell provider names in full and lowercase in commands and renderer identifiers**, including public `render_mode` and `dormouse.yml` `render` values; abbreviated modes are not aliases. `parseRenderMode` reads anything but a provider's mode or `webview` as `iframe`.
 
-The remembered provider preference defaults to agent-browser, else an available provider; a port row's launch targets list it first, and choosing one of a provider's remembers that provider.
+The remembered provider preference defaults to agent-browser, else an available provider; [Open Targets](#open-targets) list it first, and choosing one of a provider's remembers that provider.
 
 Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/src/browser-providers.ts`; `BROWSER_PROVIDER_GUI` in `lib/src/components/wall/browser-automation.ts`; `BrowserProviderSwitch` in `lib/src/components/wall/BrowserProviderSwitch.tsx`.
 
@@ -76,11 +76,17 @@ A tab the user closes joins the Reopen record: `docs/specs/reopen.md` → "Brows
 
 Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `WebviewTabs` in `lib/src/components/wall/webview-tabs.ts`, `tabPages` in `lib/src/components/wall/browser-surface.ts`, `openTabs` in `lib/src/host/browser-host.ts`.
 
+## Open Targets
+
+**Must list where a page can open in one order**, in a context's port or display row and a link's dialog: native webview, iframe, each provider's screencast then popout, the current one's first, the system browser, [Push to phone](#push-to-phone). The dialog omits pushes and what this host cannot show; the Display modal keeps its own grouping.
+
+Source of truth: `urlTargets` in `lib/src/components/wall/TerminalContextView.tsx`.
+
 ## Browser Context
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
 
-- **Must list as display targets what the Display modal offers, each provider's listed apart, then the system browser and [Push to phone](#push-to-phone)**, the current renderer marked and its provider's first, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must list as display targets what the Display modal offers, as [Open Targets](#open-targets)**, the current renderer marked, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)).
 - **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else that no terminal matched the page's port.
 - **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
 - **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.
@@ -95,7 +101,6 @@ A display action of the browser context and of a terminal context's port row, of
 - **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to each of this machine's allowed addresses, per context opening.
 - **The push reaches the phones an alarm's does, sealed alike, the URL beside its title** (`docs/specs/alert.md` -> "Push notifications"). **Burrow and worker each accept only an `http:` or `https:` URL within `MAX_PUSH_URL_LENGTH`** (`pushUrl`), so the plaintext stays inside the seal's bound.
 - **Must open the page on a notification tap.** On iOS and iPadOS, Pocket hands HTTPS to Safari. The worker opens HTTP unchanged without asking a running Pocket to navigate (`docs/specs/pocket-app.md` -> "Installable web app"). One collapse key serves every pushed page, and a replacement still alerts.
-- A send no phone took stays in the context, saying why; one that reached a phone closes it.
 
 Source of truth: `phoneUrls` in `lib/src/host/remote/phone-url.ts`; `sendUrlPush` in `lib/src/remote/burrow/push-delivery.ts`; `pushUrl` in `remote-lib-common/src/security/push.ts`; `PortLaunchActions` in `lib/src/components/wall/TerminalContextView.tsx`.
 
@@ -209,9 +214,12 @@ A stream is what a launch or `attach` answers for a live browser — agent-brows
 
 **Must park hidden or unmounted panes after a debounce**, disconnecting only the viewer ([Resource Policy](#resource-policy), rationale). **Never park popouts.** **Must default agent-browser to finite idle expiry in both hosts and `dor`, renewing managed headless sessions even while parked** (rationale). **Must honor explicit `AGENT_BROWSER_IDLE_TIMEOUT_MS` without renewal.**
 
-**Must forward hover and wheel to the page over any screencast pane on screen, selected or not, in either mode, never selecting it or taking focus** (rationale). **Must end the page's hover when the pointer leaves the canvas**, except mid-drag of the canvas's own press (rationale).
+**Must forward hover and wheel to the page over any screencast pane on screen, selected or not, in either mode, never selecting it or taking focus** (rationale). **Must end the page's hover when the pointer leaves the canvas**, except mid-drag of the canvas's own press (rationale). **Must preserve a selection drag even when the press reports no held buttons** (rationale).
 
-**Must send a local paste as bounded `input_text` messages** (`viewerTextInputs`), never a key pair per character (rationale). Select-all, copy, cut, and opening, selecting, or closing a tab go through host operations (`edit`, `tab`): copy and cut write the OS clipboard, and select-all stands in for agent-browser below 0.45.0. The other macOS Cmd editing chords carry their editor command as a keyDown's `commands`, only from `VIEWER_KEY_COMMANDS`; agent-browser below 0.45.0 ignores it. **Never forward a keyup whose keydown the page never got**, such as a tab chord's or a paste's (rationale).
+- **Must send a local paste as bounded `input_text` messages**, discarding a clipboard read across navigation, tab change or relaunch (rationale).
+- **Must route select-all, copy and cut through `edit` and tab chords through `tab`.** Copy and cut take plain text from a cancelling page handler or the selection, leaving the OS clipboard alone for empty text and password fields.
+- **Must carry other macOS Cmd editing chords as keyDown commands from `VIEWER_KEY_COMMANDS` only.** agent-browser below 0.45.0 ignores them.
+- **Never forward a keyup whose keydown the page never got** (rationale).
 
 Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`Phase`, `driver`), `lib/src/components/wall/AgentBrowserPanel.tsx`, `lib/src/components/wall/agent-browser-input.ts`, `viewerTextInputs` in `lib/src/lib/platform/browser-automation.ts`, `onBrowserLaunchFailed` in `lib/src/components/Wall.tsx`.
 
@@ -270,6 +278,8 @@ Source of truth: `parseBrowserRequest` and `createBrowserHost` in `lib/src/host/
 
 agent-browser alone has a per-session daemon, state files beside its socket, and one fixed argv per operation. **Must state a Surface's mode (`--headed true|false`) on every agent-browser command Dormouse runs for its session**, unless the user's command gives its own: the host's from the mode it last launched the session in, else headless, and `dor`'s from the bound Surface the host reports (rationale). Its daemon's stream server and its browser's CDP port accept unauthenticated loopback TCP connections from any local process, refusing only a foreign `Origin`; Dormouse sets neither listener's flags (`docs/specs/security.md` -> "Known gaps").
 
+- **Must bridge plain text for the active screencast tab of a proven daemon** (rationale). Wait for a busy page without letting repeated pointer moves exhaust the input queue. Offer pasted text to its paste handler and insert it once unless cancelled. Without a page connection, fall back to stream keys and retry a timed-out attach on the next gesture.
+- **Must mirror a page's nonempty text copy only for a viewer click or keyboard activation**, discarding pending results on tab change or disconnect. **Never grant clipboard access or send local clipboard contents without a paste.**
 - **Must restart a headless daemon's screencast (`screencast_stop`, `screencast_start`) when its first viewer connects or its active tab changes**, once per change per browser, and stop it when its last viewer closes. **Never change the active tab during a restart** (rationale). **Must leave the stream unchanged on refusal.**
 - **Must close managed headless sessions at shutdown**, including in-flight launches, attaches and CLI handovers. **Never renew or close unmanaged or replaced headless sessions** ([Managed identity](#managed-identity)).
 - **Must send screencast, renewal and headless shutdown actions only to the proven daemon's Unix socket or Windows loopback port in `<session>.port`**, refusing missing, stale, or invalid port metadata.
@@ -280,7 +290,7 @@ agent-browser alone has a per-session daemon, state files beside its socket, and
 - **Must read the stream port in `dor agent-browser` after a command that may bind** (`stream status --json`) and hand it over (rationale). **Never carry a socket directory to the host**, which kills the pid it reads there; host-side operations and captures for a session in a socket directory the host does not share are refused, while its viewer socket still streams and a close still runs.
 - **Must warn, never refuse, below the version floor**, the oldest release Dormouse is verified against: `dor agent-browser` checks once per new browser, a GUI launch never. **Never warn above it.** **Must raise the floor only to a release at least six months old, verified against a real daemon, deleting fallbacks for older releases in the same change.** **Must use a release's new features as soon as it ships**, by feature test or by version, keeping the path for older releases until the floor passes them (rationale).
 
-Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`; `streamStatus` and `versionFloor` in `dor/src/commands/agent-browser.ts`.
+Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`, `clipboardInput` in `lib/src/host/browser-clipboard.ts`; `streamStatus` and `versionFloor` in `dor/src/commands/agent-browser.ts`.
 
 ### Playwright
 
@@ -365,7 +375,7 @@ Source of truth: `createIframeProxyUrl` and `releaseIframeProxyLease` in `lib/sr
 
 ### Iframe Shim
 
-**Must send only fixed shim message kinds to the app** — `leader`, `pointerdown`, `sidebar-toggle`, `location`, `open-window`, `theme-request`, `leader-gesture-request`, `sidebar-chord-request`; `location` always carries `nav`: `push`/`replace`/`traverse`, plus `loaded: true` on its document's load. **Must relay only `leader`, `pointerdown`, `sidebar-toggle`, and `open-window` from nested documents.** `open-window` intercepts nonempty anchor targets other than `_self`, except links with `download`, plus `window.open`. Theme delivery is `docs/specs/theme.md` → Tool iframe themes; `theme-request` stays in the outer document. A shim posts no `leader` until the app's gesture (`docs/specs/layout.md` -> "Mode switching") arrives. **Must take `leader-gesture` and `sidebar-chord` only from the parent window, at the app's origin or the shim's own**, the gesture as two different listed keys; a document answers, and passes each new one down to, its same-origin child frames.
+**Must send only fixed shim message kinds to the app** — `leader`, `pointerdown`, `sidebar-toggle`, `location`, `open-window`, `theme-request`, `leader-gesture-request`, `sidebar-chord-request`, `pong`; `location` always carries `nav`: `push`/`replace`/`traverse`, plus `loaded: true` on its document's load. `pong` answers a `ping` from the parent window at the app's origin, and stays in the outer document. **Must relay only `leader`, `pointerdown`, `sidebar-toggle`, and `open-window` from nested documents.** `open-window` intercepts nonempty anchor targets other than `_self`, except links with `download`, plus `window.open`. Theme delivery is `docs/specs/theme.md` → Tool iframe themes; `theme-request` stays in the outer document. A shim posts no `leader` until the app's gesture (`docs/specs/layout.md` -> "Mode switching") arrives. **Must take `leader-gesture` and `sidebar-chord` only from the parent window, at the app's origin or the shim's own**, the gesture as two different listed keys; a document answers, and passes each new one down to, its same-origin child frames.
 
 **While its `sidebar-chord` names a modifier, the shim must cancel that chord ahead of the page and the macOS menu, posting `sidebar-toggle` once per press; the panel must toggle on one only then** (`docs/specs/layout.md` -> "Sidebar").
 
@@ -375,7 +385,7 @@ The proxy's redirect page also posts `navigate` ([Iframe External Origins](#ifra
 
 The panel's listener checks the message origin against its own proxy origin (`docs/specs/security-local.md` -> "Browser panes", which also bounds `leader`, `pointerdown`, and `sidebar-toggle`). A `pointerdown` enters its pane like a click; the shim focuses its own frame before posting one, since a browser gives a page that cancels a press no focus (rationale). A leader message exits passthrough like an in-document dual-tap; a `location` maps back to its upstream URL for chrome and history without reloading the frame; a new-tab request opens an adjacent browser pane once the user confirms, except as `docs/specs/webview-pane.md` -> "Entry points" and `docs/specs/security-local.md` -> "Browser panes" say.
 
-A proxied frame whose shim has reported, then loads a document with no `location` report soon after, shows that document as uninstrumented (not HTML, off the proxy, refused, or its grant gone); a new frame source waits for its first report again (rationale).
+A proxied frame whose shim has reported, then fires a load that neither a `location` load report nor a `pong` to the panel's `ping` follows soon after, shows its document as uninstrumented (not HTML, off the proxy, refused, or its grant gone); a new frame source waits for its first report again (rationale).
 
 Source of truth: `iframeShim` in `lib/src/host/iframe-proxy-rewrite.ts`, `browserSurfaceUrl` in `lib/src/components/wall/browser-url.ts`, `lib/src/components/wall/IframePanel.tsx`.
 

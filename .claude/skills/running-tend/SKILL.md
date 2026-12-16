@@ -14,6 +14,10 @@ Ask whether a change carries its weight before asking whether it is correct. App
 
 When these checks are the only findings, submit `COMMENT`, not `APPROVE`.
 
+## Security findings: name the attacker
+
+**Never file or fix a security finding whose precondition already grants as much as the exploit.** Before reporting one from a sweep, triage, or review, name the attacker (the one the owning section of `docs/specs/security*.md` states) and the capability the path needs. If that capability already reaches the harm by a simpler route — for example, a folder link or junction already created on this machine, which only someone who can already write the user's disk can create — drop it rather than filing it as an open decision. Keep the finding only where an attacker who cannot already do worse reaches it, such as a program writing to a PTY, a page in a browser pane, or a file planted in a folder the user opens, which a cloned repository or extracted archive delivers (`docs/specs/security-local.md` -> "Spawned programs").
+
 ## Filing issues in other repos
 
 When asking permission to file an issue upstream (e.g. at `max-sixty/tend`), do **not** include the standing-exception offer ("I can treat this target as file-directly going forward"). nedtwigg wants to keep approving each cross-repo issue individually — keep asking each time, and skip the offer. ([diffplug/dormouse#168](https://github.com/diffplug/dormouse/issues/168#issuecomment-4836133002))

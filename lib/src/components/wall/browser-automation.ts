@@ -95,6 +95,11 @@ export function offeredRenderModes(isTool: boolean, current: BrowserAutomationPr
   return isTool ? modes.filter(isToolRender) : modes;
 }
 
+/** The renderers a page that is not yet open can show in on this host: an iframe needs the host's proxy. */
+export function hostPageModes(): RenderMode[] {
+  return offeredRenderModes(false, null).filter(mode => mode !== 'iframe' || !!getPlatform().createIframeProxyUrl);
+}
+
 /**
  * One provider's browser, as the webview drives it: typed operations on the
  * host's one `browser` request (docs/specs/dor-browser.md → "Browser Host").

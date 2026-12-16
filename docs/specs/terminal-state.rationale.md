@@ -40,9 +40,11 @@ Native path payloads are not URLs: decoding `%20` or trimming edge spaces change
 
 **Why a replay is strict from its first byte.** The host's replay buffer is a bounded window of the newest output; once it has rolled past the shell's first signed prompt, a lazy parse of it would read every unsigned boundary up to the next signed one, which a program printing just before a webview reload chooses.
 
+**Why PowerShell's profile may see the nonce.** PowerShell loads `$PROFILE` and runs a user `-Command` before the dot-sourced script, so a program either starts inherits the nonce and can sign that PTY's boundaries. Both are the user's own code, so a program they run could already do worse than forge a boundary. Decided 2026-12.
+
 **Why the directory stays unsigned.** `P ; Cwd=` runs to the end of the sequence so a Windows path's `;` and `\` survive verbatim, which leaves no field a signature could follow; and other programs report directories too (OSC 7 from ssh, OSC 9;9 from Windows Terminal setups). Rather than trust any of them, nothing that spawns a shell for a Tool or restarts a command takes its directory from a report: Tools use the host's launch directory, `dor ensure --restart` the process's own. A command typed into a live shell runs wherever that shell really is.
 
-**Why a nonce in the environment, held in a shell variable.** The shell must know it before its first prompt and nothing else may: the environment is the one channel that reaches all three scripts (and, through the WSL detector, bash in a distro), and each script moves it into a shell variable before sourcing a user file, so no command started from that shell inherits it. Decided 2026-12.
+**Why a nonce in the environment, held in a shell variable.** The shell must know it before its first prompt and nothing else may: the environment is the one channel that reaches all three scripts (and, through the WSL detector, bash in a distro), and the bash and zsh scripts move it into a shell variable before sourcing a user file, so no command started from that shell inherits it. Decided 2026-12.
 
 ## OSC-driven events
 

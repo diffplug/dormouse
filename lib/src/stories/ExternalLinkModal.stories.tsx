@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { ExternalLinkModal } from '../components/ExternalLinkModal';
 import { classifyDisplayMatch, inspectExternalUri } from '../lib/external-links';
 import { linkOpenRequest } from '../lib/external-link-confirmation';
+import { urlTargets } from '../components/wall/TerminalContextView';
 
 // A click that meant a terminal's link raises the dialog with number keys; a
 // document link, which a Tool's page can raise, without.
@@ -41,8 +42,7 @@ const meta: Meta<typeof ExternalLinkModalStory> = {
 export default meta;
 type Story = StoryObj<typeof ExternalLinkModalStory>;
 
-// A terminal's web link on a host without pane webviews (VS Code, the
-// website): one row, the system browser. Storybook's platform has none.
+// A web link with no terminal to open a pane beside: one row, the system browser.
 export const HttpsWithoutWebviews: Story = {
   args: {
     uri: 'https://github.com/diffplug/dormouse/pull/72?tab=files',
@@ -50,16 +50,15 @@ export const HttpsWithoutWebviews: Story = {
   },
 };
 
-// A terminal's web link on a host with pane webviews: one numbered row per
-// place it can open, the webview first.
+// A terminal's web link: one numbered row per place this host can open it,
+// as standalone on macOS offers an https page.
 export const WebviewOrBrowser: Story = {
   args: {
     uri: 'https://github.com/diffplug/dormouse/pull/2078',
     displayText: '',
-    handlers: [
-      { tool: 'webview', description: 'A webview pane beside the terminal', reason: 'built-in' },
-      { tool: 'system browser', description: 'The browser this computer opens links with', reason: 'built-in' },
-    ],
+    // As the host builds them: every renderer it offers, each with its icon.
+    handlers: urlTargets(['webview', 'agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout'])
+      .filter(target => !target.disabled).map(({ text, icon }) => ({ tool: text, icon })),
   },
 };
 
