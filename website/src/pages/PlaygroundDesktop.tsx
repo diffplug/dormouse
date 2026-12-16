@@ -16,7 +16,7 @@ import { lazyProgram } from "../lib/lazy-program";
 import { devServerPage, startDevServer } from "../lib/dev-server-program";
 import { ChangelogRunner } from "../lib/changelog-runner";
 import { getPreferredPlayground, usePreferredPlayground } from "../lib/playground-routing";
-import { POCKET_PLAYGROUND_PATH } from "dormouse-lib/site/site-paths";
+import { POCKET_PLAYGROUND_PATH, sitePath } from "dormouse-lib/site/site-paths";
 import {
   DESKTOP_PANES,
   DESKTOP_PLAYGROUND_LAYOUT,
@@ -85,7 +85,7 @@ function PlaygroundDesktopExperience() {
   }, []);
 
   const handleOpenPocket = useCallback(() => {
-    window.open(POCKET_PLAYGROUND_PATH, "_blank", "noopener,noreferrer");
+    window.open(sitePath(POCKET_PLAYGROUND_PATH), "_blank", "noopener,noreferrer");
   }, []);
 
   const tryAutoStart = useCallback((pane: DesktopPaneSpec) => {
