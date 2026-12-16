@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { ExternalLinkModal } from '../components/ExternalLinkModal';
 import { classifyDisplayMatch, inspectExternalUri } from '../lib/external-links';
 import { linkOpenRequest } from '../lib/external-link-confirmation';
+import { urlTargets } from '../components/wall/TerminalContextView';
 
 // A click that meant a terminal's link raises the dialog with number keys; a
 // document link, which a Tool's page can raise, without.
@@ -55,7 +56,9 @@ export const WebviewOrBrowser: Story = {
   args: {
     uri: 'https://github.com/diffplug/dormouse/pull/2078',
     displayText: '',
-    handlers: ['native webview', 'agent-browser screencast', 'agent-browser popout', 'playwright screencast', 'playwright popout', 'system browser'].map(tool => ({ tool })),
+    // As the host builds them: every renderer it offers, each with its icon.
+    handlers: urlTargets(['webview', 'agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout'])
+      .filter(target => !target.disabled).map(({ text, icon }) => ({ tool: text, icon })),
   },
 };
 

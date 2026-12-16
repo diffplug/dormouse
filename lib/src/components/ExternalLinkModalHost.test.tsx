@@ -68,7 +68,7 @@ it('offers no open action for deceptive text, focuses copy, and rejects even a s
 it('opens an ordinary URL only after the user confirms', () => {
   act(() => clickLink('https://trusted.example/'));
   expect(mocks.open).not.toHaveBeenCalled();
-  act(() => button('Open URL').click());
+  act(() => button('Open URL in system browser').click());
   expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
 });
 
@@ -119,7 +119,7 @@ it('offers no open for another app\'s link on a host that cannot hand one over',
 it('keeps the dialog open with the refusal its host\'s opener answers', async () => {
   mocks.open.mockResolvedValue('Scope not allowed');
   act(() => clickLink('https://trusted.example/'));
-  await act(async () => button('Open URL').click());
+  await act(async () => button('Open URL in system browser').click());
   expect(alertText()).toBe('Scope not allowed');
   expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
 });
@@ -329,7 +329,7 @@ describe('a terminal\'s web link', () => {
     act(() => clearExternalLinkConfirmation());
     act(() => clickLink('https://trusted.example/'));
     expect(document.body.querySelector('[data-modal-key="2"]')).toBeNull();
-    act(() => button('Open URL').click());
+    act(() => button('Open URL in system browser').click());
     expect(mocks.open).toHaveBeenCalledTimes(2);
   });
 

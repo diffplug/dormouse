@@ -62,7 +62,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
   const actions = useContext(WallActionsContext);
   const targets = webSource ? urlTargets(hostPageModes(), { iframeRefusal: iframeRefusal(decision!.uri) }).filter(target => !target.disabled) : [];
   const [viewers, setViewers] = useState<OpenHandler[]>([]);
-  const handlers = webSource ? targets.map(({ text }) => ({ tool: text })) : viewers;
+  const handlers = webSource ? targets.map(({ text, icon }) => ({ tool: text, icon })) : viewers;
   const [error, setError] = useState(typeof source === 'string' ? source : undefined);
   const [busy, setBusy] = useState(fileSource !== null);
   // A cancelled or replaced dialog ignores its outstanding replies and callbacks.

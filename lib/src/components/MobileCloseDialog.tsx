@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { MODAL_OVERLAY_INSET, ModalChoiceButton, ModalFrame } from './design';
+import { FloppyDiskIcon, TrashIcon, XIcon } from '@phosphor-icons/react';
+import { CHOICE_KEY_SLOT_CLASS, MODAL_OVERLAY_INSET, ModalChoiceButton, ModalFrame } from './design';
 
 /** What a close is asking, in the desktop's words (`docs/specs/mobile-terminal-ui.md` -> "Browser"). */
 export type MobileCloseDialogState =
@@ -12,6 +13,9 @@ export type MobileCloseDialogState =
       onCancel: () => void;
     }
   | { kind: 'refused'; message: string; onDismiss: () => void };
+
+/** A stacked choice, left-aligned: its key in `CHOICE_KEY_SLOT_CLASS`, then its icon. */
+const ICON_CHOICE = 'flex min-h-10 items-center gap-1.5 text-left';
 
 const TITLE: Record<MobileCloseDialogState['kind'], string> = {
   confirm: 'Confirm kill',
@@ -72,9 +76,9 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
             {state.labels.map((label) => <li key={label}>{label}</li>)}
           </ul>
           <div className="mt-3 grid gap-2">
-            <ModalChoiceButton ref={firstButton} choiceKey="1" keyboardOnly tone="primary" onClick={state.onSave} className="min-h-10">Save</ModalChoiceButton>
-            <ModalChoiceButton choiceKey="2" keyboardOnly onClick={state.onDiscard} className="min-h-10">Discard</ModalChoiceButton>
-            <ModalChoiceButton choiceKey="Esc" keyboardOnly onClick={state.onCancel} className="min-h-10">Cancel</ModalChoiceButton>
+            <ModalChoiceButton ref={firstButton} choiceKey="1" keyboardOnly keyClassName={CHOICE_KEY_SLOT_CLASS} tone="primary" onClick={state.onSave} className={ICON_CHOICE}><FloppyDiskIcon size={16} aria-hidden />Save</ModalChoiceButton>
+            <ModalChoiceButton choiceKey="2" keyboardOnly keyClassName={CHOICE_KEY_SLOT_CLASS} onClick={state.onDiscard} className={ICON_CHOICE}><TrashIcon size={16} aria-hidden />Discard</ModalChoiceButton>
+            <ModalChoiceButton choiceKey="Esc" keyboardOnly keyClassName={CHOICE_KEY_SLOT_CLASS} onClick={state.onCancel} className={ICON_CHOICE}><XIcon size={16} aria-hidden />Cancel</ModalChoiceButton>
           </div>
         </>
       );

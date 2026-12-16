@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
-import { ProhibitIcon, WarningIcon, WarningOctagonIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, FileIcon, ProhibitIcon, WarningIcon, WarningOctagonIcon, XIcon } from '@phosphor-icons/react';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
+  CHOICE_ICON_SLOT_CLASS,
+  CHOICE_KEY_SLOT_CLASS,
   digitKey,
   MODAL_OVERLAY_INSET,
   ModalChoiceButton,
@@ -24,13 +26,16 @@ export interface ExternalLinkModalRequest {
   note?: string;
 }
 
-/** A stacked choice: its key in a slot as wide as `[Esc]`, so every label lines up. */
+/** A stacked choice: its key in `CHOICE_KEY_SLOT_CLASS`, then its icon and label. */
 const ROW = 'flex items-baseline gap-2 text-left';
-const KEY_SLOT = 'w-[5ch] shrink-0';
+/** A row's icon in its slot, the slot's bottom on the label's baseline, nudged onto the label line. */
+function RowIcon({ children }: { children: ReactNode }) {
+  return <span aria-hidden className={`${CHOICE_ICON_SLOT_CLASS} translate-y-1`}>{children}</span>;
+}
 
 // "Open ___" button label suffix: the scheme noun sits next to the cursor, so
 // the user sees what they're committing to. Another app's scheme is shown as is.
-const STANDARD_NOUNS: Record<string, string> = { http: 'URL', https: 'URL', file: 'file', mailto: 'email' };
+const STANDARD_NOUNS: Record<string, string> = { http: 'URL in system browser', https: 'URL in system browser', file: 'file', mailto: 'email' };
 
 function pickOpenButtonNoun({ scheme, uri, otherApp }: { scheme: string; uri: string; otherApp: boolean }): React.ReactNode {
   return otherApp ? <code className="font-mono">{schemePrefix(scheme, uri)}</code> : STANDARD_NOUNS[scheme];
@@ -53,7 +58,8 @@ export function ExternalLinkModal({
   onCancel: () => void;
   /** Opens with `handlers[index]`; the first is the default. */
   onConfirm: (index?: number) => void;
-  handlers?: (Pick<OpenHandler, 'tool'> & Partial<OpenHandler>)[];
+  /** A web link's renderers bring their icons; a Tool brings none, so its rows, and their Cancel, go without. */
+  handlers?: (Pick<OpenHandler, 'tool'> & Partial<OpenHandler> & { icon?: ReactNode })[];
   /** Raised by a click that meant this link: its choices answer their number
    *  keys, and the default takes the focus, so Enter opens. Any other dialog,
    *  a program's or a plain click's on text hiding its target, leaves both off
@@ -81,6 +87,10 @@ export function ExternalLinkModal({
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
   const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
   const numberKey = (index: number) => deliberate ? digitKey(index) : undefined;
+  // A file link's viewers load as Tool rows, which have no icon, so the wait shows none either.
+  const rowIcons = !(busy && !handlers.length) && handlers.every(handler => handler.icon);
+  // A file link opens inside Dormouse through `dor open`; any other hands off to another app.
+  const PlainIcon = openableDecision?.scheme === 'file' ? FileIcon : ArrowSquareOutIcon;
 
   const handleCopy = () => {
     void writeTextToClipboard(request.uri);
@@ -147,12 +157,13 @@ export function ExternalLinkModal({
               ref={index === 0 ? defaultRef : undefined}
               // Nothing answers a number while the viewers load.
               choiceKey={busy && !handler ? undefined : numberKey(index)}
-              keyClassName={KEY_SLOT}
+              keyClassName={CHOICE_KEY_SLOT_CLASS}
               tone={index === 0 && opensOnEnter ? 'primary' : 'secondary'}
               disabled={busy}
               onClick={() => onConfirm(index)}
               className={ROW}
             >
+              {rowIcons && <RowIcon>{handler ? handler.icon : <PlainIcon size={14} />}</RowIcon>}
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
                 {handler?.description && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
@@ -160,7 +171,8 @@ export function ExternalLinkModal({
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
             </ModalChoiceButton>
           ))}
-          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={KEY_SLOT} onClick={onCancel} className={ROW}>
+          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={CHOICE_KEY_SLOT_CLASS} onClick={onCancel} className={ROW}>
+            {rowIcons && <RowIcon><XIcon size={14} /></RowIcon>}
             <span className="flex-1">Cancel</span>
             {!opensOnEnter && <Shortcut>Enter</Shortcut>}
           </ModalChoiceButton>

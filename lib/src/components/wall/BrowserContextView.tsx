@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic } from './context-keys';
-import { AgentRobotIcon } from './BrowserDisplayIcon';
+import { parseRenderMode } from 'dor-lib-common/browser-providers';
+import { BrowserProviderIcon } from './BrowserDisplayIcon';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import type { RenderMode } from './agent-browser-screen';
 import { ContextAction, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, SizeRow, useContextAttempt, type BrowserContextSize, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
@@ -82,7 +83,8 @@ export function BrowserContextView(p: BrowserContextViewProps) {
         {size && <SizeRow size={size} attempt={attempt} />}
         <div data-context-agent className={ROW}>
           {p.agentCommand ? <>
-            <AgentRobotIcon size={14} className={MARK} />
+            {/* Only an automated renderer has a command, so a provider. */}
+            <BrowserProviderIcon provider={parseRenderMode(p.current).provider ?? 'agent-browser'} size={14} className={MARK} />
             <code className="min-w-0 truncate" title={`Agents can drive this browser: ${p.agentCommand}`}>{p.agentCommand}</code>
             <ContextCopyAction label="Copy the command that drives this browser" shortcut={K.agent} keyInLabel onCopy={copy(p.agentCommand)}>{COPY_ICON}<Mnemonic text="agent" k={K.agent} /></ContextCopyAction>
           </> : <>
