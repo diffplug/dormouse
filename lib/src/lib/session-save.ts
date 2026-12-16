@@ -1,4 +1,5 @@
 import { isToolKeyScope, isToolRender } from './platform/tool-types';
+import { validToolSlot } from '@dor-tools/api/osc';
 import { isBrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { normalizeAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert-delivery-model';
 import type { PlatformAdapter } from './platform/types';
@@ -210,6 +211,7 @@ function toolMetadataFromParams(params: Record<string, unknown> | undefined): Pe
     ...(argv ? { argv } : {}), ...(name ? { name } : {}), ...(isToolKeyScope(params.toolScope) ? { scope: params.toolScope } : {}),
     render, port, ...(key ? { key } : {}), ...(isBrowserViewportSetting(params.browserViewport) ? { viewport: params.browserViewport } : {}),
     ...(params.toolPreview === true ? { preview: true as const } : {}),
+    ...(validToolSlot(params.toolPreview) ? { previewSlot: params.toolPreview } : {}),
     ...(typeof params.toolTarget === 'string' ? { target: params.toolTarget } : {}),
     ...(origin ? { origin } : {}),
     ...(launch ? { launch } : {}),

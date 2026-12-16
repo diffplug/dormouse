@@ -2377,6 +2377,56 @@ test('tool -- sends argv as a command, never a name', async () => {
   }]);
 });
 
+test('tool --preview --slot asks for that preview slot for a named Tool and its arguments', async () => {
+  const client = fixtureClient();
+  client.toolSurface = async function toolSurface(request) {
+    this.requests.push({ method: 'toolSurface', request });
+    return { status: 'retargeted', commandState: 'queued', surfaceId: 'surface:5', command: 'node /p/main.ts 12', cwd: request.cwd, minimized: false, key: ['pridm', '/p', '12'] };
+  };
+  const result = await runCli(['tool', '--preview', '--slot', 'github.com/diffplug/spotless', 'pridm', '--', '12'], { client, env: { PWD: '/work/site' } });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const { request } = client.requests[0];
+  assert.equal(request.name, 'pridm');
+  assert.deepEqual(request.args, ['12']);
+  assert.equal(request.preview, true);
+  assert.equal(request.slot, 'github.com/diffplug/spotless');
+  assert.equal(result.stdout, 'retargeted surface:5  [queued]  "node /p/main.ts 12"\n');
+  // Without --slot, the unkeyed slot; without --preview, neither field.
+  const unkeyed = fixtureClient();
+  await runCli(['tool', '--preview', 'pridm', '12'], { client: unkeyed, env: { PWD: '/work/site' } });
+  assert.equal(unkeyed.requests[0].request.preview, true);
+  assert.equal('slot' in unkeyed.requests[0].request, false);
+  const plain = fixtureClient();
+  await runCli(['tool', 'pridm', '12'], { client: plain, env: { PWD: '/work/site' } });
+  assert.equal('preview' in plain.requests[0].request, false);
+  assert.equal('slot' in plain.requests[0].request, false);
+});
+
+test('tool and open refuse --slot without --preview, and --preview with --fresh, --minimize, or a bare command, before asking the host', async () => {
+  for (const [argv, message] of [
+    [['tool', '--slot', 'k', 'pridm'], /--slot requires --preview/],
+    [['open', '--slot', 'k', 'a.md'], /--slot requires --preview/],
+    [['tool', '--preview', '--fresh', 'pridm'], /--preview cannot be combined with --fresh/],
+    [['tool', '--preview', '--minimize', 'pridm'], /--preview cannot be combined with --minimize/],
+    [['tool', '--preview', '--', 'pnpm', 'dev'], /--preview requires a tool name/],
+    [['tool', '--list', '--preview'], /--list takes only/],
+  ]) {
+    const client = fixtureClient();
+    const result = await runCli(argv, { client, env: { PWD: '/repo' } });
+    assert.equal(result.exitCode, 1, argv.join(' '));
+    assert.match(result.stderr, message, argv.join(' '));
+    assert.equal(client.requests.length, 0, argv.join(' '));
+  }
+});
+
+test('open --preview --slot forwards the key', async () => {
+  const client = fixtureClient();
+  const result = await runCli(['open', '--preview', '--slot', 'a', 'a.md'], { client, env: { PWD: '/repo' } });
+  assert.equal(result.exitCode, 0);
+  assert.equal(client.requests[0].request.preview, true);
+  assert.equal(client.requests[0].request.slot, 'a');
+});
+
 test('tool --fresh forwards the opt-out', async () => {
   const client = fixtureClient();
   await runCli(['tool', '--fresh', 'storybook'], { client, env: { PWD: '/work/site' } });

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { localRealpath, NonLocalPathError } from 'dor-lib-common/local-path';
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { namesMachine } from '../lib/terminal-state';
-import { resolveDedupeKey, substituteToolTokens, ToolFileError, usesTarget, type ToolEntry } from './tool-registry';
+import { ARGS_ELEMENT, resolveDedupeKey, substituteToolTokens, ToolFileError, usesTarget, type ToolEntry } from './tool-registry';
 
 /** What one invocation's inputs resolved an entry to: the argv (or literal
  *  shell string) to run, the rendered dedupe key, and the canonical `$TARGET`
@@ -92,8 +92,8 @@ export async function resolveToolInput(
     if (args.length) throw new ToolFileError(`tool '${entry.name}': use an argument-list run to accept arguments`);
     return { run: entry.run, key };
   }
-  const run = runList.flatMap(arg => arg === '$ARGS' ? [...args] : [substituteToolTokens(arg, substitution, entry.name)]);
-  if (!runHasTarget && !runList.includes('$ARGS')) run.push(...args);
+  const run = runList.flatMap(arg => arg === ARGS_ELEMENT ? [...args] : [substituteToolTokens(arg, substitution, entry.name)]);
+  if (!runHasTarget && !runList.includes(ARGS_ELEMENT)) run.push(...args);
   if (run.some(hasShellInputControls)) throw new ToolFileError('tool arguments cannot contain terminal control characters');
   if (!run[0]?.trim()) throw new ToolFileError('tool argument list must name an executable');
   return { run, key, target };

@@ -380,6 +380,19 @@ it('restores the preview slot mark and open target from pane rows when its layou
     toolOrigin: { file: '/clone/dormouse.yml', entry: 'view', importedBy: '/config/dormouse.yml' }, toolLaunch: { cwd: '/repo/docs', args: ['a.md'] } });
 });
 
+it('restores a keyed slot from its key, which a build without keys restores pinned', () => {
+  const row = { id: 'slot', title: 'pridm', cwd: '/repo', untouched: false, surfaceType: 'tool' as const, command: 'node main.ts 12',
+    tool: { render: 'iframe' as const, port: 'announced' as const, name: 'pridm', argv: ['node', 'main.ts', '12'], previewSlot: 'github.com/diffplug/spotless' } };
+  const restored = restoreSession(createPlatform({ version: 4, panes: [row] }));
+  expect(restored?.lathLayout?.leafMeta.slot.params).toMatchObject({ toolPreview: 'github.com/diffplug/spotless' });
+  // What a build without keys reads: a row's `preview` and a leaf's
+  // `toolPreview`, each only as `true` (`isPersistedToolMetadataShape`,
+  // `isPreviewSlotParams` before scope preview-keys); it ignores `previewSlot`.
+  const markedForBuildWithoutKeys = (value: unknown) => value === true;
+  expect(markedForBuildWithoutKeys((row.tool as { preview?: unknown }).preview)).toBe(false);
+  expect(markedForBuildWithoutKeys(restored?.lathLayout?.leafMeta.slot.params?.toolPreview)).toBe(false);
+});
+
 it.each(['/repo/dormouse.yml', 'C:\\repo\\dormouse.yml'])('reads a saved Tool row with the absolute origin %s', file => {
   const saved = { version: 4, panes: [{ id: 'slot', title: 'viewer', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'view',
     tool: { render: 'iframe', port: 'announced', origin: { file } } }] } as PersistedSession;
@@ -390,6 +403,9 @@ it.each([
   ['a control-bearing target', { target: '/repo/a\x1b.md' }],
   ['a non-string target', { target: 7 }],
   ['a false mark', { preview: false }],
+  ['an empty slot key', { previewSlot: '' }],
+  ['a control-bearing slot key', { previewSlot: 'a\x07' }],
+  ['an overlong slot key', { previewSlot: 'k'.repeat(257) }],
   ['a control-bearing origin', { origin: { file: '/repo/\x9bdormouse.yml' } }],
   ['a relative origin', { origin: { file: 'repo/dormouse.yml' } }],
   ['an origin without a file', { origin: {} }],

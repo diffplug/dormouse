@@ -4,7 +4,7 @@ import {
   callerWorkingDirectory, commandStateHelp, cwdParser, focusFlag, focusHelp, focusMinimizeConflict, pickerCancelled, requireControlClient, stringParser, workspaceFlag, workspaceParam,
 } from './shared.js';
 import { runFilePicker } from './open-picker.js';
-import { dispatchToolSurface, TOOL_TIMEOUT_MS } from './tool.js';
+import { dispatchToolSurface, previewFlagsConflict, previewParams, TOOL_TIMEOUT_MS } from './tool.js';
 
 /** Every state `dor open` reports, in help order. It runs only user Tools and
  *  built-ins, which need no approval. */
@@ -24,6 +24,7 @@ interface OpenFlags extends WorkspaceScopedFlags {
   readonly cwd?: string;
   readonly tool?: string;
   readonly preview?: boolean;
+  readonly slot?: string;
 }
 
 export const openCommand: Command = {
@@ -51,7 +52,9 @@ ${focusHelp}
 
 ${commandStateHelp(OPEN_COMMAND_STATES)}
 
---preview shows the file or folder in this Workspace's preview slot: one reusable pane, marked by an italic label, that each preview retargets in place — reporting "retargeted", or "superseded" when a newer preview replaced it first. Opening what the slot shows without --preview keeps it open, as do double-clicking its pane header, Keep open in its terminal context, and the Tool reporting unsaved changes; the next preview then gets a new slot. A retarget interrupts the slot with Ctrl+C, so preview Tools should exit on it (less -K, glow); a slot still running a second later is kept open instead. A preview never takes over the calling pane, and a Tool already kept open for it is revealed instead.`,
+--preview shows the file or folder in this Workspace's preview slot: one reusable pane, marked by an italic label, that each preview retargets in place — reporting "retargeted", or "superseded" when a newer preview replaced it first. Opening what the slot shows without --preview keeps it open, as do double-clicking its pane header, Keep open in its terminal context, and the Tool reporting unsaved changes; the next preview then gets a new slot. A retarget interrupts the slot with Ctrl+C, so preview Tools should exit on it (less -K, glow); a slot still running a second later is kept open instead. A preview never takes over the calling pane, and a Tool already kept open for it is revealed instead.
+
+--slot <key> with --preview names which preview slot: the Workspace keeps one per key, and previews naming none share the unkeyed one. Every caller naming the same key shares its slot, so a Tool shown in a keyed slot can preview there to replace itself; it is answered "retargeted" before the interrupt that ends it. A key is 1 to 256 bytes with no control character, such as a repository's path. Opening what a slot of any key shows without --preview keeps it open.`,
     },
     parameters: {
       flags: {
@@ -64,16 +67,15 @@ ${commandStateHelp(OPEN_COMMAND_STATES)}
         cwd: { kind: 'parsed', parse: cwdParser, brief: 'Directory for resolving the path.', optional: true, placeholder: 'path' },
         tool: { kind: 'parsed', parse: stringParser, brief: 'Use a user Tool, builtin:file, builtin:code, or builtin:folder.', optional: true, placeholder: 'name' },
         preview: { kind: 'boolean', brief: "Show it in this Workspace's preview slot.", optional: true, withNegated: false },
+        slot: { kind: 'parsed', parse: stringParser, brief: 'With --preview, the preview slot to use.', optional: true, placeholder: 'key' },
       },
       positional: { kind: 'tuple', parameters: [{ parse: stringParser, brief: 'Local file or folder to open; omit it to choose one.', placeholder: 'path', optional: true }] },
     },
     async func(this: DorCommandContext, flags: OpenFlags, path?: string) {
       const conflict = focusMinimizeConflict(flags);
       if (conflict) return conflict;
-      // The slot is one reused pane: it is never another instance or a Door.
-      if (flags.preview && (flags.fresh || flags.minimize)) {
-        return new Error(`--preview cannot be combined with ${flags.fresh ? '--fresh' : '--minimize'}`);
-      }
+      const previewConflict = previewFlagsConflict(flags);
+      if (previewConflict) return previewConflict;
       const cwd = callerWorkingDirectory(flags.cwd, this.options);
       let file = path;
       let tool = flags.tool;
@@ -93,7 +95,7 @@ ${commandStateHelp(OPEN_COMMAND_STATES)}
         focus: flags.focus === true,
         surface: flags.from,
         cwd,
-        ...(flags.preview ? { preview: true } : {}),
+        ...previewParams(flags),
       }, flags.json === true);
     },
   }),

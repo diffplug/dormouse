@@ -19,7 +19,8 @@
  * YAML front matter (so it is not a setext heading); `*.mdx` adds MDX's ESM and
  * JSX, whose own lines are never joined. `--fix` edits the source
  * text, never re-serializes, so nothing else in a file moves.
- * Symlinks are skipped (`vscode-ext/CHANGELOG.md` -> `../CHANGELOG.md`).
+ * Symlinks are skipped (`vscode-ext/CHANGELOG.md` -> `../CHANGELOG.md`), and
+ * so are the files in `EXEMPT`.
  */
 import { readFileSync, writeFileSync, lstatSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -97,6 +98,11 @@ export function unwrap(text, options) {
   return lines.join('\n');
 }
 
+// Files this rule leaves alone. dor-tools' showcase puts each screenshot of a
+// strip on its own line, and its site test requires that. The merge driver
+// never sees it either: a submodule merges in its own repository.
+export const EXEMPT = new Set(['dor-tools/SHOWCASE.md']);
+
 function trackedMarkdown() {
   // `scripts/submodules.mjs`'s check, inline: the merge driver imports this
   // file, so it runs no code outside workflow-audit's window
@@ -110,6 +116,7 @@ function trackedMarkdown() {
   return execFileSync('git', ['ls-files', '-z', '--recurse-submodules', '*.md', '*.mdx'], { cwd: ROOT, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean)
+    .filter((file) => !EXEMPT.has(file))
     .filter((file) => !lstatSync(new URL(file, pathToFileURL(ROOT))).isSymbolicLink());
 }
 

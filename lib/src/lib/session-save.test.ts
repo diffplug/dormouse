@@ -303,6 +303,19 @@ describe('saveSession', () => {
     expect(tool('named')).not.toHaveProperty('target');
   });
 
+  it('persists a keyed slot\'s key in its own field, never as `preview`, which a build without keys reads only as `true`', async () => {
+    const platform = createPlatform(null);
+    const params = { surfaceType: 'tool', command: 'node main.ts 12', toolArgv: ['node', 'main.ts', '12'], toolName: 'pridm', toolPreview: 'github.com/diffplug/spotless' };
+    await saveSession(platform, [{ id: 'keyed', title: 'pridm', surfaceType: 'tool', params }],
+      [{ id: 'door', title: 'pridm', component: 'tool', params: { ...params, toolPreview: 'b' } }]);
+    const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
+    const tool = (id: string) => saved.panes.find(pane => pane.id === id)?.tool;
+    expect(tool('keyed')).toMatchObject({ previewSlot: 'github.com/diffplug/spotless' });
+    expect(tool('keyed')).not.toHaveProperty('preview');
+    expect(tool('door')).toMatchObject({ previewSlot: 'b' });
+    expect(tool('door')).not.toHaveProperty('preview');
+  });
+
   it('persists a declared Tool\'s origin and its `dor` caller\'s launch, and none for a Tool without one or with one the reader refuses', async () => {
     const platform = createPlatform(null);
     const launch = { cwd: '/repo/docs', args: ['a.md'] };
