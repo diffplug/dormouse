@@ -14,6 +14,7 @@ import { migrations } from "../migrations";
 import { reconcileCommand } from "../reconcile";
 import { ORIGINS, bundleWorker, miniflareOptions, alone, wrangler } from "./bundle";
 import { workerDatabases } from "./worker-roles";
+import "./database-services";
 
 // Billing's core: the setup from bindings, the founding cohort, the
 // subscription as the entitlement on every Worker's role, and the resync,
