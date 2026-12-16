@@ -26,6 +26,7 @@ function context(): WallKeyboardCtx {
 beforeEach(() => {
   setWorkspaces({ workspaces: [{ id: 'ws-a', name: 'App', nameIsAuto: false }, { id: 'ws-b', name: 'Build', nameIsAuto: false }], activeId: 'ws-a' });
   resetWorkspaceUi();
+  setOverflowWorkspaces([]);
 });
 
 describe('workspace row navigation', () => {

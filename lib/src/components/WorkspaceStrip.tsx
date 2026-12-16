@@ -51,7 +51,7 @@ import {
 } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 import { SHOWN_TAB_SELECTOR, WORKSPACE_MORE, workspaceTabElement } from './workspace-tab-elements';
-import { useWorkspaceTabTween } from './workspace-tab-tween';
+import { settledWidth, useWorkspaceTabTween } from './workspace-tab-tween';
 import { fitWorkspaceTabs } from './workspace-strip-fit';
 import { useMainColumnAlignment } from './workspace-strip-align';
 
@@ -165,12 +165,15 @@ export function WorkspaceStrip({
     const { renamingId: renaming } = getWorkspaceUiSnapshot();
     setOverflowWorkspaces(fitWorkspaceTabs({
       ids,
-      widths: new Map(ids.map((id) => [id, tabElementsRef.current.get(id)?.getBoundingClientRect().width ?? 0])),
+      widths: new Map(ids.map((id) => {
+        const tab = tabElementsRef.current.get(id);
+        return [id, tab ? settledWidth(tab) : 0];
+      })),
       // The list and the host's space share what the sidebar's slot leaves;
       // the space keeps its floor, and `+` (with any host control) its width.
       room: space - STRIP_SPACE_FLOOR_PX - controls.offsetWidth,
       gap: STRIP_GAP_PX,
-      moreWidth: more.getBoundingClientRect().width,
+      moreWidth: settledWidth(more),
       pinned: new Set(ids.filter((id) => isWorkspaceShown(id, state) || id === renaming || id === draggingRef.current)),
     }));
   }, []);

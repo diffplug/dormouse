@@ -7,7 +7,8 @@ import type { WorkspaceId } from '../lib/session-types';
  * and the control may take together.
  *
  * The tabs that fit lead in store order. A `pinned` tab past them takes the
- * last places, pushing tabs out until it fits, so it shows last; one wider than
+ * last places, pushing unpinned tabs out from the right until it fits, so it
+ * shows last; one wider than
  * the room shows anyway and the strip clips it. Returns the hidden ids in store
  * order.
  */
@@ -31,8 +32,12 @@ export function fitWorkspaceTabs({ ids, widths, room, gap, moreWidth, pinned }: 
   }
   for (const id of ids.slice(index)) {
     if (!pinned.has(id)) continue;
-    while (visible.length > 0 && used + cost(id) > budget && !pinned.has(visible[visible.length - 1])) {
-      used -= cost(visible.pop()!);
+    // Right-most first, passing over tabs that are pinned themselves.
+    while (used + cost(id) > budget) {
+      let at = visible.length - 1;
+      while (at >= 0 && pinned.has(visible[at])) at -= 1;
+      if (at === -1) break;
+      used -= cost(visible.splice(at, 1)[0]);
     }
     visible.push(id);
     used += cost(id);

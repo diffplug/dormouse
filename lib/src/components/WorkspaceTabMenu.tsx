@@ -3,7 +3,7 @@ import { workspaceTabElement } from './workspace-tab-elements';
 import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebar, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
-import { getActiveWorkspaceId, getWorkspacesSnapshot, moveWorkspace, type WorkspaceMeta } from '../lib/workspace-store';
+import { getWorkspacesSnapshot, moveWorkspace, type WorkspaceMeta } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
@@ -37,15 +37,16 @@ export function WorkspaceTabMenu({
   onActivate: (id: WorkspaceId) => void;
 }) {
   const { id } = workspace;
-  const { sidebar, workspaces } = getWorkspacesSnapshot();
+  const { sidebar, workspaces, mainId } = getWorkspacesSnapshot();
   const isSidebar = sidebar?.id === id;
   // The main tabs' ends: the store keeps the sidebar ahead of them.
   const index = workspaces.findIndex((entry) => entry.id === id);
   const first = sidebar ? 1 : 0;
   const last = workspaces.length - 1;
-  // Hiding the shown tab shows the first main one instead, as no Workspace's
-  // tab leaves the strip while it is on screen.
-  const shown = getActiveWorkspaceId() === id;
+  // Hiding the main tab shows the first other one instead, as no Workspace's
+  // tab leaves the strip while it is on screen; the keyboard may be in the
+  // sidebar meanwhile.
+  const shown = mainId === id;
   const successor = workspaces[index === first ? first + 1 : first];
   const items: RowMenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },

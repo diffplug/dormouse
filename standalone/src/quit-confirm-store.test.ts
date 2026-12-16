@@ -15,7 +15,7 @@ import {
 
 import { chromeKeyboardHeld } from '../../lib/src/components/wall/chrome-keyboard-lease';
 import { createWorkspace, closeWorkspace, moveWorkspace, renameWorkspace, resetWorkspaces, setActiveWorkspace } from 'dormouse-lib/lib/workspace-store';
-import { getWorkspaceUiSnapshot, requestConfirmation, resetWorkspaceUi, setRenamingWorkspace, setWorkspaceMoveError } from 'dormouse-lib/lib/workspace-ui-store';
+import { getWorkspaceUiSnapshot, requestConfirmation, resetWorkspaceUi, setOverflowWorkspaces, setRenamingWorkspace, setWorkspaceMoveError } from 'dormouse-lib/lib/workspace-ui-store';
 import { isWorkspaceTransferPending, resetWindowSessionAggregator, setWorkspaceTransferPending } from 'dormouse-lib/lib/window-session-aggregator';
 
 // The gate↔orchestrator seam itself is covered by quit.test.ts.
@@ -26,6 +26,7 @@ describe("quit-confirm store", () => {
     _resetQuitConfirmForTesting();
     resetWorkspaces();
     resetWorkspaceUi();
+    setOverflowWorkspaces([]);
     resetWindowSessionAggregator();
   });
   afterEach(() => _resetQuitConfirmForTesting());
@@ -113,14 +114,15 @@ describe("quit-confirm store", () => {
     expect(ctx.cancel).toHaveBeenCalledTimes(1);
   });
 
-  it('clears competing chrome without dropping transfer guards', () => {
+  it('clears competing chrome without dropping transfer guards or the strip\'s hidden tabs', () => {
     const answer = vi.fn();
+    setOverflowWorkspaces(['workspace:2']);
     requestConfirmation({ id: 'workspace:1', char: 'a', answer });
     setRenamingWorkspace('workspace:1');
     setWorkspaceMoveError({ id: 'workspace:1', reason: 'Wait for the Tool browser to connect' });
     setWorkspaceTransferPending('workspace:1', true);
     openQuitConfirm(makeCtx());
-    expect(getWorkspaceUiSnapshot()).toEqual({ confirmation: null, renamingId: null, moveError: null, menu: null });
+    expect(getWorkspaceUiSnapshot()).toEqual({ confirmation: null, renamingId: null, moveError: null, menu: null, overflowIds: ['workspace:2'], overflowMenu: false });
     expect(answer).toHaveBeenCalledExactlyOnceWith(false);
     expect(isWorkspaceTransferPending('workspace:1')).toBe(true);
     expect(chromeKeyboardHeld()).toBe(true);

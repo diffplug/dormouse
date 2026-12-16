@@ -23,6 +23,18 @@ function notifyFrames(): void {
   for (const listener of frameListeners) listener();
 }
 
+/** An item's width once its tween lands, which is its natural width: a fit
+ *  measuring mid-tween would see the width it is leaving. */
+export function settledWidth(element: HTMLElement): number {
+  // The latest width tween wins; jsdom has no Web Animations.
+  for (const animation of [...element.getAnimations?.() ?? []].reverse()) {
+    const keyframes = (animation.effect as KeyframeEffect | null)?.getKeyframes() ?? [];
+    const width = keyframes[keyframes.length - 1]?.width;
+    if (typeof width === 'string') return parseFloat(width);
+  }
+  return element.getBoundingClientRect().width;
+}
+
 /** The strip's tweened items — every tab on screen, keyed by its Workspace id,
  *  "N more…", and `+`. A tab arriving from the dropdown was not on screen, so
  *  it appears in place. */

@@ -2,7 +2,7 @@ import { createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot } from '..
 import { activateWorkspaceTab, enterWorkspace, requestWorkspaceClose, requestWorkspaceRename } from '../workspace-lifecycle';
 import { commandKey, type WallKeyboardCtx } from './types';
 import { isWorkspaceSelection } from '../wall-types';
-import { openOverflowMenu } from '../../../lib/workspace-ui-store';
+import { getWorkspaceUiSnapshot, openOverflowMenu } from '../../../lib/workspace-ui-store';
 
 /** Command-mode Workspace navigation, close, and rename. Bare Walls leave these keys unbound. */
 export function handleWorkspaceShortcuts(e: KeyboardEvent, ctx: WallKeyboardCtx): boolean {
@@ -43,9 +43,10 @@ export function handleWorkspaceShortcuts(e: KeyboardEvent, ctx: WallKeyboardCtx)
 
   e.preventDefault();
   e.stopPropagation();
-  // The nth Workspace in strip order, the sidebar first, with its tab selected;
-  // out of range does nothing.
-  const target = getWorkspacesSnapshot().workspaces[Number(e.key) - 1];
+  // The nth tab on screen, the sidebar's first, with its tab selected; a tab
+  // in the "N more…" dropdown has no number, and out of range does nothing.
+  const hidden = new Set(getWorkspaceUiSnapshot().overflowIds);
+  const target = getWorkspacesSnapshot().workspaces.filter((workspace) => !hidden.has(workspace.id))[Number(e.key) - 1];
   if (target) void activateWorkspaceTab(target.id);
   return true;
 }

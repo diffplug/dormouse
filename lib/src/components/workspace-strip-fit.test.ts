@@ -28,6 +28,11 @@ describe('fitWorkspaceTabs', () => {
     expect(fit(300, ['a', 'e'])).toEqual(['b', 'c', 'd']);
   });
 
+  it('pushes out an unpinned tab ahead of a pinned one it would otherwise stop at', () => {
+    // The prefix ends on c, itself pinned: b goes to make e's room.
+    expect(fit(449, ['c', 'e'])).toEqual(['b', 'd']);
+  });
+
   it('shows a pinned tab wider than the room', () => {
     expect(fit(80, ['c'])).toEqual(['a', 'b', 'd', 'e']);
   });

@@ -134,12 +134,14 @@ export function setWorkspaceMoveError(error: WorkspaceUiState['moveError']): voi
 }
 
 /** Clear every transient Workspace UI state in one notification: the host's
- *  teardown dialog taking the window, and tests. */
+ *  teardown dialog taking the window, and tests. The strip's hidden tabs are
+ *  a measurement, not chrome: the strip publishes them and clears them as it
+ *  unmounts. */
 export function resetWorkspaceUi(): void {
   confirmationGeneration++;
   if (state === EMPTY) return;
-  const { confirmation } = state;
-  emit(EMPTY);
+  const { confirmation, overflowIds } = state;
+  emit(overflowIds.length ? { ...EMPTY, overflowIds } : EMPTY);
   confirmation?.answer(false);
 }
 

@@ -1113,6 +1113,20 @@ describe('tab context menu', () => {
     expect(item('hide').getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('hides the main tab while the keyboard is in the sidebar, showing the next main tab', async () => {
+    for (const n of [2, 3, 4]) createWorkspace({ id: `workspace:${n}`, activate: false });
+    await act(async () => {
+      pinSidebar('workspace:4');
+      setActiveWorkspace('workspace:4');
+    });
+    await render();
+    await rightClick('workspace:1');
+    expect(item('hide').getAttribute('aria-disabled')).toBeNull();
+    await key(menuEl()!, { key: 'h', code: 'KeyH' });
+    expect(getWorkspacesSnapshot()).toMatchObject({ mainId: 'workspace:2' });
+    expect(getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id)).toEqual(['workspace:4', 'workspace:2', 'workspace:3', 'workspace:1']);
+  });
+
   it('hides the shown tab, even when last, by showing the first main tab', async () => {
     for (const n of [2, 3]) createWorkspace({ id: `workspace:${n}`, activate: false });
     const order = () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id);
@@ -1634,6 +1648,25 @@ describe('overflow', () => {
     expect(hidden()).toEqual([]);
     expect(more().dataset.workspaceMore).toBe('measure');
     expect(more().getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('fits a tab by the width its tween is heading to, not the one it is leaving', async () => {
+    // workspace:5 is narrowing from 100 to 40: all five fit in 500 (470), as
+    // they would not at the width it shows now (530).
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value(this: HTMLElement) {
+        if (this.dataset.workspaceTab !== 'workspace:5') return [];
+        return [{ effect: { getKeyframes: () => [{ width: '100px' }, { width: '40px' }] } }];
+      },
+    });
+    try {
+      layOut(500);
+      await render();
+      expect(hidden()).toEqual([]);
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
+    }
   });
 
   it('swaps the shown Workspace into the last place, keeping store order', async () => {

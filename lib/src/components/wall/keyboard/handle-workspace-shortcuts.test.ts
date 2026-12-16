@@ -31,6 +31,7 @@ let ctx: WallKeyboardCtx;
 beforeEach(() => {
   resetWorkspaces();
   resetWorkspaceUi();
+  setOverflowWorkspaces([]);
   ctx = ctxWith(getActiveWorkspaceId());
 });
 
@@ -56,6 +57,18 @@ describe('handleWorkspaceShortcuts', () => {
       expect(event.defaultPrevented).toBe(true);
       expect(stop).toHaveBeenCalledOnce();
     }
+  });
+
+  it('numbers the tabs on screen, passing over those in the "N more…" dropdown', () => {
+    const first = getActiveWorkspaceId();
+    for (let i = 2; i <= 5; i++) createWorkspace({ id: `ws-${i}`, activate: false });
+    // ws-3 and ws-4 went in the dropdown: ws-5 is drawn third.
+    setOverflowWorkspaces(['ws-3', 'ws-4']);
+    handleWorkspaceShortcuts(keydown('3'), ctx);
+    expect(getActiveWorkspaceId()).toBe('ws-5');
+    handleWorkspaceShortcuts(keydown('1'), ctx);
+    handleWorkspaceShortcuts(keydown('4'), ctx);
+    expect(getActiveWorkspaceId()).toBe(first);
   });
 
   it('consumes an out-of-range position without switching', () => {
