@@ -12,6 +12,7 @@ import { registerWallHandle, resetWallHandles, stubWallHandle, type WallHandle }
 import { ensureResizeObserver, stubResizeObserver } from './wall/wall-test-utils';
 import { installFakeFrames } from './motion-test-utils';
 import { mockStripLayout } from './workspace-strip-test-utils';
+import { subscribeStripTweenFrames } from './workspace-tab-tween';
 import { requestWorkspaceClose, toggleSidebarPin, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { clearTerminalActivity, getActivitySnapshot, setTerminalActivity } from '../lib/terminal-registry';
@@ -897,16 +898,19 @@ describe('tab tweens', () => {
   let tweens: Map<string, string[]>;
   /** A width tween holds its item at its first width until `settle`. */
   let held: Map<Element, number>;
+  /** Every tween not yet settled or cancelled. */
+  let live: Set<object>;
   const frames = installFakeFrames();
   let measure: MockInstance<HTMLElement['getBoundingClientRect']>;
 
   const key = (element: HTMLElement) => element.dataset.workspaceTab ?? '+';
   /** Every tween runs to its end. */
-  const settle = () => { held.clear(); tweens.clear(); };
+  const settle = () => { held.clear(); tweens.clear(); live.clear(); };
 
   beforeEach(() => {
     tweens = new Map();
     held = new Map();
+    live = new Set();
     Object.defineProperty(HTMLElement.prototype, 'animate', {
       configurable: true,
       value(this: HTMLElement, keyframes: Keyframe[]) {
@@ -917,7 +921,12 @@ describe('tab tweens', () => {
           held.set(this, parseFloat(String(from.width)));
         }
         tweens.set(key(this), [...tweens.get(key(this)) ?? [], tween]);
-        return { cancel: () => { held.delete(this); } };
+        const animation = {
+          cancel: () => { held.delete(this); live.delete(animation); },
+          get playState() { return live.has(animation) ? 'running' : 'finished'; },
+        };
+        live.add(animation);
+        return animation;
       },
     });
     // jsdom lays nothing out. In DOM order, `+` is 20px and a tab is 20px of
@@ -960,6 +969,20 @@ describe('tab tweens', () => {
     const first = await renderWith('workspace:2', 'workspace:3');
     await act(async () => { moveWorkspace(first, 1); });
     expect(tweens).toEqual(new Map([[first, ['translate(-40px, 0px)']], ['workspace:2', ['translate(60px, 0px)']]]));
+  });
+
+  it('reports each frame a tab moves, and once more when it settles, to a ring tracking it', async () => {
+    const first = await renderWith('workspace:2');
+    const frame = vi.fn();
+    const unsubscribe = subscribeStripTweenFrames(frame);
+    await act(async () => { moveWorkspace(first, 1); });
+    await act(async () => { frames.advance(16); });
+    expect(frame).toHaveBeenCalledTimes(1);
+    settle();
+    await act(async () => { frames.advance(16); });
+    await act(async () => { frames.advance(16); });
+    expect(frame).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it('tweens the × from the old active tab to the new one, leaving + where it was', async () => {
@@ -1023,9 +1046,9 @@ describe('tab context menu', () => {
     await rightClick(first);
     expect(menuEl()).not.toBeNull();
     // A host that never tears out has no Move to new window.
-    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'first', 'last', 'close']);
-    // The reorder rows keep their arrows, the numbers going to the rest.
-    expect(items().map((row) => row.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4', 'ArrowLeft', 'ArrowRight', '5']);
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'first', 'hide', 'close']);
+    // The reorder and hide rows keep their own keys, the numbers going to the rest.
+    expect(items().map((row) => row.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4', 'ArrowLeft', 'h', '5']);
     expect(item('first').textContent).toMatch(/\[←\]$/);
     expect(item('copy-id').textContent).toContain('workspace:1');
     expect(item('copy-id').textContent).toMatch(/\[4\]$/);
@@ -1065,17 +1088,19 @@ describe('tab context menu', () => {
     expect(menuEl()!.style.left).toBe(`${950 + 60 - 224}px`);
   });
 
-  it('reorders a tab to either end from its menu, by click or by arrow, never past the sidebar', async () => {
+  it('reorders a tab first by arrow or hides it last by h, never past the sidebar', async () => {
     for (const n of [2, 3]) createWorkspace({ id: `workspace:${n}`, activate: false });
     const order = () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id);
     await render();
     await rightClick('workspace:2');
-    await key(menuEl()!, { key: 'ArrowRight', code: 'ArrowRight' });
+    await key(menuEl()!, { key: 'h', code: 'KeyH' });
     expect(order()).toEqual(['workspace:1', 'workspace:3', 'workspace:2']);
     expect(menuEl()).toBeNull();
+    // A tab not on screen hides without changing what is.
+    expect(getActiveWorkspaceId()).toBe('workspace:1');
 
     await rightClick('workspace:2');
-    expect(item('last').getAttribute('aria-description')).toBe('Already last');
+    expect(item('hide').getAttribute('aria-description')).toBe('Already last');
     await act(async () => { item('first').click(); });
     expect(order()).toEqual(['workspace:2', 'workspace:1', 'workspace:3']);
 
@@ -1085,7 +1110,23 @@ describe('tab context menu', () => {
     expect(order()).toEqual(['workspace:3', 'workspace:1', 'workspace:2']);
     await rightClick('workspace:3');
     expect(item('first').getAttribute('aria-disabled')).toBe('true');
-    expect(item('last').getAttribute('aria-disabled')).toBe('true');
+    expect(item('hide').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('hides the shown tab, even when last, by showing the first main tab', async () => {
+    for (const n of [2, 3]) createWorkspace({ id: `workspace:${n}`, activate: false });
+    const order = () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id);
+    await render();
+    await rightClick('workspace:1');
+    await key(menuEl()!, { key: 'h', code: 'KeyH' });
+    expect(order()).toEqual(['workspace:2', 'workspace:3', 'workspace:1']);
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
+
+    await act(async () => { setActiveWorkspace('workspace:1'); });
+    await rightClick('workspace:1');
+    expect(item('hide').getAttribute('aria-disabled')).toBeNull();
+    await act(async () => { item('hide').click(); });
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
   });
 
   it('keeps Use automatic name and Move to new window in place, disabled with a reason where they do not apply', async () => {
@@ -1093,8 +1134,8 @@ describe('tab context menu', () => {
     await render(<WorkspaceStrip onMoveToNewWindow={tearOut} />);
     // Auto-named, and a window's only Workspace has nothing to stay behind.
     await rightClick(getWorkspacesSnapshot().workspaces[0].id);
-    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'first', 'last', 'new-window', 'close']);
-    for (const row of ['auto-name', 'sidebar', 'first', 'last', 'new-window']) {
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'first', 'hide', 'new-window', 'close']);
+    for (const row of ['auto-name', 'sidebar', 'first', 'hide', 'new-window']) {
       expect(item(row).getAttribute('aria-disabled')).toBe('true');
       expect(item(row).title).not.toBe('');
     }

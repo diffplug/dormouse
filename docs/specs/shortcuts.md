@@ -138,7 +138,7 @@ Live as the terminal context's are.
 | `Shift+F10` / `ContextMenu` | Workspace alert settings | On a focused baseboard alarm button (`docs/specs/alert.md` → Settings dialog). |
 | `Shift+F10` / `ContextMenu` | Workspace tab menu | On a focused Workspace tab. |
 | `1`–`9` (menu open) | Choose a row | The numbered row, on release, however the menu opened ([layout.md](layout.md#menus)). |
-| `←` / `→` (Workspace tab menu) | Reorder | Moves the tab first or last among the main tabs ([layout.md](layout.md#workspace-tabs)). |
+| `←` / `h` (Workspace tab menu) | Reorder first / Hide | Moves the tab first, or last (into "N more…" once tabs overflow) ([layout.md](layout.md#workspace-tabs)). |
 | `↑` / `↓`, `Home` / `End` | Move in a menu | `Enter` chooses; `Esc` or `Tab` closes. |
 | Prompted letter (unmodified, Shift optional) | Confirm kill | Type the letter shown; prompt routing: [layout.md](layout.md#kill-confirmation). |
 | `Enter` / `Esc` (stray-key prompt) | Type / stay | Raised by a key no command-mode binding claims ([layout.md](layout.md#keyboard-shortcuts-command-mode)). |

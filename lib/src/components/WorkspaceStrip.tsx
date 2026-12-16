@@ -383,6 +383,7 @@ export function WorkspaceStrip({
             workspace={menuWorkspace}
             onMoveToNewWindow={onMoveToNewWindow}
             onlyWorkspace={workspaces.length === 1}
+            onActivate={activate}
           />
         )}
         {/* Rename owns its input until it ends, and the confirmation waits behind

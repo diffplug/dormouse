@@ -10,6 +10,19 @@ const TWEEN_DURATION_MS = MOTION_MS.fast;
 /** `HEADER_PALETTE_TRANSITION_CLASS`'s curve, so the strip moves as one. */
 const TWEEN_EASING = MOTION_EASE.out;
 
+const frameListeners = new Set<() => void>();
+
+/** Each frame a tab moves or resizes under the tween, then once when it has
+ *  settled: a transform moves a tab with no resize to observe. */
+export function subscribeStripTweenFrames(listener: () => void): () => void {
+  frameListeners.add(listener);
+  return () => { frameListeners.delete(listener); };
+}
+
+function notifyFrames(): void {
+  for (const listener of frameListeners) listener();
+}
+
 /** The strip's tweened items — every tab on screen, keyed by its Workspace id,
  *  "N more…", and `+`. A tab arriving from the dropdown was not on screen, so
  *  it appears in place. */
@@ -37,11 +50,16 @@ function createStripTween(strip: () => HTMLElement | null) {
    *  interrupted tween restarts from where it is. */
   let first: Map<string, DOMRect> | null = null;
   let frame = 0;
+  /** What is still moving, and the frame that reports it. */
+  let running: Animation[] = [];
+  let pump = 0;
   const tweens = new WeakMap<HTMLElement, Animation[]>();
 
+  let started: Animation[] = [];
   function animate(element: HTMLElement, keyframes: Keyframe[]): void {
     const animation = element.animate(keyframes, { duration: TWEEN_DURATION_MS, easing: TWEEN_EASING });
     tweens.set(element, [...tweens.get(element) ?? [], animation]);
+    started.push(animation);
   }
 
   function play(): void {
@@ -81,6 +99,19 @@ function createStripTween(strip: () => HTMLElement | null) {
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
       animate(element, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }]);
     });
+    if (started.length) pumpFrames(started);
+    started = [];
+  }
+
+  function pumpFrames(animations: Animation[]): void {
+    running = [...running, ...animations];
+    if (pump) return;
+    const tick = () => {
+      running = running.filter((animation) => animation.playState === 'running');
+      notifyFrames();
+      pump = running.length ? requestAnimationFrame(tick) : 0;
+    };
+    pump = requestAnimationFrame(tick);
   }
 
   function capture(): void {
@@ -90,7 +121,16 @@ function createStripTween(strip: () => HTMLElement | null) {
     frame = requestAnimationFrame(play);
   }
 
-  return { capture, play, dispose: () => cancelAnimationFrame(frame) };
+  return {
+    capture,
+    play,
+    dispose: () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(pump);
+      pump = 0;
+      running = [];
+    },
+  };
 }
 
 /**
