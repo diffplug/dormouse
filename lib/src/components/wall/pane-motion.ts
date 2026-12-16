@@ -1,11 +1,12 @@
 import { subscribeWorkspaceMotionFrames } from '../workspace-motion';
+import { subscribeStripTweenFrames } from '../workspace-tab-tween';
 import type { LathWallEngine } from './lath-wall-engine';
 
 /**
  * Call `onChange` whenever `element`, a pane or other Wall chrome, may have
  * moved or resized with no React render to say so: its own resize, a window resize, a scroll of a
- * scroller that contains it, each Lath animation frame, and each Workspace
- * motion frame. Callers coalesce as they need. Returns the unsubscribe.
+ * scroller that contains it, each Lath animation frame, each Workspace
+ * motion frame, and each frame of the Workspace strip's tween. Callers coalesce as they need. Returns the unsubscribe.
  */
 export function subscribePaneMotion(
   element: Element | null | undefined,
@@ -23,7 +24,7 @@ export function subscribePaneMotion(
   }, { capture: true, signal });
   const observer = new ResizeObserver(() => onChange());
   if (element) observer.observe(element);
-  const unsubscribes = [subscribeLathFrames?.(() => onChange()), subscribeWorkspaceMotionFrames(onChange)];
+  const unsubscribes = [subscribeLathFrames?.(() => onChange()), subscribeWorkspaceMotionFrames(onChange), subscribeStripTweenFrames(onChange)];
   return () => {
     controller.abort();
     observer.disconnect();

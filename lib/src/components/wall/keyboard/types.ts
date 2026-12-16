@@ -4,6 +4,7 @@ import type { DoorAfterRestoreAction, DooredItem, WallEvent, WallMode, WallSelec
 import type { ContextMode, WallActions } from '../wall-context';
 import type { WorkspaceId } from '../../../lib/session-types';
 import type { Rect } from '../../../lib/lath/model';
+import type { WorkspaceStripTarget } from '../../workspace-tab-elements';
 
 /** The navigation/query seam the keyboard handlers read, backed by the Lath engine
  *  (docs/specs/tiling-engine.md). */
@@ -45,7 +46,7 @@ export interface WallKeyboardCtx {
   handleReattachRef: RefObject<(item: DooredItem, options?: { enterPassthrough?: boolean; afterRestore?: DoorAfterRestoreAction }) => void>;
   selectPane: (id: string) => void;
   selectDoor: (id: string) => void;
-  selectWorkspace: (id: string | null) => void;
+  selectWorkspace: (target: WorkspaceStripTarget) => void;
   returnToPane: () => void;
   enterPassthrough: (id: string) => void;
   enterCommandMode: () => void;

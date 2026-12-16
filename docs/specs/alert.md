@@ -525,7 +525,7 @@ Source of truth: `computeWorkspaceUnion` in `lib/src/lib/workspace-union.ts`; `s
 Where it surfaces is host-specific:
 
 - VS Code reflects the terminal portion onto native chrome (`docs/specs/vscode.md`).
-- Standalone: **Only a hidden Workspace's tab may wear the alarm inset while ringing.**
+- Standalone: **Only a hidden Workspace's tab may wear the alarm inset while ringing.** **The strip's "N more…" must wear the union over the Workspaces in its dropdown** as one hidden tab would (`docs/specs/layout.md` → Workspace tabs).
 
 ## UI Contract
 

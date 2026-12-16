@@ -23,6 +23,7 @@ import { MOTION_MS, PANE_GUTTER_PX, paneHeader } from './design';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
+import { mockStripLayout } from './workspace-strip-test-utils';
 import * as workspaceStore from '../lib/workspace-store';
 import * as workspaceMotion from './workspace-motion';
 import * as uiGeometry from '../lib/ui-geometry';
@@ -600,6 +601,23 @@ describe('WorkspaceWindow', () => {
     await flush();
     expect(getActiveWorkspaceId()).toBe(first);
     expect(wallFor(first).querySelector('[data-session-id="surface:a"][data-focused="true"]')).not.toBeNull();
+  });
+
+  it('hands a highlighted tab that goes into the dropdown to "N more…", which Enter opens', async () => {
+    createWorkspace({ id: 'workspace:2', activate: false });
+    createWorkspace({ id: 'workspace:3', activate: false });
+    let room = 600;
+    mockStripLayout(() => room);
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    for (const key of ['ArrowUp', 'ArrowRight']) {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+    }
+    room = 200;
+    // Any render of the strip measures again, as its resize observer would.
+    await act(async () => { workspaceStore.renameWorkspace('workspace:3', 'Three'); });
+    expect(getWorkspaceUiSnapshot().overflowIds).toEqual(['workspace:2', 'workspace:3']);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(getWorkspaceUiSnapshot().overflowMenu).toBe(true);
   });
 
   it('mounts one Wall per Workspace with exactly one active, and seeds only the boot Workspace', async () => {

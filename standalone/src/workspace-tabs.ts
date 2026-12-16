@@ -24,15 +24,21 @@ export interface WorkspaceDropTarget {
 /** Where a drop at viewport `x` lands in this window's strip: never before its
  *  sidebar, as the store clamps the drop itself. */
 export function workspaceDropTarget(x: number): WorkspaceDropTarget {
+  // The tabs on screen, in store order with the sidebar's first; a tab in the
+  // "N more…" dropdown is not among them, so a drop takes the store index of
+  // the tab it lands before.
   const elements = workspaceTabElements();
-  // The tabs render in store order, so the sidebar's is the first.
-  const first = getWorkspacesSnapshot().sidebar ? 1 : 0;
+  const { sidebar, workspaces } = getWorkspacesSnapshot();
+  const first = sidebar ? 1 : 0;
   const found = elements.findIndex((tab) => {
     const rect = tab.getBoundingClientRect();
     return x < rect.left + rect.width / 2;
   });
-  const index = found === -1 ? -1 : Math.max(found, first);
-  if (index !== -1 && index < elements.length) return { index, rect: elements[index].getBoundingClientRect() };
+  const at = found === -1 ? -1 : Math.max(found, first);
+  if (at !== -1 && at < elements.length) {
+    const index = workspaces.findIndex((workspace) => workspace.id === elements[at].dataset.workspaceTab);
+    return { index, rect: elements[at].getBoundingClientRect() };
+  }
   const last = elements[elements.length - 1];
   return { index: undefined, rect: last ? last.getBoundingClientRect() : null };
 }

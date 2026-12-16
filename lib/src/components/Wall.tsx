@@ -11,7 +11,7 @@ import { isAuxSession } from '../lib/terminal-store';
 import { programSummary } from '../lib/program-status';
 import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import { Baseboard } from './Baseboard';
-import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-elements';
+import { WORKSPACE_MORE, workspaceTabElement, type WorkspaceStripTarget } from './workspace-tab-elements';
 import { collapseWorkspace, restoreWorkspaceMotion, workspaceIsCollapsed } from './workspace-motion';
 import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import { ToolEditorCloseModalHost } from './ToolEditorCloseModalHost';
@@ -77,7 +77,8 @@ import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
-import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, isWorkspaceShown, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspaceUiSnapshot, subscribeToWorkspaceUi } from '../lib/workspace-ui-store';
 import { awaitWallEmpty } from './wall/close-all';
 import { closeKind, isReplaceableShell, type CloseKind } from './wall/close-kind';
 import { registerWallHandle, type WallHandle } from './wall/wall-handles';
@@ -550,19 +551,43 @@ export function Wall({
     if (id) selectPane(id);
   }, [livePaneId, selectPane]);
 
-  const selectWorkspace = useCallback((id: string | null) => {
+  const selectWorkspace = useCallback((target: WorkspaceStripTarget) => {
     doorKillReturnRef.current = null;
-    const element = workspaceTabElement(id);
-    if (workspaceId === undefined || !element) return;
+    // The strip draws a change to its overflow a render after the store has
+    // it: a dropdown tab about to be shown, or "N more…" about to appear.
+    const { overflowIds } = getWorkspaceUiSnapshot();
+    const pending = target === WORKSPACE_MORE ? overflowIds.length > 0 : target !== null && overflowIds.includes(target);
+    if (workspaceId === undefined || (!pending && !workspaceTabElement(target))) return;
     releaseZoomExcept();
-    setSelection(id ?? '+', id === null ? 'workspace-new' : 'workspace');
-    revealWorkspaceTab(element);
+    if (target === null) setSelection('+', 'workspace-new');
+    else if (target === WORKSPACE_MORE) setSelection('…', 'workspace-more');
+    else setSelection(target, 'workspace');
   }, [workspaceId, releaseZoomExcept, setSelection]);
 
-  useEffect(() => subscribeToWorkspaces(() => {
-    if (selectedTypeRef.current === 'workspace'
-      && !getWorkspacesSnapshot().workspaces.some(workspace => workspace.id === selectedIdRef.current)) returnToPane();
-  }), [returnToPane]);
+  // A highlighted tab that leaves the strip hands its place on: a closed one to
+  // the panes, one gone into the dropdown to "N more…", and that, once nothing
+  // overflows, to `+`.
+  useEffect(() => {
+    const reconcile = () => {
+      const id = selectedIdRef.current;
+      const type = selectedTypeRef.current;
+      // Only a selection in the strip has anything to reconcile.
+      if (type === 'workspace-more') {
+        if (getWorkspaceUiSnapshot().overflowIds.length === 0) selectWorkspace(null);
+        return;
+      }
+      if (type !== 'workspace' || !id) return;
+      const snapshot = getWorkspacesSnapshot();
+      const { overflowIds } = getWorkspaceUiSnapshot();
+      if (!snapshot.workspaces.some(workspace => workspace.id === id)) {
+        returnToPane();
+      } else if (overflowIds.includes(id) && !isWorkspaceShown(id, snapshot)) {
+        selectWorkspace(WORKSPACE_MORE);
+      }
+    };
+    const unsubscribes = [subscribeToWorkspaces(reconcile), subscribeToWorkspaceUi(reconcile)];
+    return () => unsubscribes.forEach(unsubscribe => unsubscribe());
+  }, [returnToPane, selectWorkspace]);
 
   const removeDoor = useCallback((id: string) => {
     const nextDoors = doorsRef.current.filter(d => d.id !== id);

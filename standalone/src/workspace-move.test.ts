@@ -1,7 +1,7 @@
 import { getToolDirty, recordToolDirty, resetToolDirty } from 'dormouse-lib/lib/tool-dirty-store';
 import { applyTerminalSemanticEvents, snapshotTerminalState, removeTerminalPaneState, countRunningSessionsIn, getTerminalPaneState, isPaneOscDriven } from 'dormouse-lib/lib/terminal-state-store';
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformAdapter, PtyInfo } from "dormouse-lib/lib/platform/types";
 import * as workspaceMotion from 'dormouse-lib/components/workspace-motion';
 import type {
@@ -1016,13 +1016,24 @@ describe("a torn-out window's boot", () => {
 /** One scan of the strip, shared by the drop index, the caret, and the tear-out
  *  grab offset (`standalone/src/workspace-tabs.ts`). */
 describe("workspaceDropTarget", () => {
-  function strip(count: number): void {
+  afterEach(() => resetWorkspaces());
+
+  /** `count` Workspaces in the store, each with its tab laid out 100px wide but
+   *  those `hidden` in the "N more…" dropdown, which lay out nowhere. */
+  function strip(count: number, hidden: readonly number[] = []): void {
     document.body.innerHTML = "";
-    for (let index = 0; index < count; index += 1) {
+    const ids = Array.from({ length: count }, (_, index) => `w${index}`);
+    if (count) setWorkspaces({ workspaces: ids.map((id) => ({ id, name: id, nameIsAuto: false })), activeId: ids[0] });
+    let left = 0;
+    for (const [index, id] of ids.entries()) {
       const tab = document.createElement("div");
-      tab.dataset.workspaceTab = `w${index}`;
-      tab.getBoundingClientRect = () =>
-        ({ left: index * 100, right: index * 100 + 100, width: 100, height: 24 }) as DOMRect;
+      tab.dataset.workspaceTab = id;
+      if (hidden.includes(index)) tab.dataset.workspaceTabOverflow = "";
+      else {
+        const at = left;
+        tab.getBoundingClientRect = () => ({ left: at, right: at + 100, width: 100, height: 24 }) as DOMRect;
+        left += 100;
+      }
       document.body.append(tab);
     }
   }
@@ -1056,7 +1067,13 @@ describe("workspaceDropTarget", () => {
     // Left of the sidebar's center: just after it, the caret at tab 1's left.
     expect(workspaceDropTarget(10)).toEqual({ index: 1, rect: expect.objectContaining({ left: 100 }) });
     expect(workspaceDropTarget(160).index).toBe(2);
-    resetWorkspaces();
+  });
+
+  it("lands before the tab it is dropped beside, past those in the dropdown", () => {
+    // w2 and w3 are in the dropdown: on screen, w4 follows w1.
+    strip(5, [2, 3]);
+    expect(workspaceDropTarget(160)).toEqual({ index: 4, rect: expect.objectContaining({ left: 200 }) });
+    expect(workspaceDropTarget(60).index).toBe(1);
   });
 
   it("finds one Workspace's own tab, and answers null for one not rendered", () => {

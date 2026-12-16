@@ -62,9 +62,6 @@ function StripStory({ width = 640, busyIndex, todoLabels, blockedLabels, tearsOu
   return (
     <div className="bg-app-bg text-app-fg flex h-[30px] items-end" style={{ width }}>
       <WorkspaceStrip className="self-stretch px-1.75" onMoveToNewWindow={tearsOut ? () => {} : undefined} />
-      {/* The title-bar space a host keeps after the strip (the AppBar's drag
-          spacer), so the strip overflows where it would in the app. */}
-      <div className="min-w-8 flex-1 self-stretch" />
     </div>
   );
 }
@@ -167,19 +164,45 @@ export const Renaming: Story = {
   },
 };
 
-/** Past the point where tabs still fit: they shrink toward the floor and the
- *  strip scrolls. No overflow arrows. */
+/** Past the point where tabs still fit, none shrinks: the ones with no room
+ *  go behind "N more…", which wears what they owe (a ringing `Docs`, a TODO in
+ *  `Scratch`). The shown `Builds`, past the cut, takes the last place. */
 export const Overflow: Story = {
-  args: { width: 420 },
+  args: { width: 460 },
   parameters: {
-    primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Agents', 'Builds', 'Docs', 'Scratch'], 3),
+    primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Agents', 'Release pipeline', 'Docs', 'Scratch', 'Builds'], 6, {
+      4: ['surface:1'],
+      5: ['surface:2'],
+    }),
+    primedSessionState: {
+      byId: {
+        'surface:1': { status: 'ALERT_RINGING' },
+        'surface:2': { todo: true },
+      },
+    },
+  },
+  play: async () => {
+    await waitForPrimedState();
+    await requireElement('[data-workspace-more="shown"]', '"N more…"');
+    await expect(document.querySelector(`[data-workspace-tab="${ws(6)}"]`)?.hasAttribute('data-workspace-tab-overflow')).toBe(false);
+  },
+};
+
+/** The dropdown: one numbered row per hidden Workspace, in strip order, each
+ *  saying what it owes. */
+export const OverflowMenu: Story = {
+  ...Overflow,
+  play: async () => {
+    await waitForPrimedState();
+    (await requireElement<HTMLButtonElement>('[data-workspace-more="shown"]', '"N more…"')).click();
+    await requireElement(`[data-workspace-more-item="${ws(5)}"]`, 'Scratch row');
   },
 };
 
 /** Real flex layout: jsdom's mocked tab rects cannot detect an animated width
  *  being shrunk a second time before it reaches its measured endpoint. */
-export const OverflowWidthTween: Story = {
-  args: { width: 250 },
+export const WidthTween: Story = {
+  args: { width: 640 },
   parameters: { primedWorkspaces: primed(['Alpha', 'Bravo', 'Charlie'], 0) },
   play: async ({ canvasElement }) => {
     const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(1)}"]`, 'Bravo tab');
@@ -214,7 +237,7 @@ export const OverflowWidthTween: Story = {
       const settled = tab.getBoundingClientRect().width;
       expect(settled).toBeGreaterThan(before);
       expect(lastFrame).toBeCloseTo(settled, 1);
-      expect(getComputedStyle(tab).flexShrink).toBe('1');
+      expect(getComputedStyle(tab).flexShrink).toBe('0');
     } finally {
       animations.forEach((animation) => animation.cancel());
       cfg.layout.animate = animate;
@@ -267,7 +290,7 @@ function pinnedFirst(names: string[], collapsed: boolean) {
   return { ...primed(names, collapsed ? 1 : 0), mainId: ws(1), sidebar: { id: ws(0), collapsed } };
 }
 
-/** The sidebar's tab leads the strip, outside its scroll, with its toggle where
+/** The sidebar's tab leads the strip, never overflowing, with its toggle where
  *  others show `×`. Expanded, it and the main Workspace's tab both look selected,
  *  whichever holds the keyboard. */
 export const SidebarExpanded: Story = {

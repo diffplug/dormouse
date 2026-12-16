@@ -26,7 +26,7 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `k` or `x` | Kill | Kills the selected pane or door behind a random-letter prompt; a reopenable or trivial close skips it. |
 | `Ctrl+C` ×2 | Interrupt | Interrupts a terminal; a Tool becomes its terminal, interrupted; a browser becomes a fresh terminal. Then passthrough. Not `Ctrl+Shift+C`. |
 | `u` | Reopen | Reopens the last closed Surface, browser tab, Workspace, or window, whatever is selected; macOS `⌘⇧T` works in both modes. |
-| `,` | Rename selected item | Rename the selected terminal or Tool pane or Workspace tab; consumed no-op on browser surfaces, doors, and `+`. |
+| `,` | Rename selected item | Rename the selected terminal or Tool pane or Workspace tab; consumed no-op on browser surfaces, doors, "N more…", and `+`. |
 | `a` | Alert | Dismiss the ring if any, then open the terminal context's properties. Terminal Surfaces only; doors excluded. |
 | `t` | Toggle todo | Toggle the TODO marker on the selected Surface, terminal or browser; doors excluded. |
 | `?` | Context properties | The terminal context on terminal panes, the browser context on browser panes; inert on doors. |
@@ -39,12 +39,13 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 
 | Key | Action | Description |
 |-----|--------|-------------|
-| `1`–`9` | Select by position | Activate the nth Workspace in strip order with its tab selected; out of range is a consumed no-op. |
+| `1`–`9` | Select by position | Activate the nth tab on screen, its tab selected; out of range is a consumed no-op. |
 | `,` | Rename selected item | Edit the highlighted Workspace tab, without activating it. |
 | `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation. |
 | `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
 | `Enter` (`+`) | New Workspace | Creates and focuses its terminal in passthrough after mount. |
 | `?` (Workspace tab) | Tab menu | Opens the highlighted tab's menu (`docs/specs/layout.md` → Workspace tabs). |
+| `Enter` or `?` ("N more…") | Hidden Workspaces | Opens the dropdown of tabs with no room in the strip. |
 | `⌘B` (macOS) / `Ctrl+B` (others), both modes | Toggle pinned sidebar | Proxied pages too ([layout.md](layout.md#sidebar)). |
 
 ## Navigation (command mode)
@@ -52,7 +53,7 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 | Key | Action | Description |
 |-----|--------|-------------|
 | `↑` / `↓` / `←` / `→` (without Cmd/Ctrl/Alt) | Move selection | Navigate panes and doors, `←` `→` crossing between main and an expanded sidebar; opposite directions backtrack. Down with no pane below selects the first door, Up from a door the last pane, Up from a top-edge pane the active Workspace tab. |
-| `←` / `→` (Workspace strip) | Highlight tab / `+` | Traverse in strip order (`docs/specs/layout.md` → Workspace tabs), without activation, stopping at either end. Down returns to the originating live pane, else the first. |
+| `←` / `→` (Workspace strip) | Highlight tab / "N more…" / `+` | Traverse what the strip shows, in its order (`docs/specs/layout.md` → Workspace tabs), without activation, stopping at either end. Down returns to the originating live pane, else the first. |
 | `⌘`+arrows or `Ctrl`+arrows | Swap surfaces | Swap the two panes' Surfaces; the opposite chord swaps back. Either modifier, every platform; consumed no-op on non-pane chrome. |
 
 ## Terminal selection & clipboard
@@ -137,6 +138,7 @@ Live as the terminal context's are.
 | `Shift+F10` / `ContextMenu` | Workspace alert settings | On a focused baseboard alarm button (`docs/specs/alert.md` → Settings dialog). |
 | `Shift+F10` / `ContextMenu` | Workspace tab menu | On a focused Workspace tab. |
 | `1`–`9` (menu open) | Choose a row | The numbered row, on release, however the menu opened ([layout.md](layout.md#menus)). |
+| `←` / `h` (Workspace tab menu) | Reorder first / Hide | Moves the tab first, or last (into "N more…" once tabs overflow) ([layout.md](layout.md#workspace-tabs)). |
 | `↑` / `↓`, `Home` / `End` | Move in a menu | `Enter` chooses; `Esc` or `Tab` closes. |
 | Prompted letter (unmodified, Shift optional) | Confirm kill | Type the letter shown; prompt routing: [layout.md](layout.md#kill-confirmation). |
 | `Enter` / `Esc` (stray-key prompt) | Type / stay | Raised by a key no command-mode binding claims ([layout.md](layout.md#keyboard-shortcuts-command-mode)). |
