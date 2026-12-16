@@ -41,6 +41,7 @@ import { CHECKOUT_CLOSED, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsAr
 import { ORIGINS } from "./bundle";
 import { CHANGED_PRICES, CHANGED_USD, stripeFake } from "./stripe-fake";
 import { workerDatabases } from "./worker-roles";
+import "./database-services";
 
 // The billing routes in Node, on real Postgres and the Stripe fake: what a
 // signed-in account may ask, what Stripe's webhook does, and what each counts.
