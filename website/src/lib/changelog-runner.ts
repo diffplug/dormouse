@@ -14,6 +14,7 @@ import {
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import type { InteractiveProgram } from "./tutorial-shell";
 import changelogData from "../data/changelog.json";
+import { clusters, clusterWidth } from "dor/commands/picker-core";
 import { wrap } from "./wrap";
 
 const LIST_WIDTH = 12;
@@ -62,15 +63,14 @@ function clip(text: string, cols: number): string {
       i += escape[0].length;
       continue;
     }
-    const ch = String.fromCodePoint(text.codePointAt(i)!);
-    // Widths as the terminal's `UnicodeGraphemesAddon` counts them: a
-    // variation selector takes no column, and an emoji, or a character the
-    // selector gives emoji presentation, takes two.
-    const w = ch === "\uFE0F" ? 0 : /\p{Emoji_Presentation}/u.test(ch) || text[i + ch.length] === "\uFE0F" ? 2 : 1;
-    if (width + w > cols) return `${out}${RESET}`;
-    out += ch;
-    width += w;
-    i += ch.length;
+    const plain = /^\x1b?[^\x1b]*/.exec(text.slice(i))![0];
+    for (const cluster of clusters(plain)) {
+      const w = clusterWidth(cluster);
+      if (width + w > cols) return `${out}${RESET}`;
+      out += cluster;
+      width += w;
+    }
+    i += plain.length;
   }
   return out;
 }
