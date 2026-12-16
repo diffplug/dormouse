@@ -17,6 +17,7 @@ import type { MobileGestureInputId } from "dormouse-lib/lib/mobile-gesture-menu"
 import { parseColorRgb } from "dormouse-lib/lib/css-color";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import type { InteractiveProgram } from "./tutorial-shell";
+import { displayWidth } from "dor/commands/picker-core";
 import {
   DESKTOP_TUTORIAL_PROFILE,
   type Item,
@@ -131,12 +132,9 @@ function starPalette(theme: Record<string, string> | undefined): readonly string
     ? `\x1b[38;2;${background.map((channel, i) => Math.round(channel + (foreground[i] - channel) * level / 255)).join(";")}m`
     : `${DIM}${FG_DEFAULT}`);
 }
-/** Columns a frame line fills: escapes and `highlightKeys` markers take none,
- *  emoji-presentation characters two. */
+/** Columns a frame line fills: `highlightKeys` markers take none. */
 function visibleWidth(line: string): number {
-  let width = 0;
-  for (const ch of line.replace(/\x1b\[[0-9;]*m|`/g, "")) width += /\p{Emoji_Presentation}/u.test(ch) ? 2 : 1;
-  return width;
+  return displayWidth(line.replace(/`/g, ""));
 }
 const STAR_PROMPT_TITLE = "Starred on GitHub";
 const FLAPPY_TITLE = "🐭 FlappyTerm 🐭";
