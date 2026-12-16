@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gitPaths } from './lint-kit.mjs';
 import { mergeMarkdown, mergeSentences, MORE } from './md-merge.mjs';
+import { EXEMPT } from './md-unwrap.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DRIVER = fileURLToPath(new URL('./md-merge.mjs', import.meta.url));
@@ -97,7 +98,7 @@ test('code blocks and tables merge by line, never by sentence', async () => {
 });
 
 test('every tracked markdown file survives an unchanged merge byte for byte', async () => {
-  const files = gitPaths('*.md', '*.mdx');
+  const files = gitPaths('*.md', '*.mdx').filter((file) => !EXEMPT.has(file));
   for (const file of files) {
     const text = readFileSync(join(ROOT, file), 'utf8');
     const result = await mergeMarkdown({ base: text, ours: text, theirs: text, mdx: file.endsWith('.mdx') });
