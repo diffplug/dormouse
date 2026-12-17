@@ -192,6 +192,14 @@ describe('classifyDisplayMatch', () => {
     expect(classifyDisplayMatch('file:///repo/notes.txt', 'github.com:443')).toBe('deceptive');
   });
 
+  it('keeps a web link plain when its text is a whole trailing part of its path', () => {
+    expect(classifyDisplayMatch('https://github.com/tasksmd/tasks.md', 'tasks.md')).toBe('plain');
+    expect(classifyDisplayMatch('https://github.com/tasksmd/tasks.md', 'tasksmd/tasks.md')).toBe('plain');
+    expect(classifyDisplayMatch('https://example.com/x/caf%C3%A9.md', 'café.md')).toBe('plain');
+    expect(classifyDisplayMatch('https://github.com/tasksmd/tasks.md', 'ks.md')).toBe('deceptive');
+    expect(classifyDisplayMatch('https://github.com/tasksmd/tasks.md', 'paypal.com')).toBe('deceptive');
+  });
+
   it('keeps a file link plain when its text is one row of a link its program wrapped', () => {
     expect(classifyDisplayMatch('file:///repo/src/components/CopyEditor.tsx', 'Editor.tsx')).toBe('plain');
     expect(classifyDisplayMatch('file:///repo/README.md', 'ADME.md')).toBe('plain');

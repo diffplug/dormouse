@@ -110,6 +110,10 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
     const tail = name.replace(LINE_SUFFIX_RE, '');
     return tail !== '' && path.endsWith(tail);
   })) return 'plain';
+  // `tasks.md` over `https://github.com/tasksmd/tasks.md` names the page's
+  // file, not a host: any whole trailing component of a web link's path.
+  const webPath = decodedWebPath(uri);
+  if (webPath !== undefined && [shown, text, firstWord(shown), firstWord(text)].some((name) => namesPath(webPath, name))) return 'plain';
 
   const shapedHost = extractUrlShapedHost(shown, normalizeDisplayText(text, false));
   if (shapedHost === null) return 'plain';
@@ -200,6 +204,16 @@ function normalizeForMatch(value: string): string {
   // Drop a trailing slash so `https://x.com` and `https://x.com/` match.
   if (v.endsWith('/')) v = v.slice(0, -1);
   return v;
+}
+
+/** The decoded path of an `http(s)` link, or undefined for any other. */
+function decodedWebPath(uri: string): string | undefined {
+  try {
+    const url = new URL(uri);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? decodeURIComponent(url.pathname) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function safeHost(uri: string): string | null {
