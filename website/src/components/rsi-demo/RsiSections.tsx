@@ -1,24 +1,67 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { SITE_CODE_CLASS } from "../site-tokens";
+import { between, clamp01, useOnScroll } from "./scroll";
 
 const BLOG_URL = "https://nedshed.dev/p/2ef23d17-a4f5-4200-8a99-425d04128220";
 const H2_CLASS = "font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] leading-tight";
 const BODY_CLASS = "text-lg leading-relaxed text-[var(--color-text)]/70";
 
+/** Many paths drawn to the one place, and then one leaving it for somewhere
+ *  new, each drawn as far as the reader has scrolled it into view. */
+function Converge() {
+  const meet = { x: 150, y: 110 };
+  const ref = useRef<SVGSVGElement>(null);
+  useOnScroll(() => {
+    const svg = ref.current;
+    if (!svg) return;
+    const t = clamp01((innerHeight - svg.getBoundingClientRect().top) / (innerHeight * 0.75));
+    svg.style.setProperty("--same", String(between(t, 0, 0.6)));
+    svg.style.setProperty("--new", String(between(t, 0.55, 1)));
+  });
+  const drawn = (by: string) => ({ strokeDasharray: 1, strokeDashoffset: `calc(1 - var(${by}, 1))` });
+  return (
+    <svg ref={ref} viewBox="0 0 300 220" className="w-full max-w-[300px]" aria-hidden="true">
+      {[20, 50, 80, 110, 140, 170, 200].map((y) => (
+        <path key={y} d={`M0 ${y} C 80 ${y}, 90 ${meet.y}, ${meet.x} ${meet.y}`} pathLength={1} style={drawn("--same")} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="1.5" />
+      ))}
+      <path d={`M${meet.x} ${meet.y} L 210 ${meet.y}`} pathLength={1} style={drawn("--same")} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="1.5" />
+      <circle cx="210" cy={meet.y} r="5" fill="currentColor" fillOpacity="0.4" style={{ opacity: "var(--same, 1)" }} />
+      <path d={`M${meet.x} ${meet.y} C 190 ${meet.y}, 200 40, 280 30`} pathLength={1} style={drawn("--new")} fill="none" stroke="var(--color-caramel)" strokeWidth="2.5" />
+      <circle cx="280" cy="30" r="6" fill="var(--color-caramel)" style={{ opacity: "calc((var(--new, 1) - 0.95) * 20)" }} />
+    </svg>
+  );
+}
+
 /** Why to build your own, and where to go next. */
 function SomewhereNew() {
-  const link = "rounded-lg border border-[var(--color-text)]/20 px-5 py-4 font-display transition-colors hover:border-[var(--color-caramel)] hover:text-[var(--color-caramel)]";
+  const link =
+    "group flex items-center justify-between gap-6 py-5 font-display text-lg transition-colors hover:text-[var(--color-caramel)]";
+  const arrow = "shrink-0 text-[var(--color-caramel)] transition-transform group-hover:translate-x-1";
   return (
-    <section className="mx-auto max-w-5xl space-y-8 px-6 py-24">
-      <p className="max-w-3xl text-balance font-display text-[clamp(1.25rem,1.5vw+0.75rem,1.75rem)] leading-snug">
-        Everyone is chatting with the same couple of LLMs, and that leads everyone to the same place. Build your own strange tools in an
-        environment that helps them compound, and get to somewhere new.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <a href="https://dor.tools" className={link}>Learn more about Dor Tools →</a>
-        <a href={sitePath("/")} className={link}>Learn more about Dormouse, the Human Attention Interface they run in →</a>
+    <section className="mx-auto max-w-6xl px-6 pb-8 pt-12 md:pt-20">
+      <div className="grid items-center gap-10 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="space-y-5">
+          <p className={`${BODY_CLASS} max-w-xl text-balance text-xl`}>
+            Everyone is chatting with the same couple of LLMs, and that leads everyone to the same place.
+          </p>
+          <p className="max-w-3xl text-balance font-display text-[clamp(1.5rem,2vw+0.75rem,2.5rem)] leading-tight">
+            Build your own strange tools in an environment that helps them compound, and get to{" "}
+            <em className="text-[var(--color-caramel)]">somewhere new</em>.
+          </p>
+        </div>
+        <div className="hidden text-[var(--color-text)] md:block">
+          <Converge />
+        </div>
       </div>
+      <nav className="mt-12 divide-y divide-[var(--color-text)]/15 border-y border-[var(--color-text)]/15" aria-label="Learn more">
+        <a href="https://dor.tools" className={link}>
+          Learn more about Dor Tools <span className={arrow}>→</span>
+        </a>
+        <a href={sitePath("/")} className={link}>
+          Learn more about Dormouse, the Human Attention Interface they run in <span className={arrow}>→</span>
+        </a>
+      </nav>
     </section>
   );
 }
@@ -145,7 +188,7 @@ function ToolCard({ tool }: { tool: GalleryTool }) {
 
 function Gallery() {
   return (
-    <section className="mx-auto max-w-6xl space-y-10 px-6 py-24">
+    <section className="mx-auto max-w-6xl space-y-10 px-6 pb-24 pt-20">
       <div className="max-w-3xl space-y-5">
         <h2 className={H2_CLASS}>Wish one into being</h2>
         <p className={BODY_CLASS}>
