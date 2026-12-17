@@ -22,7 +22,7 @@ import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../components/site-tokens";
 import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/PocketDemoPhone";
 import { ImageToolDemo, loadImageToolWall } from "../components/dor-tool-demo/ImageToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
-import { StandaloneDemoWindow, type StandaloneSidebar, type StandaloneTab } from "../components/vscode-demo/StandaloneDemoWindow";
+import { AcornStandaloneWindow } from "../components/vscode-demo/StandaloneDemoWindow";
 import { WindowCarousel } from "../components/WindowCarousel";
 import { CopyPasteDemo, loadCopyPasteWall } from "../components/copy-paste-demo/CopyPasteDemo";
 import { loadPortsWall, PortsDemo } from "../components/ports-demo/PortsDemo";
@@ -222,11 +222,6 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
   },
 };
 
-/** The standalone demo's Workspaces: the one shown, and two beside it, one
- *  still working. */
-const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name: "api", working: true }, { name: "docs" }];
-/** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
-const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 310 };
 
 
 function DownloadButton({
@@ -897,7 +892,7 @@ export default function Home() {
           <WindowCarousel
             className="mt-8"
             slides={[
-              { label: "Standalone", content: <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} /> },
+              { label: "Standalone", content: <AcornStandaloneWindow /> },
               { label: "VS Code", content: <VsCodeDemoWindow tab="video" panel="agent" playable aspect={0.66} /> },
             ]}
           />
@@ -1031,29 +1026,6 @@ export default function Home() {
             >
               Compare to…
             </DownloadButton>
-
-            <div className="mt-7 sm:col-span-full">
-              <DownloadGroupHeader icon={<VsCodeIcon className="size-6" />}>VS Code Extension</DownloadGroupHeader>
-              <p className="mb-1 text-lg leading-relaxed opacity-70">Also works in Cursor, Windsurf, Antigravity, or any other VS Code fork.</p>
-            </div>
-            <DownloadButton
-              href="https://marketplace.visualstudio.com/items?itemName=diffplug.dormouse"
-              icon={<StorefrontIcon size={22} weight="bold" />}
-              peek="marketplace"
-              variant="wide"
-              fill
-            >
-              Visual Studio Marketplace
-            </DownloadButton>
-            <DownloadButton
-              href="https://open-vsx.org/extension/diffplug/dormouse"
-              icon={<CubeIcon size={22} weight="bold" />}
-              peek="openVsx"
-              variant="wide"
-              fill
-            >
-              Open VSX Registry
-            </DownloadButton>
           </div>
 
           <div className="mt-8">
@@ -1115,6 +1087,30 @@ export default function Home() {
                 </div>
               )}
             </div>
+          </div>
+          <div className={`${DOWNLOAD_GRID_CLASS} mt-8`}>
+            <div className="sm:col-span-full">
+              <DownloadGroupHeader icon={<VsCodeIcon className="size-6" />}>VS Code Extension</DownloadGroupHeader>
+              <p className="mb-1 text-lg leading-relaxed opacity-70">Also works in Cursor, Windsurf, Antigravity, or any other VS Code fork.</p>
+            </div>
+            <DownloadButton
+              href="https://marketplace.visualstudio.com/items?itemName=diffplug.dormouse"
+              icon={<StorefrontIcon size={22} weight="bold" />}
+              peek="marketplace"
+              variant="wide"
+              fill
+            >
+              Visual Studio Marketplace
+            </DownloadButton>
+            <DownloadButton
+              href="https://open-vsx.org/extension/diffplug/dormouse"
+              icon={<CubeIcon size={22} weight="bold" />}
+              peek="openVsx"
+              variant="wide"
+              fill
+            >
+              Open VSX Registry
+            </DownloadButton>
           </div>
           <FollowCard />
         </section>
