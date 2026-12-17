@@ -50,12 +50,14 @@ function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
 }
 
 /** Under the window, how far through the tour the reader is and that scrolling
- *  plays it; and the chapter's line, above the window while the chapter list
- *  is not beside it, or, once the tour is theirs, what they can do with it. */
-function Progress({ barRef }: { barRef: RefObject<HTMLDivElement | null> }) {
+ *  plays it; and the chapter's line, above the window between arrows to the
+ *  chapters either side while the chapter list is not beside it, or, once the
+ *  tour is theirs, what they can do with it. */
+function Progress({ barRef, onPick }: { barRef: RefObject<HTMLDivElement | null>; onPick(id: ChapterId | null): void }) {
   const current = useDemoView((view) => chapterAt(view.x));
   const readerTurn = useDemoView((view) => view.readerTurn);
-  const chapter = CHAPTERS.find((c) => c.id === current);
+  const index = current ? CHAPTERS.findIndex((c) => c.id === current) : CHAPTERS.length;
+  const arrow = "shrink-0 rounded-md p-3 text-[var(--color-text)]/60 hover:text-[var(--color-caramel)] disabled:opacity-20 lg:hidden";
   return (
     <>
       <div className="mt-4 flex items-center gap-4 font-display">
@@ -67,9 +69,17 @@ function Progress({ barRef }: { barRef: RefObject<HTMLDivElement | null> }) {
           {readerTurn ? null : <Chevron />}
         </span>
       </div>
-      <p aria-live="polite" className="min-h-[3.5rem] text-balance text-center font-display text-lg leading-snug max-lg:order-first max-lg:mb-3 max-lg:flex max-lg:items-end max-lg:justify-center lg:mt-3">
-        {readerTurn ? "Your turn: click a file in folderview, or edit the one it opens." : <span className="lg:hidden">{chapter?.line}</span>}
-      </p>
+      <div className="flex min-h-[3.5rem] items-end font-display lg:items-start max-lg:order-first max-lg:mb-3 lg:mt-3">
+        <button type="button" aria-label="Previous chapter" disabled={index === 0} onClick={() => onPick(CHAPTERS[index - 1].id)} className={arrow}>
+          <span className="block rotate-90"><Chevron /></span>
+        </button>
+        <p aria-live="polite" className="flex-1 text-balance text-center text-lg leading-snug">
+          {readerTurn ? "Your turn: click a file in folderview, or edit the one it opens." : <span className="lg:hidden">{CHAPTERS[index]?.line}</span>}
+        </p>
+        <button type="button" aria-label="Next chapter" disabled={!current} onClick={() => onPick(CHAPTERS[index + 1]?.id ?? null)} className={arrow}>
+          <span className="block -rotate-90"><Chevron /></span>
+        </button>
+      </div>
     </>
   );
 }
@@ -132,12 +142,13 @@ function PinnedDemo() {
     }
   });
 
-  // A chapter is a jump, not a replay of everything before it.
-  const pick = (id: ChapterId) => {
+  // A chapter, or with null the tour's end, is a jump, not a replay of
+  // everything before it.
+  const pick = (id: ChapterId | null) => {
     const section = sectionRef.current;
     if (!section) return;
     // A little into the chapter, so its first beat is on screen.
-    const x = CHAPTER_STARTS[id] + 0.05;
+    const x = id ? CHAPTER_STARTS[id] + 0.05 : TOUR_LENGTH;
     target.current = x;
     show(x);
     scrollTo({ top: section.getBoundingClientRect().top + scrollY + x * unit(), behavior: "instant" });
@@ -153,7 +164,7 @@ function PinnedDemo() {
           {/* As wide as fits the window and what is under it on one screen. */}
           <div className="mx-auto flex w-full flex-col" style={{ maxWidth: `calc((100svh - 14rem) / ${ASPECT})` }}>
             <DemoWindow />
-            <Progress barRef={barRef} />
+            <Progress barRef={barRef} onPick={pick} />
           </div>
         </div>
       </div>
