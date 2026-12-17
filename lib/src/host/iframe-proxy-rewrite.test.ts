@@ -302,6 +302,17 @@ describe('the shim addresses the grant and app, not the world', () => {
     expect(frame.dispatched).toEqual(['dormouse:theme', 'dormouse:theme']);
   });
 
+  it('says it wears the theme after each one it takes, changed or not', () => {
+    const delivered: Array<Record<string, unknown>> = [];
+    const frame = shimFrame(APP, (data) => delivered.push(data as Record<string, unknown>));
+    const data = { __dormouse: 'theme', kind: 'vscode-dark', scheme: 'dark', vars: { '--vscode-editor-background': '#123456' } };
+    frame.emit('message', { source: {}, origin: APP, data });
+    expect(delivered.filter(d => d.__dormouse === 'themed')).toHaveLength(0);
+    frame.emit('message', { source: frame.parent, origin: APP, data });
+    frame.emit('message', { source: frame.parent, origin: APP, data });
+    expect(delivered.filter(d => d.__dormouse === 'themed')).toHaveLength(2);
+  });
+
   it('answers a ping only from its parent at the app origin', () => {
     const delivered: Array<Record<string, unknown>> = [];
     const frame = shimFrame(APP, (data) => delivered.push(data as Record<string, unknown>));

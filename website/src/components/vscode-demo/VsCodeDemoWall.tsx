@@ -6,6 +6,7 @@ import { initAlertStateReceiver, restoreTerminal, toggleSessionTodo } from "dorm
 import { seedLaunchedCommand, seedTerminalManualCwd } from "dormouse-lib/lib/terminal-state-store";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
 import "dormouse-lib/wall.css";
+import { useFramesOnly } from "../demo-frames";
 import { APP_TYPE_SCALE, disposeDemoSessions, paintDemoTheme } from "../homepage-demos";
 import { CWD, ran, SCENES, type SceneName } from "./scenes";
 
@@ -71,34 +72,8 @@ export default function VsCodeDemoWall({ scene: name, baseboard = "whole" }: { s
     };
   }, [scene]);
 
-  // A playable scene's window is not inert, so its pages take clicks. Everything
-  // off the path from the window to each frame is made inert instead, again as
-  // the Wall renders, and only the frames take the pointer.
-  useEffect(() => {
-    const root = rootRef.current;
-    const win = root?.closest<HTMLElement>("[data-demo-window]");
-    if (!ready || !root || !win || !scene.playable) return;
-    const inerted = new WeakSet<Element>();
-    const isolate = () => {
-      const path = new Set<Element>([root]);
-      for (let node: Element | null = root; node && node !== win; node = node.parentElement) path.add(node);
-      for (const frame of root.querySelectorAll("iframe")) {
-        for (let node: Element | null = frame; node && node !== root; node = node.parentElement) path.add(node);
-      }
-      for (const node of path) {
-        if (inerted.has(node)) node.removeAttribute("inert");
-        for (const sibling of node === root ? root.children : node.parentElement?.children ?? []) {
-          if (path.has(sibling) || sibling.hasAttribute("inert")) continue;
-          sibling.setAttribute("inert", "");
-          inerted.add(sibling);
-        }
-      }
-    };
-    isolate();
-    const observer = new MutationObserver(isolate);
-    observer.observe(win, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [ready, scene]);
+  // A playable scene's window is not inert, so its pages take clicks.
+  useFramesOnly(rootRef, ready && !!scene.playable);
 
   if (!ready) return null;
   return (

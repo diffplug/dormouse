@@ -76,7 +76,7 @@ export const SUITE_DIR = "/Users/you/dor-tools/suite";
 
 /** A Tool pane's params for the file viewer on `target`, as `dor open` lays
  *  one out (`builtinOpenResult`): the built-in's, run by `dor`. */
-function builtinFileParams(target: string): Record<string, unknown> {
+export function builtinFileParams(target: string): Record<string, unknown> {
   const builtin = builtinHandler("tool", "builtin:file")!;
   const run = ["dor", builtin.argv, target];
   return {
@@ -124,7 +124,7 @@ const lines = (...rows: string[]) => rows.join("\r\n");
 export const ran = (command: string) =>
   `${oscCwd(CWD)}${OSC_PROMPT_START}${PROMPT}${OSC_PROMPT_END}${command}\r\n${oscCommandLine(command)}${OSC_COMMAND_START}`;
 
-const listening = (port: number, pid: number): OpenPort => ({ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port, pid, processName: "node" });
+export const listening = (port: number, pid: number): OpenPort => ({ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port, pid, processName: "node" });
 
 const vite = (port: number, ...after: string[]) => lines(
   "",

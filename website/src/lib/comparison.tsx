@@ -417,7 +417,7 @@ export const COMPARISON_THESIS: readonly ReactNode[] = [
     MIT-licensed <Ext href="https://github.com/diffplug/dor-tools">Dor Tools protocol</Ext>, any command that serves a
     web page becomes a themed, save-aware, navigable pane declared in your repo's <Code>dormouse.yml</Code>, and
     right-clicking a running Tool opens Improve this Tool so an agent can iterate on it while you use it (
-    <Code>dor skill tools</Code>).
+    <a href={sitePath("/tools")} className={LINK_CLASS}>see it happen</a>, <Code>dor skill tools</Code>).
   </>,
 ];
 
@@ -488,9 +488,10 @@ export const VERSUS: readonly Versus[] = [
         lead: "Some reasons you might prefer Dormouse:",
         points: [
           <>
-            Project-specific UI tools in <Code>dormouse.yml</Code> via the Dor Tools protocol, with one-click agent
-            iteration while you use them. cmux's <Code>.cmux/cmux.json</Code> defines terminal and fixed-URL browser
-            layouts without a host-integrated tool protocol.
+            Project-specific UI tools in <Code>dormouse.yml</Code> via the Dor Tools protocol, with{" "}
+            <a href={sitePath("/tools")} className={LINK_CLASS}>one-click agent iteration</a> while you use them.
+            cmux's <Code>.cmux/cmux.json</Code> defines terminal and fixed-URL browser layouts without a
+            host-integrated tool protocol.
           </>,
           "It drives real, unmodified Playwright or agent-browser rather than a custom browser API. Agents can run many headless browsers at different resolutions while you stream whichever one you are supervising, alongside zero-lag native webview panes (macOS 14+ and Windows standalone) and local iframe panes for browsing yourself.",
           "Full desktop apps on macOS, Windows, and Linux, plus a native VS Code extension (and forks like Cursor and Windsurf) with the same agent-driven browser, local iframe, and Tool features (native webview panes are macOS 14+ and Windows standalone only). cmux's desktop app (with browser panes) is macOS-only; Windows and Linux get cmux TUI.",

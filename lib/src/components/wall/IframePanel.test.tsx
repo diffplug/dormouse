@@ -27,6 +27,9 @@ import { registerWallHandle, resetWallHandles, stubWallHandle } from './wall-han
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+/** The rendered panel's frame, which its proxy's messages come from. */
+const ownFrame = () => container.querySelector('iframe')?.contentWindow ?? null;
+
 function paneProps(id: string): PaneProps {
   return { id, title: 'Raw iframe', params: { url: 'http://example.test/app' } };
 }
@@ -138,7 +141,7 @@ describe('IframePanel', () => {
     // A hostile framed page picks this string; the confirm prompt is consent,
     // not a boundary, so the scheme is checked before the prompt is offered.
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: 'http://127.0.0.1:61234',
         data: { __dormouse: 'open-window', url: 'javascript:alert(1)' },
       }));
@@ -254,7 +257,7 @@ describe('IframePanel', () => {
     await renderPanel(stubActions(), { id: 'iframe-bare-nav', title: 'Raw iframe', params: { url: 'localhost:5173' } });
 
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: 'http://127.0.0.1:61234',
         data: { __dormouse: 'location', url: 'http://127.0.0.1:61234/app' },
       }));
@@ -380,7 +383,7 @@ describe('IframePanel', () => {
     await act(async () => root.render(<StrictMode><Harness /></StrictMode>));
     const chrome = () => getAgentBrowserScreenController('iframe-reload-current')!;
     const observe = async (path: string) => act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: PROXY, data: { __dormouse: 'location', url: PROXY + path, loaded: true },
       }));
     });
@@ -412,7 +415,7 @@ describe('IframePanel', () => {
     await renderPanel(stubActions(), paneProps('iframe-redirect'), vi.fn());
     const chrome = () => getAgentBrowserScreenController('iframe-redirect')!;
     const loaded = async (path: string) => act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: PROXY, data: { __dormouse: 'location', url: PROXY + path, loaded: true },
       }));
     });
@@ -432,7 +435,7 @@ describe('IframePanel', () => {
       await renderPanel(stubActions(), paneProps(id), vi.fn());
       const chrome = () => getAgentBrowserScreenController(id)!;
       const report = async (path: string, extra: Record<string, unknown>) => act(async () => {
-        window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'location', url: PROXY + path, ...extra } }));
+        window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'location', url: PROXY + path, ...extra } }));
       });
       const url = () => chrome().chrome().url.replace('http://example.test', '');
       const back = async () => act(async () => chrome().chromeActions.back());
@@ -460,7 +463,7 @@ describe('IframePanel', () => {
       await act(async () => {
         runInNewContext(iframeShim('http://app.test'), {
           window: { parent: { postMessage(data: unknown, target: string) {
-            if (target === PROXY) window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data }));
+            if (target === PROXY) window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data }));
           } } },
           location: { origin: PROXY, href: `${PROXY}/app` },
           document: { readyState: 'complete', documentElement: null, body: null, hasFocus: () => false },
@@ -515,7 +518,7 @@ describe('IframePanel', () => {
     await renderPanel(stubActions(), paneProps('iframe-proxied'), updateParameters);
 
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: 'http://127.0.0.1:61234',
         data: { __dormouse: 'location', url: 'http://127.0.0.1:61234/other/?q=1#frag' },
       }));
@@ -523,6 +526,21 @@ describe('IframePanel', () => {
 
     expect(updateParameters).not.toHaveBeenCalled();
     expect(getAgentBrowserScreenController('iframe-proxied')?.chrome().url).toBe('http://example.test/other/?q=1#frag');
+  });
+
+  it('shows the page it framed while the frame is where the proxy put it, at whatever path', async () => {
+    const { platform } = installBrowserHost();
+    platform.createIframeProxyUrl = vi.fn(async () => ({ ok: true as const, url: 'http://127.0.0.1:61234/served/token/view' }));
+    await renderPanel(stubActions(), paneProps('iframe-repathed'));
+    const report = (url: string) => act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: 'http://127.0.0.1:61234', data: { __dormouse: 'location', url, loaded: true } }));
+    });
+    const chrome = () => getAgentBrowserScreenController('iframe-repathed')?.chrome().url;
+
+    await report('http://127.0.0.1:61234/served/token/view');
+    expect(chrome()).toBe('http://example.test/app');
+    await report('http://127.0.0.1:61234/other');
+    expect(chrome()).toBe('http://example.test/other');
   });
 
   // Any page can post to this window: another pane's proxy, an upstream that
@@ -644,7 +662,7 @@ describe('IframePanel', () => {
     // Observe an in-frame navigation: it adds a history entry but, by design,
     // does not write params.url back, so params.url stays the source URL.
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: 'http://127.0.0.1:61234',
         data: { __dormouse: 'location', url: 'http://127.0.0.1:61234/other' },
       }));
@@ -668,7 +686,7 @@ describe('IframePanel', () => {
     platform.createIframeProxyUrl = createProxy;
     await renderPanel(stubActions(), paneProps('iframe-nav'), vi.fn());
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: 'http://127.0.0.1:61234',
         data: { __dormouse: 'location', url: 'http://127.0.0.1:61234/other' },
       }));
@@ -720,6 +738,34 @@ describe('before its first paint', () => {
     expect(hidden(next)).toBe(false);
   });
 
+  it('waits for a Tool\'s first page to wear the theme as well as load', async () => {
+    vi.useFakeTimers();
+    try {
+      proxyPlatform();
+      const onReady = vi.fn();
+      await act(async () => {
+        root.render(
+          <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+            <WallActionsContext.Provider value={stubActions()}>
+              <IframePanel id="iframe-tool-paint" title="t" params={{ url: 'http://localhost:4173/', surfaceType: 'tool' }} onReady={onReady} />
+            </WallActionsContext.Provider>
+          </PaneWriteContext.Provider>,
+        );
+      });
+      const iframe = container.querySelector('iframe')!;
+      act(() => { iframe.dispatchEvent(new Event('load')); });
+      expect(hidden(iframe)).toBe(true);
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', { origin: PROXY, source: iframe.contentWindow, data: { __dormouse: 'themed' } }));
+      });
+      expect(hidden(iframe)).toBe(false);
+      act(() => { vi.advanceTimersToNextFrame(); });
+      expect(onReady).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows a frame whose load never fires after a second', async () => {
     vi.useFakeTimers();
     try {
@@ -739,7 +785,7 @@ describe('iframe failures offer a way out', () => {
   // report carries no `loaded`.
   const report = async (path = '/app', loaded = true) => {
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: PROXY,
         data: { __dormouse: 'location', url: `${PROXY}${path}`, ...(loaded ? { loaded: true } : {}) },
       }));
@@ -796,7 +842,7 @@ describe('iframe failures offer a way out', () => {
   const shimInFrame = async (iframe: HTMLIFrameElement) => {
     const listeners: Array<(event: Record<string, unknown>) => void> = [];
     const parent = { postMessage(data: unknown, target: string) {
-      if (target === APP) window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data }));
+      if (target === APP) window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, origin: PROXY, data }));
     } };
     let here = true;
     vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(((data: unknown, target: string) => {
@@ -805,6 +851,7 @@ describe('iframe failures offer a way out', () => {
     await act(async () => {
       runInNewContext(iframeShim(APP), {
         window: { parent },
+        frames: [],
         location: { origin: PROXY, href: `${PROXY}/app` },
         document: { readyState: 'complete', documentElement: null, body: null, hasFocus: () => false },
         history: {},
@@ -893,7 +940,7 @@ describe('iframe failures offer a way out', () => {
       await act(async () => { vi.advanceTimersByTime(2000); });
       // The shim posts a clicked link's href just before the frame navigates.
       await act(async () => {
-        window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'location', url: 'https://elsewhere.example/' } }));
+        window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'location', url: 'https://elsewhere.example/' } }));
       });
       await act(async () => { iframe.dispatchEvent(new Event('load')); });
       await act(async () => { vi.advanceTimersByTime(1100); });
@@ -994,7 +1041,7 @@ describe('iframe failures offer a way out', () => {
     const iframe = container.querySelector('iframe')!;
     expect(document.activeElement).toBe(iframe);
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'open-window', url: `${PROXY}/docs` } }));
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'open-window', url: `${PROXY}/docs` } }));
     });
     const prompt = container.querySelector<HTMLElement>('[data-pane-dialog]')!;
     expect(document.activeElement).toBe(prompt);
@@ -1015,7 +1062,7 @@ describe('iframe failures offer a way out', () => {
     const props = paneProps('iframe-parked');
     await renderPanel(stubActions(), { ...props, parked: true });
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'open-window', url: `${PROXY}/docs` } }));
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'open-window', url: `${PROXY}/docs` } }));
     });
     expect(button('Open in new pane')).toBeUndefined();
     await renderPanel(stubActions(), props);
@@ -1051,10 +1098,11 @@ describe('iframe failures offer a way out', () => {
       activation.isActive = false;
       await openWindow('/unactivated');
       await asked();
-      // Another frame posting while this one holds focus.
+      // Another frame posting while this one holds focus: its own pane's to answer.
       activation.isActive = true;
       await openWindow('/other', other.contentWindow);
-      await asked();
+      expect(onOpenBrowserPane).not.toHaveBeenCalled();
+      expect(button('Cancel')).toBeUndefined();
 
       await openWindow('/docs');
       expect(onOpenBrowserPane).toHaveBeenCalledExactlyOnceWith('iframe-activated', 'http://example.test/docs');
@@ -1082,7 +1130,7 @@ describe('iframe failures offer a way out', () => {
     await renderPanel(stubActions({ onOpenBrowserPane }), paneProps('iframe-newtab'));
     const openWindow = async (url: string) => {
       await act(async () => {
-        window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'open-window', url } }));
+        window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'open-window', url } }));
       });
     };
 
@@ -1372,12 +1420,12 @@ describe('external origins', () => {
     expect(container.querySelector('iframe')).not.toBeNull();
     // A page that is not http(s) never reaches the gate.
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'navigate', url: 'javascript:alert(1)' } }));
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'navigate', url: 'javascript:alert(1)' } }));
     });
     expect(writes).toEqual([]);
 
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: PROXY, data: { __dormouse: 'navigate', url: `${EXTERNAL}/login`, from: `${PROXY}/app` },
       }));
     });
@@ -1393,10 +1441,10 @@ describe('external origins', () => {
     const onKill = vi.fn();
     const { writes } = await renderGated('http://localhost:5173/app', stubActions({ onKill }));
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'location', url: `${PROXY}/app/page` } }));
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'location', url: `${PROXY}/app/page` } }));
     });
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(),
         origin: PROXY, data: { __dormouse: 'navigate', url: `${EXTERNAL}/login`, from: `${PROXY}/elsewhere` },
       }));
     });
@@ -1440,7 +1488,7 @@ describe('a Tool run\'s first load', () => {
     expect(params().url).toBe(BARE);
     // The page reports its address before it drops the parameter: remembered without it.
     await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'location', url: FIRST.replace('http://example.test', PROXY), loaded: true } }));
+      window.dispatchEvent(new MessageEvent('message', { source: ownFrame(), origin: PROXY, data: { __dormouse: 'location', url: FIRST.replace('http://example.test', PROXY), loaded: true } }));
     });
     expect(chrome().chrome().url).toBe(BARE);
     await act(async () => chrome().chromeActions.reload());

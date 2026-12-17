@@ -15,6 +15,9 @@ export function paintDemoTheme(): void {
   if (theme) applyTheme(theme);
 }
 
+/** A demo window's edge and its shadow on the page. */
+export const DEMO_WINDOW_SHADOW = "shadow-[0_0_0_1px_rgba(0,0,0,0.5),0_18px_50px_rgba(0,0,0,0.45)]";
+
 /** The app's terminal type scale (`lib/src/theme.css`), scoped to a demo:
  *  that file would retune the whole homepage's type. */
 export const APP_TYPE_SCALE = {

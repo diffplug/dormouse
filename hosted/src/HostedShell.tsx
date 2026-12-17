@@ -8,8 +8,8 @@ import { MUTED_ACCENT_LINK_CLASS, MUTED_TEXT_CLASS } from "dormouse-lib/site/doc
  * absolute because this is another origin. Playground also gives way on a
  * phone, making room for the "Hosted" beside the wordmark. */
 const SITE_LINKS: readonly SiteNavLink[] = [
-  { href: "https://dormouse.sh/playground/", label: "Playground", hideOnMobile: true },
-  { href: "https://dormouse.sh/#download", label: "Download", hideOnMobile: true },
+  { href: "https://dormouse.sh/playground/", label: "Playground", hideBelow: "md" },
+  { href: "https://dormouse.sh/#download", label: "Download", hideBelow: "md" },
   { href: "https://dormouse.sh/docs", label: "Docs" },
   { href: "https://github.com/diffplug/dormouse", label: "GitHub", external: true },
 ];
