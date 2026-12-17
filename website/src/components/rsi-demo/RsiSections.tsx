@@ -38,7 +38,7 @@ const row = "h-2 rounded-sm bg-[var(--color-text)]/25";
 const GALLERY: GalleryTool[] = [
   {
     name: "dor-ttt",
-    wish: "I wish I could use my T3 Code's agent fleet.",
+    wish: "I wish I could use my T3 Code's agent fleet and sidebar.",
     back: { showcase: "#dor-ttt", shot: "dor-ttt/2-thread.webp" },
     face: (
       <div className="space-y-2.5">
