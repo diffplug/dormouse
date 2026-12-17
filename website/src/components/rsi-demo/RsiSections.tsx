@@ -42,7 +42,7 @@ function Converge() {
   );
 }
 
-/** Where to go next: Dor Tools, and the Dormouse they run in. */
+/** Where to go next: Dor Tools, the Dormouse they run in, and the essay on why. */
 function LearnMore({ className = "" }: { className?: string }) {
   const link =
     "group flex items-center justify-between gap-6 py-5 font-display text-lg transition-colors hover:text-[var(--color-caramel)]";
@@ -55,6 +55,9 @@ function LearnMore({ className = "" }: { className?: string }) {
       {/* Past the homepage's opening animation, to what Dormouse does. */}
       <a href={`${sitePath("/")}#features`} className={link}>
         Learn more about Dormouse, the Human Attention Interface they run in <span className={arrow}>→</span>
+      </a>
+      <a href="https://nedshed.dev/p/dormouse-snakefood-and-inner-dogfood" className={link}>
+        Read the essay: Dormouse, snakefood, and inner dogfood <span className={arrow}>→</span>
       </a>
     </nav>
   );
