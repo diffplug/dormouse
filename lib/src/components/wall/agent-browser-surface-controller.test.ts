@@ -798,6 +798,22 @@ describe('launch', () => {
     expect(opens(host)).toHaveLength(0);
   });
 
+  it('ignores late viewport configuration after binding a different browser', async () => {
+    const host = launchHost(async () => ({ ok: true, session: 'stale', stream: 4321 }));
+    host.platform.toolControl = vi.fn(async () => ({ status: 'browser-config' as const,
+      config: { ...defaultBrowserViewportConfig(), defaultViewport: 'pane-sync' } }));
+    const params = { renderMode: 'agent-browser-screencast', url: 'http://localhost:5173/' } as const;
+    const controller = acquireAgentBrowserSurfaceController('id', params);
+    const sink = makeSink();
+    controller.attachView(sink);
+    controller.updateParams({ ...params, session: 'replacement', browserViewport: { mode: 'fixed', width: 800, height: 600 } });
+    await flushMicrotasks();
+    expect(host.requests('launch')).toHaveLength(0);
+    expect(host.requests('attach')).toHaveLength(1);
+    expect(sink.updateParameters).not.toHaveBeenCalledWith(expect.objectContaining({ browserViewport: expect.anything() }));
+    expect(getAgentBrowserScreenController('id')?.viewportSetting?.()).toEqual({ mode: 'fixed', width: 800, height: 600 });
+  });
+
   it('distinguishes cancelled preparation from readiness and closes a late session', async () => {
     const launch = pending();
     const host = launchHost(() => launch.promise);

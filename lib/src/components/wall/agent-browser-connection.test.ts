@@ -79,6 +79,7 @@ describe('viewer socket connection', () => {
     socket().emitMessage(crisp.buffer);
     // Not a frame: a short or unknown binary message is ignored.
     socket().emitMessage(new Uint8Array([9, 0, 0]).buffer);
+    socket().emitMessage('null');
     socket().emitMessage(JSON.stringify({ type: 'url', url: 'https://example.com/slow' }));
     socket().emitMessage(JSON.stringify({ type: 'url' }));
     expect(events.map((event) => {

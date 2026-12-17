@@ -157,7 +157,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
 
   // --- input forwarding (stream-native input_* messages) ---
 
-  const toDevice = useCallback((e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
+  const toDevice = useCallback((e: { clientX: number; clientY: number }): { x: number; y: number; scale: number } | null => {
     const canvas = canvasRef.current;
     if (!canvas || !canvas.width || !canvas.height) return null;
     const rect = canvas.getBoundingClientRect();
@@ -172,6 +172,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     return {
       x: Math.round((e.clientX - rect.left) * (canvas.width / rect.width) * frameToDevice),
       y: Math.round((e.clientY - rect.top) * (canvas.height / rect.height) * frameToDevice),
+      scale: (deviceWidth || canvas.width) / rect.width,
     };
   }, [controller]);
 
@@ -185,17 +186,11 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const hoveringRef = useRef(false);
   const lastClickRef = useRef({ t: 0, x: 0, y: 0, count: 0, button: -1 });
 
-  const clickCountFor = (button: number, x: number, y: number): number => {
-    const last = lastClickRef.current;
-    const now = performance.now();
-    const sameSpot = Math.abs(x - last.x) < 5 && Math.abs(y - last.y) < 5;
-    if (now - last.t < 500 && sameSpot && button === last.button) {
-      last.count = Math.min(3, last.count + 1);
-    } else {
-      lastClickRef.current = { t: now, x, y, count: 1, button };
-    }
-    lastClickRef.current.t = now;
-    return lastClickRef.current.count;
+  // CDP has no leave event. End hover beyond the top left after a drag or a leave.
+  const endHover = () => {
+    if (buttonsHeldRef.current) return;
+    hoveringRef.current = false;
+    controller.send({ type: 'input_mouse', eventType: 'mouseMoved', x: -1, y: -1, button: 'none', buttons: 0, modifiers: 0 });
   };
 
   const onCanvasMouseDown = (e: React.MouseEvent) => {
@@ -214,25 +209,30 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     // A release off the canvas (a drag past its edge) still ends the page's
     // drag, then its hover; the canvas's own handler takes one over it.
     const pressed = e.button;
+    const { x, y } = point;
+    const last = lastClickRef.current;
+    const now = performance.now();
+    if (pressed === last.button && now - last.t < 500 && Math.abs(x - last.x) < 5 && Math.abs(y - last.y) < 5) {
+      last.count = Math.min(3, last.count + 1);
+      last.t = now;
+    } else {
+      lastClickRef.current = { t: now, x, y, count: 1, button: pressed };
+    }
     const releaseOff = (up: MouseEvent) => {
       if (up.button !== pressed) return;
       window.removeEventListener('mouseup', releaseOff, true);
       releaseListenersRef.current.delete(releaseOff);
-      if (up.target === canvasRef.current || !releasePressed(up)) return;
-      if (buttonsHeldRef.current) return;
-      hoveringRef.current = false;
-      controller.send({ type: 'input_mouse', eventType: 'mouseMoved', x: -1, y: -1, button: 'none', buttons: 0, modifiers: 0 });
+      if (up.target !== canvasRef.current && releasePressed(up)) endHover();
     };
     window.addEventListener('mouseup', releaseOff, true);
     releaseListenersRef.current.add(releaseOff);
     controller.send({
       type: 'input_mouse',
       eventType: 'mousePressed',
-      x: point.x,
-      y: point.y,
+      x, y,
       button,
       buttons: buttonsHeldRef.current,
-      clickCount: clickCountFor(e.button, point.x, point.y),
+      clickCount: lastClickRef.current.count,
       modifiers: modifiers(e),
     });
   };
@@ -263,8 +263,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const onCanvasMouseUp = (e: React.MouseEvent) => {
     // Pair with onCanvasMouseDown: gate on passthrough (not full `interactive`)
     // so the release of a first, pane-selecting click still completes the click.
-    if (!passthroughRef.current) return;
-    if (!MOUSE_BUTTONS[e.button]) return;
+    if (!passthroughRef.current || !MOUSE_BUTTONS[e.button]) return;
     e.preventDefault();
     releasePressed(e);
   };
@@ -295,13 +294,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     });
   };
 
-  // CDP has no leave event: a move past the page's top-left corner is what ends
-  // its hover. Never mid-drag of a press this canvas sent, which would drag the
-  // page's target to that corner.
   const onCanvasMouseLeave = () => {
-    if (buttonsHeldRef.current || !hoveringRef.current) return;
-    hoveringRef.current = false;
-    controller.send({ type: 'input_mouse', eventType: 'mouseMoved', x: -1, y: -1, button: 'none', buttons: 0, modifiers: 0 });
+    if (hoveringRef.current) endHover();
   };
 
   // Wheel needs a non-passive listener to preventDefault, which JSX onWheel does
@@ -315,7 +309,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       if (!point) return;
       // A delta scales as `toDevice` scales a position, so the page under the
       // pointer moves on screen as far as the hand did.
-      const scale = (controller.getDeviceSize().width || canvas.width) / canvas.getBoundingClientRect().width;
       controller.send({
         type: 'input_mouse',
         eventType: 'mouseWheel',
@@ -323,8 +316,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
         y: point.y,
         button: 'none',
         clickCount: 0,
-        deltaX: e.deltaX * scale,
-        deltaY: e.deltaY * scale,
+        deltaX: e.deltaX * point.scale,
+        deltaY: e.deltaY * point.scale,
         modifiers: modifiers(e),
       });
     };

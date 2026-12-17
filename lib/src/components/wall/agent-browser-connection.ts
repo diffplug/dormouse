@@ -93,7 +93,6 @@ export class AgentBrowserConnection {
   /** Closes since a socket last proved healthy — its first message, not its
    *  open, so a socket that opens and closes at once still counts. */
   private failures = 0;
-  private healthy = false;
   private readonly warnedThrows = new Set<string>();
   private knownTabIds = new Set<string>();
   private pendingNewTab: { tabId: string; initialUrl: string; seenAtMs: number } | null = null;
@@ -136,16 +135,19 @@ export class AgentBrowserConnection {
   send(payload: Record<string, unknown>): void {
     if ((payload.type === 'input_mouse' && payload.eventType === 'mousePressed') || (payload.type === 'input_keyboard' && payload.eventType === 'keyDown')) this.pressedAt = Date.now();
     const ws = this.socket;
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
   }
 
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.stageTimer);
-    this.stageTimer = undefined;
-    const ws = this.socket;
+    this.dropSocket();
+  }
+
+  private dropSocket(): void {
+    const socket = this.socket;
     this.socket = null;
-    ws?.close();
+    socket?.close();
   }
 
   /** Enter `stage`, its one timer (`after`) replacing the last. */
@@ -166,20 +168,15 @@ export class AgentBrowserConnection {
         listener(event);
       } catch (error) {
         this.debug('listener-threw', { event: event.type, message: messageOf(error), stack: error instanceof Error ? error.stack : undefined });
-        if (!this.warnedThrows.has(event.type)) {
-          this.warnedThrows.add(event.type);
-          console.warn(`[ab-panel] a '${event.type}' listener threw:`, error);
-        }
+        if (this.warnedThrows.has(event.type)) continue;
+        this.warnedThrows.add(event.type);
+        console.warn(`[ab-panel] a '${event.type}' listener threw:`, error);
       }
     }
   }
 
   private debug(event: string, data?: Record<string, unknown>): void {
     this.deps.debug?.(event, { stream: this.deps.stream, ...data });
-  }
-
-  private log(message: string): void {
-    this.deps.log?.(message);
   }
 
   private patch(next: Partial<AgentBrowserSnapshot>): void {
@@ -191,7 +188,6 @@ export class AgentBrowserConnection {
   private async connect(): Promise<void> {
     if (this.disposed) return;
     const attempt = ++this.attempt;
-    const current = () => !this.disposed && this.attempt === attempt;
     const asked = Date.now();
     this.setStage('requesting-url', { ms: VIEW_URL_TIMEOUT_MS, run: () => this.abandon(attempt, 'the host granted no viewer URL in time') });
     this.debug('view-url-request');
@@ -199,66 +195,138 @@ export class AgentBrowserConnection {
     try {
       url = await this.deps.viewUrl();
     } catch (err) {
-      if (!current()) return;
+      if (this.disposed || this.attempt !== attempt) return;
       const reason = messageOf(err);
       this.debug('view-url-error', { error: reason, ms: Date.now() - asked });
       this.closed({ code: 0, reason, wasClean: false });
       return;
     }
-    if (!current()) return;
+    if (this.disposed || this.attempt !== attempt) return;
+    let socket: WebSocket;
     try {
-      this.dial(url, attempt);
+      this.deps.log?.(`[ab-panel] connecting viewer ${JSON.stringify({ stream: this.deps.stream })}`);
+      this.setStage('connecting', { ms: DIAL_TIMEOUT_MS, run: () => this.abandon(attempt, 'the viewer socket did not open in time') });
+      socket = this.socket = new WebSocket(url);
+      socket.binaryType = 'arraybuffer';
       this.debug('connect', { ms: Date.now() - asked });
     } catch (err) {
-      this.abandon(attempt, `could not dial the viewer: ${messageOf(err)}`);
+      return this.abandon(attempt, `could not dial the viewer: ${messageOf(err)}`);
     }
-  }
-
-  /** Give up on attempt `attempt`: its socket, if any, is closed unheard —
-   *  each handler ignores a socket that is no longer `this.socket`. */
-  private abandon(attempt: number, reason: string): void {
-    if (this.disposed || this.attempt !== attempt) return;
-    this.attempt += 1;
-    const socket = this.socket;
-    this.socket = null;
-    socket?.close();
-    this.closed({ code: 0, reason, wasClean: false });
-  }
-
-  private dial(url: string, attempt: number): void {
-    this.log(`[ab-panel] connecting viewer ${JSON.stringify({ stream: this.deps.stream })}`);
-    this.setStage('connecting', { ms: DIAL_TIMEOUT_MS, run: () => this.abandon(attempt, 'the viewer socket did not open in time') });
-    this.healthy = false;
-    const socket = this.socket = new WebSocket(url);
-    socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       if (this.socket !== socket) return;
       this.setStage('open');
       this.patch({ connection: 'open' });
-      this.log(`[ab-panel] viewer open ${JSON.stringify({ stream: this.deps.stream })}`);
+      this.deps.log?.(`[ab-panel] viewer open ${JSON.stringify({ stream: this.deps.stream })}`);
       this.debug('open');
       this.emit({ type: 'connection-open', stream: this.deps.stream });
     };
-    socket.onmessage = (ev) => {
+    socket.onmessage = ({ data }) => {
       if (this.socket !== socket) return;
-      if (!this.healthy) {
-        this.healthy = true;
-        this.failures = 0;
+      this.failures = 0;
+      if (data instanceof ArrayBuffer) {
+        const frame = decodeViewerFrame(data);
+        if (frame) this.emit({ type: 'frame', ...frame });
+        return;
       }
-      this.handleMessage(ev.data);
+      if (typeof data !== 'string') return;
+      let msg: ViewerState;
+      try {
+        msg = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (!msg) return;
+      if (msg.type === 'url' && typeof msg.url === 'string') {
+        this.debug('url', { url: msg.url });
+        return this.emit({ type: 'url', url: msg.url });
+      }
+      if (msg.type === 'sync' && (msg.state === 'applying' || msg.state === 'synced' || msg.state === 'off') && typeof msg.engagement === 'string') {
+        this.debug('sync', { state: msg.state });
+        return this.emit({ type: 'sync', state: msg.state, engagement: msg.engagement });
+      }
+      if (msg.type === 'status') {
+        const status: AgentBrowserStreamStatus = {
+          connected: msg.connected === true,
+          screencasting: msg.screencasting === true,
+          ...(typeof msg.viewportWidth === 'number' ? { viewportWidth: msg.viewportWidth } : {}),
+          ...(typeof msg.viewportHeight === 'number' ? { viewportHeight: msg.viewportHeight } : {}),
+          ...(typeof msg.devicePixelRatio === 'number' ? { devicePixelRatio: msg.devicePixelRatio } : {}),
+        };
+        this.patch({ status });
+        return this.emit({ type: 'status', status });
+      }
+      if (msg.type !== 'tabs' || !Array.isArray(msg.tabs)) return;
+      const next = parseAgentBrowserTabs(msg.tabs);
+      const previousTabs = this.snap.tabs;
+      // A transient empty report keeps the last nonempty list; the first list is
+      // the baseline no tab in it counts as new against.
+      if (next.length === 0 && previousTabs.length > 0) {
+        this.deps.log?.(`[ab-panel] empty tabs snapshot ignored ${JSON.stringify({ stream: this.deps.stream, previous: previousTabs.length })}`);
+        this.debug('tabs-empty-ignored', { previous: previousTabs.length });
+        return;
+      }
+      const canSelect = this.deps.canSelectTabs?.() ?? true;
+      const maybeSelectTab = (tab: AgentBrowserTab, reason: string) => {
+        if (!canSelect) return;
+        this.deps.log?.(`[ab-panel] selecting tab ${JSON.stringify({ tabId: tab.tabId, url: tab.url, reason })}`);
+        this.debug('select-tab', { tabId: tab.tabId, url: tab.url, reason });
+        this.deps.selectTab?.(tab.tabId).then((result) => {
+          if (!result.ok) this.deps.log?.(`[agent-browser] tab ${tab.tabId} failed: ${result.error ?? 'no reason given'}`);
+        }).catch((err) => this.deps.log?.(`[agent-browser] tab ${tab.tabId} failed: ${messageOf(err)}`));
+      };
+
+      const pending = this.pendingNewTab;
+      if (pending) {
+        const tab = next.find((t) => t.tabId === pending.tabId);
+        if (!tab) {
+          this.pendingNewTab = null;
+        } else if (tab.url !== pending.initialUrl) {
+          if (!tab.active) maybeSelectTab(tab, 'new-tab-destination');
+          else this.deps.log?.(`[ab-panel] new tab destination observed ${JSON.stringify({ tabId: tab.tabId, url: tab.url, elapsedMs: Math.round(performance.now() - pending.seenAtMs) })}`);
+          this.pendingNewTab = null;
+        }
+      }
+
+      // Follow only the last new tab, and only after a press in this viewer.
+      let newest: AgentBrowserTab | undefined;
+      if (this.knownTabIds.size) {
+        for (const tab of next) if (!this.knownTabIds.has(tab.tabId)) newest = tab;
+      }
+      if (newest) {
+        if (Date.now() - this.pressedAt > FOLLOW_NEW_TAB_MS) this.debug('new-tab-unfollowed', { tabId: newest.tabId });
+        else if (!newest.active) maybeSelectTab(newest, 'new-tab-inactive');
+        else if (newest.url && previousTabs.some((tab) => tab.url === newest.url)) {
+          this.pendingNewTab = { tabId: newest.tabId, initialUrl: newest.url, seenAtMs: performance.now() };
+          this.deps.log?.(`[ab-panel] new tab provisional ${JSON.stringify({ tabId: newest.tabId, url: newest.url })}`);
+          this.debug('new-tab-provisional', { tabId: newest.tabId, url: newest.url });
+        }
+      }
+      this.knownTabIds.clear();
+      for (const tab of next) this.knownTabIds.add(tab.tabId);
+      this.deps.log?.(`[ab-panel] tabs msg ${JSON.stringify({ stream: this.deps.stream, t: next.map((t) => `${t.tabId}:${t.active ? 'A' : '-'}:${t.url}`) })}`);
+      const active = next.find((t) => t.active);
+      this.debug('tabs', { count: next.length, active: active?.tabId ?? null, url: active?.url ?? null });
+      this.patch({ tabs: next });
+      this.emit({ type: 'tabs', tabs: next });
     };
     socket.onerror = () => {
       if (this.socket !== socket) return;
       this.patch({ lastError: 'viewer socket error' });
-      this.log(`[ab-panel] viewer error ${JSON.stringify({ stream: this.deps.stream })}`);
+      this.deps.log?.(`[ab-panel] viewer error ${JSON.stringify({ stream: this.deps.stream })}`);
       this.debug('error');
     };
     socket.onclose = (ev) => {
       if (this.socket !== socket) return;
       this.socket = null;
-      if (this.disposed) return;
-      this.closed({ code: ev.code, reason: ev.reason, wasClean: ev.wasClean });
+      this.closed(ev);
     };
+  }
+
+  private abandon(attempt: number, reason: string): void {
+    if (this.disposed || this.attempt !== attempt) return;
+    this.attempt += 1;
+    this.dropSocket();
+    this.closed({ code: 0, reason, wasClean: false });
   }
 
   /** The socket closed, or could not be asked for: count it, and dial again
@@ -270,102 +338,8 @@ export class AgentBrowserConnection {
     const delayMs = Math.min(1000 * 2 ** this.failures, 10000);
     this.setStage('retrying', { ms: delayMs, run: () => void this.connect() });
     const data = { stream: this.deps.stream, failures: this.failures, code, reason, wasClean };
-    this.log(`[ab-panel] viewer close ${JSON.stringify(data)}`);
+    this.deps.log?.(`[ab-panel] viewer close ${JSON.stringify(data)}`);
     this.debug('close', { ...data, retryInMs: delayMs });
     this.emit({ type: 'connection-close', ...data });
-  }
-
-  private handleMessage(raw: unknown): void {
-    if (raw instanceof ArrayBuffer) {
-      const frame = decodeViewerFrame(raw);
-      if (frame) this.emit({ type: 'frame', ...frame });
-      return;
-    }
-    if (typeof raw !== 'string') return;
-    let msg: ViewerState;
-    try {
-      msg = JSON.parse(raw) as ViewerState;
-    } catch {
-      return;
-    }
-    if (msg.type === 'status') {
-      const status: AgentBrowserStreamStatus = {
-        connected: msg.connected === true,
-        screencasting: msg.screencasting === true,
-        ...(typeof msg.viewportWidth === 'number' ? { viewportWidth: msg.viewportWidth } : {}),
-        ...(typeof msg.viewportHeight === 'number' ? { viewportHeight: msg.viewportHeight } : {}),
-        ...(typeof msg.devicePixelRatio === 'number' ? { devicePixelRatio: msg.devicePixelRatio } : {}),
-      };
-      this.patch({ status });
-      this.emit({ type: 'status', status });
-    } else if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
-      this.handleTabs(parseAgentBrowserTabs(msg.tabs));
-    } else if (msg.type === 'url' && typeof msg.url === 'string') {
-      this.debug('url', { url: msg.url });
-      this.emit({ type: 'url', url: msg.url });
-    } else if (msg.type === 'sync' && (msg.state === 'applying' || msg.state === 'synced' || msg.state === 'off') && typeof msg.engagement === 'string') {
-      this.debug('sync', { state: msg.state });
-      this.emit({ type: 'sync', state: msg.state, engagement: msg.engagement });
-    }
-  }
-
-  private handleTabs(next: AgentBrowserTab[]): void {
-    const previousTabs = this.snap.tabs;
-    // A transient empty report keeps the last nonempty list; the first list is
-    // the baseline no tab in it counts as new against.
-    if (next.length === 0 && previousTabs.length > 0) {
-      this.log(`[ab-panel] empty tabs snapshot ignored ${JSON.stringify({ stream: this.deps.stream, previous: previousTabs.length })}`);
-      this.debug('tabs-empty-ignored', { previous: previousTabs.length });
-      return;
-    }
-
-    this.maybeSelectNewTab(next, previousTabs);
-    this.knownTabIds = new Set(next.map((t) => t.tabId));
-    const sig = JSON.stringify({ stream: this.deps.stream, t: next.map((t) => `${t.tabId}:${t.active ? 'A' : '-'}:${t.url}`) });
-    this.log(`[ab-panel] tabs msg ${sig}`);
-    const active = next.find((t) => t.active);
-    this.debug('tabs', { count: next.length, active: active?.tabId ?? null, url: active?.url ?? null });
-    this.patch({ tabs: next });
-    this.emit({ type: 'tabs', tabs: next });
-  }
-
-  private maybeSelectNewTab(next: AgentBrowserTab[], previousTabs: AgentBrowserTab[]): void {
-    const canSelect = this.deps.canSelectTabs?.() ?? true;
-    const maybeSelectTab = (tab: AgentBrowserTab, reason: string) => {
-      if (!canSelect) return;
-      this.log(`[ab-panel] selecting tab ${JSON.stringify({ tabId: tab.tabId, url: tab.url, reason })}`);
-      this.debug('select-tab', { tabId: tab.tabId, url: tab.url, reason });
-      this.deps.selectTab?.(tab.tabId).then((result) => {
-        if (!result.ok) this.log(`[agent-browser] tab ${tab.tabId} failed: ${result.error ?? 'no reason given'}`);
-      }).catch((err) => this.log(`[agent-browser] tab ${tab.tabId} failed: ${messageOf(err)}`));
-    };
-
-    const pending = this.pendingNewTab;
-    if (pending) {
-      const tab = next.find((t) => t.tabId === pending.tabId);
-      if (!tab) {
-        this.pendingNewTab = null;
-      } else if (tab.url !== pending.initialUrl) {
-        if (!tab.active) maybeSelectTab(tab, 'new-tab-destination');
-        else this.log(`[ab-panel] new tab destination observed ${JSON.stringify({ tabId: tab.tabId, url: tab.url, elapsedMs: Math.round(performance.now() - pending.seenAtMs) })}`);
-        this.pendingNewTab = null;
-      }
-    }
-
-    if (this.knownTabIds.size === 0) return;
-    const fresh = next.filter((t) => !this.knownTabIds.has(t.tabId));
-    const newest = fresh[fresh.length - 1];
-    if (!newest) return;
-    if (Date.now() - this.pressedAt > FOLLOW_NEW_TAB_MS) {
-      this.debug('new-tab-unfollowed', { tabId: newest.tabId });
-      return;
-    }
-    const duplicateUrl = !!newest.url && previousTabs.some((tab) => tab.url === newest.url);
-    if (!newest.active) maybeSelectTab(newest, 'new-tab-inactive');
-    else if (duplicateUrl) {
-      this.pendingNewTab = { tabId: newest.tabId, initialUrl: newest.url, seenAtMs: performance.now() };
-      this.log(`[ab-panel] new tab provisional ${JSON.stringify({ tabId: newest.tabId, url: newest.url })}`);
-      this.debug('new-tab-provisional', { tabId: newest.tabId, url: newest.url });
-    }
   }
 }

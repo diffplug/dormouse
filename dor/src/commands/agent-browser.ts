@@ -15,42 +15,13 @@ import type { Command, DorCommandContext } from './types.js';
 import { browserExitHelp, diagnosticsHelp, focusFlag, focusHelp, stringParser, workspaceFlag } from './shared.js';
 
 const INSTALL_HINT = BROWSER_PROVIDERS['agent-browser'].installHint;
-const INSTALL_DOCS = 'https://agent-browser.dev';
-
-/**
- * Clear, multi-line guidance shown when the user's agent-browser binary is
- * absent. `binary` is named only when it differs from the default, so a custom
- * DORMOUSE_AGENT_BROWSER_BIN that points nowhere still tells the user what was
- * looked for.
- */
-function missingBinaryMessage(binary: string): string {
-  const lookedFor = binary === DEFAULT_AGENT_BROWSER_BIN ? '' : ` (looked for '${binary}')`;
-  return [
-    `agent-browser is not installed${lookedFor}.`,
-    '',
-    'dor agent-browser drives your own agent-browser binary, which Dormouse never bundles.',
-    'Install it, then re-run your command:',
-    '',
-    `    ${INSTALL_HINT}`,
-    '',
-    `More: ${INSTALL_DOCS}`,
-    `Already installed? Make sure it's on your PATH, or set ${AGENT_BROWSER_BIN_ENV} to its full path.`,
-  ].join('\n');
-}
-
 
 export const agentBrowserCommand: Command = {
   name: 'agent-browser' satisfies BrowserAutomationProvider,
-  helpPatches: [
-    {
-      scope: 'root',
-      findReplace: ['agent-browser [--key name] [--session name] [--surface handle]<TO-EOL>', 'agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]\n'],
-    },
-    {
-      scope: 'command-usage',
-      findReplace: ['agent-browser [--key name] [--session name] [--surface handle]<TO-EOL>', 'agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]\n'],
-    },
-  ],
+  helpPatches: (['root', 'command-usage'] as const).map((scope) => ({
+    scope,
+    findReplace: ['agent-browser [--key name] [--session name] [--surface handle]<TO-EOL>', 'agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [--minimize] [args...]\n'],
+  })),
   command: buildCommand<{ key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; minimize?: boolean; from?: string }, [...args: string[]], DorCommandContext>({
     docs: {
       brief: 'Drive a browser surface via your agent-browser install.',
@@ -135,11 +106,7 @@ Examples:
         minimum: 0,
       },
     },
-    func: async function (this: DorCommandContext, _flags: { key?: string; session?: string; surface?: string; workspace?: string; focus?: boolean; minimize?: boolean; from?: string }, ..._args: string[]): Promise<void | Error> {
-      // runCli intercepts every non-help agent-browser invocation before
-      // stricli; reaching this func means that interception regressed.
-      return new Error('internal: agent-browser passthrough was not intercepted');
-    },
+    func: async () => new Error('internal: agent-browser passthrough was not intercepted'),
   }),
 };
 
@@ -158,7 +125,20 @@ export const AGENT_BROWSER: BrowserCliDescriptor = {
   // Its sessions are global to the socket directory: a command runs where the
   // caller is, with the caller's executable.
   projectScoped: false,
-  missingBinaryMessage,
+  missingBinaryMessage(binary) {
+    const lookedFor = binary === DEFAULT_AGENT_BROWSER_BIN ? '' : ` (looked for '${binary}')`;
+    return [
+      `agent-browser is not installed${lookedFor}.`,
+      '',
+      'dor agent-browser drives your own agent-browser binary, which Dormouse never bundles.',
+      'Install it, then re-run your command:',
+      '',
+      `    ${INSTALL_HINT}`,
+      '',
+      'More: https://agent-browser.dev',
+      `Already installed? Make sure it's on your PATH, or set ${AGENT_BROWSER_BIN_ENV} to its full path.`,
+    ].join('\n');
+  },
   // The oldest release Dormouse is verified against (docs/specs/dor-browser.md -> "agent-browser").
   versionFloor: { min: '0.27.0', note: ', the oldest version Dormouse supports; parts of its browser pane may not work', upgrade: 'agent-browser upgrade' },
   paths: {

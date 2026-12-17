@@ -255,7 +255,7 @@ describe('agent-browser host relaunch', () => {
     });
     // Seed the daemon state that pop-out replaces. Wait until headed open has
     // started before publishing the successor, so a slow CI runner cannot make
-    // killDaemon mistake the successor PID for the one it replaced.
+    // the host mistake the successor PID for the one it replaced.
     const stale = await closedPort();
     writeState(session, 'pid', DEAD_PID);
     writeState(session, 'stream', stale);
@@ -1009,6 +1009,15 @@ describe('agent-browser host viewer', () => {
       expect(diagnostics?.screencast).toMatchObject({ refusals: 1, last: { outcome: expect.stringContaining('Not yet implemented') } });
     });
 
+    it('bounds the whole answer in bytes, including the chunk with the newline', async () => {
+      const { host, viewer } = await streaming(() => ({ success: true, detail: 'é'.repeat(32_768) }));
+      await viewer();
+      await vi.waitFor(async () => {
+        const { diagnostics } = await ab(host, { op: 'diagnostics' } as BrowserOp, { session });
+        expect(diagnostics?.screencast).toMatchObject({ refusals: 1, last: { outcome: 'refused: answer too long' } });
+      });
+    });
+
     it('takes a daemon that never answers as a refusal, in time', async () => {
       const { daemon, host, viewer, actions } = await streaming(() => null);
       await viewer();
@@ -1420,6 +1429,13 @@ describe('agent-browser host requests', () => {
       expect(await ab(host, op, session)).toEqual({ ok: true });
       expect(spawnMock.mock.calls[0][1]).toEqual(['--session', 'dormouse_1_gui-abc', ...argv]);
     }
+  });
+
+  it('refuses a size-only write when eval returns no DPR instead of resetting it to 1', async () => {
+    enqueueSpawnResults([{ stdout: '{"success":true,"data":{}}' }, {}]);
+    const result = await ab(makeHost(), { op: 'viewport', width: 800, height: 600 }, session);
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('DPR') });
+    expect(spawnMock.mock.calls.map(([, args]) => args.slice(2))).toEqual([['eval', 'devicePixelRatio', '--json']]);
   });
 
   it('ends a call on a live daemon at a bound, so a wedged CLI cannot hold its browser', async () => {

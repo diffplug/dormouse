@@ -221,10 +221,9 @@ export function registerAgentBrowserScreen(
       if (registry.get(id) === entry) emitPages();
     },
     dispose() {
-      if (registry.get(id) === entry) {
-        registry.delete(id);
-        emitPresence();
-      }
+      if (registry.get(id) !== entry) return;
+      registry.delete(id);
+      emitPresence();
     },
   };
 }
@@ -244,16 +243,12 @@ export function listAgentBrowserScreenControllers(): ScreenController[] {
  */
 export function subscribeAgentBrowserScreenPages(listener: () => void): () => void {
   pageListeners.add(listener);
-  return () => {
-    pageListeners.delete(listener);
-  };
+  return () => pageListeners.delete(listener);
 }
 
 export function subscribeAgentBrowserScreenPresence(listener: () => void): () => void {
   presenceListeners.add(listener);
-  return () => {
-    presenceListeners.delete(listener);
-  };
+  return () => presenceListeners.delete(listener);
 }
 
 // --- screen modal open state (one at a time) ---
@@ -283,9 +278,7 @@ export function getOpenAgentBrowserScreenModalId(): string | null {
 
 export function subscribeAgentBrowserScreenModal(listener: () => void): () => void {
   modalListeners.add(listener);
-  return () => {
-    modalListeners.delete(listener);
-  };
+  return () => modalListeners.delete(listener);
 }
 
 // --- React hooks ---
