@@ -134,8 +134,9 @@ const BEATS: Beat[] = [
     f.listening = true;
   }),
 
-  // 2. The terminal knows its port: open it beside it.
-  glide("open", "terminalHeader"),
+  // 2. The terminal knows its port: open it beside it, the pointer already
+  // resting on the header it right-clicks.
+  beat("open", 0.2, (f) => { f.cursor = { from: "terminalHeader", to: "terminalHeader", k: 1, pressed: false, shown: true }; }),
   press("open", 0.4, (f) => { f.menu = "terminal"; }),
   glide("open", "openIn", 0.4),
   press("open", 0.4, (f) => { f.menu = "openIn"; }),
