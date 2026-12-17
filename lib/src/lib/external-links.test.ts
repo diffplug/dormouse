@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyDisplayMatch, inspectExternalUri, localFileLinkPreviewPath, normalizeExternalUri } from './external-links';
+import { classifyDisplayMatch, inspectExternalUri, localFileLinkPreviewPath, namesForgeReference, normalizeExternalUri } from './external-links';
 
 describe('normalizeExternalUri', () => {
   it('allows absolute external URIs after inspection', () => {
@@ -272,5 +272,30 @@ describe('localFileLinkPreviewPath', () => {
     expect(localFileLinkPreviewPath('vscode://file/x/README.md', 'README.md')).toBeNull();
     expect(localFileLinkPreviewPath('file://[::1]/x/README.md', 'README.md')).toBeNull();
     expect(localFileLinkPreviewPath('not a url', 'not a url')).toBeNull();
+  });
+});
+
+describe('namesForgeReference', () => {
+  it('matches the issue, pull request, or discussion a #N reference names', () => {
+    expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23')).toBe(true);
+    expect(namesForgeReference('https://github.com/diffplug/dor-tools/pull/23/', ' diffplug/dor-tools#23 ')).toBe(true);
+    expect(namesForgeReference('https://github.com/Diffplug/Dor-Tools/discussions/23', 'diffplug/dor-tools#23')).toBe(true);
+    expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23#issuecomment-1', 'diffplug/dor-tools#23')).toBe(true);
+    expect(namesForgeReference('https://codeberg.org/o/r.js/pulls/7', 'o/r.js#7')).toBe(true);
+  });
+
+  it('matches GitLab subgroups, its /-/ paths, and !N merge requests', () => {
+    expect(namesForgeReference('https://gitlab.com/g/sub/p/-/issues/5', 'g/sub/p#5')).toBe(true);
+    expect(namesForgeReference('https://gitlab.com/g/p/-/merge_requests/5', 'g/p!5')).toBe(true);
+    expect(namesForgeReference('https://gitlab.com/g/p/-/issues/5', 'g/p!5')).toBe(false);
+  });
+
+  it('rejects a reference to another repo, number, or kind of page', () => {
+    expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#2')).toBe(false);
+    expect(namesForgeReference('https://github.com/diffplug/other/issues/23', 'diffplug/dor-tools#23')).toBe(false);
+    expect(namesForgeReference('https://github.com/x/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23')).toBe(false);
+    expect(namesForgeReference('https://github.com/diffplug/dor-tools/blob/23', 'diffplug/dor-tools#23')).toBe(false);
+    expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23', '#23')).toBe(false);
+    expect(namesForgeReference('vscode://x/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23')).toBe(false);
   });
 });
