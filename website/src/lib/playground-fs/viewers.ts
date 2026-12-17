@@ -175,6 +175,11 @@ export class PlaygroundViewers {
   }
 
   /** The answer for one request to `token`'s viewer, or null when this window has none. */
+  /** Whether `token` names one of this host's open viewers. */
+  owns(token: string): boolean {
+    return this.viewers.has(token);
+  }
+
   async handle(token: string, request: ViewerRequest): Promise<ViewerResponse | null> {
     const viewer = this.viewers.get(token);
     if (!viewer) return null;
