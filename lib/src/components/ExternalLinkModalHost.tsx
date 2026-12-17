@@ -25,11 +25,12 @@ export function ExternalLinkModalHost() {
   const actions = useContext(WallActionsContext);
   // A link to a page a browser pane already shows brings that pane forward
   // instead: nothing new loads, so nothing asks, whatever the link's text.
-  // Decided before the first paint, so the dialog never shows.
+  // Only a click that meant the link moves the focus there. Decided before
+  // the first paint, so the dialog never shows.
   const [askedId, setAskedId] = useState<number>();
   useLayoutEffect(() => {
     if (!pending || askedId === pending.id) return;
-    if (!pending.answer && actions.onShowOpenPage?.(pending.uri)) clearExternalLinkConfirmation();
+    if (!pending.answer && actions.onShowOpenPage?.(pending.uri, pending.deliberate === true)) clearExternalLinkConfirmation();
     else setAskedId(pending.id);
   });
   const asking = pending !== null && askedId === pending.id;

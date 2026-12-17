@@ -111,9 +111,10 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
     return tail !== '' && path.endsWith(tail);
   })) return 'plain';
   // `tasks.md` over `https://github.com/tasksmd/tasks.md` names the page's
-  // file, not a host: any whole trailing component of a web link's path.
+  // file, not a host: a web link's last path component, never more of it,
+  // so `paypal.com/login` stays a host claim.
   const webPath = decodedWebPath(uri);
-  if (webPath !== undefined && [shown, text, firstWord(shown), firstWord(text)].some((name) => namesPath(webPath, name))) return 'plain';
+  if (webPath !== undefined && [shown, text, firstWord(shown), firstWord(text)].some((name) => !name.includes('/') && namesPath(webPath, name))) return 'plain';
 
   const shapedHost = extractUrlShapedHost(shown, normalizeDisplayText(text, false));
   if (shapedHost === null) return 'plain';

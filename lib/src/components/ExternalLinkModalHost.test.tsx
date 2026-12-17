@@ -69,11 +69,15 @@ it('offers no open action for deceptive text, focuses copy, and rejects even a s
 it('brings forward a page a browser pane already shows, deceptive text or not, without asking', () => {
   mocks.showOpenPage.mockImplementation((url: string) => url === 'https://evil.example/');
   act(() => clickLink('https://evil.example/', 'https://trusted.example/'));
-  expect(mocks.showOpenPage).toHaveBeenCalledWith('https://evil.example/');
+  expect(mocks.showOpenPage).toHaveBeenCalledWith('https://evil.example/', true);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(getExternalLinkConfirmationSnapshot()).toBeNull();
   act(() => clickLink('https://other.example/'));
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  // A click that may have meant only to focus its pane leaves the focus where it is.
+  act(() => clearExternalLinkConfirmation());
+  act(() => requestExternalLinkConfirmation('https://evil.example/', 'see here'));
+  expect(mocks.showOpenPage).toHaveBeenLastCalledWith('https://evil.example/', false);
 });
 
 it('opens an ordinary URL only after the user confirms', () => {

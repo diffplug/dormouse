@@ -47,7 +47,7 @@ import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-st
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
-import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
+import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 import { installSurfaceIdPool, resetSurfaceIdPool } from '../lib/surface-ids';
 import { cfg } from '../cfg';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -2200,6 +2200,20 @@ describe('Wall on the Lath engine', () => {
     expect(webviewTabUrls(id)).toEqual(['https://a.example/', '*https://b.example/']);
     expect(pane.of('open').at(-1)).toEqual(['open', `${id}#2`, 'https://b.example/']);
     expect(flashed(id)).toBe(true);
+  });
+
+  it('brings forward the webview tab a terminal link names, deceptive text or not, without a dialog', async () => {
+    installPaneWebview(fake);
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+    await flush();
+    const id = (await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://a.example/', focus: false }))!.result!.surfaceId as string;
+    await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://b.example/', focus: false });
+    act(() => requestExternalLinkConfirmation('https://a.example/', 'https://trusted.example/', { surfaceId: 'surface:a' }, true));
+    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+    expect(webviewTabUrls(id)).toEqual(['*https://a.example/', 'https://b.example/']);
+    act(() => requestExternalLinkConfirmation('https://c.example/', 'https://trusted.example/', { surfaceId: 'surface:a' }, true));
+    expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
+    act(() => clearExternalLinkConfirmation());
   });
 
   it('selects the tab already showing a dor webview URL, fragment aside, rather than open another', async () => {

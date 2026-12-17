@@ -81,8 +81,9 @@ export interface WallActions {
    *  (docs/specs/dor-browser.md → "Iframe Shim"); with one, a confirmed
    *  terminal link, focus-neutral as its `dor webview` would be. */
   onOpenBrowserPane?: (id: string, url: string, mode?: RenderMode) => void;
-  /** Bring forward, on its tab, a browser pane already showing `url`; false when none does. */
-  onShowOpenPage?: (url: string) => boolean;
+  /** Bring forward a browser pane already showing `url`, taking the focus
+   *  only with `focus`; false when none does. */
+  onShowOpenPage?: (url: string, focus: boolean) => boolean;
   /** A browser Surface's first launch failed: apply its `launchFallback`. */
   onBrowserLaunchFailed?: (id: string, error: string) => void;
   /** Resolve a pending tool's approval: grant and start it, or close its pane

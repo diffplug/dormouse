@@ -781,9 +781,10 @@ export function useDorControl({
   findSurfaceByParams: (isMatch: (params: unknown) => boolean) => { id: string; minimized: boolean } | null;
   /** Shared with an iframe page's new-tab request in Wall.tsx. */
   openBrowserPage: OpenBrowserPage;
-  /** Bring forward, on its tab, a browser Surface already showing `url`;
-   *  false when none does. Shared with a terminal link's click in Wall.tsx. */
-  showOpenPage: (url: string) => boolean;
+  /** Bring forward a browser Surface already showing `url`, taking the focus
+   *  only with `focus`; false when none does. Shared with a terminal link's
+   *  click in Wall.tsx. */
+  showOpenPage: (url: string, focus: boolean) => boolean;
   /** Run one `dor` request against this Wall. `dor-control-router.ts` owns the
    *  window listener that chooses which Wall's handler runs. */
   handleDorControl: (detail: DorControlRequest) => void | Promise<void>;
@@ -970,12 +971,16 @@ export function useDorControl({
     return shown;
   }, [lath, nav, revealSurface]);
 
-  const showOpenPage = useCallback((url: string): boolean => {
-    const id = browserSurfaceIds().find((candidate) => showsPage(candidate, url));
+  const showOpenPage = useCallback((url: string, focus: boolean): boolean => {
+    // Only a webview switches tabs here, so any other shows `url` only when it is the page on screen.
+    const id = browserSurfaceIds().find((candidate) => {
+      const params = lath.getMeta(candidate)?.params;
+      return resolveRenderMode(params) === 'webview' ? showsPage(candidate, url) : samePage(browserUrlFromParams(params) ?? '', url);
+    });
     if (id === undefined) return false;
-    showPageIn(id, url);
+    showPageIn(id, url, { focus });
     return true;
-  }, [browserSurfaceIds, showPageIn, showsPage]);
+  }, [browserSurfaceIds, lath, showPageIn, showsPage]);
 
   const openBrowserPage = useCallback<OpenBrowserPage>((params, { minimized, focus, fresh, place, preserveSource }) => {
     const { renderMode, url } = params;
