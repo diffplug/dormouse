@@ -26,7 +26,7 @@ export function RsiHero() {
     <section className="flex flex-col items-center gap-8 overflow-x-clip px-6 pt-32 pb-8 text-center md:pt-36">
       <style>{TEXTURE_CSS}</style>
       <h1 className="font-display text-[clamp(2.5rem,6vw,5rem)] leading-none text-[var(--color-text)]">
-        <em>Your</em> RSI is here
+        <em>Your</em> RSI is here.
       </h1>
       <p className="sr-only">Want. Get. Use.</p>
       <div

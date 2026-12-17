@@ -49,15 +49,16 @@ function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
   );
 }
 
-/** Under the window: how far through the tour the reader is, that scrolling
- *  plays it, and, once it is theirs, what they can do with it. */
+/** Under the window, how far through the tour the reader is and that scrolling
+ *  plays it; and the chapter's line, above the window while the chapter list
+ *  is not beside it, or, once the tour is theirs, what they can do with it. */
 function Progress({ barRef }: { barRef: RefObject<HTMLDivElement | null> }) {
   const current = useDemoView((view) => chapterAt(view.x));
   const readerTurn = useDemoView((view) => view.readerTurn);
   const chapter = CHAPTERS.find((c) => c.id === current);
   return (
-    <div className="mt-4 font-display">
-      <div className="flex items-center gap-4">
+    <>
+      <div className="mt-4 flex items-center gap-4 font-display">
         <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--color-text)]/15">
           <div ref={barRef} className="h-full origin-left bg-[var(--color-caramel)]" style={{ transform: "scaleX(0)" }} />
         </div>
@@ -66,10 +67,10 @@ function Progress({ barRef }: { barRef: RefObject<HTMLDivElement | null> }) {
           {readerTurn ? null : <Chevron />}
         </span>
       </div>
-      <p aria-live="polite" className="mt-3 min-h-[3.5rem] text-center text-lg leading-snug">
+      <p aria-live="polite" className="min-h-[3.5rem] text-balance text-center font-display text-lg leading-snug max-lg:order-first max-lg:mb-3 max-lg:flex max-lg:items-end max-lg:justify-center lg:mt-3">
         {readerTurn ? "Your turn: click a file in folderview, or edit the one it opens." : <span className="lg:hidden">{chapter?.line}</span>}
       </p>
-    </div>
+    </>
   );
 }
 
@@ -150,7 +151,7 @@ function PinnedDemo() {
             <ChapterRail onPick={pick} />
           </div>
           {/* As wide as fits the window and what is under it on one screen. */}
-          <div className="mx-auto w-full" style={{ maxWidth: `calc((100svh - 14rem) / ${ASPECT})` }}>
+          <div className="mx-auto flex w-full flex-col" style={{ maxWidth: `calc((100svh - 14rem) / ${ASPECT})` }}>
             <DemoWindow />
             <Progress barRef={barRef} />
           </div>
