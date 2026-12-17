@@ -174,7 +174,7 @@ const BEATS: Beat[] = [
     f.doors = t;
   }),
 
-  // 7. Wish it were different: close the preview, and improve the Tool from its context.
+  // 7. Want a change: close the preview, and improve the Tool from its context.
   glide("wish", "previewClose"),
   press("wish", 0.8, (f, t) => share(f, between(t, 0, 0.6), IDS.tool, IDS.markdown, 50, 0)),
   glide("wish", "toolHeader"),
