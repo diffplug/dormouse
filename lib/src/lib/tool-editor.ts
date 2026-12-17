@@ -5,8 +5,8 @@ import { getPlatformOrNull } from './platform/current';
 import { wallHandleOwning } from '../components/wall/wall-handles';
 
 const listeners = new Set<() => void>();
-/** `userGesture`: the user's own close raised it, so its choices answer their
- *  numbers and Save takes the focus. A Tool's own navigation can raise it too. */
+/** `userGesture`: the user's own close raised it, so Save takes the focus.
+ *  A Tool's own navigation can raise it too, starting on Cancel. */
 export type EditorClosePrompt = { items: readonly { id: string; label: string }[]; saving: boolean; userGesture: boolean; error?: string };
 let prompt: EditorClosePrompt | null = null;
 let settle: ((answer: boolean) => void) | null = null;

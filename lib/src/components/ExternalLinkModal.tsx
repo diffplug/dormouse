@@ -51,7 +51,6 @@ export function ExternalLinkModal({
   onConfirm,
   handlers = [],
   deliberate = false,
-  numbered = true,
   busy = false,
   error,
 }: {
@@ -65,9 +64,6 @@ export function ExternalLinkModal({
    *  Enter opens. Any other dialog, a program's or a plain click's on text
    *  hiding its target, starts on Cancel. */
   deliberate?: boolean;
-  /** Off for a question a Tool can raise unasked, before a page runs its
-   *  script: a digit typed for something else must not answer it. */
-  numbered?: boolean;
   busy?: boolean;
   error?: string;
 }) {
@@ -89,7 +85,6 @@ export function ExternalLinkModal({
   const [startedBusy] = useState(busy);
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
   const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
-  const numberKey = (index: number) => numbered ? digitKey(index) : undefined;
   // A file link's viewers load as Tool rows, which have no icon, so the wait shows none either.
   const rowIcons = !(busy && !handlers.length) && handlers.every(handler => handler.icon);
   // A file link opens inside Dormouse through `dor open`; any other hands off to another app.
@@ -159,7 +154,7 @@ export function ExternalLinkModal({
               key={handler?.tool ?? ''}
               ref={index === 0 ? defaultRef : undefined}
               // Nothing answers a number while the viewers load.
-              choiceKey={busy && !handler ? undefined : numberKey(index)}
+              choiceKey={busy && !handler ? undefined : digitKey(index)}
               keyClassName={CHOICE_KEY_SLOT_CLASS}
               tone={index === 0 && opensOnEnter ? 'primary' : 'secondary'}
               disabled={busy}
@@ -183,7 +178,7 @@ export function ExternalLinkModal({
       ) : (
         <div className="mt-4 flex justify-end gap-2 text-xs">
           {isDeceptive && (
-            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy}>
+            <ModalChoiceButton ref={copyRef} choiceKey={digitKey(0)} tone="primary" onClick={handleCopy}>
               Copy deceptive URL to clipboard
             </ModalChoiceButton>
           )}

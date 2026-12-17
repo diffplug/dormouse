@@ -5,8 +5,8 @@ import { classifyDisplayMatch, inspectExternalUri } from '../lib/external-links'
 import { linkOpenRequest } from '../lib/external-link-confirmation';
 import { urlTargets } from '../components/wall/TerminalContextView';
 
-// A terminal link's dialog has number keys, and a click that meant the link
-// puts Enter on Open; a document link, which a Tool's page can raise, has neither.
+// A click that meant a terminal's link puts Enter on Open; a document link,
+// which a Tool's page can raise, starts on Cancel.
 function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dialog }: { uri: string; displayText: string; documentLink?: boolean } & Pick<ComponentProps<typeof ExternalLinkModal>, 'handlers' | 'error' | 'busy'>) {
   return (
     <div className="relative h-[360px] w-[680px] overflow-hidden rounded bg-app-bg font-mono text-terminal-fg">
@@ -17,7 +17,6 @@ function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dia
       <ExternalLinkModal
         {...dialog}
         deliberate={!documentLink}
-        numbered={!documentLink}
         request={documentLink ? linkOpenRequest(uri, 'document') : {
           uri,
           displayText,

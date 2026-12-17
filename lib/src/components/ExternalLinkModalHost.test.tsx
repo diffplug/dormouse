@@ -353,10 +353,8 @@ describe('a document link\'s confirmation', () => {
     const answer = ask();
     expect(document.body.textContent).toContain(path);
     expect(label(document.activeElement)).toBe('Cancel');
-    // A Tool can raise this one unasked: no number key answers it.
+    // A Tool can raise this one unasked: it starts on Cancel, but its number still answers.
     press('1');
-    expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
-    act(() => button('Open file').click());
     expect(await answer).toBe(true);
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
     expect(mocks.open).not.toHaveBeenCalled();

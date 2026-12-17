@@ -29,15 +29,15 @@ export function ExternalLinkModalHost() {
 }
 
 /** A question another flow awaits: confirming only answers it. A Tool's page
- *  or its own `open` can raise it with no click of the user's, so no number
- *  key answers it and it starts on Cancel. */
+ *  or its own `open` can raise it with no click of the user's, so it starts
+ *  on Cancel. */
 function PendingAnswerDialog({ request }: { request: PendingExternalLink }) {
   const confirm = () => {
     if (getExternalLinkConfirmationSnapshot() !== request) return;
     request.answer!(true);
     clearExternalLinkConfirmation();
   };
-  return <ExternalLinkModal request={request} onCancel={clearExternalLinkConfirmation} onConfirm={confirm} numbered={false} />;
+  return <ExternalLinkModal request={request} onCancel={clearExternalLinkConfirmation} onConfirm={confirm} />;
 }
 
 /** The request as this host can act on it: a host that cannot hand a link to
