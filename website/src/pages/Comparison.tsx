@@ -51,7 +51,7 @@ export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {
     title: "Comparison — Dormouse",
     description:
-      "Dormouse beside cmux, Claude Desktop, the Codex app, Rex, herdr, and tmux/zellij: where each runs, how it handles agents, browsers, and custom tools, and what it costs.",
+      "Dormouse beside cmux, Claude Desktop, the Codex app, Rex, herdr, T3 Code, and tmux/zellij: where each runs, how it handles agents, browsers, and custom tools, and what it costs.",
   });
 }
 
@@ -133,9 +133,9 @@ function ComparisonTable() {
   const highlighted = (tool: Tool) => tool.id === "dormouse";
   return (
     <div className={WIDE_TABLE_WRAP_CLASS}>
-      <table className={`${TABLE_CLASS} min-w-[760px] table-fixed text-sm`}>
+      <table className={`${TABLE_CLASS} min-w-[800px] table-fixed text-sm`}>
         <colgroup>
-          <col className="w-32 md:w-[24%]" />
+          <col className="w-32 md:w-[19%]" />
           {TOOLS.map((tool) => (
             <col key={tool.id} />
           ))}
