@@ -1,5 +1,8 @@
 import type { MetaArgs } from "react-router";
-import SiteHeader from "../components/SiteHeader";
+import { HOSTED_REFS } from "dormouse-lib/lib/hosted-links";
+import { sitePath } from "dormouse-lib/site/site-paths";
+import SiteFooter from "../components/SiteFooter";
+import SiteHeader, { STATIC_PAGE_HEADER_STYLE } from "../components/SiteHeader";
 import { RsiHero } from "../components/rsi-demo/RsiHero";
 import { RsiDemo } from "../components/rsi-demo/RsiDemo";
 import { RsiSections } from "../components/rsi-demo/RsiSections";
@@ -12,15 +15,16 @@ export function meta({ location }: MetaArgs) {
   });
 }
 
-export default function Rsi() {
+export default function Tools() {
   return (
     <div className="bg-[var(--color-bg)] text-[var(--color-text)]">
-      <SiteHeader />
+      <SiteHeader activePath={sitePath("/tools")} style={STATIC_PAGE_HEADER_STYLE} />
       <RsiHero />
 
       <RsiDemo />
 
       <RsiSections />
+      <SiteFooter hostedRef={HOSTED_REFS.tools} />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { SiteNavLink } from "dormouse-lib/site/SiteHeader";
 /** The site's top-level links. */
 export const NAV_LINKS: readonly SiteNavLink[] = [
   { href: sitePath("/playground"), label: "Playground" },
+  { href: sitePath("/tools"), label: "Tools" },
   { href: "/#download", label: "Download", hideOnMobile: true },
   // `/docs` only ever redirects, so it can never equal the current path — it
   // highlights for the pages it leads to instead. Left bare for that reason:

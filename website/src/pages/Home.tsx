@@ -16,7 +16,6 @@ import posterUrl from "../assets/video-climb-blink-and-stare.webp";
 import videoUrl from "../assets/video-climb-blink-and-stare.mp4";
 import visualStudioIconUrl from "../assets/visual-studio-icon.svg";
 import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "dormouse-lib/site/peek";
-import elevenLabsGrantsUrl from "../assets/elevenlabs-grants.png";
 import standaloneLatest from "@standalone-latest";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../components/site-tokens";
@@ -30,7 +29,8 @@ import { loadPortsWall, PortsDemo } from "../components/ports-demo/PortsDemo";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
-import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
+import { HOSTED_REFS } from "dormouse-lib/lib/hosted-links";
+import SiteFooter, { DORMOUSE_X_URL, NEDSHED_URL } from "../components/SiteFooter";
 
 /** Multiplier on scroll required to drive the hero animation.
  *  1 = baseline, 2 = half as sensitive, 0.5 = twice as sensitive. */
@@ -228,11 +228,6 @@ const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name
 /** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
 const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 310 };
 
-const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
-/** The product's account on X, where releases are announced. */
-const DORMOUSE_X_URL = "https://x.com/dormouse_sh";
-/** The author's Substack, where the project's essays are published. */
-const NEDSHED_URL = "https://nedshed.dev";
 
 function DownloadButton({
   href,
@@ -989,6 +984,9 @@ export default function Home() {
               Commit the tools to your project repo, keep them as global personal
               tools, or anything in-between.
             </p>
+            <a href={sitePath("/tools")} className="mt-6 inline-block font-display text-lg text-[var(--color-caramel)] hover:underline">
+              See it happen: Your RSI is here →
+            </a>
           </div>
         </section>
 
@@ -1117,39 +1115,7 @@ export default function Home() {
           <FollowCard />
         </section>
 
-        <footer className="border-t border-[var(--color-text)]/20 py-10">
-          <div className="mx-auto max-w-5xl px-4 md:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base text-center text-[var(--color-text)]/50">
-            <a href={sitePath("/dor")} className={FOOTER_LINK_CLASS}>CLI reference</a>
-            <a href={sitePath("/agent-skill")} className={FOOTER_LINK_CLASS}>Agent skill</a>
-            <a href={sitePath("/self-host")} className={FOOTER_LINK_CLASS}>How to self-host</a>
-            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className={FOOTER_LINK_CLASS}>Dormouse Hosted</a>
-            <a href={sitePath("/security")} className={FOOTER_LINK_CLASS}>Security</a>
-            <a href={sitePath("/privacy")} className={FOOTER_LINK_CLASS}>Hosted privacy</a>
-            <a href={sitePath("/terms")} className={FOOTER_LINK_CLASS}>Hosted terms</a>
-            <a href={sitePath("/supply-chain")} className={FOOTER_LINK_CLASS}>Supply Chain</a>
-            <a href="https://github.com/diffplug/dormouse/issues" className={FOOTER_LINK_CLASS}>Report an issue</a>
-            <a href={DORMOUSE_X_URL} className={FOOTER_LINK_CLASS}>@dormouse_sh on X</a>
-            <p>
-              Built by{" "}
-              <a href={NEDSHED_URL} className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
-              <span className="whitespace-nowrap">
-                (the labs division of{" "}
-                <a href="https://diffplug.com" className={FOOTER_LINK_CLASS}>DiffPlug LLC</a>)
-              </span>
-            </p>
-            {/* The ElevenLabs Grants program requires this logo at the bottom of the site. A mask so it takes the theme's text color. */}
-            <a
-              href="https://elevenlabs.io/startup-grants"
-              aria-label="ElevenLabs Grants"
-              className="block h-3 w-[137px] bg-[var(--color-text)]/50 hover:bg-[var(--color-text)]"
-              style={{
-                maskImage: `url("${elevenLabsGrantsUrl}")`,
-                maskSize: "contain",
-                maskRepeat: "no-repeat",
-              }}
-            />
-          </div>
-        </footer>
+        <SiteFooter hostedRef={HOSTED_REFS.home} />
       </div>
     </div>
   );

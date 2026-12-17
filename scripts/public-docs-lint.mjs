@@ -50,6 +50,8 @@ const SKILL = 'dor/skill.md';
 const SELF_HOST = 'SELF_HOST.md';
 const SECURITY_SPEC = 'docs/specs/security.md';
 const HOMEPAGE = 'website/src/pages/Home.tsx';
+/** The footer the homepage renders, whose links are the homepage's too. */
+const SITE_FOOTER = 'website/src/components/SiteFooter.tsx';
 /** The authored Markdown published on dormouse.sh: the two READMEs and every
  *  page the generator routes. */
 const PUBLIC_MARKDOWN = [GUIDE, ROOT_README, ...Object.keys(SITE_ROUTES)];
@@ -98,6 +100,7 @@ function docsSurfaces() {
 const src = Object.fromEntries(
   [...PUBLIC_MARKDOWN, SKILL, HOMEPAGE].map((rel) => [rel, readRepoFile(rel)]),
 );
+src[HOMEPAGE] += `\n${readRepoFile(SITE_FOOTER)}`;
 
 /** Parsed form, or null when the source is outside the supported subset. */
 const parsed = {};
