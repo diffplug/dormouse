@@ -492,12 +492,13 @@ describe('IframePanel', () => {
       expect(url()).toBe('/app');
     });
 
+    // A hundred renders: past the default 5 s on a loaded machine.
     it('keeps the latest 50 entries', async () => {
       const { report, url, back } = await render('iframe-cap');
       for (let i = 1; i <= 50; i++) await report(`/p${i}`, { nav: 'push' });
       for (let i = 0; i < 50; i++) await back();
       expect(url()).toBe('/p1');
-    });
+    }, 20_000);
   });
 
   it('reloads a raw frame even when its URL is unchanged', async () => {
@@ -828,6 +829,69 @@ describe('iframe failures offer a way out', () => {
       expect(banner()).not.toBeNull();
       await report('/back-on-the-proxy');
       expect(banner()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The real shim in the frame's document, reached as the browser would: what the
+  // panel posts the frame arrives from its parent at the app's origin, and what
+  // the shim posts arrives at the panel from the proxy. Its document reports its
+  // load at once; `leave` replaces it with a document that carries no shim.
+  const APP = 'http://app.test';
+  const shimInFrame = async (iframe: HTMLIFrameElement) => {
+    const listeners: Array<(event: Record<string, unknown>) => void> = [];
+    const parent = { postMessage(data: unknown, target: string) {
+      if (target === APP) window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, origin: PROXY, data }));
+    } };
+    let here = true;
+    vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(((data: unknown, target: string) => {
+      if (here && target === PROXY) for (const listener of listeners) listener({ source: parent, origin: APP, data });
+    }) as typeof window.postMessage);
+    await act(async () => {
+      runInNewContext(iframeShim(APP), {
+        window: { parent },
+        frames: [],
+        location: { origin: PROXY, href: `${PROXY}/app` },
+        document: { readyState: 'complete', documentElement: null, body: null, hasFocus: () => false },
+        history: {},
+        addEventListener: (type: string, listener: (event: Record<string, unknown>) => void) => { if (type === 'message') listeners.push(listener); },
+        setTimeout: (run: () => void) => { run(); return 0; },
+        URL,
+      });
+    });
+    return { leave: () => { here = false; } };
+  };
+
+  // WebKit fires the frame's load for a fragment navigation (a hash link, or
+  // `location.hash =`), though the document stays and so sends no load report.
+  it('keeps following a document that is still there after a load', async () => {
+    vi.useFakeTimers();
+    try {
+      proxyPlatform();
+      const iframe = await renderPanel(stubActions(), paneProps('iframe-fragment-load'));
+      await shimInFrame(iframe);
+      await act(async () => { vi.advanceTimersByTime(2000); });
+      await report('/app#/delta/123', false);
+      await act(async () => { iframe.dispatchEvent(new Event('load')); });
+      await act(async () => { vi.advanceTimersByTime(1100); });
+      expect(banner()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flags a load whose document no longer answers', async () => {
+    vi.useFakeTimers();
+    try {
+      proxyPlatform();
+      const iframe = await renderPanel(stubActions(), paneProps('iframe-left-shim'));
+      const shim = await shimInFrame(iframe);
+      await act(async () => { vi.advanceTimersByTime(2000); });
+      shim.leave();
+      await act(async () => { iframe.dispatchEvent(new Event('load')); });
+      await act(async () => { vi.advanceTimersByTime(1100); });
+      expect(banner()?.textContent).toContain('Dormouse can’t follow this page');
     } finally {
       vi.useRealTimers();
     }

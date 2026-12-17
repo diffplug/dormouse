@@ -152,7 +152,7 @@ Eight sibling lints run in `pnpm test`. Seven enforce one invariant a spec state
 
 ## Markdown
 
-**Must write each markdown paragraph and list item on one source line**, in every tracked `*.md` and `*.mdx`: a newline is a block boundary, never a wrap, and never a hard line break. `scripts/md-unwrap.mjs` (`pnpm lint:md`, part of `pnpm test`) enforces it; `node scripts/md-unwrap.mjs --fix` joins wrapped paragraphs. `pnpm setup:git` makes `scripts/md-merge.mjs` this clone's merge driver for them, so edits to different sentences of one paragraph merge; a conflict leaves its sentences one per line for `--fix` to rejoin once resolved.
+**Must write each markdown paragraph and list item on one source line**, in every tracked `*.md` and `*.mdx` except `dor-tools/SHOWCASE.md` (one screenshot per line, as dor-tools requires): a newline is a block boundary, never a wrap, and never a hard line break. `scripts/md-unwrap.mjs` (`pnpm lint:md`, part of `pnpm test`) enforces it; `node scripts/md-unwrap.mjs --fix` joins wrapped paragraphs. `pnpm setup:git` makes `scripts/md-merge.mjs` this clone's merge driver for them, so edits to different sentences of one paragraph merge; a conflict leaves its sentences one per line for `--fix` to rejoin once resolved.
 
 ## Design
 

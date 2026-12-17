@@ -7,10 +7,11 @@ USAGE
   dor split [--left|--right|--up|--down|--auto] [--focus] [--json] [--minimize] [--from handle] [--workspace ref] [-- <command>...]
   dor ensure [--focus] [--json] [--minimize] [--restart] [--from handle] [--cwd path] [--workspace ref] -- <command>...
   dor tool [--global] [--focus] [--json] [--minimize] [--fresh] [--from handle] [--cwd path] [--workspace ref] <name> [args...]
+  dor tool --preview [--slot key] [--global] [--focus] [--json] [--from handle] [--cwd path] [--workspace ref] <name> [args...]
   dor tool [--focus] [--json] [--minimize] [--from handle] [--cwd path] [--workspace ref] -- <command>...
   dor tool [--global] [--focus] [--json] [--minimize] [--fresh] [--from handle] [--cwd path] [--workspace ref]
   dor tool --list [--global] [--cwd path] [--json]
-  dor open [--focus] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path] [--tool name] [--preview] [<path>]
+  dor open [--focus] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path] [--tool name] [--preview] [--slot key] [<path>]
   dor version [--json]
   dor skill [--install] [--json] [<topic>]
   dor send <surface> (--text value | --key name | --stdin)... [--json] [--workspace ref]

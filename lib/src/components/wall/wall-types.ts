@@ -3,6 +3,7 @@ import type { BrowserDisplayMode } from './agent-browser-screen';
 import type { ContextMode } from './wall-context';
 import type { ReconnectResult } from '../../lib/reconnect';
 import type { PersistedDoor, WorkspaceId } from '../../lib/session-types';
+import { WORKSPACE_MORE, type WorkspaceStripTarget } from '../workspace-tab-elements';
 
 /** A minimized Surface's baseboard chip, at RUNTIME: an identity plus the Lath
  *  restore `token` that says where it goes back. Deliberately carries no
@@ -37,14 +38,15 @@ export type VisiblePane = { id: string; title: string | undefined; params: Recor
 
 export type WallMode = 'command' | 'passthrough';
 
-export type WallSelectionKind = 'pane' | 'door' | 'workspace' | 'workspace-new';
+export type WallSelectionKind = 'pane' | 'door' | 'workspace' | 'workspace-more' | 'workspace-new';
 
-/** Whether the selection sits in the Workspace strip (a tab or the New Workspace button). */
-export const isWorkspaceSelection = (kind: WallSelectionKind): boolean => kind === 'workspace' || kind === 'workspace-new';
+/** Whether the selection sits in the Workspace strip (a tab, "N more…", or the New Workspace button). */
+export const isWorkspaceSelection = (kind: WallSelectionKind): boolean =>
+  kind === 'workspace' || kind === 'workspace-more' || kind === 'workspace-new';
 
-/** The selected tab's Workspace id; null denotes the New Workspace button. */
-export const workspaceIdOfSelection = (kind: WallSelectionKind, id: string | null): string | null =>
-  kind === 'workspace-new' ? null : id;
+/** What in the strip a Workspace selection rests on. */
+export const stripTargetOfSelection = (kind: WallSelectionKind, id: string | null): WorkspaceStripTarget =>
+  kind === 'workspace-new' ? null : kind === 'workspace-more' ? WORKSPACE_MORE : id;
 
 /** How a Workspace close was started: `prompt` for a user gesture, `silent` for
  *  `dor workspace close`. */

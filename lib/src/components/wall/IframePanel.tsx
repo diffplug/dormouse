@@ -43,11 +43,13 @@ import { changeNetworkPolicy, getNetworkPolicySnapshot, subscribeToNetworkPolicy
 import { ALLOWED_NETWORK_REACH, activeAllowedNetworks, networkingTurnedOn, withAllowedNetworks } from '../../remote/network-policy';
 import { useBusyAction } from '../remote-control-shared';
 
-// Uninstrumented documents (docs/specs/dor-browser.md → "Iframe Shim"). The
-// lead admits the shim's pageshow report, which races the frame's load event
-// to the parent. The proxy instruments HTML only, so a frame is judged only
-// once its shim has reported: a proxied image, PDF or JSON document served
-// from the start is working, not lost.
+// Uninstrumented documents (docs/specs/dor-browser.md → "Iframe Shim"). After a
+// load, a load report or the shim's answer to a ping clears the frame. The ping
+// is for WebKit, which fires load for a fragment navigation too: the document
+// stays, so no load report follows. The lead admits the shim's pageshow report,
+// which races the frame's load event to the parent. The proxy instruments HTML
+// only, so a frame is judged only once its shim has reported: a proxied image,
+// PDF or JSON document served from the start is working, not lost.
 const SHIM_REPORT_TIMEOUT_MS = 1000;
 const SHIM_REPORT_LEAD_MS = 250;
 // A frame is transparent until its first document loads, so the pane's themed
@@ -490,6 +492,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const onFrameLoad = useCallback(() => {
     if (!proxyOrigin || lastShimReportRef.current === Number.NEGATIVE_INFINITY) return;
     const loadedAt = performance.now();
+    iframeRef.current?.contentWindow?.postMessage({ __dormouse: 'ping' }, proxyOrigin);
     clearTimeout(shimCheckRef.current);
     shimCheckRef.current = setTimeout(() => {
       if (lastShimReportRef.current < loadedAt - SHIM_REPORT_LEAD_MS) setUninstrumented(true);
@@ -551,6 +554,14 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         // redirect page, so it is a URL-bar entry: re-checked, then gated.
         const next = browserSurfaceUrl(data.url);
         if (next) followRedirect(upstreamUrlFromFrameLocation(data.from, liveUrl || sourceUrl, proxied), next);
+        return;
+      }
+      if (data?.__dormouse === 'pong') {
+        // Only once the frame has reported: a late answer from a replaced
+        // frame's document must not stand in for the new one's first report.
+        if (lastShimReportRef.current === Number.NEGATIVE_INFINITY) return;
+        lastShimReportRef.current = performance.now();
+        setUninstrumented(false);
         return;
       }
       if (data?.__dormouse === 'location') {

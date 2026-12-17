@@ -575,7 +575,9 @@ describe('createBrowserHost', () => {
   });
 });
 
-describe('sync-to-pane', () => {
+// Each case waits out the real settle window, some several times: past the
+// default 5 s on a loaded machine.
+describe('sync-to-pane', { timeout: 20_000 }, () => {
   const s1 = { provider: 'agent-browser', binding: { session: 's1' } } as const;
   const hosts: ReturnType<typeof createBrowserHost>[] = [];
   afterEach(async () => { await Promise.all(hosts.splice(0).map((host) => host.close())); });

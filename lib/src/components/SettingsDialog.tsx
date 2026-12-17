@@ -38,7 +38,7 @@ import {
   updateAlertSettings,
   type PushDevicesState,
 } from '../lib/terminal-registry';
-import { LATH_EASING } from '../lib/lath/animator';
+import { LATH_EASING, LATH_MOTION_MS } from '../lib/lath/animator';
 import { motionIsInstant } from '../lib/ui-geometry';
 import { SETUP_BUTTON } from '../remote/setup-copy';
 
@@ -141,8 +141,9 @@ const TOPIC_LABEL_OF = Object.fromEntries(
 
 /** Where a chosen topic's heading lands below the scroller's top: its `py-4`. */
 export const TOPIC_GAP_PX = 16;
-/** A consistent pace, unlike the browser's native smooth scrolling. */
-export const SETTINGS_SCROLL_MS = 280;
+/** A consistent pace, unlike the browser's native smooth scrolling: a travel,
+ *  so the panes' duration, on their curve. */
+export const SETTINGS_SCROLL_MS = LATH_MOTION_MS;
 /** How long a dialog opened at a topic keeps it in view while the sections above it fill in. */
 const SETTLE_MS = 2000;
 

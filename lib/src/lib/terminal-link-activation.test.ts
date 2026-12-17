@@ -97,6 +97,8 @@ describe('activateTerminalLink', () => {
     // Blank cells show nothing at all.
     expect(ask('  ')).toBe(false);
     for (const modifier of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey']) expect(ask('see the report', { [modifier]: true })).toBe(true);
+    click(1, 'https://github.com/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23');
+    expect(getExternalLinkConfirmationSnapshot()?.deliberate).toBe(true);
   });
 
   it('sends every link to the dialog on a host that cannot open files', () => {

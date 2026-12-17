@@ -24,7 +24,7 @@ import {
 } from '../../lib/rect-tween';
 import { useFocusRingColor } from '../../lib/themes/use-focus-ring-color';
 import { resolvePaneElement } from './resolve-pane-element';
-import { isWorkspaceSelection, workspaceIdOfSelection, type WallMode, type WallSelectionKind } from './wall-types';
+import { isWorkspaceSelection, stripTargetOfSelection, type WallMode, type WallSelectionKind } from './wall-types';
 import { DoorElementsContext, PaneElementsContext, RingHandoffContext, WindowFocusedContext } from './wall-context';
 import { workspaceTabElement } from '../workspace-tab-elements';
 import { getWorkspacesSnapshot, subscribeToWorkspaces } from '../../lib/workspace-store';
@@ -216,7 +216,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
   const activeRef = useRef(active);
   activeRef.current = active;
   const workspaces = useSyncExternalStore(subscribeToWorkspaces, getWorkspacesSnapshot);
-  const { renamingId } = useSyncExternalStore(subscribeToWorkspaceUi, getWorkspaceUiSnapshot);
+  const { renamingId, overflowIds } = useSyncExternalStore(subscribeToWorkspaceUi, getWorkspaceUiSnapshot);
 
   // The ring shell mounts when there's a measured frame to show; per-frame geometry
   // is written imperatively (below), never via React state — so a travelling ring
@@ -392,7 +392,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
     const instant = motionIsInstant();
 
     const target = () => {
-      if (isWorkspaceSelection(selectedType)) return workspaceTabElement(workspaceIdOfSelection(selectedType, selectedId));
+      if (isWorkspaceSelection(selectedType)) return workspaceTabElement(stripTargetOfSelection(selectedType, selectedId));
       return selectedType === 'door' ? doorElements.get(selectedId) : resolvePaneElement(paneElements.get(selectedId));
     };
     const update = () => {
@@ -468,7 +468,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
     // The rAF loop is intentionally NOT torn down here: it is keyed to the tween
     // (a ref), so a mid-glide re-run of this effect keeps the ring moving. It is
     // cancelled on selection-clear (above), on snap, and on unmount (below).
-  }, [active, contextPanel, handoff, workspaces, subscribeLathFrames, lathRevision, selectedId, selectedType, paneVersion, doorVersion, paneElements, doorElements, applyRing]);
+  }, [active, contextPanel, handoff, workspaces, overflowIds, subscribeLathFrames, lathRevision, selectedId, selectedType, paneVersion, doorVersion, paneElements, doorElements, applyRing]);
 
   // After any structural render (mount, variant/color/focus change) re-apply the
   // current frame imperatively so the shell's DOM matches — runs pre-paint, so a

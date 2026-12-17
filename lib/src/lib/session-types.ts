@@ -1,4 +1,5 @@
 import { normalizeAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert-delivery-model';
+import { validToolSlot } from '@dor-tools/api/osc';
 import { isRecord } from './is-record';
 import { isToolKeyScope, isToolLaunch, isToolOrigin, isToolRender, type ToolKeyScope, type ToolLaunch, type ToolRender } from './platform/tool-types';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
@@ -30,8 +31,12 @@ export interface PersistedToolMetadata {
   viewport?: BrowserViewportSetting;
   port: 'announced' | 'auto';
   key?: string[];
-  /** The Workspace's preview slot mark (`docs/specs/dor-tool.md` -> Preview slot). */
+  /** The Workspace's unkeyed preview slot mark (`docs/specs/dor-tool.md` ->
+   *  Preview slot). */
   preview?: true;
+  /** A keyed preview slot's key, in place of `preview`, which a build without
+   *  keys reads only as `true`: there it restores as a pinned Tool. */
+  previewSlot?: string;
   /** The canonical file or folder an `open` or a `$TARGET` gave this Tool. */
   target?: string;
   /** The `dormouse.yml` that declared a project or user Tool. */
@@ -228,6 +233,7 @@ function isPersistedToolMetadataShape(value: unknown): boolean {
     (value.port === 'announced' || value.port === 'auto') &&
     (value.key === undefined || (Array.isArray(value.key) && value.key.every((part) => typeof part === 'string'))) &&
     (value.preview === undefined || value.preview === true) &&
+    (value.previewSlot === undefined || validToolSlot(value.previewSlot)) &&
     (value.target === undefined || (typeof value.target === 'string' && !hasShellInputControls(value.target))) &&
     (value.origin === undefined || isToolOrigin(value.origin)) &&
     (value.launch === undefined || isToolLaunch(value.launch)) &&

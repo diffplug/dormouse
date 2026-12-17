@@ -108,7 +108,7 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
 // user-supplied, so it is not an eval vector. Injected inline into served HTML;
 // this is why the default drops upstream CSP whole rather than per-directive (an
 // inline script needs `script-src` gone as much as the frame needs
-// `frame-ancestors` gone). It posts eight message kinds to the Wall and nothing
+// `frame-ancestors` gone). It posts nine message kinds to the Wall and nothing
 // else (every keystroke but the sidebar chord flows to the page). A nested
 // document relays the four pane-level kinds through its same-origin proxy
 // parents until the outer document reaches the app; its document-level location
@@ -144,6 +144,8 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
 //     in the outer document.
 //   - `themed`: the document wears the theme it was sent, so the parent can show
 //     it; it too stays in the outer document.
+//   - `pong`: the answer to the app's `ping`, which proves the frame's current
+//     document still carries the shim; it stays in the outer document.
 export function iframeShim(embedderOrigin: string): string {
   return `(function(){
   var P=window.parent;
@@ -206,6 +208,8 @@ export function iframeShim(embedderOrigin: string): string {
       for(i=0;i<frames.length;i++)sendChord(frames[i]);
     }else if(t==='sidebar-chord-request'&&fromChild){
       sendChord(e.source);
+    }else if(t==='ping'&&e.source===P&&e.origin===TARGET){
+      post('pong');
     }
   });
   post('leader-gesture-request');

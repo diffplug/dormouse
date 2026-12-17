@@ -34,7 +34,7 @@ tools:
       # auto frames the one port the command opens.
     prespawn_dedupe: [board, $HERE]
       # The Tool's identity: running it again reveals the running one instead of starting another.
-      # Put $HERE in it so each checkout gets its own.
+      # Put $HERE in it so each checkout gets its own, and a whole $ARGS element to give each set of arguments its own.
     # viewport: pane-sync
       # Optional: a preset name or dimensions. An iframe Tool takes only pane-sync.
 ```
@@ -95,13 +95,13 @@ printf '\033]367;serve;{"v":1,"port":%s,"save":"/%s/save"};%s\033\\' "$PORT" "$T
 
 Dormouse then sends `POST /<token>/save` to that port on loopback, typed `application/json`, with the body `{"v":1}`. Save, then answer `200` with `{"v":1,"dirty":false}`, or with `{"v":1,"dirty":true,"error":"Disk full"}` to keep the pane open and show your reason. Answer within 15 seconds, without redirecting. Only the Tool's own run may announce `save`, and Dormouse on Windows cannot ask a Tool running inside WSL. Without `save`, the user has to save in your page or discard.
 
-Open a file from your Tool with `"place"`: `"preview"` for the Workspace's preview pane, `"self"` to have Dormouse interrupt your Tool and put the file in its pane, or `"new"`, the default, for another pane. Add `"trusted":true` only when the user picked this exact file in your page; leave it out for a path from content, such as a link in a document, and Dormouse asks before opening that as a page that runs its own script. A `"fragment"` names a heading. The path is absolute, and only the Tool's own run may send it:
+Open a file from your Tool with `"place"`: `"preview"` for the Workspace's preview pane, `"self"` to have Dormouse interrupt your Tool and put the file in its pane, or `"new"`, the default, for another pane. Add `"trusted":true` only when the user picked this exact file in your page; leave it out for a path from content, such as a link in a document, and Dormouse asks before opening that as a page that runs its own script. A `"fragment"` names a heading, and a preview's `"slot"` names which preview pane: every Tool naming the same one shares it, and a Tool shown there can name it to replace itself. The path is absolute, and only the Tool's own run may send it:
 
 ```sh
 printf '\033]367;open;{"v":1,"path":"/abs/notes/todo.md","place":"preview","trusted":true};%s\033\\' "$DOR_TOOL_KEY" > /dev/tty
 ```
 
-A shell script can run `dor open --preview <path>` instead.
+A shell script can run `dor open --preview <path>` instead. A Tool browsing things that are not files, such as pull requests, previews a named Tool's run with `dor tool --preview --slot <key> <name> [args...]` and keeps it open with the same command without `--preview`; `$ARGS` in its `prespawn_dedupe` gives each run its own identity.
 
 Let Dormouse stop the Tool after 30 minutes out of sight and quiet, and start it again when it is shown, by declaring that its arguments alone restart it:
 

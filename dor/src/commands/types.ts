@@ -353,8 +353,12 @@ export interface ToolSurfaceRequest extends WorkspaceScopedRequest, FocusIntentR
   cwd: string;
   /** Surface to split when creating. */
   surface?: string;
-  /** Show `file` in the Workspace's preview slot (`dor open --preview`). */
+  /** Show `file`, or the named Tool with its arguments, in the Workspace's
+   *  preview slot (`dor open --preview`, `dor tool --preview`). */
   preview?: boolean;
+  /** With `preview`, which slot: the Workspace keeps one per key, and none is
+   *  the unkeyed slot (`--slot`). A host without keys ignores it. */
+  slot?: string;
 }
 
 export interface ToolSurfaceResponse {

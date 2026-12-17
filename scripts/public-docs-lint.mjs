@@ -633,6 +633,11 @@ function checkInSiteHrefsAreServed() {
       fail(`${rel}: hand-written in-site href "${href}" — wrap it in sitePath() `
         + `(${SITE_PATHS}) so it points at the page rather than a redirect.`);
     }
+    // A navigation that leaves the client is an href by another name.
+    for (const [, target] of readRepoFile(rel).matchAll(/(?:window\.open|location\.assign)\(\s*("\/[^"]*"|[A-Z_]+_PATH\b)/g)) {
+      fail(`${rel}: in-site navigation to ${target} — wrap it in sitePath() `
+        + `(${SITE_PATHS}) so it points at the page rather than a redirect.`);
+    }
   }
 }
 

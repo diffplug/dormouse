@@ -192,9 +192,10 @@ export function useAnchoredMenu(
     if (key === 'ArrowDown' || key === 'ArrowUp') stepFocus(rows, key === 'ArrowDown' ? 1 : -1);
     else if (key === 'Home' || key === 'End') rows[key === 'Home' ? 0 : rows.length - 1]?.focus();
     else if (key === 'Escape' || key === 'Tab') onClose();
-    // A bare digit is consumed whether or not a row answers it.
-    else if (/^[0-9]$/.test(key) && !event.metaKey && !event.ctrlKey && !event.altKey) pressKeyed(event.currentTarget, 'aria-keyshortcuts', key, event.code);
-    else return;
+    // A bare key a row claims (its digit, or a key of its own such as a tab
+    // menu's arrows); a bare digit is consumed whether or not a row answers it.
+    else if (event.metaKey || event.ctrlKey || event.altKey
+      || (!pressKeyed(event.currentTarget, 'aria-keyshortcuts', key, event.code) && !/^[0-9]$/.test(key))) return;
     event.preventDefault();
     event.stopPropagation();
   };

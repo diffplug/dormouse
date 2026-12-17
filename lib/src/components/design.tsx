@@ -73,13 +73,11 @@ export const COPY_OUTCOME_LABEL: Record<CopyOutcome, string> = { copied: 'Copied
  *  pill's width in every header (product decision, 2026-09-28). */
 export const PREVIEW_LABEL_CLASS = 'italic';
 
-/** The `max-w-` / `h-` / `min-w-` bounds of `DOOR_TAB_CLASS`, for code that has
- *  to reason about a tab's size without a rendered element (the cross-window
- *  tab drag) or replaces one bound (a Workspace tab's floor). Tailwind needs the
- *  arbitrary values spelled literally above, so these are a mirror — keep them
- *  in sync. */
+/** The `max-w-` / `h-` bounds of `DOOR_TAB_CLASS`, for code that has to reason
+ *  about a tab's size without a rendered element (the cross-window tab drag).
+ *  Tailwind needs the arbitrary values spelled literally above, so these are a
+ *  mirror — keep them in sync. */
 export const DOOR_TAB_MAX_WIDTH_PX = 220;
-export const DOOR_TAB_MIN_WIDTH_PX = 68;
 export const DOOR_TAB_HEIGHT_PX = 24;
 
 /** The surface an alarm inset is drawn on, which is what picks its token: each
@@ -454,14 +452,20 @@ export const modalActionButton = tv({
   defaultVariants: { tone: 'secondary' },
 });
 
+/** A stacked choice list's key slot, as wide as `[Esc]`, so every label lines up. */
+export const CHOICE_KEY_SLOT_CLASS = 'w-[5ch] shrink-0';
+/** Its icon slot, as wide as the widest browser display glyph (provider and presentation),
+ *  right-aligned, so labels line up past icons of either width. */
+export const CHOICE_ICON_SLOT_CLASS = 'flex w-[30px] shrink-0 justify-end';
+
 /** A modal choice labelled with the key that answers it. A single character
  *  (`1`) is pressed by `ModalFrame` when typed outside a text field; any longer
  *  label (`Esc`) only names the key `onEscape` answers. Numbered choices count
  *  from `1` by position, the default first, and a row of them reads `[1]` first
  *  and `[Esc]` last; a disabled one keeps its number. Only the button Enter
  *  presses, the one the dialog focuses, takes the primary tone, and its ring
- *  shows after that programmatic focus too. `keyClassName` sizes the key, to
- *  line up the labels of a stacked list. `keyboardOnly` draws the mobile
+ *  shows after that programmatic focus too. `keyClassName` sizes the key, and
+ *  keeps its slot on a choice with none, to line up the labels of a stacked list. `keyboardOnly` draws the mobile
  *  composition's: its key a `keyboardOnly` `Shortcut`, its ring on keyboard
  *  focus only. */
 export function ModalChoiceButton({ choiceKey, keyClassName, keyboardOnly = false, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
@@ -473,7 +477,8 @@ export function ModalChoiceButton({ choiceKey, keyClassName, keyboardOnly = fals
   return (
     <button type="button" data-modal-key={choiceKey?.length === 1 ? choiceKey : undefined}
       className={modalActionButton({ tone, class: clsx(!keyboardOnly && 'focus:outline focus:outline-1 focus:outline-focus-ring', className) })} {...props}>
-      {choiceKey && <><Shortcut onFill={tone === 'primary'} keyboardOnly={keyboardOnly} className={keyClassName}>{choiceKey}</Shortcut>{!keyboardOnly && ' '}</>}
+      {choiceKey ? <><Shortcut onFill={tone === 'primary'} keyboardOnly={keyboardOnly} className={keyClassName}>{choiceKey}</Shortcut>{!keyboardOnly && ' '}</>
+        : keyClassName && <span className={keyClassName} />}
       {children}
     </button>
   );

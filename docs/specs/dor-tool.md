@@ -31,7 +31,8 @@ Source of truth: `surfaceKindFromParams` in `lib/src/components/wall/browser-sur
 - **Must reject unknown `prespawn_*` fields and unknown substitutions**; unknown ordinary fields produce warnings. `$HERE` is the directory of the declaring `dormouse.yml` in either scope, `$CWD` the caller's resolved directory, and `$TARGET` the canonical local file or directory input (rationale).
 - **Must deliver the parsed file's warnings on the untrusted answer and on a built-in open**, as well as on a trusted lookup.
 - **Must preserve scalar `prespawn_dedupe` as a one-element literal list**, never a command to execute; future computed keys get fields of their own (rationale).
-- **Must reject an empty `prespawn_dedupe` list, and `$TARGET` in a `prespawn_dedupe` whose `run` is a shell-command string**, which takes no inputs.
+- **Must expand a whole `$ARGS` element of `prespawn_dedupe` to the invocation's input arguments, and to no element when there are none**, so a key that gains `$ARGS` keeps the value it had for a launch without arguments; `$ARGS` within a larger element is an unknown substitution.
+- **Must reject an empty `prespawn_dedupe` list, and `$TARGET` or `$ARGS` in a `prespawn_dedupe` whose `run` is a shell-command string**, which takes no inputs.
 - **Must warn when a project file's key omits `$HERE` (never an imported one's), or a `$TARGET` run has a key without `$TARGET`**, still allowing intentional cross-checkout or cross-file dedupe.
 
 **May import one Tool into the user file from another `dormouse.yml`**: an entry takes exactly one of `run` or `from` (that file's directory, relative to the user file or absolute), plus an optional `tool` naming it there.
@@ -52,7 +53,7 @@ Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `readUserToolF
 
 ## Identity and dedupe
 
-**Must dedupe only when an explicit key exists and `--fresh` is absent.** Neither a command nor its CWD implicitly creates identity; anonymous `dor tool -- <command>` invocations create fresh Surfaces (rationale).
+**Must dedupe only when an explicit key exists and `--fresh` is absent**, apart from a launch a preview slot already shows ([Preview slot](#preview-slot)). Neither a command nor its CWD implicitly creates identity; anonymous `dor tool -- <command>` invocations create fresh Surfaces (rationale).
 
 - **Must namespace keys by the host-resolved Tool name**, and never take one from the Tool's output.
 - **Must dedupe within the answering Workspace**; `--workspace` uses the routing in `docs/specs/dor-cli.md` → Handle Model.
@@ -271,7 +272,7 @@ Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`;
 
 ## Preview slot
 
-**Must keep at most one preview slot per Workspace**: a Tool Surface whose params carry `toolPreview`, marked in its Pane header and Door (`docs/specs/layout.md` → Pane header) and tagged `[preview]` by `dor list`. Creating a slot pins every other marked Surface, a closing one included, so a refused close never leaves two. **Must resolve a preview through the user's ordered `open` list**, as `dor open` does, never through a faster built-in-only renderer (rationale). A Tool browsing files selects with `dor open --preview <file>` and activates with `dor open <file>`, or sends either as an OSC 367 `open` ([OSC 367](#osc-367)). Same Tool means same scope, name and run; a run a superseded retarget interrupted is not running.
+**Must keep at most one unkeyed preview slot per Workspace, and one per key** ([Keyed preview slots](#keyed-preview-slots)): a Tool Surface whose params carry `toolPreview`, `true` on the unkeyed slot and the key on a keyed one, marked in its Pane header and Door (`docs/specs/layout.md` → Pane header) and tagged `[preview]` by `dor list` whatever its key. Creating a slot pins every other marked Surface of its key, a closing one included, so a refused close never leaves two. **Must resolve a preview through the user's ordered `open` list**, as `dor open` does, never through a faster built-in-only renderer (rationale). A Tool browsing files selects with `dor open --preview <file>` and activates with `dor open <file>`, or sends either as an OSC 367 `open` ([OSC 367](#osc-367)). **Must preview a named Tool for `dor tool --preview <name> [args...]`** as a file, its resolved arguments standing for the target: a slot shows it when it runs the same Tool with the same arguments and no target. Same Tool means same scope, name and run, arguments included; a run a superseded retarget interrupted is not running. Each rule below applies to the slot of the preview's key; a launch without `--preview` reads every slot.
 
 ```mermaid
 flowchart TD
@@ -283,10 +284,10 @@ flowchart TD
   P2 -- yes --> P3{slot shows same Tool and target?}
   P3 -- running --> EX2[reveal: existing]
   P3 -- not running --> RR[re-run: adopted]
-  P3 -- no --> P4{asked from slot's Session?}
+  P3 -- no --> P4{unkeyed, asked from slot's Session?}
   P4 -- yes --> PIN[pin slot, new slot: created]
   P4 -- no --> RT[retarget: retargeted]
-  Q -- no --> A1{slot shows target, no --fresh?}
+  Q -- no --> A1{a slot of any key shows target, no --fresh?}
   A1 -- no --> ORD[ordinary open]
   A1 -- yes --> A2{pinned Tool with resolved key?}
   A2 -- yes --> ORD
@@ -300,17 +301,29 @@ flowchart TD
 
 - **Must retarget in place**: interrupt the slot's command with Ctrl+C, then type the new Tool's, quoted for the slot's shell, in its directory, keeping the Session id, Surface id, terminal, and a user rename; the new Tool may differ, and answers once the line is typed, ending the slot's designation if it is not. The old command's browser, announcements, and unsaved state retire at once ([Serving](#serving)); a Door slot reattaches. Slot Tools should exit on Ctrl+C (`less -K`, `glow`). **Never send Ctrl+C to a shell without integration** (cmd): a host-created one is respawned in place, its run finished, the line typed at its prompt; a takeover's in-place `open` opens beside it (rationale).
 - **Must pin a slot whose occupant outlives a short grace after the interrupt** and place the launch as if there were no slot (rationale); a slot pinned before the new line is written gets its previous command typed again, and the launch is placed likewise unless superseded.
-- **Must let the newest preview in a Workspace supersede older ones** not yet past lookup or interrupt, which answer `superseded` with the slot's handle, or an error while there is no slot (rationale). A kept slot, or a run an abandoned retarget interrupted and nothing replaced, gets its command typed again when its prompt comes late (rationale). **Never retype a Surface the user has typed into since the interrupt**, one a newer command or retarget has taken, or one going away with its Workspace.
-- **Never let a preview take over its caller or become a Door.** A new slot splits from `--from` when given, else from the slot pinned last while it is a visible pane of the Workspace, else from the caller (rationale). `--preview` rejects `--fresh` and `--minimize`.
+- **Must let the newest preview for a key in a Workspace supersede older ones for that key** not yet past lookup or interrupt, which answer `superseded` with the slot's handle, or an error while there is no slot (rationale). A kept slot, or a run an abandoned retarget interrupted and nothing replaced, gets its command typed again when its prompt comes late (rationale). **Never retype a Surface the user has typed into since the interrupt**, one a newer command or retarget has taken, or one going away with its Workspace.
+- **Never let a preview take over its caller or become a Door.** A new slot splits from `--from` when given, else from the slot of its key pinned last while it is a visible pane of the Workspace, else from the caller (rationale). `--preview` rejects `--fresh` and `--minimize`, and `dor tool --preview` the `--` command form.
+- **Must pin the unkeyed slot for a preview asked from its own Session**, placing the new slot beside it, so the `dor` awaiting the answer is never interrupted; a keyed slot's own Session retargets it ([Keyed preview slots](#keyed-preview-slots)).
 - **Must exclude a marked slot from keyed dedupe.** It keeps its key, which counts once pinned, so pinning only clears the mark.
 - **Must pin at once when the slot's Tool reports unsaved changes** ([Unsaved changes](#unsaved-changes)); clean and unreported state never pin. A double-click on its Pane header, Keep open in its terminal context, or `dor set --preview off` pins too (`docs/specs/layout.md` → Pane header). **Never pin on keyboard input or focus** (rationale).
 - **Must pin without restarting when a launch without `--preview` resolves the slot's running Tool and target.**
 
 Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `decidePreviewSlot` in `lib/src/components/wall/preview-slot.ts`.
 
+### Keyed preview slots
+
+A preview may name a key, chosen by whoever asks: `--slot <key>` beside `--preview` on `dor open` and `dor tool`, or OSC 367 `open`'s `slot` on a `preview` ([OSC 367](#osc-367)). Naming none is the unkeyed slot. Keys let a Tool browsing something other than files, such as a review queue's pull requests, preview as a folder viewer does, and a Tool shown in a keyed slot preview the next item in its own place (rationale).
+
+- **Must accept a key of 1 to 256 bytes with no control character** (`validToolSlot`), and refuse `--slot` without `--preview`.
+- **Never let a key grant anything an unkeyed preview lacks**, or namespace it by Tool: every caller naming it shares its slot (rationale).
+- **Must retarget a keyed slot for a preview of its key asked from the slot's own Session, answering `retargeted` before the interrupt** that ends the asking `dor`; nothing after that answer reaches the caller, and a newer preview, the slot kept meanwhile, or a failed start still applies (rationale).
+- **Must pin, for a launch without `--preview`, a slot of any key that shows its Tool and target**, as the unkeyed one; the ways a slot pins, `dor set --preview off`, and terminal links, which name no key, are the same for every slot.
+
+Source of truth: `decidePreviewSlot` in `lib/src/components/wall/preview-slot.ts`; `previewSlotKeyFromParams` in `lib/src/components/wall/browser-surface.ts`.
+
 ### Switching the slot
 
-**Must hold a preview's slot as a ghost of what a visible slot last fully showed, from the moment `dor open --preview` reaches the renderer until the new view is ready** (rationale) — never a Door's, and never for a preview from the slot's own Session, which never retargets it. A preview that places the Tool elsewhere or answers otherwise ends the hold at once. The ghost takes no input; a press on it selects the pane. The header holds as `docs/specs/layout.md` → Pane header.
+**Must hold a preview's slot as a ghost of what a visible slot last fully showed, from the moment `dor open --preview` reaches the renderer until the new view is ready** (rationale) — never a Door's, and never for an unkeyed preview from the slot's own Session, which never retargets it. A preview that places the Tool elsewhere or answers otherwise ends the hold at once. The ghost takes no input; a press on it selects the pane. The header holds as `docs/specs/layout.md` → Pane header.
 
 Source of truth: `beginPreviewSwitch` in `lib/src/components/wall/use-dor-control.ts`; `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`.
 
@@ -387,7 +400,7 @@ The typed line has limits: cmd expands no DOSKEY macro on it, and a `%DOR_TOOL_K
 - **Must hand a replay a live PTY's last run's `serve`, `state`, and `files` the owner kept (`toolReports`) and its launch, for its line (`toolLaunch`), never acting on an `open` or `dehydrate`**; a replay without them, as an exited PTY's, clears the Session's announcement, unsaved state, and file list. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from a Tool Session's keyed run**: an absolute path free of controls, unanswered. **Must read an absent or unknown `place` as `new`, and refuse an `open` whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
+- **Must act on `open` only from a Tool Session's keyed run**: an absolute path free of controls, unanswered. **Must read an absent or unknown `place` as `new`, and refuse an `open` whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`, and `slot` names a `preview`'s key ([Keyed preview slots](#keyed-preview-slots)); an invalid one refuses the `open` on any `place`, and a valid one is ignored on another. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
 
 | `place` | `trusted` | Opens |
 | --- | --- | --- |
@@ -446,7 +459,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 **Must retain resolved browser viewport settings with Tool metadata**, including cold restore and Workspace transfer.
 
-**Must persist a preview slot's mark and a Tool's target ([Declaring tools](#declaring-tools)) with its Tool metadata**, so a cold-restored slot is still the slot ([Preview slot](#preview-slot)); a persisted target containing terminal controls is rejected, as argv is.
+**Must persist a preview slot's mark and a Tool's target ([Declaring tools](#declaring-tools)) with its Tool metadata**, so a cold-restored slot is still the slot ([Preview slot](#preview-slot)); a persisted target containing terminal controls is rejected, as argv is. **Must persist a keyed slot's key in a field of its own (`previewSlot`), never in `preview`**, so a build without keys restores it as a pinned Tool (rationale).
 
 **Must persist a `dor` caller's launch with its Tool metadata**: the directory `dor tool` or `dor open` resolved and ran it from (`--cwd`, else the caller's), and a named Tool's arguments. **Never record one for an open a page, an OSC 367 `open`, or a terminal link asked for, nor take it from the Surface's or a shell's directory** (rationale). One with a relative directory or terminal controls is never saved, and a persisted one is rejected, as argv is.
 
@@ -471,9 +484,11 @@ Source of truth: `PersistedToolMetadata` in `lib/src/lib/session-types.ts`; `cap
 **Scope: dor-tools** — remaining design, in implementation order.
 
 - **The announced `name`.** Wire the reserved [OSC 367](#osc-367) `name` into the title-candidates channel and `dor list`'s location column.
-- **Later** — `prespawn_*` beyond the dedupe literal: a computed key, and `prespawn_port`. Project-file imports, which need a containment rule because a project grant covers only the project root. Pocket/remote browser view (rides the browser-surface staging in `docs/specs/remote-api.md`; reserve the kind on the wire now). An in-pane terminal/browser strip (decide against the glossary's reserved multiple-Surfaces-per-Pane). A `boots: web` hint if the terminal flash grates. `--has terminal` / `--has browser` *filter flags* for `dor list`, whose rows already carry the fields.
+- **Later** — `prespawn_*` beyond the dedupe literal and its substitutions: a key a command computes, and `prespawn_port`. Project-file imports, which need a containment rule because a project grant covers only the project root. Pocket/remote browser view (rides the browser-surface staging in `docs/specs/remote-api.md`; reserve the kind on the wire now). An in-pane terminal/browser strip (decide against the glossary's reserved multiple-Surfaces-per-Pane). A `boots: web` hint if the terminal flash grates. `--has terminal` / `--has browser` *filter flags* for `dor list`, whose rows already carry the fields.
 
 **Scope: open-folder** — the [Preview slot](#preview-slot)'s speed within the open rules: opt-in retarget without restart, built-in viewer first.
+
+**Scope: preview-keys** — what remains of [Keyed preview slots](#keyed-preview-slots): an OSC 367 `open` naming a Tool and arguments in place of `path`, so a Tool previews another run without calling `dor`; and whether `builtin:folder` keys its previews by the folder it shows, so two folder viewers stop sharing a slot.
 
 ### Open questions
 

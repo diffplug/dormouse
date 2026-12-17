@@ -17,7 +17,7 @@ let highlighted: HTMLElement | null = null;
 let previewing: WallHandle | null = null;
 
 const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-/** Read live bounds: titles, tab scrolling and CLI reorders can change them mid-drag. */
+/** Read live bounds: titles, overflow and CLI reorders can change them mid-drag. */
 function targetAt(x: number, y: number): HTMLElement | null {
   const strip = workspaceStripElement();
   if (!strip || !inside(strip.getBoundingClientRect(), x, y)) return null;

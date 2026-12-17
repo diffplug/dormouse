@@ -1,7 +1,7 @@
 import { NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
 import { requestExternalLinkConfirmation } from './external-link-confirmation';
-import { classifyDisplayMatch, decodeFileLink, localFileLinkPreviewPath } from './external-links';
+import { classifyDisplayMatch, decodeFileLink, localFileLinkPreviewPath, namesForgeReference } from './external-links';
 import { getPlatform } from './platform';
 import { dispatchDorControlRequest } from './platform/dor-control-dispatch';
 import { normalizeFileUriPath } from './terminal-state';
@@ -37,9 +37,11 @@ export function activateTerminalLink(
   // Only a host that resolves open rules can answer.
   if (path === null || !getPlatform().toolControl) {
     // A plain click also focuses a pane, and the program chose the text under
-    // it: only text showing the target, or a modifier, says the click meant it.
+    // it: only text showing the target or naming its issue (`owner/repo#12`),
+    // or a modifier, says the click meant it.
     const deliberate = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
-      || (displayText.trim() !== '' && classifyDisplayMatch(uri, displayText) === 'match');
+      || (displayText.trim() !== '' && classifyDisplayMatch(uri, displayText) === 'match')
+      || namesForgeReference(uri, displayText);
     requestExternalLinkConfirmation(uri, displayText, source, deliberate);
     return;
   }
