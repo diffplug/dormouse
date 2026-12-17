@@ -3,14 +3,14 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 /** The /rsi demo's beats, in the order its tour plays them, each with the line
  *  the page shows while it plays and its length down the page, in scroll units. */
 export const CHAPTERS = [
-  { id: "run", span: 3, title: "Run a script", line: "A script that serves this folder as a page." },
-  { id: "open", span: 4, title: "Open its port", line: "Right-click the terminal: it knows the port. Open it beside it." },
-  { id: "fold", span: 4, title: "Fold it", line: "Fold the terminal behind the browser. A Dor Tool is a terminal which asks for that." },
+  { id: "run", span: 3, title: "Run a script", line: "Run something at the terminal which opens a port." },
+  { id: "open", span: 4, title: "Open its port", line: "Right-click the terminal, it sees the port from the process tree." },
+  { id: "fold", span: 4, title: "Fold it", line: "OSC 367 (d-o-r) asks the host terminal to open a browser over top of the terminal." },
   { id: "code", span: 3, title: "Click a source file", line: "A click previews the file: the Tool's own source, in a real code editor." },
   { id: "markdown", span: 3, title: "Click a Markdown file", line: "Markdown opens as a document you can edit, not as text." },
   { id: "explode", span: 4.5, title: "Look behind", line: "Each of these is just an iframe in front of a terminal." },
   { id: "wish", span: 6, title: "Wish it were different", line: "Wish it showed what changed? Right-click: Improve this Tool." },
-  { id: "agent", span: 9, title: "Ask for it", line: "An agent opens at the Tool's source, edits it, and restarts it in place." },
+  { id: "agent", span: 7.6, title: "Ask for it", line: "An agent opens at the Tool's source, edits it, and restarts it in place." },
   { id: "improved", span: 2.5, title: "Keep going", line: "The Tool you were using is now the one you wished for." },
 ] as const;
 

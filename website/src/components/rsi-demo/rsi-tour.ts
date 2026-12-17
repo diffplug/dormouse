@@ -194,10 +194,10 @@ const BEATS: Beat[] = [
   }),
 
   // 8. An agent at the Tool's source: paste the prompt, say what you want.
-  typing("agent", "agent", "claude", 0.6),
+  typing("agent", "agent", "claude", 0.2),
   beat("agent", 0.5, (f) => { f.agent = ran("claude") + agent.banner() + agent.prompt(); }),
   says(`${DIM}[Pasted text #1 +${PASTED} lines]${RESET} `, 0.5),
-  typing("agent", "agent", WISH, 1.6),
+  typing("agent", "agent", WISH, 1.6 / 3),
   says("\r\n\r\n", 0.5),
   says(agent.thinking("Reading the Tool")),
   says(agent.tool("Read", "folderview.js") + agent.result(`Read ${FOLDERVIEW_JS.split("\n").length} lines`)),
