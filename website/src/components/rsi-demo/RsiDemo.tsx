@@ -18,11 +18,15 @@ const BAND = [0.9, 0.5] as const;
 const MAX_SPEED = 8;
 
 /** The window at each chapter boundary, baked by `pnpm bake:tools`: `b<k>.webp`
- *  shows it at `BOUNDARIES[k]`. A frame shows its chapter's start until it
- *  has played, then its end; the first frame's start is never shown, since
- *  the live window is on it until it has played. */
+ *  shows it at `BOUNDARIES[k]` as a desktop lays it out, and `b<k>-phone.webp`
+ *  as a phone does. A frame shows its chapter's start until it has played,
+ *  then its end; the first frame's start is never shown, since the live
+ *  window is on it until it has played. */
 const STILLS = import.meta.glob<string>("../../assets/tools-stills/b*.webp", { eager: true, import: "default" });
-const still = (k: number): string | undefined => STILLS[`../../assets/tools-stills/b${k}.webp`];
+const still = (k: number, phone = false): string | undefined => STILLS[`../../assets/tools-stills/b${k}${phone ? "-phone" : ""}.webp`];
+/** Where the phone's stills take over: below it, the live window lays out
+ *  nearer a phone's width than a desktop's. */
+const PHONE_MEDIA = "(max-width: 767px)";
 
 /** The window, its pages clickable once the tour hands them to the reader. */
 function DemoWindow() {
@@ -36,7 +40,9 @@ function Frame({ index, slotRef }: { index: number; slotRef(slot: HTMLDivElement
   const { title, line } = CHAPTERS[index];
   const played = useDemoView((view) => view.x >= BOUNDARIES[index + 1]);
   const yourTurn = useDemoView((view) => index === CHAPTERS.length - 1 && view.readerTurn);
-  const src = still(played ? index + 1 : index);
+  const k = played ? index + 1 : index;
+  const src = still(k);
+  const phone = still(k, true);
   return (
     <section className="mx-auto grid w-full max-w-7xl grid-cols-[minmax(0,1fr)] gap-5 px-4 py-[8svh] md:px-6 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:items-center lg:gap-8">
       <div className="mx-auto w-full max-w-2xl font-display lg:max-w-none">
@@ -51,7 +57,12 @@ function Frame({ index, slotRef }: { index: number; slotRef(slot: HTMLDivElement
         className={`mx-auto w-full overflow-hidden rounded-[10px] bg-[var(--color-text)]/5 ${DEMO_WINDOW_SHADOW}`}
         style={{ maxWidth: `calc((100svh - 10rem) / ${ASPECT})`, aspectRatio: `1 / ${ASPECT}` }}
       >
-        {src ? <img src={src} alt="" loading="lazy" decoding="async" className="block size-full" /> : null}
+        {src ? (
+          <picture>
+            {phone ? <source media={PHONE_MEDIA} srcSet={phone} /> : null}
+            <img src={src} alt="" loading="lazy" decoding="async" className="block size-full" />
+          </picture>
+        ) : null}
       </div>
     </section>
   );

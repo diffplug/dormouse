@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Bakes the /tools demo's stills, `website/src/assets/tools-stills/b<k>.webp`:
- * the live window at each chapter boundary, which the frames it is not on show
- * (`website/src/components/rsi-demo/RsiDemo.tsx`). Nothing here poses the
+ * Bakes the /tools demo's stills, `website/src/assets/tools-stills/b<k>.webp`
+ * and `b<k>-phone.webp`: the live window at each chapter boundary, which the
+ * frames it is not on show (`website/src/components/rsi-demo/RsiDemo.tsx`), as
+ * a desktop lays it out and as a phone does, so each frame's still matches the
+ * window that takes its place. Nothing here poses the
  * demo: as a reader who asked for reduced motion, for whom a chapter jumps to
  * its end once its frame starts rising, it scrolls the page so frame k-1 has
  * risen and frame k has not, and waits for the window to arrive at boundary k.
@@ -25,9 +27,13 @@ const root = join(here, '..', '..');
 const { chromium } = createRequire(join(root, 'lib', 'package.json'))('playwright-core');
 
 const OUT_DIR = join(root, 'website', 'src', 'assets', 'tools-stills');
-/** Wide enough for the frames' widest window. */
-const VIEWPORT = { width: 1600, height: 1250 };
-const SCALE = 2;
+/** Each layout the stills are baked at: a desktop wide enough for the
+ *  frames' widest window, and a phone, on which the window lays out at its
+ *  narrowest and scales down. */
+const SIZES = [
+  { suffix: '', viewport: { width: 1600, height: 1250 }, scale: 2 },
+  { suffix: '-phone', viewport: { width: 390, height: 844 }, scale: 3 },
+];
 const QUALITY = 0.8;
 const SETTLE_MS = 1_500;
 const TIMEOUT_MS = 60_000;
@@ -36,10 +42,8 @@ const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const url = flag('--url') ?? 'http://localhost:5173/tools';
 
-mkdirSync(OUT_DIR, { recursive: true });
-const browser = await chromium.launch();
-try {
-  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, reducedMotion: 'reduce', colorScheme: 'dark' });
+async function bake(browser, { suffix, viewport, scale }) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: scale, reducedMotion: 'reduce', colorScheme: 'dark' });
   // Terminals fall back to xterm's DOM renderer, as in `bake-guide-images.mjs`.
   await context.addInitScript(() => { delete window.WebGL2RenderingContext; });
   const page = await context.newPage();
@@ -70,10 +74,17 @@ try {
       for (const byte of bytes) text += String.fromCharCode(byte);
       return btoa(text);
     }, [png.toString('base64'), QUALITY]);
-    const path = join(OUT_DIR, `b${k}.webp`);
-    writeFileSync(path, Buffer.from(webp, 'base64'));
-    console.log(`b${k}.webp: ${Math.round(box.width * SCALE)}×${Math.round(box.height * SCALE)}, ${Math.round(statSync(path).size / 1e3)} kB`);
+    const file = `b${k}${suffix}.webp`;
+    writeFileSync(join(OUT_DIR, file), Buffer.from(webp, 'base64'));
+    console.log(`${file}: ${Math.round(box.width * scale)}×${Math.round(box.height * scale)}, ${Math.round(statSync(join(OUT_DIR, file)).size / 1e3)} kB`);
   }
+  await context.close();
+}
+
+mkdirSync(OUT_DIR, { recursive: true });
+const browser = await chromium.launch();
+try {
+  for (const size of SIZES) await bake(browser, size);
 } finally {
   await browser.close();
 }

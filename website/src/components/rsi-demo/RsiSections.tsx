@@ -51,7 +51,8 @@ function LearnMore({ className = "" }: { className?: string }) {
       <a href="https://dor.tools" className={link}>
         Learn more about Dor Tools <span className={arrow}>→</span>
       </a>
-      <a href={sitePath("/")} className={link}>
+      {/* Past the homepage's opening animation, to what Dormouse does. */}
+      <a href={`${sitePath("/")}#features`} className={link}>
         Learn more about Dormouse, the Human Attention Interface they run in <span className={arrow}>→</span>
       </a>
     </nav>
