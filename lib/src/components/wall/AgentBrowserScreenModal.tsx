@@ -20,7 +20,7 @@
  * live snapshot tracks the current render mode so Apply can detect a backend
  * swap.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import { getPlatform } from '../../lib/platform';
 import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, type BrowserViewportConfig, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
@@ -99,17 +99,12 @@ export function AgentBrowserScreenModal({
   useEffect(() => {
     let active = true;
     const request = getPlatform().toolControl?.({ op: 'browser-config', cwd: controller.cwd ?? '' });
-    if (request) void request.then((result) => {
-      if (active && result.status === 'browser-config') {
-        setConfig(result.config);
-        if (!userEdited.current) {
-          const match = matchingBrowserViewportPreset(result.config, initialSetting);
-          setPreset(match ?? '');
-        } else {
-          setPreset('');
-        }
-      }
-      if (active && result.status === 'error') setConfigError(result.message);
+    void request?.then((result) => {
+      if (!active) return;
+      if (result.status === 'error') return setConfigError(result.message);
+      if (result.status !== 'browser-config') return;
+      setConfig(result.config);
+      setPreset(userEdited.current ? '' : matchingBrowserViewportPreset(result.config, initialSetting) ?? '');
     }).catch((error: unknown) => {
       if (active) setConfigError(error instanceof Error ? error.message : String(error));
     });
@@ -151,10 +146,9 @@ export function AgentBrowserScreenModal({
   // Only Apply remembers the provider; Cancel leaves the preference alone.
   const chooseProvider = (value: typeof provider) => {
     setChosenProvider(value);
-    if (selected.provider !== null) {
-      const next = renderModeFor(value, selected.presentation);
-      setRenderMode(offered(next) ? next : renderModeFor(value, 'screencast'));
-    }
+    if (!selected.provider) return;
+    const next = renderModeFor(value, selected.presentation);
+    setRenderMode(offered(next) ? next : renderModeFor(value, 'screencast'));
   };
   const embedRefusal = currentMode === 'iframe' ? null : iframeRefusal(chrome?.url ?? '');
   // Only the screencast backend has a Dormouse-settable viewport; pop-out is a
@@ -167,27 +161,13 @@ export function AgentBrowserScreenModal({
   const screencast = renderModeFor(provider, 'screencast');
   const popout = renderModeFor(provider, 'popout');
   const popoutDisplay = displayModeFor(provider, 'popout');
-  const selectedViewport = (): BrowserViewportSetting => target === 'sync'
-    ? { mode: 'pane-sync' }
-    : { mode: 'fixed', width: Number(customW), height: Number(customH), ...(explicitDpr ? { dpr: Number(customDpi) } : {}) };
+  const width = Number(customW);
+  const height = Number(customH);
+  const dpr = Number(customDpi);
+  const validDpr = Number.isFinite(dpr) && dpr > 0;
+  const customValid = Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0 && validDpr;
 
-  const customValid = useMemo(() => {
-    const w = Number(customW);
-    const h = Number(customH);
-    const dpi = Number(customDpi);
-    return Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && dpi > 0 && Number.isFinite(dpi);
-  }, [customW, customH, customDpi]);
-
-  // Apply gating splits three ways:
-  //   - non-screencast target (embed/popout): no viewport to set; the swap is
-  //     the action, gated only on its option being shown — always enabled.
-  //   - swapping TO screencast (from embed/popout): spawns a fresh session that
-  //     drives its own viewport, so the *current* surface's viewport-drive
-  //     capability is irrelevant — always enabled. (This is the embed→screencast
-  //     bug: an embed surface reports hostCapable:false, which used to dead-lock
-  //     Apply even though switching needs only the spawn capability.)
-  //   - staying on screencast (tweaking the viewport): needs the host to drive
-  //     `set viewport`, and a valid custom size.
+  // Only resizing the current screencast needs this controller's drive capability.
   const applyDisabled = (renderMode === 'iframe' && embedRefusal !== null)
     || (!viewportDisabled && target === 'fixed' && (!customValid || (!!preset && configError !== null)))
     || (!switchingMode && !viewportDisabled && !hostCapable);
@@ -195,17 +175,16 @@ export function AgentBrowserScreenModal({
   const apply = () => {
     if (applyDisabled) return;
     if (selected.provider) rememberBrowserProvider(selected.provider);
-    if (switchingMode) {
-      // A mode swap; the viewport sub-controls don't apply to the outgoing
-      // surface (and are inert on embed/popout controllers anyway).
-      if (viewportDisabled) controller.actions.setRenderMode?.(renderMode);
-      else controller.actions.setRenderMode?.(renderMode, { viewport: selectedViewport() });
-    } else if (!viewportDisabled) {
-      if (target === 'sync') controller.actions.engageSync();
-      else if (controller.actions.applyViewportSetting) {
-        void controller.actions.applyViewportSetting(selectedViewport()).then(onClose, (error: unknown) => setApplyError(error instanceof Error ? error.message : String(error)));
-        return;
-      }
+    const viewport: BrowserViewportSetting = target === 'sync'
+      ? { mode: 'pane-sync' }
+      : { mode: 'fixed', width, height, ...(explicitDpr ? { dpr } : {}) };
+    const { actions } = controller;
+    if (switchingMode && viewportDisabled) actions.setRenderMode?.(renderMode);
+    else if (switchingMode) actions.setRenderMode?.(renderMode, { viewport });
+    else if (!viewportDisabled && target === 'sync') actions.engageSync();
+    else if (!viewportDisabled && actions.applyViewportSetting) {
+      void actions.applyViewportSetting(viewport).then(onClose, (error: unknown) => setApplyError(error instanceof Error ? error.message : String(error)));
+      return;
     }
     onClose();
   };
@@ -235,8 +214,7 @@ export function AgentBrowserScreenModal({
         <DimInput label="W" chars={4} value={customW} onChange={(v) => editSize(setCustomW, v)} onFocus={() => chooseTarget('fixed')} />
         <DimInput label="H" chars={4} value={customH} onChange={(v) => editSize(setCustomH, v)} onFocus={() => chooseTarget('fixed')} />
         <DimInput label="DPR" chars={4} value={customDpi} onChange={(v) => { editSize(setCustomDpi, v); setExplicitDpr(true); }} onFocus={() => chooseTarget('fixed')} onBlur={() => {
-          const dpr = Number(customDpi);
-          if (Number.isFinite(dpr) && dpr > 0) setCustomDpi(formatDpr(dpr));
+          if (validDpr) setCustomDpi(formatDpr(dpr));
         }} />
       </div>
     </fieldset>

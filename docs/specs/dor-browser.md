@@ -155,7 +155,7 @@ Source of truth: `lib/src/components/wall/AgentBrowserScreenModal.tsx`, `offered
 
 **Must resolve the nearest ancestor `dormouse.yml` browser settings over user configuration over built-ins**, from the browser's bound working directory. A named preset replaces its whole lower-priority definition; `pane-sync` is reserved and cannot be redefined; `browser.default_viewport` defaults to `desktop`; a Tool's explicit viewport wins. User-only Tool lookup excludes project settings. Browser configuration is data and grants no Tool execution authority. **Must parse browser preferences independently of Tool declarations**; invalid YAML or browser settings still fail explicitly.
 
-**Must preserve the current device-pixel ratio when DPR is omitted.** A ratio the provider cannot apply fails before changing dimensions; Playwright accepts only its context's current ratio. **Never turn an observed Playwright DPR into an explicit request for future contexts.** Presets describe viewport geometry, not devices.
+**Must preserve the current device-pixel ratio when DPR is omitted.** A missing measurement or unsupported ratio fails before changing dimensions. Playwright accepts only its context’s current ratio. **Never turn an observed Playwright DPR into an explicit request for future contexts.** Presets describe viewport geometry, not devices.
 
 **Must size managed CLI, GUI and Tool browsers before destination scripts run.** **Must preserve launch settings during preparation and stream discovery; apply `--state` once, on the blank page** (rationale). Deferred `pane-sync` starts fixed until placement. **Must engage sync when resolving that preset**, sending actual pane dimensions on first attach. Failed initialization never navigates at a substituted size. **Must apply a renderer and viewport chosen together to the new renderer.**
 
@@ -234,7 +234,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 A headed agent-browser window is followed over its browser's CDP, held host-side (rationale): its pages, as `tabs` in the daemon's order and ids with the shown one active, and the shown page's viewport and ratio, which replace the daemon's own in `status` (rationale). Playwright's headed active tab is its visible page. **Must bound every upstream dial.**
 
-Source of truth: `createViewerServer` and `BrowserView` in `lib/src/host/browser-viewer.ts`; `ViewerState` in `lib/src/lib/platform/browser-automation.ts`; `viewStream` and `observeWindow` in `lib/src/host/agent-browser-host.ts`.
+Source of truth: `createViewerServer` and `BrowserView` in `lib/src/host/browser-viewer.ts`; `ViewerState` in `lib/src/lib/platform/browser-automation.ts`; `viewStream` in `lib/src/host/agent-browser-host.ts`.
 
 ### Pop-Out
 
@@ -244,7 +244,7 @@ A pop-out or pop-in is a `launch` of the bound session ([Browser Host](#browser-
 
 A window seen connected that goes auto-reverts to the pane. **Must fix the screencast at the window's last reported viewport and ratio on a pop-in**: sync disengages, and that size waits as the pending intent for the headless browser.
 
-Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`fixViewport`), `killDaemon` in `lib/src/host/agent-browser-host.ts`.
+Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`fixViewport`), `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`.
 
 ### Browser Host
 
@@ -282,7 +282,7 @@ agent-browser alone has a per-session daemon, state files beside its socket, and
 - **Must mirror a page's nonempty text copy only for a viewer click or keyboard activation**, discarding pending results on tab change or disconnect. **Never grant clipboard access or send local clipboard contents without a paste.**
 - **Must restart a headless daemon's screencast (`screencast_stop`, `screencast_start`) when its first viewer connects or its active tab changes**, once per change per browser, and stop it when its last viewer closes. **Never change the active tab during a restart** (rationale). **Must leave the stream unchanged on refusal.**
 - **Must close managed headless sessions at shutdown**, including in-flight launches, attaches and CLI handovers. **Never renew or close unmanaged or replaced headless sessions** ([Managed identity](#managed-identity)).
-- **Must send screencast, renewal and headless shutdown actions only to the proven daemon's Unix socket or Windows loopback port in `<session>.port`**, refusing missing, stale, or invalid port metadata.
+- **Must send screencast, renewal and headless shutdown actions only to the proven daemon's Unix socket or Windows loopback port in `<session>.port`**, refusing missing, stale, or invalid port metadata. An oversized or late reply counts as a refusal.
 - **Never spawn a daemon outside a launch's own steps**: any CLI verb starts one at `about:blank`, so `attach` reads the live port from `<session>.pid` / `<session>.stream` and a port probe, and every other verb runs only on proof of a live daemon (`liveDaemon`) — a pid file from this boot, alive, beside a stream port that accepts.
 - **Never signal a pid without that proof** (rationale).
 - **Must drop a stream frame repeating the last's image and size**, whatever its timestamp (rationale).
@@ -302,7 +302,7 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must add new-headless Chrome's frame to the page's window after a viewport write that left the window at the viewport's height** (rationale). **Must warn below playwright-cli 0.1.24** as [agent-browser](#agent-browser) warns below its floor (rationale).
 
-Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `versionFloor` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `followParamsHeadedness` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
+Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `versionFloor` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `updateParams` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
 
 ## Iframe Renderer
 

@@ -14,7 +14,6 @@ import {
   type BrowserTabPages,
   type ViewerFrame,
   type ViewerSyncIntent,
-  type ViewerSyncState,
 } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { getPlatform, IS_MAC } from '../../lib/platform';
@@ -119,13 +118,6 @@ type FixedViewport = { width: number; height: number; dpr?: number };
  *  (docs/specs/dor-browser.md → "Display Modal And Render Swaps"). */
 function laidOutSize(el: HTMLElement): { w: number; h: number } {
   return { w: el.clientWidth, h: el.clientHeight };
-}
-
-
-// A stray about:blank the close+reopen of a relaunch can surface is never the
-// page the pane shows.
-function isShownUrl(url: string | null | undefined): url is string {
-  return typeof url === 'string' && !isBlankUrl(url);
 }
 
 /** Canonical params for a browser surface, as the view reads them. Pop-out is
@@ -636,28 +628,6 @@ export class AgentBrowserSurfaceController {
     if (this.paneSize?.w && this.paneSize.h) this.lastPaneSize = this.paneSize;
   }
 
-  private setupPaneSizeObserver(): void {
-    this.teardownPaneSizeObserver();
-    const el = this.sink?.viewport;
-    if (!el) { this.paneSize = null; return; }
-    // Seed synchronously (ResizeObserver's first callback is async, and the test
-    // stub never fires) so a launch right after attach reads a real size.
-    this.refreshPaneSize();
-    // Read in the observer's callback, where layout is already done.
-    const observer = new ResizeObserver(() => {
-      this.refreshPaneSize();
-      this.publishScreen();
-      // Send the host the settled pane size, if syncing then (`syncToPane`).
-      if (this.resizeTimer) clearTimeout(this.resizeTimer);
-      this.resizeTimer = setTimeout(() => {
-        this.resizeTimer = undefined;
-        this.syncToPane();
-      }, 200);
-    });
-    observer.observe(el);
-    this.paneSizeObserver = observer;
-  }
-
   private teardownPaneSizeObserver(): void {
     this.paneSizeObserver?.disconnect();
     this.paneSizeObserver = null;
@@ -670,9 +640,20 @@ export class AgentBrowserSurfaceController {
     const token = {};
     this.attachToken = token;
     this.sink = sink;
-    // Seed + observe the pane size cache before ensureStarted so the launch's
-    // initial viewport reads a real size.
-    this.setupPaneSizeObserver();
+    // Seed before launch. ResizeObserver's first callback is asynchronous.
+    this.teardownPaneSizeObserver();
+    this.refreshPaneSize();
+    this.paneSizeObserver = new ResizeObserver(() => {
+      this.refreshPaneSize();
+      this.publishScreen();
+      // Send the host the settled pane size, if syncing then (`syncToPane`).
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = setTimeout(() => {
+        this.resizeTimer = undefined;
+        this.syncToPane();
+      }, 200);
+    });
+    this.paneSizeObserver.observe(sink.viewport);
     this.ensureStarted();
     // Flush param writes / title buffered while detached.
     if (this.pendingParams.size > 0) {
@@ -733,7 +714,16 @@ export class AgentBrowserSurfaceController {
     if (params.cwd !== undefined) this.cwd = params.cwd;
     // First, so neither a stream this rebinds nor one handed over next
     // (`handOverBrowserStream`) inherits a `set viewport` meant for the old mode.
-    if (params.renderMode && this.echoed('renderMode', params.renderMode)) this.followParamsHeadedness(params.renderMode);
+    if (params.renderMode && this.echoed('renderMode', params.renderMode) && this.phase.k !== 'relaunching') {
+      // A native launch can change mode. Wait for the new stream's own
+      // status before interpreting a disconnect as the window closing.
+      const headed = isHeadedMode(params.renderMode);
+      if (headed !== this.headed) {
+        this.setStatus(null);
+        if (this.phase.k === 'live') this.phase.seen = false;
+        this.setHeaded(headed);
+      }
+    }
     const sessionChanged = this.echoed('session', params.session) && params.session !== this.session;
     if (sessionChanged) this.session = params.session;
     this.launchSession = params.launchSession;
@@ -765,9 +755,13 @@ export class AgentBrowserSurfaceController {
    * session — the same one again included — to view, leaving `ended` too.
    */
   handOver(stream: number): void {
-    if (this.phase.k === 'disposed') return;
-    if (this.phase.k === 'idle') this.initialStream = stream;
-    else this.adopt(stream);
+    const phase = this.phase;
+    // A launch in flight owns its stream until the host answers.
+    if (phase.k === 'disposed' || phase.k === 'relaunching' || phase.k === 'launching') return;
+    if (phase.k === 'live' && phase.stream === stream) return;
+    if (phase.k === 'idle') this.initialStream = stream;
+    else if (phase.k === 'parked') this.setPhase({ k: 'parked', stream });
+    else this.goLive(stream);
   }
 
   /** Whether params may set `field` to `value`: not while they have yet to
@@ -776,24 +770,6 @@ export class AgentBrowserSurfaceController {
     if (!this.unechoed.has(field)) return true;
     if (this.unechoed.get(field) === value) this.unechoed.delete(field);
     return false;
-  }
-
-  /**
-   * A provider's native launch (Playwright's `open --headed`) can change
-   * headedness outside the Display modal; the host reports it, and the Wall
-   * records it in params (`ensureBrowserSurface`). This controller's own
-   * popOut/popIn write never reaches here (`echoed`), and a relaunch in flight
-   * owns the mode.
-   */
-  private followParamsHeadedness(renderMode: RenderMode): void {
-    if (this.phase.k === 'relaunching') return;
-    const headed = isHeadedMode(renderMode);
-    if (headed === this.headed) return;
-    // The last status came from the old browser; auto-revert waits for the
-    // new stream's own before it treats a disconnect as the window closing.
-    this.setStatus(null);
-    if (this.phase.k === 'live') this.phase.seen = false;
-    this.setHeaded(headed);
   }
 
   /** What decides whether the pane is seen, as the view observes it:
@@ -851,7 +827,12 @@ export class AgentBrowserSurfaceController {
     // Tabs wait out a relaunch.
     this.pendingIntent = relaunching ? { tabs } : {};
     // A popped-out window is never sized.
-    if (viewport && !this.headed) this.issueFixedViewport(viewport);
+    if (viewport && !this.headed) {
+      const { width, height, dpr } = viewport;
+      this.fixedDpr = dpr;
+      this.publishScreen();
+      this.drive(`set viewport ${width} ${height} ${dpr}`, (browser) => browser.viewport(width, height, dpr, this.syncEngagement));
+    }
     if (relaunching) return this.relaunch(headed, url);
     if (url) this.drive(`open ${url}`, (browser) => browser.navigate(url));
     for (const tab of tabs) this.openTab(tab);
@@ -874,17 +855,6 @@ export class AgentBrowserSurfaceController {
     if (!this.session) this.launch();
     else if (handover) this.goLive(handover);
     else this.attach(true);
-  }
-
-  /** A stream handed over for the bound session: view it. A launch or
-   *  relaunch in flight ignores it — the host's answer is the authoritative
-   *  stream. */
-  private adopt(stream: number): void {
-    const phase = this.phase;
-    if (phase.k === 'relaunching' || phase.k === 'launching') return;
-    if (phase.k === 'live' && phase.stream === stream) return;
-    if (phase.k === 'parked') this.setPhase({ k: 'parked', stream });
-    else this.goLive(stream);
   }
 
   private goLive(stream: number, resumed = false): void {
@@ -919,14 +889,13 @@ export class AgentBrowserSurfaceController {
     // answered — a failed swap reopening the previous provider's, a Tool
     // re-run's — so no transport can deliver it first; released meanwhile, it
     // opens nothing for a closed Surface.
-    const closing = session === undefined ? undefined : closeInFlight(this.provider, session);
-    const opened: Promise<BrowserResult> = !browser
-      ? Promise.resolve({ ok: false, error: providerUnavailable(this.provider) })
-      : !target
-        ? Promise.resolve({ ok: false, error: 'no page to open' })
-        : !closing
-          ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch({ url: target, tabs, headed, requestId, initialViewport })) : Promise.resolve({ ok: false }))
-          : closing.then(() => this.phase === phase ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch({ url: target, tabs, headed, requestId, initialViewport })) : Promise.resolve({ ok: false })) : { ok: false });
+    const closing = session === undefined ? undefined : closesInFlight.get(closeKey(this.provider, session));
+    const open = (): Promise<BrowserResult> => {
+      if (!browser) return Promise.resolve({ ok: false, error: providerUnavailable(this.provider) });
+      if (!target) return Promise.resolve({ ok: false, error: 'no page to open' });
+      return this.bringUp(phase, (requestId, initialViewport) => browser.launch({ url: target, tabs, headed, requestId, initialViewport }));
+    };
+    const opened = browser && target && closing ? closing.then(open) : open();
     opened.catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       .then((res) => {
         if (this.phase !== phase) {
@@ -942,7 +911,8 @@ export class AgentBrowserSurfaceController {
           const error = res.error ?? `Could not open ${this.label}`;
           this.setPhase({ k: 'ended', error });
           this.settleLaunch(error);
-          this.reportLaunchFailure(error);
+          if (this.sink) this.sink.launchFailed(error);
+          else this.pendingLaunchFailure = error;
           return;
         }
         this.session = res.session;
@@ -967,47 +937,10 @@ export class AgentBrowserSurfaceController {
       });
   }
 
-  /** Resolve config before the host opens the destination, so its first script sees the selected size. */
-  private resolveLaunchViewport(): BrowserViewportSetting | undefined | Promise<BrowserViewportSetting | undefined> {
-    if (this.headed) return undefined;
-    const concrete = (): BrowserViewportSetting => this.browserViewport.mode === 'fixed'
-      ? this.browserViewport
-      : { mode: 'fixed', width: this.paneSize?.w || 1440, height: this.paneSize?.h || 900 };
-    if (this.paramsViewportExplicit) return concrete();
-    const configRequest = getPlatform().toolControl?.({ op: 'browser-config', cwd: this.cwd ?? '' });
-    if (!configRequest) {
-      this.setBrowserViewport(resolveBrowserViewport(defaultBrowserViewportConfig()));
-      return concrete();
-    }
-    return configRequest.then((response) => {
-      if (response?.status === 'error') throw new Error(response.message);
-      const config = response?.status === 'browser-config' ? response.config : defaultBrowserViewportConfig();
-      this.setBrowserViewport(resolveBrowserViewport(config));
-      // Configured pane-sync must follow the first attached view too, when a
-      // deferred launch resolved its initial dimensions without a pane.
-      this.setSyncEngaged(this.browserViewport.mode === 'pane-sync');
-      return concrete();
-    });
-  }
-
-  private withInitialViewport(send: (viewport: BrowserViewportSetting | undefined) => Promise<BrowserResult>): Promise<BrowserResult> {
-    const resolved = this.resolveLaunchViewport();
-    return resolved instanceof Promise ? resolved.then(send) : send(resolved);
-  }
-
-  /** Tell the Wall this Surface's first launch failed: it applies the
-   *  fallback the Surface's creator stored (`launchFallback`). A view that is
-   *  not attached hears it when it attaches. */
-  private reportLaunchFailure(error: string): void {
-    if (this.sink) this.sink.launchFailed(error);
-    else this.pendingLaunchFailure = error;
-  }
-
   /** The page a launch, relaunch or relaunching attach opens: the navigation
    *  still pending, else the page this Surface is on. */
   private launchUrl(): string | undefined {
-    const pending = this.pendingIntent.url;
-    return isBrowsableUrl(pending) ? pending : this.currentRelaunchUrl();
+    return [this.pendingIntent.url, this.latestRestorableUrl, this.chrome.url, this.paramsUrl].find(isBrowsableUrl);
   }
 
   /** The tabs a launch, relaunch or relaunching attach at `url` opens: those
@@ -1044,9 +977,10 @@ export class AgentBrowserSurfaceController {
     const url = relaunch ? this.launchUrl() : undefined;
     // A browser this relaunches for a Surface closed meanwhile is closed by
     // the host: it runs the close after this attach, or cancels it (`close`).
-    (url ? this.withInitialViewport((initialViewport) => this.phase === phase
-      ? this.bringUp((requestId) => browser.attach({ url, tabs: this.launchTabs(url), headed: this.headed, requestId, initialViewport }))
-      : Promise.resolve({ ok: false })) : browser.attach({ headed: this.headed }))
+    const attached = url
+      ? this.bringUp(phase, (requestId, initialViewport) => browser.attach({ url, tabs: this.launchTabs(url), headed: this.headed, requestId, initialViewport }))
+      : browser.attach({ headed: this.headed });
+    attached
       .catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       .then((res) => {
         if (this.phase !== phase) return;
@@ -1058,15 +992,37 @@ export class AgentBrowserSurfaceController {
       });
   }
 
-  /** Send a request that can bring the browser up under a fresh id, held in
-   *  `bringingUp` until the host answers it. */
-  private bringUp(send: (requestId: string) => Promise<BrowserResult>): Promise<BrowserResult> {
-    const requestId = crypto.randomUUID();
-    this.bringingUp.add(requestId);
-    // A handle answers failures rather than rejecting.
-    return send(requestId).then((result) => {
-      this.bringingUp.delete(requestId);
-      return result;
+  // Launch, relaunch and relaunching attach share the same cancellation
+  // points. A close may overtake us before config resolves or after dispatch.
+  private bringUp(phase: Phase, send: (id: string, viewport?: BrowserViewportSetting) => Promise<BrowserResult>): Promise<BrowserResult> {
+    const dispatch = async (viewport?: BrowserViewportSetting): Promise<BrowserResult> => {
+      if (this.phase !== phase) return { ok: false };
+      const id = crypto.randomUUID();
+      this.bringingUp.add(id);
+      try {
+        return await send(id, viewport);
+      } finally {
+        this.bringingUp.delete(id);
+      }
+    };
+    if (this.phase !== phase) return Promise.resolve({ ok: false });
+    if (this.headed) return dispatch();
+    const sized = () => dispatch(this.browserViewport.mode === 'fixed'
+      ? this.browserViewport
+      : { mode: 'fixed', width: this.paneSize?.w || 1440, height: this.paneSize?.h || 900 });
+    if (this.paramsViewportExplicit) return sized();
+    const config = getPlatform().toolControl?.({ op: 'browser-config', cwd: this.cwd ?? '' });
+    if (!config) {
+      this.setBrowserViewport(resolveBrowserViewport(defaultBrowserViewportConfig()));
+      return sized();
+    }
+    return config.then((response) => {
+      if (this.phase !== phase) return { ok: false };
+      if (response?.status === 'error') throw new Error(response.message);
+      this.setBrowserViewport(resolveBrowserViewport(response?.status === 'browser-config' ? response.config : defaultBrowserViewportConfig()));
+      // A deferred pane-sync launch needs to follow its first attached view.
+      this.setSyncEngaged(this.browserViewport.mode === 'pane-sync');
+      return sized();
     });
   }
 
@@ -1135,7 +1091,7 @@ export class AgentBrowserSurfaceController {
       selectTab: (tabId) => this.driver()?.tab('select', tabId)
         ?? Promise.resolve({ ok: false, error: `${this.label} commands unavailable` }),
       canSelectTabs: () => !this.headed,
-      log: abDebugLog,
+      log: abDebugLogsOn() ? abDebugLog : undefined,
       debug: (event, data) => this.ring.record(event, data),
     });
     this.connection = connection;
@@ -1152,7 +1108,13 @@ export class AgentBrowserSurfaceController {
         // tab, across a relaunch — or the same one, which the host holds.
         this.syncToPane();
       } else if (event.type === 'sync') {
-        this.applyHostSync(event.state, event.engagement);
+        if (event.engagement !== this.syncEngagement) return;
+        this.hostSynced = event.state === 'synced';
+        if (event.state === 'off') {
+          this.setSyncEngaged(false);
+          this.checkExternalViewportChange();
+        }
+        this.publishScreen();
       } else if (event.type === 'connection-close') {
         // An unpark's daemon may have moved while nothing viewed it.
         if (phase.resumed) this.attach(false);
@@ -1163,32 +1125,38 @@ export class AgentBrowserSurfaceController {
         const lost = !event.status.connected && phase.seen;
         if (event.status.connected) phase.seen = true;
         const { viewportWidth: width, viewportHeight: height, devicePixelRatio: dpr } = event.status;
-        if (typeof width === 'number' && typeof height === 'number') this.setDeviceSize(width, height);
-        if (!this.headed && !this.syncEngaged && this.browserViewport.mode === 'fixed'
-          && typeof width === 'number' && typeof height === 'number'
-          && (width !== this.browserViewport.width || height !== this.browserViewport.height
-            || (typeof dpr === 'number' && (this.provider === 'agent-browser' || this.browserViewport.dpr !== undefined)
-              && dpr !== this.browserViewport.dpr))) {
-          this.checkExternalViewportChange();
-        }
-        // A status without a ratio sizes the daemon's viewport, not the window.
-        if (this.headed && typeof width === 'number' && typeof height === 'number' && typeof dpr === 'number') {
-          this.windowViewport = { width, height, dpr };
+        if (width !== undefined && height !== undefined) {
+          this.setDeviceSize(width, height);
+          const fixed = this.browserViewport;
+          if (this.headed) {
+            // Without a ratio the status describes the daemon, not the window.
+            if (dpr !== undefined) this.windowViewport = { width, height, dpr };
+          } else if (!this.syncEngaged && fixed.mode === 'fixed') {
+            const ratioChanged = dpr !== undefined && dpr !== fixed.dpr && (this.provider === 'agent-browser' || fixed.dpr !== undefined);
+            if (width !== fixed.width || height !== fixed.height || ratioChanged) this.checkExternalViewportChange();
+          }
         }
         if (lost) this.streamLost('stream reported its browser gone');
       } else if (event.type === 'url') {
-        // A navigation committed. `tabs` catches up only when the driving
-        // command completes — for a slow page, the whole load — so record it now:
-        // the header follows, and a relaunch mid-load carries the page being
-        // loaded rather than the one before it.
-        this.applyStreamUrl(this.observedUrl(event.url));
+        this.clipboardPage++; // A same-URL reload also replaces the paste target.
+        // A commit precedes the tab list, sometimes by the whole page load.
+        const url = this.isTool ? withoutRehydrateParam(event.url) : event.url;
+        if (isBlankUrl(url)) return;
+        this.recordPage(url);
+        const active = this.activeTab();
+        if (!active) this.setTabs([{ tabId: 'stream-active', title: null, url, active: true }]);
+        else if (active.url !== url || (active.title !== null && this.tabs !== this.selectionShown)) {
+          // Even a same-URL reload invalidates the previous document's title.
+          this.setTabs(this.tabs.map((tab) => tab === active ? { ...tab, url, title: null } : tab));
+        }
       } else if (event.type === 'tabs') {
-        this.setTabs(event.tabs.map((tab) => ({ ...tab, url: this.observedUrl(tab.url) })));
+        this.setTabs(this.isTool ? event.tabs.map((tab) => ({ ...tab, url: withoutRehydrateParam(tab.url) })) : event.tabs);
       } else if (event.type === 'frame') {
         this.frames.received += 1;
         this.frames.lastReceivedAt = Date.now();
         if (event.size) this.setDeviceSize(event.size.width, event.size.height);
-        this.paintFrame(event);
+        if (this.decoding) this.pendingFrame = event;
+        else this.decodeFrame(event);
       }
     });
     // The new stream reports its own status, and its host its own sync; the
@@ -1215,19 +1183,38 @@ export class AgentBrowserSurfaceController {
 
   /** Paint a frame from the viewer socket, latest-only: one decodes at a
    *  time, and a newer arrival replaces the one waiting behind it. */
-  private paintFrame(frame: ViewerFrame): void {
-    if (this.decoding) this.pendingFrame = frame;
-    else this.decodeFrame(frame);
-  }
-
   private decodeFrame(frame: ViewerFrame): void {
     const sink = this.sink;
     if (!sink || typeof createImageBitmap !== 'function') return;
     this.decoding = true;
     // The frame's JPEG is a view over the socket's ArrayBuffer.
     createImageBitmap(new Blob([frame.jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })).then((bitmap) => {
-      if (this.phase.k === 'disposed' || this.sink !== sink) bitmap.close();
-      else this.paintBitmap(sink.canvas, bitmap, frame);
+      if (this.phase.k === 'disposed' || this.sink !== sink) return bitmap.close();
+      const { canvas } = sink;
+      // Crop window frames at the top left. Scale provisional frames into
+      // the crisp backing store while the viewport shape stays the same.
+      // The viewport in this frame's pixels, and the part of it the frame holds.
+      let whole = { width: bitmap.width, height: bitmap.height };
+      let part = whole;
+      if (frame.size && frame.windowWidth
+        && Math.abs(bitmap.width / bitmap.height - frame.size.width / frame.size.height) >= 0.01) {
+        const scale = bitmap.width / frame.windowWidth;
+        whole = { width: frame.size.width * scale, height: frame.size.height * scale };
+        part = { width: Math.min(bitmap.width, whole.width), height: Math.min(bitmap.height, whole.height) };
+      }
+      const sameShape = canvas.width > 0 && canvas.height > 0
+        && Math.abs(canvas.width / canvas.height - whole.width / whole.height) < 0.01;
+      if (frame.kind === 'crisp' || !sameShape) {
+        const width = Math.round(whole.width);
+        const height = Math.round(whole.height);
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+      }
+      canvas.getContext('2d')?.drawImage(bitmap, 0, 0, part.width, part.height,
+        0, 0, part.width * canvas.width / whole.width, part.height * canvas.height / whole.height);
+      bitmap.close();
+      this.frames.painted += 1;
+      this.setHasFrame(true);
     }, () => {
       // A malformed frame is only a missed paint; the next one replaces it.
       this.frames.decodeFailures += 1;
@@ -1237,41 +1224,6 @@ export class AgentBrowserSurfaceController {
       this.pendingFrame = null;
       if (next) this.decodeFrame(next);
     });
-  }
-
-  /**
-   * Draw the viewport `bitmap` shows over the canvas. A crisp frame, at device
-   * resolution, sizes the canvas; a provisional one is drawn scaled into a
-   * canvas of the viewport's shape rather than resizing it, so switching
-   * between the two never reallocates the backing store or relayouts the
-   * pane. A frame not of the viewport's shape shows the window, the viewport
-   * at its top left: only that part is drawn, and where the frame falls short
-   * of the viewport, the last paint stays (rationale). One of the viewport's
-   * shape is the viewport alone, whatever window width the host guessed.
-   */
-  private paintBitmap(canvas: HTMLCanvasElement, bitmap: ImageBitmap, frame: ViewerFrame): void {
-    // The viewport in this frame's pixels, and the part of it the frame holds.
-    let whole = { width: bitmap.width, height: bitmap.height };
-    let part = whole;
-    if (frame.size && frame.windowWidth
-      && Math.abs(bitmap.width / bitmap.height - frame.size.width / frame.size.height) >= 0.01) {
-      const scale = bitmap.width / frame.windowWidth;
-      whole = { width: frame.size.width * scale, height: frame.size.height * scale };
-      part = { width: Math.min(bitmap.width, whole.width), height: Math.min(bitmap.height, whole.height) };
-    }
-    const sameShape = canvas.width > 0 && canvas.height > 0
-      && Math.abs(canvas.width / canvas.height - whole.width / whole.height) < 0.01;
-    if (frame.kind === 'crisp' || !sameShape) {
-      const width = Math.round(whole.width);
-      const height = Math.round(whole.height);
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== height) canvas.height = height;
-    }
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, part.width, part.height,
-      0, 0, part.width * canvas.width / whole.width, part.height * canvas.height / whole.height);
-    bitmap.close();
-    this.frames.painted += 1;
-    this.setHasFrame(true);
   }
 
   // --- view-snapshot field setters (notify on real change) ---
@@ -1294,8 +1246,15 @@ export class AgentBrowserSurfaceController {
     if (previous?.tabId !== active?.tabId || previous?.url !== active?.url) this.clipboardPage++;
     // An empty list is a browser going, not tabs closing.
     if (active) this.recordPage(active.url, next);
-    this.recomputeChrome();
-    this.updateTitle();
+    this.recomputeChrome(active);
+    if (active) {
+      const title = tabDisplayTitle(active);
+      if (title !== this.lastTitle) {
+        this.lastTitle = title;
+        if (this.sink) this.sink.setTitle(title);
+        else this.pendingTitle = title;
+      }
+    }
     this.emitView();
   }
 
@@ -1379,26 +1338,7 @@ export class AgentBrowserSurfaceController {
     }
   }
 
-  /** The host's word on this pane's sync. Only the host decides another
-   *  writer took the viewport (`off`), which disengages Resize with pane; a
-   *  report on an engagement this pane has since replaced is stale. */
-  private applyHostSync(state: ViewerSyncState, engagement: string): void {
-    if (engagement !== this.syncEngagement) return;
-    this.hostSynced = state === 'synced';
-    if (state === 'off') {
-      this.setSyncEngaged(false);
-      this.checkExternalViewportChange();
-    }
-    this.publishScreen();
-  }
-
   // --- canonical URL tracking ---
-
-  /** A page's address as this Surface remembers it: a Tool page's, before it
-   *  drops what its first open carried, without it. */
-  private observedUrl(url: string): string {
-    return this.isTool ? withoutRehydrateParam(url) : url;
-  }
 
   /**
    * Name in params the page this Surface is on and, with `tabs`, the tabs a
@@ -1426,52 +1366,13 @@ export class AgentBrowserSurfaceController {
     if (Object.keys(patch).length > 0) this.writeParams(patch);
   }
 
-  // The stream's `url` message names the active tab's new URL and nothing else;
-  // the previous page's title no longer describes it, so the tab falls back to
-  // its URL until the load completes and `tabs` brings the real title.
-  private applyStreamUrl(url: string): void {
-    this.clipboardPage++; // A same-URL reload also replaces the paste target.
-    if (!isShownUrl(url)) return;
-    this.recordPage(url);
-    const active = this.activeTab();
-    if (!active) {
-      this.setTabs([{ tabId: 'stream-active', title: null, url, active: true }]);
-      return;
-    }
-    // A reload commits the same URL but invalidates the old document title just
-    // as surely as a different-URL navigation. Once cleared, repeat URL events
-    // are a true no-op until `tabs` supplies the refreshed title; so is the
-    // switch to a tab the pane's own select already shows.
-    if (active.url === url && (active.title === null || this.tabs === this.selectionShown)) return;
-    this.setTabs(this.tabs.map((tab) => (tab === active ? { ...tab, url, title: null } : tab)));
-  }
-
-  private currentRelaunchUrl(): string | undefined {
-    return [
-      this.latestRestorableUrl,
-      this.chrome.url,
-      this.paramsUrl,
-    ].find((url) => isBrowsableUrl(url));
-  }
-
   // --- header: title + browser-chrome ---
 
   private activeTab(): StreamTab | null {
     return this.tabs.find((tab) => tab.active) ?? this.tabs[0] ?? null;
   }
 
-  private updateTitle(): void {
-    const active = this.activeTab();
-    if (!active) return;
-    const title = tabDisplayTitle(active);
-    if (title === this.lastTitle) return;
-    this.lastTitle = title;
-    if (this.sink) this.sink.setTitle(title);
-    else this.pendingTitle = title;
-  }
-
-  private recomputeChrome(): void {
-    const active = this.activeTab();
+  private recomputeChrome(active = this.activeTab()): void {
     const chrome: ChromeSnapshot = {
       url: active?.url ?? '',
       displayUrl: active ? hostPathDisplay(active.url) : '',
@@ -1549,12 +1450,6 @@ export class AgentBrowserSurfaceController {
     this.pendingIntent.viewport = viewport;
   }
 
-  private issueFixedViewport({ width, height, dpr }: FixedViewport): void {
-    this.fixedDpr = dpr;
-    this.publishScreen();
-    this.drive(`set viewport ${width} ${height} ${dpr}`, (browser) => browser.viewport(width, height, dpr, this.syncEngagement));
-  }
-
   /** Another resolution was asked for: a fixed viewport still waiting is
    *  dropped, and the one issued no longer describes the browser. */
   private forgetFixedViewport(): void {
@@ -1608,9 +1503,7 @@ export class AgentBrowserSurfaceController {
     this.setHeaded(headed);
     this.writeParams({ renderMode: this.renderMode() });
     abDebugLog(`[ab-panel] ${headed ? 'popOut' : 'popIn'} -> ${JSON.stringify({ session, url: target })}`);
-    this.withInitialViewport((initialViewport) => this.phase === phase
-      ? this.bringUp((requestId) => this.handle()!.launch({ url: target, tabs: this.launchTabs(target), headed, requestId, initialViewport }))
-      : Promise.resolve({ ok: false }))
+    this.bringUp(phase, (requestId, initialViewport) => this.handle()!.launch({ url: target, tabs: this.launchTabs(target), headed, requestId, initialViewport }))
       .catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       .then((res) => {
       abDebugLog(`[ab-panel] relaunch result ${JSON.stringify(res)}`);
@@ -1765,13 +1658,6 @@ export class AgentBrowserSurfaceController {
     if (this.forwardedKeys.delete(e.code)) this.sendKey(e, 'keyUp');
   }
 
-  // cmd/ctrl-V types the LOCAL clipboard into the page. Plain key forwarding
-  // would trigger paste of the embedded Chromium's own (empty) clipboard, so
-  // bridge by sending the text, which the host inserts.
-  private insertText(text: string): void {
-    for (const message of viewerTextInputs(text)) this.send(message);
-  }
-
   /** A key the pane takes itself — a tab chord, paste, an editing chord —
    *  never reaches the page, nor does its keyup. macOS sends no keyup for a
    *  key released under ⌘, so a key's record lasts only until it goes down
@@ -1790,7 +1676,8 @@ export class AgentBrowserSurfaceController {
       const { phase, connection, clipboardPage } = this;
       if (phase.k !== 'live' || !connection) return true;
       void readTextFromClipboard().then((text) => {
-        if (text && this.phase === phase && this.connection === connection && this.clipboardPage === clipboardPage) this.insertText(text);
+        if (!text || this.phase !== phase || this.connection !== connection || this.clipboardPage !== clipboardPage) return;
+        for (const message of viewerTextInputs(text)) this.send(message);
       });
       return true;
     }
@@ -1856,7 +1743,7 @@ export class AgentBrowserSurfaceController {
    *  runs it after the Surface's launch, relaunch or attach still running,
    *  closing what that brings up, and cancels one it has not received yet
    *  (docs/specs/dor-browser.md → "Browser Host"); a launch naming the session
-   *  waits for its answer (`closeInFlight`).
+   *  waits for its answer (`closesInFlight`).
    *  Returns the session closed, if any, and when the host answered. */
   close(): { session?: string; done: Promise<void> } {
     const phase = this.phase;
@@ -1960,7 +1847,7 @@ function closeSessionOn(provider: BrowserAutomationProvider, cwd: string | undef
 }
 
 // Closes of each session this webview has sent and the host has not answered,
-// which a launch naming the session waits out (`closeInFlight`): the host
+// which a launch naming the session waits out (`closesInFlight`): the host
 // serializes a browser's launches and closes in arrival order, and not every
 // transport delivers requests in the order sent.
 const closesInFlight = new Map<string, Promise<void>>();
@@ -1974,12 +1861,6 @@ function trackClose(provider: BrowserAutomationProvider, session: string, closin
     .finally(() => { if (closesInFlight.get(key) === tracked) closesInFlight.delete(key); });
   closesInFlight.set(key, tracked);
   return tracked;
-}
-
-/** What settles once every close of `session` this webview has sent has
- *  been answered; undefined when none is in flight. */
-function closeInFlight(provider: BrowserAutomationProvider, session: string): Promise<void> | undefined {
-  return closesInFlight.get(closeKey(provider, session));
 }
 
 /** Hand `id`'s controller a stream a `dor` command just learned, with the
@@ -2000,15 +1881,6 @@ export function requestBrowserRenderMode(id: string, params: AgentBrowserSurface
   acquireAgentBrowserSurfaceController(id, params).setRenderMode(mode, opts);
 }
 
-/** Close `params`'s automation session, for a Surface no controller holds.
- *  No-op for other surface types. */
-function closeBrowserSessionFromParams(params: unknown): Promise<void> {
-  const session = agentBrowserSessionFromParams(params);
-  const { renderMode, cwd, binaryPath } = params as { renderMode?: unknown; cwd?: string; binaryPath?: unknown };
-  const { provider } = parseRenderMode(renderMode);
-  return session && provider ? closeSessionOn(provider, cwd, session, binaryPath) : Promise.resolve();
-}
-
 /**
  * A kill or a swap away from an automated renderer or a pane webview: surface
  * lifetime and browser lifetime are bound (docs/specs/dor-browser.md →
@@ -2024,9 +1896,12 @@ export function closeBrowserSurface(id: string, params: unknown): Promise<void> 
   const controller = registry.get(id);
   registry.delete(id);
   const closed = controller?.close();
-  const closing = [closed?.done ?? Promise.resolve()];
-  if (agentBrowserSessionFromParams(params) !== (closed?.session ?? null)) closing.push(closeBrowserSessionFromParams(params));
-  return Promise.all(closing).then(() => {});
+  const session = agentBrowserSessionFromParams(params);
+  if (!session || session === closed?.session) return closed?.done ?? Promise.resolve();
+  const { renderMode, cwd, binaryPath } = params as AgentBrowserSurfaceParams;
+  const { provider } = parseRenderMode(renderMode);
+  const closing = closeSessionOn(provider!, cwd, session, binaryPath);
+  return closed ? Promise.all([closed.done, closing]).then(() => {}) : closing;
 }
 
 /** For tests: controllers and a webview's tabs outlive panel unmount, so a

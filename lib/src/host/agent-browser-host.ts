@@ -10,6 +10,7 @@
  *
  * Plain Node (child_process / fs / ws), so the same code runs on both hosts.
  */
+import { ok as assert } from 'node:assert/strict';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
@@ -39,8 +40,8 @@ import { WebSocket } from 'ws';
 import { isAllowedAgentBrowserBinary } from '../lib/agent-browser-binary';
 import { neutralBrowserCwd } from './browser-neutral-cwd';
 import { parseAgentBrowserTabs, type AgentBrowserTab, type ListedTab } from '../lib/agent-browser-tab';
-import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type ViewerInput, type ViewerState } from '../lib/platform/browser-automation';
-import type { BrowserHostDeps, BrowserAct, BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
+import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type ViewerState } from '../lib/platform/browser-automation';
+import type { BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
 import { CAPTURE_TIMEOUT_MS } from './browser-capture';
 import { measuredViewport, type MeasuredViewport, type Upstream, type ViewerSink } from './browser-viewer';
 
@@ -48,36 +49,6 @@ const SESSION_ARGS = BROWSER_PROVIDERS['agent-browser'].sessionArgs;
 
 // `tab`'s own verbs, which a tab id rendered after `tab` would run instead.
 const TAB_VERBS = new Set(['new', 'close', 'list', 'keep']);
-
-/** The agent-browser argv for an operation — rebuilt from its validated
- *  fields, so no caller token reaches the CLI as it came; null for a tab id
- *  that would read as one of `tab`'s verbs. */
-function actArgv(act: BrowserAct): string[] | null {
-  switch (act.op) {
-    case 'navigate': return ['open', act.url];
-    case 'history': return [act.dir];
-    case 'tab':
-      // The URL `parseBrowserRequest` let through is http(s): never an option.
-      if (act.action === 'new') return ['tab', 'new', ...(act.url === undefined ? [] : [act.url])];
-      if (TAB_VERBS.has(act.tabId)) return null;
-      return act.action === 'select' ? ['tab', act.tabId] : ['tab', 'close', act.tabId];
-    case 'viewport': return ['set', 'viewport', String(act.width), String(act.height), ...(act.dpr === undefined ? [] : [String(act.dpr)])];
-  }
-}
-
-/** The browser-level CDP WebSocket `get cdp-url` printed, plain or JSON. */
-function parseCdpUrl(stdout: string): string | null {
-  const trimmed = stdout.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed) as { data?: { result?: unknown }; result?: unknown; url?: unknown };
-    const value = parsed.data?.result ?? parsed.result ?? parsed.url;
-    if (typeof value === 'string' && value.startsWith('ws://')) return value;
-  } catch {
-    // Plain text is the common CLI output.
-  }
-  return trimmed.match(/ws:\/\/\S+/)?.[0] ?? null;
-}
 
 /** One CLI run's outcome. */
 type CliResult = { exitCode: number; stdout: string; stderr: string };
@@ -103,59 +74,6 @@ export interface AgentBrowserProviderDeps {
   log?: (message: string) => void;
 }
 
-/**
- * A paste for the daemon's stream, which takes only key and mouse events: a
- * key down and up per character, a newline as Enter.
- */
-function keyPairTextInputs(text: string): Extract<ViewerInput, { type: 'input_keyboard' }>[] {
-  const messages: Extract<ViewerInput, { type: 'input_keyboard' }>[] = [];
-  for (const ch of text) {
-    if (ch === '\r') continue;
-    if (ch === '\n') {
-      messages.push({ type: 'input_keyboard', eventType: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13, modifiers: 0 });
-      messages.push({ type: 'input_keyboard', eventType: 'keyUp', key: 'Enter', code: 'Enter', text: '', windowsVirtualKeyCode: 13, modifiers: 0 });
-    } else {
-      messages.push({ type: 'input_keyboard', eventType: 'keyDown', key: ch, code: '', text: ch, windowsVirtualKeyCode: 0, modifiers: 0 });
-      messages.push({ type: 'input_keyboard', eventType: 'keyUp', key: ch, code: '', text: '', windowsVirtualKeyCode: 0, modifiers: 0 });
-    }
-  }
-  return messages;
-}
-
-/** The viewport's CSS size a stream frame shows, when its metadata is whole
- *  and trustworthy. Metadata wider than the frame's own image holds only where
- *  it names the window of the viewport in the stream's last `status`, as a
- *  capped frame's (`AGENT_BROWSER_STREAM_MAX_WIDTH`) and a narrow viewport's
- *  do; the frame the daemon sends while it takes a `screenshot` names the
- *  viewport in device pixels (rationale). */
-function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array, reported: { viewportWidth?: number; viewportHeight?: number } | undefined): { width: number; height: number } | undefined {
-  const width = metadata?.deviceWidth;
-  const height = metadata?.deviceHeight;
-  if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return undefined;
-  const imageWidth = jpegWidth(jpeg);
-  if (imageWidth === undefined || width <= imageWidth + 1) return { width, height };
-  const { viewportWidth, viewportHeight } = reported ?? {};
-  // Chrome names one window for every narrow viewport: only the image tells
-  // them apart, where the frame came before its own write's `status`.
-  const ofReported = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(height - viewportHeight) <= 1
-    && (Math.abs(width - viewportWidth) <= 1
-      || (Math.abs(width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1));
-  return ofReported ? { width: viewportWidth, height: viewportHeight } : undefined;
-}
-
-/** A JPEG's pixel width, from its frame header; undefined for anything else. */
-function jpegWidth(jpeg: Uint8Array): number | undefined {
-  if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return undefined;
-  let i = 2;
-  while (i + 9 <= jpeg.length && jpeg[i] === 0xff) {
-    const marker = jpeg[i + 1];
-    // SOF0–SOF15, less DHT (C4), JPG (C8) and DAC (CC), which share the range.
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return (jpeg[i + 7] << 8) | jpeg[i + 8];
-    i += 2 + ((jpeg[i + 2] << 8) | jpeg[i + 3]);
-  }
-  return undefined;
-}
-
 /** Chrome draws no window narrower than this, in CSS pixels: a narrower
  *  viewport is emulated at the left of a window this wide, which the daemon's
  *  frames show (docs/specs/dor-browser.md → "Viewer Socket"; rationale). */
@@ -177,23 +95,53 @@ function windowPage(info: unknown): { targetId: string; url: string; title?: unk
 /** One of a headed window's pages, as its browser's CDP reports it. */
 type WindowPage = { url: string; title: string | null };
 
-/**
- * A headed window's tabs: its pages as the browser reports them, in the order
- * the daemon lists the tabs it tracks — Chrome's own target list follows no
- * strip order — then the rest as they opened, each named by the daemon's id
- * where it has one. The page shown is the active one, else the daemon's.
- */
+/** A headed window's tabs: the daemon's strip order and ids first — Chrome's
+ *  own target list follows no strip order — then the pages it does not track,
+ *  as they were seen. The page shown is the active one, else the daemon's. */
 function windowTabs(pages: ReadonlyMap<string, WindowPage>, listed: readonly ListedTab[], shown: string | undefined): AgentBrowserTab[] {
-  const rank = (targetId: string) => {
-    const at = listed.findIndex((tab) => tab.targetId === targetId);
-    return at < 0 ? listed.length : at;
-  };
+  const remaining = new Map(pages);
   const active = shown ?? listed.find((tab) => tab.active)?.targetId;
-  return [...pages.keys()].sort((a, b) => rank(a) - rank(b)).map((targetId) => ({
-    tabId: listed.find((tab) => tab.targetId === targetId)?.tabId ?? targetId,
-    ...pages.get(targetId)!,
-    active: targetId === active,
-  }));
+  const tabs: AgentBrowserTab[] = [];
+  for (const { targetId, tabId } of listed) {
+    if (targetId === undefined) continue;
+    const page = remaining.get(targetId);
+    if (!page) continue;
+    tabs.push({ tabId, ...page, active: targetId === active });
+    remaining.delete(targetId);
+  }
+  for (const [tabId, page] of remaining) tabs.push({ tabId, ...page, active: tabId === active });
+  return tabs;
+}
+
+type FrameMetadata = { deviceWidth?: unknown; deviceHeight?: unknown };
+
+/** A JPEG's pixel width, from its frame header; undefined for anything else. */
+function jpegWidth(jpeg: Buffer): number | undefined {
+  if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return undefined;
+  for (let i = 2; i + 9 <= jpeg.length && jpeg[i] === 0xff; i += 2 + jpeg.readUInt16BE(i + 2)) {
+    const marker = jpeg[i + 1];
+    // SOF0–SOF15, excluding DHT, JPG and DAC, which share the range.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return jpeg.readUInt16BE(i + 7);
+  }
+  return undefined;
+}
+
+/** The viewport's CSS size a stream frame shows, when its metadata is whole
+ *  and trustworthy. A screenshot's frame can name the viewport in device
+ *  pixels, so metadata wider than the image holds only where the stream's
+ *  last `status` confirms a capped or narrow viewport (rationale). */
+function frameSize(metadata: FrameMetadata | undefined, jpeg: Buffer, reported: { viewportWidth?: number; viewportHeight?: number } | undefined): { width: number; height: number } | undefined {
+  const width = metadata?.deviceWidth;
+  const height = metadata?.deviceHeight;
+  if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return undefined;
+  const imageWidth = jpegWidth(jpeg);
+  if (imageWidth === undefined || width <= imageWidth + 1) return { width, height };
+  const { viewportWidth, viewportHeight } = reported ?? {};
+  // Chrome names one window for every narrow viewport: only the image tells them apart.
+  const ofReported = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(height - viewportHeight) <= 1
+    && (Math.abs(width - viewportWidth) <= 1
+      || (Math.abs(width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1));
+  return ofReported ? { width: viewportWidth, height: viewportHeight } : undefined;
 }
 
 /** Calls over a CDP `socket`: each answers its result, or undefined for an
@@ -223,13 +171,10 @@ function cdpCalls(socket: WebSocket, event: (method: string, params: Record<stri
   });
   /** One call to the browser, or to the page `sessionId` is attached to. */
   return (method: string, params?: Record<string, unknown>, sessionId?: string) => new Promise<unknown>((resolve) => {
-    if (socket.readyState !== WebSocket.OPEN) {
-      resolve(undefined);
-      return;
-    }
+    if (socket.readyState !== WebSocket.OPEN) return resolve(undefined);
     const id = nextId++;
     replies.set(id, resolve);
-    socket.send(JSON.stringify({ id, method, ...(params ? { params } : {}), ...(sessionId ? { sessionId } : {}) }));
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
 }
 
@@ -254,17 +199,8 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   // pane's browser so, and shutdown closes every headed one.
   const headedSessions = new Set<string>();
 
-  // Preserve a bound executable, falling through on ENOENT if it went stale.
-  // The host supplies the session's fresh-shell environment for every call.
-  //
-  // The one gate every spawn shares. `binaryPath` arrives from the webview
-  // realm and from a pane's persisted Lath params, so an unchecked one is
-  // arbitrary local execution in the extension host or the Tauri sidecar — the
-  // exact escape the nonce CSP exists to prevent, and reachable without any user
-  // interaction on the next launch. The request validation does not cover it:
-  // every operation takes a `binaryPath` of its own. A refused path is dropped,
-  // not fatal: the host's own candidates still run, so a stale or hostile value
-  // degrades to "resolve it yourself" rather than to a broken surface.
+  // Every spawn checks the webview's persisted binaryPath. Drop a refused
+  // path and try the host's own candidates, just as for a stale binding.
   async function runWithBinaryFallback(
     b: ProviderBinding,
     args: string[],
@@ -291,9 +227,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       const binary = resolveBinaryPath(candidate, env);
       const result = binary === undefined ? undefined
         : await spawnAndCapture(binary, args, given);
-      if (result?.ok) {
-        return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
-      }
+      if (result?.ok) return result;
       // Missing binary: record it and try the next candidate. Any other spawn
       // failure is real — surface it rather than masking it behind a fallback.
       if (result && result.error.code !== 'ENOENT') {
@@ -310,32 +244,6 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     return runWithBinaryFallback(b, [...SESSION_ARGS(b.session, headedSessions.has(b.session)), ...args], options);
   }
 
-  // Read a session's stream WebSocket port via `stream status --json` — only
-  // once `open` has returned, since any CLI verb starts a daemon to answer.
-  // Right after it, the daemon may not have published the port yet; a single
-  // read would then return undefined and leave the panel pinned to a stale
-  // port. Retry briefly to close that window.
-  async function readStreamPort(b: ProviderBinding, deadline: number): Promise<number | undefined> {
-    for (let attempt = 0; attempt < STREAM_PORT_READ_ATTEMPTS; attempt++) {
-      const result = await runWithBinaryFallback(b, streamStatusArgs(b.session, headedSessions.has(b.session)), { timeoutMs: Math.max(0, deadline - Date.now()) });
-      if (result.exitCode === 0) {
-        const port = parseStreamPort(result.stdout);
-        if (port !== undefined) return port;
-      }
-      if (attempt < STREAM_PORT_READ_ATTEMPTS - 1) await delay(STREAM_PORT_READ_DELAY_MS);
-    }
-    return undefined;
-  }
-
-  // agent-browser keeps a long-lived per-session daemon whose headed/headless
-  // mode is fixed at *its* launch. `close` only closes the browser, not the
-  // daemon, and there is no CLI verb to stop it — so a `--headed`/headless
-  // relaunch against a live daemon is silently ignored ("daemon already
-  // running"), and pop-out/pop-in never actually switches mode. The daemon's pid
-  // lives in `<state dir>/<session>.pid` (`agentBrowserStateDir`);
-  // terminate it and wait for the process to exit so the next `open` spawns a
-  // fresh daemon in the mode we ask for. Best-effort and cross-platform
-  // (process.kill works on win/mac/linux).
   /** Where the CLI keeps its sockets and state files, by its own rule (0.31.1)
    *  read from its own environment: `AGENT_BROWSER_SOCKET_DIR`, else
    *  `$XDG_RUNTIME_DIR/agent-browser` (set in every systemd login session),
@@ -413,11 +321,22 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     return run(b, args, { timeoutMs: options?.timeoutMs ?? CAPTURE_TIMEOUT_MS });
   }
 
-  /** The browser's CDP endpoint, as `get cdp-url` run `via` names it — only
-   *  ever on loopback. */
-  async function askCdpEndpoint(b: ProviderBinding, via: typeof run): Promise<string | undefined> {
-    const result = await via(b, ['get', 'cdp-url'], { timeoutMs: CDP_URL_TIMEOUT_MS });
-    const url = result.exitCode === 0 ? parseCdpUrl(result.stdout) : null;
+  // Only an observer reuses an endpoint. A launch asks the new daemon itself.
+  async function askCdpEndpoint(b: ProviderBinding, stream?: number): Promise<string | undefined> {
+    const known = cdpEndpoints.get(b.session);
+    if (stream !== undefined && known?.stream === stream) return known.url;
+    const result = await (stream === undefined ? run : drive)(b, ['get', 'cdp-url'], { timeoutMs: CDP_URL_TIMEOUT_MS });
+    let url: string | undefined;
+    if (result.exitCode === 0) {
+      // CLI builds print plain text or a JSON envelope.
+      const text = result.stdout.trim();
+      try {
+        const parsed = JSON.parse(text);
+        const value = parsed?.data?.result ?? parsed?.result ?? parsed?.url;
+        if (typeof value === 'string' && value.startsWith('ws://')) url = value;
+      } catch { /* plain text */ }
+      url ??= text.match(/ws:\/\/\S+/)?.[0];
+    }
     if (!url) {
       log(`[agent-browser] no CDP endpoint for ${b.session}: ${cliError(result)}`);
       return undefined;
@@ -427,6 +346,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       log(`[agent-browser] refused a CDP endpoint off loopback: ${url}`);
       return undefined;
     }
+    if (stream !== undefined) cdpEndpoints.set(b.session, { stream, url });
     return url;
   }
 
@@ -520,131 +440,57 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     if (process.platform === 'win32' && port === undefined) return 'no valid daemon port';
     const file = path.join(agentBrowserStateDir(b), `${b.session}.sock`);
     return new Promise<string | undefined>((resolve) => {
-      let answer = '';
+      const chunks: Buffer[] = [];
+      let bytes = 0;
       const socket = port === undefined ? net.connect(file) : net.connect({ host: '127.0.0.1', port });
       const settle = (refusal: string | undefined) => { socket.destroy(); resolve(refusal); };
-      socket.setTimeout(DAEMON_ACTION_TIMEOUT_MS, () => settle('no answer in time'));
+      const timer = setTimeout(() => settle('no answer in time'), DAEMON_ACTION_TIMEOUT_MS);
       socket.once('error', (error) => settle(error.message));
-      socket.once('close', () => settle('closed without an answer'));
+      socket.once('close', () => {
+        clearTimeout(timer);
+        resolve('closed without an answer');
+      });
       socket.on('data', (data: Buffer) => {
-        answer += data.toString();
-        const end = answer.indexOf('\n');
-        if (end < 0) {
-          if (answer.length > DAEMON_ANSWER_MAX_BYTES) settle('answer too long');
-          return;
-        }
+        const end = data.indexOf(0x0a);
+        bytes += end < 0 ? data.length : end;
+        if (bytes > DAEMON_ANSWER_MAX_BYTES) return settle('answer too long');
+        chunks.push(end < 0 ? data : data.subarray(0, end));
+        if (end < 0) return;
         let parsed: { success?: unknown; error?: unknown } | null;
         try {
-          parsed = JSON.parse(answer.slice(0, end));
+          parsed = JSON.parse(Buffer.concat(chunks, bytes).toString());
         } catch {
-          settle('unreadable answer');
-          return;
+          return settle('unreadable answer');
         }
-        if (!parsed || typeof parsed !== 'object') {
-          settle('unreadable answer');
-          return;
-        }
+        if (!parsed || typeof parsed !== 'object') return settle('unreadable answer');
         settle(parsed.success === true ? undefined : typeof parsed.error === 'string' ? parsed.error : 'refused');
       });
       socket.write(`${JSON.stringify({ id: `dormouse-${randomUUID()}`, ...request })}\n`);
     });
   }
 
-  /**
-   * agent-browser's daemon rebinds its screencast only on a switch someone
-   * asks for (`tab tN`); a tab it makes active by itself — a popup it reports
-   * active, the tab left when the active one closes — leaves the stream on
-   * the old page, while the page may still paint now and then, so frames
-   * prove nothing. A new stream client does not rebind it either. Restarting
-   * the screencast (`screencast_stop`, which may answer that none runs, then
-   * `screencast_start`) binds it to the active tab and never changes which
-   * tab that is, so it races no agent's own switches (all measured against
-   * 0.31.1). Rebinds run in order per browser; one refused leaves the stream
-   * as it was.
-   */
-  function rebindScreencast(b: ProviderBinding, stream: number, reason: string): void {
-    const state = screencastOf(b.session);
+  // Serialize per browser. Restarting binds the current tab without selecting
+  // one over an agent's switch. An explicit cast keeps running without viewers.
+  function queueScreencast(b: ProviderBinding, stream: number, state: ScreencastState, restart?: string): void {
     state.queue = state.queue.then(async () => {
-      await daemonAction(b, stream, { action: 'screencast_stop' });
-      record(b, state, reason, await daemonAction(b, stream, SCREENCAST_START));
+      const reason = restart ?? 'last viewer closed';
+      let refusal = await daemonAction(b, stream, { action: 'screencast_stop' });
+      if (restart !== undefined) refusal = await daemonAction(b, stream, SCREENCAST_START);
+      else if (refusal === 'No screencast active') refusal = undefined;
+      state.rebinds += 1;
+      if (refusal !== undefined) state.refusals += 1;
+      state.last = { reason, outcome: refusal === undefined ? 'done' : `refused: ${refusal}`, at: new Date().toISOString() };
+      if (refusal !== undefined && !state.warned.has(refusal)) {
+        state.warned.add(refusal);
+        log(`[agent-browser] the daemon of ${b.session} refused a screencast action (${reason}): ${refusal}`);
+      }
     });
-  }
-
-  /** The browser's last headless stream closed: an explicit screencast keeps
-   *  capturing with no client (0.31.1), so it stops. */
-  function stopScreencast(b: ProviderBinding, stream: number): void {
-    const state = screencastOf(b.session);
-    state.queue = state.queue.then(async () => {
-      const refusal = await daemonAction(b, stream, { action: 'screencast_stop' });
-      // None running is the stop it wanted.
-      record(b, state, 'last viewer closed', refusal === 'No screencast active' ? undefined : refusal);
-    });
-  }
-
-  function record(b: ProviderBinding, state: ScreencastState, reason: string, refusal: string | undefined): void {
-    state.rebinds += 1;
-    if (refusal !== undefined) state.refusals += 1;
-    state.last = { reason, outcome: refusal === undefined ? 'done' : `refused: ${refusal}`, at: new Date().toISOString() };
-    if (refusal !== undefined && !state.warned.has(refusal)) {
-      state.warned.add(refusal);
-      log(`[agent-browser] the daemon of ${b.session} refused a screencast action (${reason}): ${refusal}`);
-    }
-  }
-
-  /**
-   * A headless stream's report of the active tab: a change from what this
-   * stream saw before, to a tab the screencast was not already rebound for,
-   * rebinds it — once per change per browser, however many streams report
-   * it, each a little apart.
-   */
-  function followActiveTab(b: ProviderBinding, stream: number, before: string | undefined, active: string, headed: boolean): void {
-    const state = screencastOf(b.session);
-    state.active = active;
-    if (headed) return;
-    if (state.reboundFor === undefined || before === undefined) {
-      state.reboundFor ??= active;
-      return;
-    }
-    if (before === active || state.reboundFor === active) return;
-    state.reboundFor = active;
-    rebindScreencast(b, stream, `the daemon made ${active} active`);
-  }
-
-  /** Count a headless stream of the browser open — the first rebinds its
-   *  screencast, whatever changed while none watched — returning its close. */
-  function screencastWatched(b: ProviderBinding, stream: number): () => void {
-    // Its own state, which a launch's `release` may have replaced by then.
-    const state = screencastOf(b.session);
-    state.streams += 1;
-    if (state.streams === 1) {
-      state.reboundFor = undefined;
-      rebindScreencast(b, stream, 'a viewer connected');
-    }
-    let closed = false;
-    return () => {
-      if (closed) return;
-      closed = true;
-      state.streams -= 1;
-      if (state.streams > 0 || screencasts.get(b.session) !== state) return;
-      state.reboundFor = undefined;
-      stopScreencast(b, stream);
-    };
-  }
-
-  /** The CDP endpoint of the browser the daemon streaming on `stream` runs,
-   *  asked of that daemon once. */
-  async function cdpEndpoint(b: ProviderBinding, stream: number): Promise<string | undefined> {
-    const known = cdpEndpoints.get(b.session);
-    if (known?.stream === stream) return known.url;
-    const url = await askCdpEndpoint(b, drive);
-    if (url) cdpEndpoints.set(b.session, { stream, url });
-    return url;
   }
 
   /** One call to the session's browser over a connection of its own, for a
    *  launch's own steps once `open` has brought the daemon up. */
   async function browserCall(b: ProviderBinding, method: string, params?: Record<string, unknown>): Promise<unknown> {
-    const url = await askCdpEndpoint(b, run);
+    const url = await askCdpEndpoint(b);
     if (!url) throw new Error(`agent-browser session '${b.session}' has no CDP endpoint`);
     const socket = new WebSocket(url, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
     try {
@@ -658,28 +504,6 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       socket.close();
     }
   }
-
-  /** Terminate `session`'s daemon `pid`, proven live by the caller, and wait
-   *  for it to exit. */
-  async function killDaemon(session: string, pid: number): Promise<void> {
-    try {
-      process.kill(pid, 'SIGTERM');
-    } catch {
-      return; // ESRCH: already dead
-    }
-    // Wait for the process to actually exit (signal 0 throws once it's gone), so
-    // the relaunch doesn't race a daemon that's still shutting down.
-    for (let i = 0; i < 40; i++) {
-      if (!processAlive(pid)) {
-        log(`[ab-relaunch] daemon ${pid} for ${session} exited after ${i * 50}ms`);
-        return;
-      }
-      await delay(50);
-    }
-    log(`[ab-relaunch] daemon ${pid} for ${session} still alive after 2s; SIGKILL`);
-    try { process.kill(pid, 'SIGKILL'); } catch { /* ignore */ }
-  }
-
 
   async function evaluatePage(b: ProviderBinding, script: string): Promise<unknown> {
     const result = await drive(b, ['eval', script, '--json']);
@@ -715,18 +539,34 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       return { gone: `agent-browser session '${b.session}' is not running`, named: pid !== undefined };
     },
 
-    // Close the browser, then fully stop the daemon so a relaunch isn't ignored
-    // as "daemon already running" (a no-op without a daemon: `close` starts
-    // none). Only a pid proven to be the daemon is signalled — named by a pid
-    // file from this boot, alive, beside a stream port that accepts, checked
-    // before `close` — since a pid file alone may name any process. Answers
-    // that pid, live or not, so `probe` tells the replacement from the state
-    // files the old daemon left.
+    // The daemon's headed/headless mode is fixed at its launch, `close` closes
+    // only the browser, and no CLI verb stops the daemon: a relaunch in the
+    // other mode against a live one is ignored. So a mode switch ends it. Only
+    // signal a proven daemon, but return even a stale pid so probe can
+    // distinguish its replacement.
     async stop(b, timeoutMs) {
       const pid = await readStateNumber(b, 'pid');
       const proven = await liveDaemon(b);
       await run(b, ['close'], { timeoutMs });
-      if (proven) await killDaemon(b.session, proven.pid);
+      if (!proven) return pid;
+      const { session } = b;
+      const daemonPid = proven.pid;
+      try {
+        process.kill(daemonPid, 'SIGTERM');
+      } catch {
+        return pid; // ESRCH: already dead
+      }
+      // Wait for the process to actually exit (signal 0 throws once it's gone), so
+      // the relaunch doesn't race a daemon that's still shutting down.
+      for (let i = 0; i < 40; i++) {
+        if (!processAlive(daemonPid)) {
+          log(`[ab-relaunch] daemon ${daemonPid} for ${session} exited after ${i * 50}ms`);
+          return pid;
+        }
+        await delay(50);
+      }
+      log(`[ab-relaunch] daemon ${daemonPid} for ${session} still alive after 2s; SIGKILL`);
+      try { process.kill(daemonPid, 'SIGKILL'); } catch { /* ignore */ }
       return pid;
     },
 
@@ -754,14 +594,23 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     async probe(b, { replaced, opened, deadline }): Promise<LiveBrowser | { failed: string } | undefined> {
       const pid = await readStateNumber(b, 'pid');
       const daemonUp = pid !== undefined && pid !== replaced;
-      if (opened) {
-        if (opened.exitCode !== 0 && !daemonUp) return { failed: opened.stderr.trim() || `agent-browser open exited ${opened.exitCode}` };
-        const port = await readStreamPort(b, deadline);
-        return port !== undefined ? { stream: port } : { failed: 'agent-browser published no stream port' };
+      if (!opened) {
+        if (!daemonUp) return undefined;
+        const port = await acceptingStreamPort(b);
+        return port === undefined ? undefined : { stream: port };
       }
-      if (!daemonUp) return undefined;
-      const port = await acceptingStreamPort(b);
-      return port !== undefined ? { stream: port } : undefined;
+      if (opened.exitCode !== 0 && !daemonUp) return { failed: opened.stderr.trim() || `agent-browser open exited ${opened.exitCode}` };
+      // Only after open returns: a CLI verb can start a competing daemon.
+      // Its port may take a few more moments to appear.
+      for (let attempt = 0; attempt < STREAM_PORT_READ_ATTEMPTS; attempt++) {
+        if (attempt) await delay(STREAM_PORT_READ_DELAY_MS);
+        const args = streamStatusArgs(b.session, headedSessions.has(b.session));
+        const result = await runWithBinaryFallback(b, args, { timeoutMs: Math.max(0, deadline - Date.now()) });
+        if (result.exitCode !== 0) continue;
+        const port = parseStreamPort(result.stdout);
+        if (port !== undefined) return { stream: port };
+      }
+      return { failed: 'agent-browser published no stream port' };
     },
 
     async close(b, timeoutMs) {
@@ -787,18 +636,29 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     async selectTab(b, index) {
       const listed = await drive(b, ['tab', 'list', '--json']);
       const tabId = parseAgentBrowserTabs((JSON.parse(listed.stdout) as { data?: { tabs?: unknown } }).data?.tabs)[index]?.tabId;
-      const selected = tabId === undefined ? undefined : await drive(b, ['tab', tabId]);
-      if (selected?.exitCode !== 0) throw new Error(selected ? cliError(selected) : `no tab ${index} to select`);
+      assert(tabId !== undefined, `no tab ${index} to select`);
+      const selected = await drive(b, ['tab', tabId]);
+      if (selected.exitCode !== 0) throw new Error(cliError(selected));
     },
 
     async act(b, act): Promise<BrowserResult> {
-      // agent-browser's omitted scale defaults to 1, so read and pass the
-      // current ratio when a size-only request promises to preserve it.
-      const measured = act.op === 'viewport' && act.dpr === undefined
-        ? await evaluatePage(b, 'devicePixelRatio') : undefined;
-      if (measured !== undefined && (typeof measured !== 'number' || !Number.isFinite(measured) || measured <= 0)) throw new Error('the browser did not report a DPR');
-      const argv = actArgv(act.op === 'viewport' && act.dpr === undefined && typeof measured === 'number' ? { ...act, dpr: measured } : act);
-      if (!argv) return { ok: false, error: 'invalid tab operation' };
+      let argv: string[];
+      switch (act.op) {
+        case 'navigate': argv = ['open', act.url]; break;
+        case 'history': argv = [act.dir]; break;
+        case 'tab':
+          if (act.action === 'new') argv = act.url === undefined ? ['tab', 'new'] : ['tab', 'new', act.url];
+          else if (TAB_VERBS.has(act.tabId)) return { ok: false, error: 'invalid tab operation' };
+          else argv = act.action === 'select' ? ['tab', act.tabId] : ['tab', 'close', act.tabId];
+          break;
+        case 'viewport': {
+          // Omitting the scale resets it to 1. A size-only write must preserve it.
+          const dpr = act.dpr ?? await evaluatePage(b, 'devicePixelRatio');
+          assert(typeof dpr === 'number' && Number.isFinite(dpr) && dpr > 0, 'the browser did not report a DPR');
+          argv = ['set', 'viewport', String(act.width), String(act.height), String(dpr)];
+          break;
+        }
+      }
       const result = await drive(b, argv);
       return result.exitCode === 0 ? { ok: true } : { ok: false, error: cliError(result) };
     },
@@ -811,7 +671,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     async screenshot(b, file) {
       const out = await file();
       const args = ['screenshot', out, '--screenshot-format', 'jpeg', '--screenshot-quality', String(CAPTURE_JPEG_QUALITY)];
-      const result = await drive(b, args, { timeoutMs: CAPTURE_TIMEOUT_MS });
+      const result = await drive(b, args);
       if (result.exitCode !== 0) {
         log(`[agent-browser] screenshot failed (exit ${result.exitCode}): ${cliError(result)}`);
         throw new Error(result.stderr.trim() || `screenshot exited ${result.exitCode}`);
@@ -819,7 +679,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       return { path: out };
     },
 
-    view: (b, port, { headed, writeClipboardText }, sink) => viewStream(b, port, headed, sink, writeClipboardText),
+    view: viewStream,
 
     retain,
     async shutdown() {
@@ -848,32 +708,15 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     },
   };
 
-  /**
-   * The daemon's stream at `port`, relayed to one viewer socket. The daemon
-   * re-sends its current frame and tab list ~20 times a second whether or not
-   * they changed, so each is compared raw against the last and dropped when
-   * equal. A frame that differs only in its metadata's timestamp is dropped
-   * too: each crisp capture makes the daemon broadcast the page again under a
-   * new timestamp, which passed on would pulse the next capture, round and
-   * round. Only a changed image or size is decoded once and passed on. A
-   * headed viewer gets no frames: its window is followed over the browser's
-   * CDP (`observeWindow`) — its tabs, which the stream refreshes only when a
-   * CLI command completes, and its viewport.
-   *
-   * `port` is the one `dor agent-browser` read after its command, or a launch or attach
-   * answered: it is only ever dialed on loopback, only the stream's own
-   * messages come back from it, and only validated input goes to it. The
-   * host captures the browser only when its own state files prove that port
-   * the session's live daemon (`liveDaemon`); a daemon in a socket directory
-   * it does not share is watched, never captured, and that directory never
-   * read.
-   */
-  async function viewStream(b: ProviderBinding, port: number, headed: boolean, sink: ViewerSink, writeClipboardText: BrowserHostDeps['writeClipboardText']): Promise<Upstream> {
+  // A foreign socket directory permits viewing but not capturing. Only a
+  // stream proven by the host's own state files can drive a capture.
+  async function viewStream(b: ProviderBinding, port: number, { headed, writeClipboardText }: Parameters<BrowserProvider<ProviderBinding>['view']>[2], sink: ViewerSink): Promise<Upstream> {
     const capturable = (await liveDaemon(b))?.stream === port;
     const socket = new WebSocket(`ws://127.0.0.1:${port}`, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
     let opened = false;
-    let closing = false;
-    let observer: { close(): void } | null = null;
+    let closed = false;
+    let cdp: WebSocket | undefined;
+    let measuring: ReturnType<typeof setTimeout> | undefined;
     const forward = (message: ViewerBrowserInput) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     };
@@ -882,11 +725,20 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       forward(message) {
         // Older streams without target ids and watch-only sessions still take
         // text the only way the daemon's stream accepts it.
-        if (message.type === 'input_text') for (const key of keyPairTextInputs(message.text)) forward(key);
-        else forward(message);
+        if (message.type !== 'input_text') return forward(message);
+        // The daemon takes only key pairs. Forward directly, one per code point.
+        for (const ch of message.text) {
+          if (ch === '\r') continue;
+          const enter = ch === '\n';
+          const key = enter ? 'Enter' : ch;
+          const code = enter ? 'Enter' : '';
+          const windowsVirtualKeyCode = enter ? 13 : 0;
+          forward({ type: 'input_keyboard', eventType: 'keyDown', key, code, text: enter ? '\r' : ch, windowsVirtualKeyCode, modifiers: 0 });
+          forward({ type: 'input_keyboard', eventType: 'keyUp', key, code, text: '', windowsVirtualKeyCode, modifiers: 0 });
+        }
       },
       async connect(targetId, signal) {
-        const url = await cdpEndpoint(b, port);
+        const url = await askCdpEndpoint(b, port);
         if (!url || signal.aborted) return;
         const client = new WebSocket(url, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
         signal.addEventListener('abort', () => client.close(), { once: true });
@@ -907,13 +759,24 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     // The last frame passed on: its base64 image and metadata size.
     let lastImage: { data: string; width: unknown; height: unknown } | undefined;
     // The last frame, while its size is untrustworthy: its `status` may follow it.
-    let unsized: { metadata: Parameters<typeof frameSize>[0]; jpeg: Uint8Array } | undefined;
+    let unsized: { metadata: FrameMetadata | undefined; jpeg: Buffer } | undefined;
     // The active tab this stream last reported, from the browser's last known.
     let streamActive = screencasts.get(b.session)?.active;
-    // A headed window has no screencast; `daemonAction` proves the daemon.
-    const rebinds = !headed;
-    let unwatch: (() => void) | undefined;
-    // The stream's raw `status` and `tabs` last seen, dropped unparsed when re-sent.
+    let watching: ScreencastState | undefined;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      clipboard.follow(undefined);
+      clearTimeout(measuring);
+      cdp?.close();
+      // A relaunch may already have replaced this viewer's state.
+      if (!watching) return;
+      watching.streams -= 1;
+      if (watching.streams || screencasts.get(b.session) !== watching) return;
+      watching.reboundFor = undefined;
+      queueScreencast(b, port, watching);
+    };
+    // The daemon rebroadcasts unchanged frames and tab lists at about 20 Hz.
     const lastState = new Map<string, string>();
     // Every state message re-renders the pane: only a change goes on.
     const sent = new Map<ViewerState['type'], string>();
@@ -928,16 +791,22 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     // it, replaces it.
     let status: Extract<ViewerState, { type: 'status' }> | undefined;
     let windowViewport: MeasuredViewport | undefined;
-    // The daemon's tab list; a headed window's tabs (`windowTabs`) once the
-    // observer has listed its pages and the one it shows.
     let listed: ListedTab[] = [];
-    let windowPages: ReadonlyMap<string, WindowPage> | undefined;
+    let windowPages: Map<string, WindowPage> | undefined;
     let shownPage: string | undefined;
-    const stripped = () => listed.map(({ targetId: _, ...tab }) => tab);
-    const sendWindowTabs = () => send({ type: 'tabs', tabs: windowPages ? windowTabs(windowPages, listed, shownPage) : stripped() });
-    /** The size of a frame, which, once known, sync-to-pane judges by: the
-     *  daemon's frames follow its `set viewport` exactly (rationale). */
-    const judge = (metadata: Parameters<typeof frameSize>[0], jpeg: Uint8Array) => {
+    const sendTabs = () => {
+      if (!windowPages) {
+        const tabs = listed.map(({ targetId: _, ...tab }) => tab);
+        // A URL clears the active title until the stream restates its tabs.
+        if (headed) send({ type: 'tabs', tabs });
+        else sink.state({ type: 'tabs', tabs });
+        return;
+      }
+      send({ type: 'tabs', tabs: windowTabs(windowPages, listed, shownPage) });
+    };
+    // A narrow viewport's frame can arrive before the status that explains
+    // its window width. Recheck the last such frame on the next status.
+    const judge = (metadata: FrameMetadata | undefined, jpeg: Buffer) => {
       const size = frameSize(metadata, jpeg, status);
       unsized = size ? undefined : { metadata, jpeg };
       if (size) sink.viewport(size, performance.now());
@@ -951,11 +820,10 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         resolve();
       });
       socket.on('close', () => {
-        clipboard.follow(undefined);
-        unwatch?.();
-        observer?.close();
-        if (!opened) reject(new Error(`no agent-browser stream answers on port ${port}`));
-        else if (!closing) sink.gone();
+        if (closed) return;
+        cleanup();
+        if (opened) sink.gone();
+        else reject(new Error(`no agent-browser stream answers on port ${port}`));
       });
     });
     socket.on('message', (data: Buffer, isBinary) => {
@@ -964,7 +832,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       const large = data.length > FRAME_THRESHOLD_BYTES && !CONTROL_MARKERS.some((marker) => data.includes(marker));
       if (large && (headed || lastFrame?.equals(data))) return;
       const text = data.toString();
-      let message: { type?: unknown; data?: unknown; metadata?: { deviceWidth?: unknown; deviceHeight?: unknown }; connected?: unknown; screencasting?: unknown; viewportWidth?: unknown; viewportHeight?: unknown; tabs?: unknown; url?: unknown };
+      let message: { type?: unknown; data?: unknown; metadata?: FrameMetadata; connected?: unknown; screencasting?: unknown; viewportWidth?: unknown; viewportHeight?: unknown; tabs?: unknown; url?: unknown };
       try {
         message = JSON.parse(text);
       } catch {
@@ -972,7 +840,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       }
       if (!message || typeof message !== 'object') return;
       if (message.type === 'frame' && typeof message.data === 'string') {
-        if (headed || lastFrame?.equals(data)) return;
+        if (!large && (headed || lastFrame?.equals(data))) return;
         lastFrame = data;
         const width = message.metadata?.deviceWidth;
         const height = message.metadata?.deviceHeight;
@@ -998,19 +866,22 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       if (message.type === 'tabs') {
         if (!Array.isArray(message.tabs)) return;
         listed = parseAgentBrowserTabs(message.tabs);
-        // The stream's list goes on whenever its raw text changed, never held
-        // back by `send`: a `url` clears the active title until a `tabs` restates it.
-        if (headed) sendWindowTabs();
-        else sink.state({ type: 'tabs', tabs: stripped() });
-        // The daemon's tab ids (`t1`, `t2`, …) are never reused while it runs.
+        sendTabs();
         const shown = listed.find((tab) => tab.active);
-        if (!headed && capturable && !closing) clipboard.follow(shown?.targetId);
+        if (!headed && capturable && !closed) clipboard.follow(shown?.targetId);
         const active = shown?.tabId;
-        if (active !== undefined && !closing) {
-          sink.shown(active);
-          followActiveTab(b, port, streamActive, active, !rebinds);
-          streamActive = active;
+        if (active === undefined || closed) return;
+        sink.shown(active);
+        const state = screencastOf(b.session);
+        state.active = active;
+        // Several viewers may report the same switch a little apart.
+        if (!headed && streamActive !== undefined && streamActive !== active &&
+            state.reboundFor !== undefined && state.reboundFor !== active) {
+          state.reboundFor = active;
+          queueScreencast(b, port, state, `the daemon made ${active} active`);
         }
+        if (!headed) state.reboundFor ??= active;
+        streamActive = active;
         return;
       }
       status = {
@@ -1024,70 +895,31 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       if (unsized) judge(unsized.metadata, unsized.jpeg);
     });
     await open;
-    if (rebinds) unwatch = screencastWatched(b, port);
-    if (headed) {
-      observer = observeWindow(b, port, sink, {
-        pages: (pages) => {
-          windowPages = pages;
-          sendWindowTabs();
-        },
-        measured: (measured, targetId) => {
-          windowViewport = measured;
-          sendStatus();
-          if (shownPage === targetId) return;
-          shownPage = targetId;
-          sendWindowTabs();
-        },
-      });
+    if (!closed && !headed) {
+      watching = screencastOf(b.session);
+      watching.streams += 1;
+      if (watching.streams === 1) {
+        watching.reboundFor = undefined;
+        queueScreencast(b, port, watching, 'a viewer connected');
+      }
     }
-    return {
-      capturable,
-      input: clipboard.input,
-      close() {
-        closing = true;
-        clipboard.follow(undefined);
-        unwatch?.();
-        observer?.close();
-        socket.close();
-      },
-    };
-  }
-
-  /**
-   * Follow a headed window over its browser's CDP: each page target's URL and
-   * title as it is created or changes (`watch.pages`), listed whole first;
-   * how many pages it has, DevTools' aside, which the host reads as the
-   * window closing once none is left (`ViewerSink.pages`); and each second,
-   * the page shown and its viewport and device pixel ratio (`watch.measured`).
-   * The CDP socket stays in the host.
-   */
-  function observeWindow(b: ProviderBinding, stream: number, sink: ViewerSink, watch: {
-    pages(pages: ReadonlyMap<string, WindowPage>): void;
-    measured(viewport: MeasuredViewport, targetId: string): void;
-  }): { close(): void } {
-    let closed = false;
-    let cdp: WebSocket | null = null;
-    let measuring: ReturnType<typeof setTimeout> | undefined;
-    void cdpEndpoint(b, stream).then((url) => {
+    // The headed stream only refreshes tabs after CLI commands. Follow the
+    // actual window and measure its visible page over browser-level CDP.
+    if (!closed && headed) void askCdpEndpoint(b, port).then((url) => {
       if (closed || !url) return;
-      const socket = cdp = new WebSocket(url, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
-
-      // The window's pages by target id, in the order they were seen, and
-      // the session each is measured on once attached. Reported only once
-      // listed whole.
+      const observer = cdp = new WebSocket(url, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
       const pages = new Map<string, WindowPage>();
       const sessions = new Map<string, string>();
-      let listed = false;
       const report = () => {
-        if (!listed) return;
+        if (!windowPages) return;
         sink.pages(pages.size);
-        watch.pages(pages);
+        sendTabs();
       };
       const track = (info: unknown) => {
         const target = windowPage(info);
         if (target) pages.set(target.targetId, { url: target.url, title: typeof target.title === 'string' ? target.title : null });
       };
-      const call = cdpCalls(socket, (method, params) => {
+      const call = cdpCalls(observer, (method, params) => {
         if (method === 'Target.targetCreated' || method === 'Target.targetInfoChanged') track(params?.targetInfo);
         else if (method === 'Target.targetDestroyed' && typeof params?.targetId === 'string') {
           pages.delete(params.targetId);
@@ -1104,39 +936,42 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
           sessions.set(targetId, attached);
           const answer = await call('Runtime.evaluate', { expression: MEASURE_SCRIPT, returnByValue: true }, attached) as { result?: { value?: unknown } } | undefined;
           const viewport = measuredViewport(answer?.result?.value);
-          if (viewport) {
-            watch.measured(viewport, targetId);
-            return;
+          if (!viewport || !pages.has(targetId) || closed) continue;
+          windowViewport = viewport;
+          sendStatus();
+          if (shownPage !== targetId) {
+            shownPage = targetId;
+            sendTabs();
           }
+          break;
         }
-      };
-      const measureAgain = () => {
-        measuring = setTimeout(() => void measure().finally(() => { if (!closed) measureAgain(); }), MEASURE_INTERVAL_MS);
+        if (!closed) measuring = setTimeout(measure, MEASURE_INTERVAL_MS);
       };
 
-      socket.on('open', () => {
+      observer.on('open', () => {
         void call('Target.setDiscoverTargets', { discover: true });
         void call('Target.getTargets').then((result) => {
           const infos = (result as { targetInfos?: unknown } | undefined)?.targetInfos;
           if (!Array.isArray(infos)) return;
           for (const info of infos) track(info);
           // A window that closed before this observer came has none.
-          listed = true;
+          windowPages = pages;
           report();
-          void measure().finally(() => { if (!closed) measureAgain(); });
+          void measure();
         });
       });
-      socket.on('error', (error) => {
+      observer.on('error', (error) => {
         log(`[agent-browser] CDP observer error: ${error.message}`);
         // The next observer asks the daemon again.
         if (cdpEndpoints.get(b.session)?.url === url) cdpEndpoints.delete(b.session);
       });
     }).catch((error: unknown) => log(`[agent-browser] CDP observer: ${error instanceof Error ? error.message : String(error)}`));
     return {
+      capturable,
+      input: clipboard.input,
       close() {
-        closed = true;
-        clearTimeout(measuring);
-        cdp?.close();
+        cleanup();
+        socket.close();
       },
     };
   }
