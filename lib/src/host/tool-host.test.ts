@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,12 @@ afterEach(async () => {
 });
 
 describe('createToolHost', () => {
+  it('answers the user file\'s folder, creating it, where a built-in\'s improve opens a terminal', async () => {
+    const folder = join(repo, '.config', 'dormouse');
+    expect(await createToolHost().handle({ op: 'user-dir' })).toEqual({ status: 'user-dir', path: folder });
+    expect((await stat(folder)).isDirectory()).toBe(true);
+  });
+
   it('reads browser settings before any Tool execution grant and merges user presets', async () => {
     const userConfigPath = userFile('user.yml');
     await writeFile(userConfigPath, 'browser:\n  viewports:\n    custom: { width: 1100, height: 800, dpr: 2 }\n');
