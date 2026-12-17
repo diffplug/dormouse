@@ -118,8 +118,8 @@ const GALLERY: GalleryTool[] = [
     ),
   },
   {
-    name: "Selfie",
-    wish: "I wish I could see what my agent changed in the UI, and mark it up.",
+    name: "selfie",
+    wish: "I wish I could use local Storybook snapshot diffs as a control plane.",
     back: { showcase: "#selfie", shot: "selfie/1-review.webp" },
     face: (
       <div className="grid grid-cols-2 gap-3">
