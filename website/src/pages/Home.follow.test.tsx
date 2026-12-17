@@ -65,7 +65,7 @@ describe("Home follow links", () => {
     const links = [...card.querySelectorAll<HTMLAnchorElement>("a")];
     expect(links.map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
       [X_URL, "protips on X @dormouse_sh"],
-      ["https://nedshed.dev", "dev log on Substack nedshed.dev"],
+      ["https://nedshed.dev/p/dormouse-snakefood-and-inner-dogfood", "dev log on Substack nedshed.dev"],
     ]);
     for (const link of links) {
       expect(link.target).toBe("_blank");
