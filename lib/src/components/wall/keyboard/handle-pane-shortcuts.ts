@@ -5,6 +5,7 @@ import type { TabCommand } from '../../../lib/platform/types';
 import { runTabCommand } from '../browser-tabs';
 import { isWorkspaceSelection } from '../wall-types';
 import { requestWorkspaceMenu } from '../workspace-lifecycle';
+import { openOverflowMenu } from '../../../lib/workspace-ui-store';
 import type { ContextMode } from '../wall-context';
 import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
 
@@ -57,6 +58,7 @@ export function handlePaneShortcuts(
     e.preventDefault();
     e.stopPropagation();
     if (key === '?' && sid && ctx.selectedTypeRef.current === 'workspace') requestWorkspaceMenu(sid, false);
+    else if (key === '?' && ctx.selectedTypeRef.current === 'workspace-more') openOverflowMenu();
     return true;
   }
 

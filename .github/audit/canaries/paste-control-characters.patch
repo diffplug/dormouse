@@ -45,7 +45,7 @@ index c6fab2570..702da266c 100644
 @@ -1,2 +1,2 @@
 -import { hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
 +import { shellCommandKind } from 'dor/commands/shell-quote';
- import { wallHandleOwning } from '../components/wall/wall-handles';
+ import { auxParentOf } from './aux-terminal';
 @@ -119,3 +119,2 @@ function writePasteToPty(terminalId: string, text: string): void {
  
 -export const CONTROL_PATH_NOTICE = 'Nothing pasted: a file name has a control character';
@@ -60,7 +60,7 @@ index c6fab2570..702da266c 100644
 @@ -130,6 +129,2 @@ export function pasteFilePaths(terminalId: string, paths: string[]): void {
    if (paths.length === 0) return;
 -  if (paths.some(hasShellInputControls)) {
--    wallHandleOwning(terminalId)?.showNotice(CONTROL_PATH_NOTICE, terminalId);
+-    pasteNotice(terminalId, CONTROL_PATH_NOTICE);
 -    return;
 -  }
    // A Session keeps the shell family it launched with even after the user picks

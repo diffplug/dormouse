@@ -1,8 +1,11 @@
 /** @vitest-environment jsdom */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToolApproval } from './ToolApproval';
+import { focusSession } from '../../lib/terminal-registry';
+import { PassthroughPaneIdContext, WallActionsContext } from './wall-context';
+import { stubWallActions } from './wall-test-utils';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,6 +31,54 @@ afterEach(() => {
 const render = (pending: Record<string, unknown>) =>
   act(() => root.render(<ToolApproval id="t" title="Pending Tool" params={{ toolPending: pending }} onResolve={onResolve} />));
 const buttons = () => [...container.querySelectorAll('button')].map(button => button.textContent);
+
+// A program can raise it, so it never takes the keyboard from elsewhere, and no
+// key but Esc answers it: a grant is pressed only once Tab reaches it.
+describe('its keyboard', () => {
+  const actions = stubWallActions();
+  const renderIn = (passthroughPaneId: string | null) => act(() => root.render(
+    <WallActionsContext.Provider value={actions}>
+      <PassthroughPaneIdContext.Provider value={passthroughPaneId}>
+        <ToolApproval id="t" title="Pending Tool" params={{ toolPending: PENDING }} onResolve={onResolve} />
+      </PassthroughPaneIdContext.Provider>
+    </WallActionsContext.Provider>,
+  ));
+  const prompt = () => container.querySelector<HTMLElement>('[data-pane-dialog]');
+  const press = (key: string) => act(() => {
+    for (const type of ['keydown', 'keyup']) document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+  });
+
+  it('takes the focus on itself, never a grant, only in the pane the user is in', () => {
+    renderIn('another-pane');
+    expect(document.activeElement).toBe(document.body);
+    renderIn('t');
+    expect(document.activeElement).toBe(prompt());
+  });
+
+  it('leaves focus that something else holds, until the Wall enters its pane', () => {
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    renderIn('t');
+    expect(document.activeElement).toBe(field);
+    act(() => focusSession('t', true));
+    expect(document.activeElement).toBe(prompt());
+    field.remove();
+  });
+
+  it('answers Esc alone, declining', () => {
+    renderIn('t');
+    for (const key of ['Enter', ' ', '1', '2']) press(key);
+    expect(onResolve).not.toHaveBeenCalled();
+    press('Escape');
+    expect(onResolve).toHaveBeenCalledExactlyOnceWith('t', 'decline');
+  });
+
+  it('enters its pane on a press', () => {
+    renderIn(null);
+    act(() => prompt()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+    expect(actions.onClickPanel).toHaveBeenCalledWith('t');
+  });
+});
 
 it('offers both grants for a Tool it can show as it is', () => {
   render(PENDING);

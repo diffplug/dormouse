@@ -16,7 +16,7 @@ import { setPlatform, type PlatformAdapter } from '../lib/platform';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const registry = vi.hoisted(() => ({
-  entries: new Map<string, { cols: number; rows: number; container?: HTMLElement }>(),
+  entries: new Map<string, { cols: number; rows: number; container?: HTMLElement; onFallback?: () => void }>(),
   resizes: [] as Array<{ id: string; cols: number; rows: number }>,
   fits: vi.fn(),
   /** Renderer acquisitions and grid transitions, in order. */
@@ -35,8 +35,9 @@ vi.mock('../lib/terminal-registry', () => ({
     registry.entries.get(id)!.container = container;
   },
   unmountElement: (id: string) => { registry.entries.get(id)!.container = undefined; },
-  mountRenderer: (id: string, container: HTMLElement) => {
+  mountRenderer: (id: string, container: HTMLElement, onFallback: () => void) => {
     const entry = registry.entries.get(id)!;
+    entry.onFallback = onFallback;
     if (registry.inFrame) registry.framed.push(`renderer ${id}`);
     if (entry.container === container) registry.events.push(`renderer ${id} ${entry.cols}x${entry.rows}`);
   },
@@ -166,7 +167,7 @@ function mount(shown = true) {
   registry.fits.mockClear();
 }
 function pointer(target: EventTarget, type: string, x: number) {
-  act(() => target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 100 })));
+  act(() => target.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, button: 0, clientX: x, clientY: 100 })));
 }
 function sashDrag() {
   pointer(container.querySelector('[data-lath-sash]')!, 'pointerdown', 400);
@@ -323,6 +324,17 @@ describe('a mounted terminal acquires its GPU renderer on its settled grid', () 
     settle();
     expect(registry.fits).not.toHaveBeenCalledWith('b');
     expect(registry.events).toContain('renderer b 39x28');
+  });
+
+  it('fits again when its mount falls back to the DOM renderer, unless held', () => {
+    mount();
+    const { onFallback } = registry.entries.get('b')!;
+    registry.fits.mockClear();
+    act(() => onFallback!());
+    expect(registry.fits.mock.calls).toEqual([['b']]);
+    holdSize('b', { holder: 'session-a', label: 'iPhone', lease: '1', serviceId: 'service-1', cols: 51, rows: 14 });
+    act(() => onFallback!());
+    expect(registry.fits).toHaveBeenCalledOnce();
   });
 });
 

@@ -21,7 +21,7 @@ Pane drag scopes: `docs/specs/tiling-engine.md` → "Hierarchical drag and drop"
 
 **Must keep a Tool's unsaved-change dot visible in its Pane header and minimized Door**, across header widths and faces (`docs/specs/dor-tool.md` → Unsaved changes): in a Pane it rides in Kill, else at the right edge where the tier or the rename editor hides Kill.
 
-**Must mark the Workspace's preview slot in its Pane header and Door**, naming it Preview in the label's tooltip and the Door's accessible name. **Must keep the slot on a double-click of its Pane header whose first press lands in the header itself, off its controls** (every button, and an open rename; rationale). **Must offer Keep open in its terminal context too**, only while it is the slot. Slot semantics: `docs/specs/dor-tool.md` → Preview slot.
+**Must mark every preview slot in its Pane header and Door**, naming it Preview in the label's tooltip and the Door's accessible name. **Must keep the slot on a double-click of its Pane header whose first press lands in the header itself, off its controls** (every button, and an open rename; rationale). **Must offer Keep open in its terminal context too**, only while it is the slot. Slot semantics: `docs/specs/dor-tool.md` → Preview slot.
 
 **Must hold the slot's header while a switch holds its ghost** (`docs/specs/dor-tool.md` → Switching the slot): the ghost's face and Display glyph stay until the new view is ready. A terminal face's label keeps its name until the retarget, then shows the Tool's name (`docs/specs/dor-tool.md` → Naming); derivation resumes once ready. A serving Tool's name, read from its params, needs no hold (rationale).
 
@@ -39,7 +39,7 @@ Source of truth: `TerminalPaneHeader` in `lib/src/components/wall/TerminalPaneHe
 
 **Must open the terminal context from terminal header, body, and command-mode `a`, `?`, and `!` entry points.** **Must open a browser Surface's context from its header and `?`**, properties only, so `a` and `!` are consumed no-ops there (`docs/specs/dor-browser.md` → Browser Context). Doors have no context.
 
-**Must show the context in one of two modes, each offering the other**: properties (the Surface id, directory, and port rows, which a Tool's replaces: `docs/specs/terminal-context.md` → Tool context) or the terminal (the aux terminal, or a Tool's primary terminal). **Must open on properties, except from `!` and a Tool's Terminal Context button, which open on the terminal**, and a refused source closure, which reveals the aux terminal there (`docs/specs/terminal-context.md` → Promotion and source closure). A Tool's context displays its primary terminal (`docs/specs/terminal-context.md` → Tool context); application mouse ownership: `docs/specs/mouse-and-clipboard.md` → Terminal context input.
+**Must offer switching between properties and the terminal.** A Session's properties show the Surface id, directory, and ports. For Tools see `docs/specs/terminal-context.md` → Tool context. **Must open on properties by default.** `!`, a Tool's Terminal Context button, and a refused source closure open on the terminal (`docs/specs/terminal-context.md` → Promotion and source closure). Mouse ownership follows `docs/specs/mouse-and-clipboard.md` → Terminal context input.
 
 **Must render one context per Wall in a stable Wall-level overlay**, anchored to the invoking source and following its painted bounds without resizing panes or remounting the aux terminal. An outside pointer press or explicit close dismisses it; its copy editors count as inside.
 
@@ -47,7 +47,9 @@ Source of truth: `TerminalPaneHeader` in `lib/src/components/wall/TerminalPaneHe
 
 **Must offer a port's or page's launch targets through one action that lists them all, at every width** (rationale).
 
-**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show every choice list inside the context, never a native picker**: its nth row answers key n up to nine, disabled or not, and focus starts on the first enabled row (rationale). **Must answer the properties' keys for every opening, in either Wall mode, and label each but the placement arrows and `Esc`** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
+**Must focus context controls on opening.** Choosing the terminal by `!` or the properties' switch focuses it once shown. **Must focus the fresh aux terminal after Reset only if the original context still shows the terminal in the active Workspace.**
+
+**Must show every choice list inside the context, never a native picker**: its nth row answers key n up to nine, disabled or not, and focus starts on the first enabled row (rationale). **Must answer the properties' keys for every opening, in either Wall mode, and label each but the placement arrows and `Esc`** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
 
 **Must promote by adopting the aux terminal Session into a new split beside the source**, preserving identity and focusing it. Aux terminal lifetime and source closure: `docs/specs/terminal-context.md`.
 
@@ -114,12 +116,13 @@ Source of truth: `lib/src/components/Baseboard.tsx`.
 
 - Middle-click may close an inactive tab.
 - **Must give a tab's Workspace the keyboard in command mode on click; clicking the tab holding it renames without changing mode.** A tab's selected look and `×` follow whether its Workspace is shown ([Sidebar](#sidebar)).
-- **Must make a tab's TODO pill and blocked mark (`docs/specs/alert.md` → Workspace union) each its own button, beside the tab's and never inside it.** Its click activates the Workspace and enters the next member with a TODO after the current selection — panes in tree pre-order, then Doors in baseboard order — wrapping. It enters that member as a click on it would, unlike the tab's click: passthrough, reattaching a Door (rationale). With none left it only activates in command mode, never renaming. Its tooltip names the Surface a click enters as its header or Door shows it; that Surface plays the landing spotlight (`spotlightTodo` in `lib/src/lib/todo-spotlight.ts`). The blocked mark does the same for blocked members alone, without the spotlight.
+- **Must make a tab's TODO pill and blocked mark (`docs/specs/alert.md` → Workspace union) each its own button, beside the tab's and never inside it.** Its click activates the Workspace and enters the next member with a TODO after the current selection — panes in tree pre-order, then Doors in baseboard order — wrapping. It enters that member as a click on it would, unlike the tab's click: passthrough, reattaching a Door (rationale). With none left it only activates in command mode, never renaming. The Surface entered plays the landing spotlight (`spotlightTodo` in `lib/src/lib/todo-spotlight.ts`). The blocked mark does the same for blocked members alone, without the spotlight.
 - **Must enter the Workspace `+` creates in passthrough, keyboard focus included, after mount, unless the user has switched away.** Deactivation restores a Wall's chrome selection to its last live pane. External removal of the highlighted Workspace selects a live pane.
 - **Must route command-mode `x` / `k` on a highlighted Workspace tab through the tab's `×` close action**, including inactive tabs.
 - **Must reveal a Workspace in command mode before a user close or its confirmation.** Successful user closure selects the next Workspace tab in command mode (previous at the end). Command closures stay focus-neutral.
-- **Must order the strip tabs in the store's list order, then `+` (then any host control), then empty space**: a new Workspace goes just left of `+`. **While the sidebar is expanded, the main tabs must start over the main column's panes**, or just after a wider sidebar tab. **The empty space, the gap before them included, belongs to the host, never to the strip's drag or drop targets.**
-- **Must open the tab menu on right-click, `Shift+F10` / `ContextMenu` on a focused tab, or command-mode `?` on a highlighted one** ([Menus](#menus)): Rename, Use automatic name, Pin as sidebar (Unpin sidebar on the sidebar), Copy id, Move to new window (hosts that tear out, with the tear-out's consents), Close (on the sidebar, its tab's toggle). **Never drop a row that does not apply** (an automatic name's Use automatic name, a sole Workspace's Move to new window): it stays disabled with its reason, so no number shifts. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
+- **Must order the strip: the tabs on screen in the store's list order, then "N more…" while any is hidden, then `+` (then any host control), then empty space**: a new Workspace goes last in the list.
+- **Never shrink a tab: a main tab with no room at its natural width goes into the "N more…" dropdown.** **Must keep the shown main tab, and one renamed or dragged, on screen**, last before "N more…", the list order unchanged; the sidebar's tab never overflows. Each dropdown row ([Menus](#menus)) names what its Workspace owes and activates it as its tab's click would. A highlighted tab going into the dropdown hands the highlight to "N more…", and that to `+` once nothing is hidden. **While the sidebar is expanded, the main tabs must start over the main column's panes**, or just after a wider sidebar tab. **The empty space, the gap before them included, belongs to the host, never to the strip's drag or drop targets.**
+- **Must open the tab menu on right-click, `Shift+F10` / `ContextMenu` on a focused tab, or command-mode `?` on a highlighted one** ([Menus](#menus)): Rename, Use automatic name, Pin as sidebar (Unpin sidebar on the sidebar), Copy id, Reorder to first (`←`) among the main tabs, Hide and move to last (`h`; on the shown tab it also shows the first main tab, leaving a keyboard in the sidebar there), Move to new window (hosts that tear out, with the tear-out's consents), Close (on the sidebar, its tab's toggle). **Never drop a row that does not apply** (an automatic name's Use automatic name, the sidebar's reorders, a sole Workspace's Move to new window): it stays disabled with its reason, so no number shifts. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
 
 Source of truth: `WorkspaceStrip` in `lib/src/components/WorkspaceStrip.tsx`; `nextTodoMember` in `lib/src/lib/workspace-union.ts`.
 
@@ -193,7 +196,7 @@ A Window may pin one Workspace as its **sidebar**, in a left column beside its *
 
 - **Must pin and unpin only from the tab menu**. Pin stays disabled while another Workspace is the sidebar or for a sole Workspace; both refuse while that Workspace transfers or any close is in flight, and starting either answers a pending confirmation no.
 - **Pinning the main Workspace must show its next neighbor (previous at the end) as main, leaving the keyboard in the sidebar.** Unpinning a sidebar holding the keyboard makes it main.
-- **The sidebar must lead the list and never move**: reorders and arrivals from another Window land behind it, and its tab stays outside the strip's scroll and never drags or tears out.
+- **The sidebar must lead the list and never move**: reorders and arrivals from another Window land behind it, and its tab never overflows, drags, or tears out.
 - **Never close or move the sidebar until unpinned**: middle-click and `x` / `k` do nothing, Move to new window stays disabled, and the close verb, `dor workspace close`, and `dor workspace move` refuse. A Surface move that empties it refills it. Closing or transferring the last other Workspace replaces it with a fresh main Workspace.
 - **Activating the sidebar must expand it and give it the keyboard; activating any other Workspace makes it main.** Its tab's toggle, in the `×` slot, and `⌘B` / `Ctrl+B` in either mode, from a focused proxied page too (`docs/specs/dor-browser.md` -> "Iframe Shim"), collapse it, handing main the keyboard, and expand it, taking it. **Must bind `⌘B` as a macOS menu item.** **Never claim the chord with none pinned, or `⌘B` without that item.**
 - **Must place the sidebar and main Walls as two columns of one grid by CSS alone, never moving or remounting a Wall**. A collapsed sidebar is hidden and takes no width, but keeps its expanded box, so expanding sends no PTY resize.
@@ -228,13 +231,11 @@ Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard
 
 ## Keyboard shortcuts (command mode)
 
-`docs/specs/shortcuts.md` tables every binding; this section owns the dispatch behavior behind it.
-
 **Must leave Cmd/Ctrl/Alt chords unhandled except swaps, printed symbols, and the [Interrupt gesture](#interrupt-gesture)** ([Spatial navigation](#spatial-navigation)): Shift permits the symbol bindings; a letter verb matches its capital only under Caps Lock without Shift; Option/AltGr permits `|`, `%`, `"`, `?`, `!`, `[`, `]`.
 
 **Must use `,` to rename the selected terminal pane or Workspace tab in command mode**, without activating an inactive Workspace.
 
-**Must support Workspace navigation in command mode through bare `1`–`9`, arrows, and `Enter`.** A digit activates the Workspace at that strip position with its tab selected; out-of-range positions are consumed without switching. **Never bind `c`, `n`/`p`, `$`, or `&`.** Rename inputs and confirmation dialogs retain their own controls.
+**Must support Workspace navigation in command mode through bare `1`–`9`, arrows, and `Enter`.** A digit activates the Workspace at that position among the tabs on screen (none behind "N more…") with its tab selected; out-of-range positions are consumed without switching. **Never bind `c`, `n`/`p`, `$`, or `&`.** Rename inputs and confirmation dialogs retain their own controls.
 
 One capture-phase `keydown` listener on `window` delegates in a fixed order; a handler that handles the key, or a gate that holds, ends the chain:
 
@@ -257,7 +258,7 @@ flowchart TD
 
 Every open dialog holds its own reference-counted lease on the dialog gate; command-mode dispatch resumes only once the last lease is released.
 
-**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused.
+**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused. **A trust prompt a program can raise in a pane must focus itself, never a choice, only while its pane holds the keyboard, not a dialog or context, answering `Esc` alone, declining** (rationale).
 
 **Must raise the stray-key prompt on a key no command-mode binding claims**: a printed character (Space included) or Backspace, with no modifier but Shift. A bound key inert on the selection (`t` on a Door) is not one, nor is a key the focused control uses (Space on a button, any key in a text field); a bare Wall's digit is. The prompt answers every key ahead of the dialog gate, so the rest of a word typed in the wrong mode reaches neither a verb nor the Session:
 
@@ -270,7 +271,7 @@ A mode or selection change, or a kill confirmation, takes it down.
 
 **Must defer the pending Workspace confirmation while an inline Workspace rename editor is open**, leaving its keys to the input; it appears after rename ends.
 
-Chrome outside every Wall takes the chrome keyboard lease instead: the Workspace strip's rename editor, close confirmation, and tab menu live in the app bar, where `stopPropagation` cannot reach a capture-phase window listener. The Workspace branch is inert on a Wall with no Workspace id.
+Chrome outside every Wall takes the chrome keyboard lease instead: the Workspace strip's rename editor, close confirmation, and tab menu live in the app bar (rationale). The Workspace branch is inert on a Wall with no Workspace id.
 
 **Must leave Escape, Tab, and choice keys to IME composition in modal/popover focus traps, and Enter/Escape in shared inline editors** (`isComposingKey` in `lib/src/lib/dom.ts`).
 
@@ -286,7 +287,7 @@ A split from an existing pane (`|`/`%`/`-`/`"` or the header split buttons) spaw
 
 Dirty Tool close consent: `docs/specs/dor-tool.md` → Closing unsaved Tools.
 
-`x`/`k` (or the kill button, which first leaves passthrough) shows a confirmation with a random lowercase letter; typing or clicking it confirms the kill. **Never draw `x`, `k`, or Reopen's `u` as that letter**, so neither a double-tap nor a reopen accepts it. Which closes skip it: `docs/specs/reopen.md` → "The rule"; under Labs one that would show it becomes a pending kill instead (`docs/specs/reopen.md` → "Labs: No-confirm delayed kill"). `Escape`, the cancel button, and any entry into passthrough (a click on another panel or Door included) cancel; any other answer key dismisses it. **Never answer a kill prompt with a bare modifier or a Cmd/Ctrl/Alt chord.**
+`x`/`k` (or the kill button, which first leaves passthrough) shows a confirmation with a random lowercase letter; typing or clicking it confirms the kill. **Never draw `x`, `k`, or Reopen's `u` as that letter**, so neither a double-tap nor a reopen accepts it. Which closes skip it: `docs/specs/reopen.md` → "The rule"; under Labs one that would show it becomes a pending kill instead (`docs/specs/reopen.md` → "Labs: No-confirm delayed kill"). `Escape`, the cancel button, and any entry into passthrough (a click on another panel or Door included) cancel, as does its Surface closing another way (`dor kill`, a Client); any other answer key dismisses it. **Never answer a kill prompt with a bare modifier or a Cmd/Ctrl/Alt chord.**
 
 **Must return keyboard selection to the next surviving Door after killing a revealed Door**, falling back to previous Doors, then a pane only if no Doors remain. Apply this to confirmed and unasked kills only while the revealed pane, or the Door, is still selected in command mode; cancellation, refusal, or navigating away discards the return target.
 
@@ -344,13 +345,13 @@ Source of truth: `resolvePaneElement` in `lib/src/components/wall/resolve-pane-e
 
 **Must resolve arrow navigation through the engine-neutral `WallNav` seam to Lath's `neighborOf`, never a DOM rect scan.** Neighbor eligibility: `docs/specs/tiling-engine.md` → "Layout".
 
-**The opposite arrow must return to the pane a move left** (its breadcrumb), so asymmetric layouts navigate reversibly; any other selection change voids the breadcrumb.
+**Must return to the previous pane on the opposite arrow** (its breadcrumb). Any other selection change clears it, including selecting the same Surface as a Door.
 
 Pane↔door: Down from a pane with no pane below it selects the first door; Up from a door selects the last pane; Left/Right moves along the ordered Doors, with no spatial query.
 
 **Must carry `←` / `→` past the facing edges of main and the expanded sidebar into the other, which takes the keyboard in command mode.** A pane lands by the neighbor rule over both Walls' panes in window coordinates, a zoomed pane filling its Wall; the breadcrumb spans the crossing. Main's first Door and the sidebar's last cross likewise, stopping where the other Baseboard has none. Swap chords never cross.
 
-**Must let Up from a top-edge pane highlight the active Workspace tab when a strip is mounted.** Left/Right traverses tabs and `+` in strip order ([Workspace tabs](#workspace-tabs)), stopping at either end; Down returns to the originating live pane, else the first. Clear pane backtracking on entry to either chrome row. Highlighting changes neither the active Workspace nor DOM focus.
+**Must let Up from a top-edge pane highlight the active Workspace tab when a strip is mounted.** Left/Right traverses tabs and `+` in strip order ([Workspace tabs](#workspace-tabs)), stopping at either end; Down returns to the originating live pane, else the first. Highlighting changes neither the active Workspace nor DOM focus.
 
 **Must keep Workspace tabs and `+` command-mode-only selection targets.** `Enter` on an inactive tab activates it and retains tab selection in command mode; on the active tab it enters the last live pane in passthrough, falling back to the first. `Enter` on `+` creates a Workspace ([Workspace tabs](#workspace-tabs)). Other pane actions and terminal clipboard operations are inert there. Every passthrough entry selects a live pane.
 
@@ -384,7 +385,7 @@ Source of truth: `usePaneRename` in `lib/src/components/wall/use-pane-rename.tsx
 
 ## Menus
 
-**Must number anchored menu rows `1`–`9` by position, including disabled rows.** Later rows are unnumbered. A fixed key may override numbering (Other… on `0`). However opened, a bare digit acts on release ([Keyboard](#keyboard-shortcuts-command-mode)). Focus starts on the chosen or first row. Arrows, `Home`, and `End` navigate, `Enter` selects, and `Escape` or `Tab` closes and refocuses the trigger.
+**Must number anchored menu rows `1`–`9` by position, including disabled rows.** Later rows are unnumbered. A fixed key may override numbering (Other… on `0`); a row with a key of its own takes no number. However opened, a bare digit acts on release ([Keyboard](#keyboard-shortcuts-command-mode)). Focus starts on the chosen or first row. Arrows, `Home`, and `End` navigate, `Enter` selects, and `Escape` or `Tab` closes and refocuses the trigger.
 
 **Must show each shell's full display name in the Settings menu.**
 
@@ -417,9 +418,10 @@ On cold restore, a terminal pane with a host-captured recovery invocation runs i
 
 **Must use `@xterm/addon-webgl` for mounted terminals when available**, falling back to xterm's DOM renderer on unsupported WebGL, activation failure, or context-budget eviction; `cfg.terminal.webglRenderer` disables it (rationale). **Must report the active renderer as `data-renderer="webgl"|"dom"`** on the persistent terminal host.
 
-- **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a pane under a size hold acquires them without that fit; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release, and a reattach loads a fresh addon without resizing the terminal.
-- **Must fit a mounted pane from a task of its own, never inside an animation-frame callback** (rationale).
-- **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until the next remount (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
+- **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a size-held pane acquires them without it; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release; a reattach loads a fresh addon without resizing.
+- **Must fit a mounted pane from its own task, never inside an animation-frame callback** (rationale).
+- **Must first fit a mount that will attempt WebGL on the GPU's narrower cell, and refit if it falls back to DOM** (rationale).
+- **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until remounted (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
 - **Must preserve the addon's shared atlas cache** across compatible mounted terminals (rationale).
 - **Must align the rendered grid with mouse selection** even under device-pixel-ratio emulation (rationale).
 - **Every `@xterm/*` pin must be exact, every addon's core peer must equal `^<core pin>`, and each `standalone` pin must equal `lib`'s**: the packages share a repo but carry independent beta counters (rationale). `scripts/xterm-lint.mjs` owns the check list; `pnpm bump:xterm` writes the newest coherent set.

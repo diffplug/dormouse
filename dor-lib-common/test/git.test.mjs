@@ -114,6 +114,16 @@ test('with Windows semantics, refuses a repository that names a share before any
   }
 });
 
+test('refuses a repository whose config link changes drives without accessing the other drive', async () => {
+  const fs = windowsRepo({
+    'C:\\work\\.git\\config': link('Z:\\repo-config'),
+    'Z:\\': dir,
+    'Z:\\repo-config': file('[core]\n\tbare = false\n'),
+  });
+  assert.equal(await localGitRepository('C:\\work', windows(fs)), null);
+  assert.deepEqual(fs.reached.filter(p => /^z:/i.test(p)), []);
+});
+
 test("with Windows semantics, reads the config git opens through a link whose `..` follows another link", async () => {
   const fs = windowsRepo({
     'C:\\outside': dir,

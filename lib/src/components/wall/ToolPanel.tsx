@@ -21,14 +21,14 @@ import type { PaneProps } from './pane-props';
  *  `hidden`). */
 type Role = 'live' | 'hidden' | 'ghost' | 'incoming' | 'revealing';
 
-/** A role's look and whether it takes input: the ghost blurs at once and
- *  eases deeper, or holds still when motion is instant; an incoming layer is
- *  laid out while hidden, never `display: none`, so it loads at its size. */
-function roleState(role: Role, instant: boolean): { shown: boolean; inert: boolean; className?: string } {
+/** A role's look and whether it takes input: the ghost is
+ *  blurred; an incoming layer is laid out while hidden, never `display: none`,
+ *  so it loads at its size. */
+function roleState(role: Role): { shown: boolean; inert: boolean; className?: string } {
   switch (role) {
     case 'live': return { shown: true, inert: false };
     case 'hidden': return { shown: false, inert: true };
-    case 'ghost': return { shown: true, inert: true, className: clsx('preview-ghost', instant && 'preview-ghost-static') };
+    case 'ghost': return { shown: true, inert: true, className: 'preview-ghost' };
     case 'incoming': return { shown: true, inert: true, className: 'opacity-0' };
     case 'revealing': return { shown: true, inert: false, className: 'preview-reveal' };
   }
@@ -106,7 +106,6 @@ export function ToolPanel(props: PaneProps) {
   }
 
   const ghost = transition?.ghost ?? null;
-  const instant = transition?.instant ?? false;
   const terminal = terminalRole(face, transition);
   // A browser ghost shows until the switch ends; a new browser, over a
   // terminal ghost.
@@ -124,10 +123,10 @@ export function ToolPanel(props: PaneProps) {
         <ModalCloseButton onClick={() => write.updateParams(props.id, { toolNavigationError: undefined })} aria-label="Dismiss navigation error" />
       </div>}
       {/* Revealed over the browser's ghost, which follows it. */}
-      <Half face="terminal" state={roleState(terminal, instant)} className={terminal === 'revealing' && 'z-10'}>
+      <Half face="terminal" state={roleState(terminal)} className={terminal === 'revealing' && 'z-10'}>
         <TerminalPanel {...props} renderTerminal={!contextShowsTerminal(context, props.id)} parked={props.parked || terminal === 'hidden' || transition !== null} />
       </Half>
-      <Half face="browser" state={roleState(showSecond ? 'live' : 'hidden', instant)}>
+      <Half face="browser" state={roleState(showSecond ? 'live' : 'hidden')}>
         {/* A conflict and a browser are mutually exclusive by construction —
             autobind writes a conflict only when it declined to write a URL — so
             swapping the second half's content loses no browser state. */}
@@ -136,12 +135,12 @@ export function ToolPanel(props: PaneProps) {
         ) : (
           <>
             {ghost?.kind === 'image' && (
-              <div className={clsx('absolute inset-0 bg-terminal-bg', roleState('ghost', instant).className)} inert aria-hidden>
+              <div className={clsx('absolute inset-0 bg-terminal-bg', roleState('ghost').className)} inert aria-hidden>
                 {ghost.frame && <GhostFrame frame={ghost.frame} />}
               </div>
             )}
             {browserLayers(props.params, generation, ghost).map(layer => {
-              const state = roleState(layerRole(layer.role), instant);
+              const state = roleState(layerRole(layer.role));
               return (
                 <div
                   key={layer.generation}

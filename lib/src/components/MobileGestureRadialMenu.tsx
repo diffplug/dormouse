@@ -35,10 +35,9 @@ const ROOT_DIAGONAL_CORNER_RADIUS = RADIUS_SELECT + SELECT_TICK_OUTSET + GAP_CAR
 const MIN_CIRCLE_SCALE = 0.3;
 // Labels are laid out as offsets from the rose's center.
 const ROSE_CENTER: MobileGesturePoint = { x: 0, y: 0 };
-// The rose's one curve. Its tweens move only transform and opacity, and under
-// reduced motion only the fades remain.
-const ROSE_EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
-const ROSE_TWEEN = `transition-[transform,opacity] ${ROSE_EASE} motion-reduce:transition-opacity`;
+// The rose's tweens, on the default transition's house curve. They move only
+// transform and opacity, and under reduced motion only the fades remain.
+const ROSE_TWEEN = 'transition-[transform,opacity] motion-reduce:transition-opacity';
 
 const ROOT_CARDINAL_ANCHORS: Partial<Record<MobileGestureDirection, MobileGesturePoint>> = {
   n: { x: ROOT_LABEL_CENTER_X, y: -ROOT_CARDINAL_Y },
@@ -312,6 +311,17 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
     state.phase === 'root' ? state.displayOrigin : state.displayOptionEntry,
     state.displayOrigin,
   );
+  // The opened group, and where its labels stand: they follow the options
+  // phase's origin, and in `quit` hold the spot it left them at while they fade.
+  const openGroup = state.phase === 'options' || (state.phase === 'complete' && state.candidate.phase === 'options')
+    ? { direction: state.selectedDirection, origin: phaseDisplayOrigin, entry: entryOffset }
+    : state.phase === 'quit'
+      ? {
+          direction: state.parentDirection,
+          origin: state.displayParentOrigin,
+          entry: offsetBy(state.displayParentEntry, state.displayOrigin),
+        }
+      : undefined;
   const rootDirection = activeRootDirection(state);
   const tickDirection = activeTickDirection(state);
   const selectTicks = SELECT_TICK_DIRECTIONS.map((direction) => {
@@ -342,15 +352,13 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           state.candidate.phase === 'root'
           || state.candidate.phase === 'options'
         );
-      const isSelectedGroup = (
-        state.phase === 'options'
-        || (state.phase === 'complete' && state.candidate.phase === 'options')
-      ) && state.selectedDirection === direction;
-      const layout = isSelectedGroup
+      const selectedGroup = openGroup?.direction === direction ? openGroup : undefined;
+      const isSelectedGroup = selectedGroup !== undefined;
+      const layout = selectedGroup
         ? {
             point: directionPoint(
               MOBILE_GESTURE_OPTION_DIRECTIONS[direction][optionIndex],
-              entryOffset,
+              selectedGroup.entry,
               RADIUS_LAYOUT,
             ),
             placement: 'center' as ChipPlacement,
@@ -374,7 +382,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           key={`${direction}-${index}`}
           className={clsx('absolute left-0 top-0', tween)}
           style={chipStyle(
-            isSelectedGroup ? offsetBy(phaseDisplayOrigin, entryOffset) : state.displayOrigin,
+            selectedGroup ? offsetBy(selectedGroup.origin, selectedGroup.entry) : state.displayOrigin,
             layout.point,
             isCompletingRootOption && !reduceMotion ? COMPLETE_SCALE : 1,
             layout.placement,
@@ -416,10 +424,13 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
             state.phase === 'complete' ? 0 : 1,
           )}
         >
-          <OptionChip
-            label={option.label}
-            active={highlightedOptionIndex === optionIndex || candidateOptionIndex === optionIndex}
-          />
+          {/* Pops in as Quit opens, like the root labels on touch-down. */}
+          <div className={clsx(state.phase === 'quit' && 'mobile-gesture-chip-spawn')}>
+            <OptionChip
+              label={option.label}
+              active={highlightedOptionIndex === optionIndex || candidateOptionIndex === optionIndex}
+            />
+          </div>
         </div>
       );
     });
@@ -439,7 +450,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           strokeOpacity={state.phase === 'complete' ? 0 : 1}
           strokeWidth="2"
           strokeLinecap="round"
-          className={`transition-[stroke-opacity] duration-200 ${ROSE_EASE}`}
+          className="transition-[stroke-opacity] duration-200"
         />
         <g
           // The spawn grows the circle from nothing on touch-down; later phases tween.

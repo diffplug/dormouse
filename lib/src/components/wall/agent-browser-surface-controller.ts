@@ -35,8 +35,6 @@ import {
 import { dispatchTabChord, type BrowserTabs } from './browser-tabs';
 import { closeWebviewTabs, forgetAllWebviewTabs } from './webview-tabs';
 import { hasPrimaryModifier, isAppMenuChord } from './keyboard/chords';
-import { sidebarChordModifier } from './keyboard/handle-sidebar-chord';
-import { isSidebarChord } from '../../lib/sidebar-chord';
 import { hostPathDisplay, tabDisplayTitle } from './browser-url';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import {
@@ -372,6 +370,8 @@ export class AgentBrowserSurfaceController {
   private tabOpening: Promise<unknown> | null = null;
   /** The tabs a pane's own select showed before the stream confirmed them. */
   private selectionShown: StreamTab[] | null = null;
+  /** Invalidate pending clipboard reads even across a same-URL reload. */
+  private clipboardPage = 0;
   /** Keys whose keydown reached the page: only their keyup may follow. */
   private readonly forwardedKeys = new Set<string>();
 
@@ -1138,6 +1138,7 @@ export class AgentBrowserSurfaceController {
         }
         if (lost) this.streamLost('stream reported its browser gone');
       } else if (event.type === 'url') {
+        this.clipboardPage++; // A same-URL reload also replaces the paste target.
         // A commit precedes the tab list, sometimes by the whole page load.
         const url = this.isTool ? withoutRehydrateParam(event.url) : event.url;
         if (isBlankUrl(url)) return;
@@ -1239,8 +1240,10 @@ export class AgentBrowserSurfaceController {
   }
 
   private setTabs(next: StreamTab[]): void {
+    const previous = this.activeTab();
     this.tabs = next;
     const active = this.activeTab();
+    if (previous?.tabId !== active?.tabId || previous?.url !== active?.url) this.clipboardPage++;
     // An empty list is a browser going, not tabs closing.
     if (active) this.recordPage(active.url, next);
     this.recomputeChrome(active);
@@ -1346,12 +1349,16 @@ export class AgentBrowserSurfaceController {
   private recordPage(url: string | null | undefined, tabs?: readonly StreamTab[]): void {
     if (this.phase.k === 'relaunching') return;
     const patch: Record<string, unknown> = {};
+    // A blank active tab disappears on relaunch. Keep the URL aligned with
+    // the surviving selection so launchTabs cannot overwrite its neighbour.
+    const pages = tabs && !this.isTool ? tabPages(tabs) : null;
+    if (tabs && !this.isTool && !isBrowsableUrl(url)) {
+      url = pages ? pages.urls[pages.active] : tabs.find(tab => isBrowsableUrl(tab.url))?.url;
+    }
     if (isBrowsableUrl(url)) {
       this.latestRestorableUrl = url;
       if (url !== this.paramsUrl) patch.url = this.paramsUrl = url;
     }
-    // A Tool's page is one document.
-    const pages = tabs && !this.isTool ? tabPages(tabs) : null;
     if (tabs && JSON.stringify(pages) !== JSON.stringify(this.savedTabs)) {
       this.savedTabs = pages;
       Object.assign(patch, tabsToParams(pages));
@@ -1654,11 +1661,10 @@ export class AgentBrowserSurfaceController {
   /** A key the pane takes itself — a tab chord, paste, an editing chord —
    *  never reaches the page, nor does its keyup. macOS sends no keyup for a
    *  key released under ⌘, so a key's record lasts only until it goes down
-   *  again. False for a macOS app-menu chord, or `⌘B` while the menu's Toggle
-   *  Sidebar takes it, which the view leaves uncancelled so the menu takes it;
-   *  true for every key the pane answered. */
+   *  again. False for a macOS app-menu chord, which the view leaves uncancelled
+   *  so the menu takes it; true for every key the pane answered. */
   handleKeyDownLike(e: KeyLike): boolean {
-    if (isAppMenuChord(e) || (sidebarChordModifier() === 'meta' && isSidebarChord(e, 'meta'))) return false;
+    if (isAppMenuChord(e)) return false;
     this.forwardedKeys.delete(e.code);
     if (dispatchTabChord(this.id, e)) return true;
     // Paste and the editing chords below take the platform's own modifier,
@@ -1666,11 +1672,11 @@ export class AgentBrowserSurfaceController {
     // quoted-insert and interrupt).
     const platformMod = hasPrimaryModifier(e);
     if (platformMod && e.key.toLowerCase() === 'v') {
-      // A slow read must not land in a browser relaunched meanwhile.
-      const { phase, connection } = this;
+      // A slow read belongs only to the document that received the chord.
+      const { phase, connection, clipboardPage } = this;
       if (phase.k !== 'live' || !connection) return true;
       void readTextFromClipboard().then((text) => {
-        if (!text || this.phase !== phase || this.connection !== connection) return;
+        if (!text || this.phase !== phase || this.connection !== connection || this.clipboardPage !== clipboardPage) return;
         for (const message of viewerTextInputs(text)) this.send(message);
       });
       return true;

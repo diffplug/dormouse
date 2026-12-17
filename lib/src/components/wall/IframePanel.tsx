@@ -20,14 +20,15 @@ import {
 } from './agent-browser-screen';
 import { isToolParams, toolFirstLoadUrl } from './browser-surface';
 import type { BrowserTabs } from './browser-tabs';
-import { useTabSwapGate } from './TabStrip';
+import { focusPaneDialog, useTabSwapGate } from './TabStrip';
+import { usePanePrompt } from './pane-prompt';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, useIframeSandbox } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
-import { connectIframeValue } from '../../lib/iframe-request';
+import { connectIframeValue, onIframeRequest } from '../../lib/iframe-request';
 import { getLeaderGesture, subscribeToCommandModeGesture } from '../../lib/command-mode-gesture';
 import { subscribeToWorkspaces } from '../../lib/workspace-store';
-import { sidebarChordModifier } from './keyboard/handle-sidebar-chord';
+import { sidebarChordModifier } from './keyboard/chords';
 import { toggleSidebar } from './workspace-lifecycle';
 import { withToolEditorConsent } from '../../lib/tool-editor';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, offeredRenderModes, surfaceProvider } from './browser-automation';
@@ -42,11 +43,13 @@ import { changeNetworkPolicy, getNetworkPolicySnapshot, subscribeToNetworkPolicy
 import { ALLOWED_NETWORK_REACH, activeAllowedNetworks, networkingTurnedOn, withAllowedNetworks } from '../../remote/network-policy';
 import { useBusyAction } from '../remote-control-shared';
 
-// Uninstrumented documents (docs/specs/dor-browser.md → "Iframe Shim"). The
-// lead admits the shim's pageshow report, which races the frame's load event
-// to the parent. The proxy instruments HTML only, so a frame is judged only
-// once its shim has reported: a proxied image, PDF or JSON document served
-// from the start is working, not lost.
+// Uninstrumented documents (docs/specs/dor-browser.md → "Iframe Shim"). After a
+// load, a load report or the shim's answer to a ping clears the frame. The ping
+// is for WebKit, which fires load for a fragment navigation too: the document
+// stays, so no load report follows. The lead admits the shim's pageshow report,
+// which races the frame's load event to the parent. The proxy instruments HTML
+// only, so a frame is judged only once its shim has reported: a proxied image,
+// PDF or JSON document served from the start is working, not lost.
 const SHIM_REPORT_TIMEOUT_MS = 1000;
 const SHIM_REPORT_LEAD_MS = 250;
 // A frame is transparent until its first document loads, so the pane's themed
@@ -76,7 +79,7 @@ function clearWhenActivationLapses() {
 type Resolution =
   | { kind: 'empty' }
   | { kind: 'resolving' }
-  | { kind: 'proxied'; src: string; origin: string }
+  | { kind: 'proxied'; src: string; origin: string; upstream: string }
   // The host can't run a proxy (e.g. the web host) — keep the blind raw-iframe
   // fallback rather than hiding the surface.
   | { kind: 'raw'; src: string }
@@ -128,7 +131,7 @@ async function allowNetworks(prefixes: readonly string[]): Promise<boolean> {
 
 /** What the panel shows for the host's answer to framing `url`. */
 function resolutionOf(url: string, result: IframeProxyResult): Resolution {
-  if (result.ok) return { kind: 'proxied', src: result.url, origin: originOf(result.url) };
+  if (result.ok) return { kind: 'proxied', src: result.url, origin: originOf(result.url), upstream: url };
   if (result.reason !== 'external') return { kind: 'error', reason: result.reason, detail: result.detail };
   return { kind: 'external', origin: originOf(url) || url, publicAddress: result.publicAddress === true, offer: result.offer };
 }
@@ -196,11 +199,15 @@ function historyStep(nav: unknown): (history: IframeHistory, nextUrl: string) =>
   return nav === 'replace' ? replaceHistory : nav === 'traverse' ? traverseHistory : appendHistory;
 }
 
-function upstreamUrlFromFrameLocation(frameUrl: unknown, targetUrl: string, proxyOrigin: string): string | null {
-  if (typeof frameUrl !== 'string' || !targetUrl || !proxyOrigin) return null;
+/** The upstream address of a frame at `frameUrl`: the page framed, when the
+ *  frame is still at the `src` the proxy gave it, since a proxy may serve it
+ *  from another path; else the same path on the upstream's origin. */
+function upstreamUrlFromFrameLocation(frameUrl: unknown, targetUrl: string, proxied: Extract<Resolution, { kind: 'proxied' }> | null): string | null {
+  if (typeof frameUrl !== 'string' || !targetUrl || !proxied) return null;
   try {
     const frame = new URL(frameUrl);
-    if (frame.origin !== proxyOrigin) return null;
+    if (frame.origin !== proxied.origin) return null;
+    if (frame.href === new URL(proxied.src).href) return proxied.upstream;
     const target = new URL(targetUrl);
     return `${target.origin}${frame.pathname}${frame.search}${frame.hash}`;
   } catch {
@@ -473,7 +480,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const openInRemedy = openInWebview ?? openInProvider;
 
   // Trust postMessage from this frame's origin only while the proxied surface is live.
-  const proxyOrigin = resolution.kind === 'proxied' ? resolution.origin : null;
+  const proxied = resolution.kind === 'proxied' ? resolution : null;
+  const proxyOrigin = proxied?.origin ?? null;
 
   // A new frame source starts over: no verdict until its shim reports.
   useEffect(() => {
@@ -484,6 +492,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const onFrameLoad = useCallback(() => {
     if (!proxyOrigin || lastShimReportRef.current === Number.NEGATIVE_INFINITY) return;
     const loadedAt = performance.now();
+    iframeRef.current?.contentWindow?.postMessage({ __dormouse: 'ping' }, proxyOrigin);
     clearTimeout(shimCheckRef.current);
     shimCheckRef.current = setTimeout(() => {
       if (lastShimReportRef.current < loadedAt - SHIM_REPORT_LEAD_MS) setUninstrumented(true);
@@ -505,7 +514,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       return document.activeElement === frame && e.source === frame?.contentWindow;
     };
     const onMessage = (e: MessageEvent) => {
-      if (e.origin !== proxyOrigin) return;
+      // Its own frame, at its own proxy origin: panes that share an origin
+      // (the website's playground frames every page from its own) never speak
+      // for one another.
+      if (e.origin !== proxyOrigin || e.source !== iframeRef.current?.contentWindow) return;
       const data = e.data as { __dormouse?: unknown; url?: unknown; loaded?: unknown; nav?: unknown; from?: unknown } | null;
       if (data?.__dormouse === 'pointerdown' || data?.__dormouse === 'leader' || data?.__dormouse === 'sidebar-toggle') {
         if (!fromFocusedFrame(e)) return;
@@ -522,7 +534,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         // The framed page chose this string, so the scheme is checked here and
         // not left to the confirm prompt — which is consent, not a boundary.
         const mapped = browserSurfaceUrl(
-          upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin) ?? data.url,
+          upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxied) ?? data.url,
         );
         if (!mapped) return;
         // A click is behind it: this window's transient activation, which a
@@ -541,13 +553,21 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         // Any document on the proxy origin can send this, not only the proxy's
         // redirect page, so it is a URL-bar entry: re-checked, then gated.
         const next = browserSurfaceUrl(data.url);
-        if (next) followRedirect(upstreamUrlFromFrameLocation(data.from, liveUrl || sourceUrl, proxyOrigin), next);
+        if (next) followRedirect(upstreamUrlFromFrameLocation(data.from, liveUrl || sourceUrl, proxied), next);
+        return;
+      }
+      if (data?.__dormouse === 'pong') {
+        // Only once the frame has reported: a late answer from a replaced
+        // frame's document must not stand in for the new one's first report.
+        if (lastShimReportRef.current === Number.NEGATIVE_INFINITY) return;
+        lastShimReportRef.current = performance.now();
+        setUninstrumented(false);
         return;
       }
       if (data?.__dormouse === 'location') {
         // Only a location on the proxy origin is the shim reporting its own
         // document; a clicked link's href can name anywhere.
-        const reported = upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin);
+        const reported = upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxied);
         if (!reported) return;
         // A Tool page's address before it drops what its first load carried.
         const nextUrl = isTool ? withoutRehydrateParam(reported) : reported;
@@ -562,7 +582,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [id, isTool, proxyOrigin, actions, liveUrl, sourceUrl, observeFrameUrl, observeFrameLoad, followRedirect]);
+  }, [id, isTool, proxied, proxyOrigin, actions, liveUrl, sourceUrl, observeFrameUrl, observeFrameLoad, followRedirect]);
 
   // Raw fallback frames have no injected shim, but focusing a cross-origin
   // iframe still blurs the parent window while the document itself remains
@@ -584,11 +604,13 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // frame like any other surface, and enterCommandMode can hand focus back.
   // Focusing the element moves keyboard focus into the frame.
   useEffect(() => {
-    if (resolution.kind !== 'proxied' && resolution.kind !== 'raw') return;
+    if (resolution.kind !== 'proxied' && resolution.kind !== 'raw' && resolution.kind !== 'external') return;
     const handle = {
-      // Skip if the frame already holds focus: re-focusing a cross-origin frame
-      // on WebKit can blank it (the frame is already focused after a click).
+      // An open prompt takes it instead. Skip if the frame already holds focus:
+      // re-focusing a cross-origin frame on WebKit can blank it (the frame is
+      // already focused after a click).
       focus: () => {
+        if (focusPaneDialog(elRef.current)) return;
         if (document.activeElement !== iframeRef.current) iframeRef.current?.focus();
       },
       // Pull focus back into the top document so the Wall's window keydown
@@ -617,10 +639,16 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
 
   // Shown from the first load on: navigation, reload, and history re-resolve
   // the proxy and mount a new frame, which must not hide again. Only losing the
-  // URL starts over.
+  // URL starts over. A Tool's first page waits, too, until it wears the app's
+  // theme, which reaches it a message after it starts: WebKit paints it in the
+  // browser's own white or black between its load and that message.
+  const awaitsTheme = isTool && resolution.kind === 'proxied';
   const [painted, setPainted] = useState(false);
+  const firstPage = useRef({ loaded: false, themed: false });
   useEffect(() => {
-    if (!sourceUrl) setPainted(false);
+    if (sourceUrl) return;
+    setPainted(false);
+    firstPage.current = { loaded: false, themed: false };
   }, [sourceUrl]);
   useEffect(() => {
     if (painted || !src) return;
@@ -629,11 +657,24 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   }, [painted, src]);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
-  const onLoad = useCallback(() => {
-    onFrameLoad();
+  const reveal = useCallback(() => {
     setPainted(true);
     requestAnimationFrame(() => onReadyRef.current?.());
-  }, [onFrameLoad]);
+  }, []);
+  const onLoad = useCallback(() => {
+    onFrameLoad();
+    firstPage.current.loaded = true;
+    if (!awaitsTheme || firstPage.current.themed) reveal();
+  }, [onFrameLoad, awaitsTheme, reveal]);
+  useEffect(() => {
+    const frame = iframeRef.current;
+    if (!awaitsTheme || resolution.kind !== 'proxied' || !frame) return;
+    return onIframeRequest(frame, resolution.origin, 'themed', () => {
+      if (firstPage.current.themed) return;
+      firstPage.current.themed = true;
+      if (firstPage.current.loaded) reveal();
+    });
+  }, [awaitsTheme, resolution, reveal]);
 
   // Where the Wall opens a new tab, which the prompt names.
   const newTab = pendingOpenUrl ? newTabRenderMode(pendingOpenUrl) : 'iframe';
@@ -670,6 +711,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         />
       ) : resolution.kind === 'external' ? (
         <ExternalPreviewPrompt
+          id={id}
           origin={resolution.origin}
           publicAddress={resolution.publicAddress}
           offer={resolution.offer}
@@ -710,6 +752,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       )}
       {pendingOpenUrl && seen && (
         <NewTabPrompt
+          id={id}
           url={pendingOpenUrl}
           label={newTabLabel}
           hint={newTabLabel
@@ -781,7 +824,9 @@ export function useUndrivenScreen(
 // What it asks is where the page is: a public address never frames, and a
 // private one frames once its network is allowed, which also lets it reach
 // this computer's own services — so the consent names the network, and says so.
-export function ExternalPreviewPrompt({ origin, publicAddress, offer, networkingOff = false, onAllow, onOpenInWebview, onOpenInAgentBrowser, remedyLabel = 'agent-browser', onOpenInBrowser, onCancel }: {
+export function ExternalPreviewPrompt({ id, origin, publicAddress, offer, networkingOff = false, onAllow, onOpenInWebview, onOpenInAgentBrowser, remedyLabel = 'agent-browser', onOpenInBrowser, onCancel }: {
+  /** The pane it is drawn in. */
+  id: string;
   origin: string;
   /** Some address it is on is public, so no network can be allowed for it. */
   publicAddress: boolean;
@@ -804,8 +849,9 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, networking
     onClick: (e: MouseEvent) => { e.stopPropagation(); action(); },
   });
   const titleId = useId();
+  const prompt = usePanePrompt(id, onCancel);
   return (
-    <div role="alertdialog" aria-labelledby={titleId} className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg px-6 text-center">
+    <div {...prompt} role="alertdialog" aria-labelledby={titleId} className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg px-6 text-center outline-none">
       <div className="max-w-md text-sm text-foreground">
         <div id={titleId} className="font-semibold">{publicAddress ? 'Website on the internet' : 'Page on another device'}</div>
         <div className="mt-1 break-all font-mono text-xs text-muted">{origin}</div>
@@ -851,7 +897,9 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, networking
   );
 }
 
-function NewTabPrompt({ url, label, hint, onOpen, onCancel }: {
+function NewTabPrompt({ id, url, label, hint, onOpen, onCancel }: {
+  /** The pane it is drawn in. */
+  id: string;
   url: string;
   /** The renderer the page opens in, as `newTabRenderMode` decides; null for a new iframe pane. */
   label: string | null;
@@ -860,8 +908,9 @@ function NewTabPrompt({ url, label, hint, onOpen, onCancel }: {
   onCancel: () => void;
 }) {
   useOccludePaneWebviews(true);
+  const prompt = usePanePrompt(id, onCancel);
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center">
+    <div {...prompt} className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center outline-none">
       <div className="max-w-sm text-sm text-foreground">
         This page wants to open a new tab:
         <div className="mt-1 break-all font-mono text-xs text-muted">{url}</div>

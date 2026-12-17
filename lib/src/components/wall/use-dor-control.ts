@@ -3,6 +3,7 @@ import { moveSurface } from './surface-move';
 import { messageOf } from '../../lib/errors';
 import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/tool-run-hold';
 import { recordToolDirty } from '../../lib/tool-dirty-store';
+import { recordToolFiles } from '../../lib/tool-files-store';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { getPlatform, PLATFORM_STRING } from '../../lib/platform';
 import { currentWindowRef, isWorkspaceShown } from '../../lib/workspace-store';
@@ -53,7 +54,7 @@ import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../..
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { auxParentOf, getAux, killAux } from '../../lib/aux-terminal';
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
-import { stringParam } from './dor-control-shared';
+import { nonblankParam, stringParam } from './dor-control-shared';
 import { describeRenameRejection } from './IllegalRenameWarning';
 import { getAgentBrowserSurfaceController, handOverBrowserStream } from './agent-browser-surface-controller';
 import {
@@ -77,9 +78,11 @@ import {
   browserBindingFromParams,
   browserTabsFromParams,
   browserUrlFromParams,
+  isPreviewSlotFor,
   isPreviewSlotParams,
   isToolParams,
   matchesToolKey,
+  previewSlotKeyFromParams,
   namespacedToolKey,
   resolveRenderMode,
   surfaceKindFromParams,
@@ -96,7 +99,7 @@ import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
 import { retireToolRun, type HeldToolState } from './use-tool-serving';
 import { endToolDesignation } from './use-tool-run-end';
-import { validToolFragment } from '@dor-tools/api/osc';
+import { validToolFragment, validToolSlot } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
@@ -166,6 +169,8 @@ export type DorControlParams = {
   setting?: unknown;
   initialViewport?: unknown;
   preview?: unknown;
+  /** `surface.tool` preview's slot key (`--slot`); none for the unkeyed slot. */
+  slot?: unknown;
   /** `surface.set`'s targets and properties. */
   surfaces?: unknown;
   view?: unknown;
@@ -516,6 +521,7 @@ export async function restartSurfaceInPlace(
   const interrupted = await interruptToPrompt(id, signal);
   if (!interrupted.ok) return interrupted;
   recordToolDirty(id, null);
+  recordToolFiles(id, []);
   const restarted = await typeToolCommand(id, command, cwd, signal, { acceptCompletedRun: options.acceptCompletedRun === true, input });
   if (signal?.aborted || restarted === 'aborted') return RESTART_CANCELLED;
   if (restarted === 'timeout') return { ok: false, message: 'command did not restart' };
@@ -925,6 +931,13 @@ export function useDorControl({
     return null;
   }, [lath, isTargetable]);
 
+  /** Every marked preview slot of this Workspace, of any key, panes first as
+   *  `findSurfaceByParams` looks. */
+  const listPreviewSlots = useCallback((): { id: string; params: unknown }[] =>
+    [...lath.listPanes().map(pane => pane.id), ...doorsRef.current.map(door => door.id)]
+      .filter(id => isTargetable(id) && isPreviewSlotParams(lath.getMeta(id)?.params))
+      .map(id => ({ id, params: lath.getMeta(id)?.params })), [lath, isTargetable]);
+
   /** The automated browser Surface of `provider` that `key` names, else the
    *  one bound to `nativeIdentity` — which a raw `--session` shares across one
    *  Playwright project's subdirectories. A Surface saved before native
@@ -971,34 +984,43 @@ export function useDorControl({
 
   const browserReservations = useRef(new BrowserBindingReservations());
 
-  // The newest preview's ticket. A newer preview aborts it, and so does the
-  // request's own cancellation; a Wall answers for one Workspace, so this is
-  // per Workspace (docs/specs/dor-tool.md -> Preview slot).
-  const previewTicket = useRef<AbortController | null>(null);
-  const supersedePreviews = useCallback((signal: AbortSignal | undefined): AbortSignal => {
-    previewTicket.current?.abort();
+  // The newest preview's ticket per slot key, the unkeyed slot's under ''. A
+  // newer preview for that key aborts it, and so does the request's own
+  // cancellation; a Wall answers for one Workspace, so this is per Workspace
+  // (docs/specs/dor-tool.md -> Preview slot).
+  const previewTickets = useRef(new Map<string, AbortController>());
+  const supersedePreviews = useCallback((signal: AbortSignal | undefined, slotKey: string | undefined): AbortSignal => {
+    previewTickets.current.get(slotKey ?? '')?.abort();
     const ticket = new AbortController();
     if (signal?.aborted) ticket.abort();
     else signal?.addEventListener('abort', () => ticket.abort(), { once: true });
-    previewTicket.current = ticket;
+    previewTickets.current.set(slotKey ?? '', ticket);
     return ticket.signal;
   }, []);
-  /** Begin, or take over, the switch on this Workspace's slot as a preview
-   *  arrives — unless the slot is a Door, or is the caller, whose preview
-   *  never retargets it. */
-  const beginPreviewSwitch = useCallback((callerId: string | undefined): { id: string; token: number } | null => {
-    const slot = findSurfaceByParams(isPreviewSlotParams);
-    if (!slot || slot.minimized || slot.id === callerId) return null;
+  /** Begin, or take over, the switch on this Workspace's slot for `slotKey`
+   *  as a preview arrives — unless the slot is a Door, or is the caller of an
+   *  unkeyed preview, which never retargets it. */
+  const beginPreviewSwitch = useCallback((callerId: string | undefined, slotKey: string | undefined): { id: string; token: number } | null => {
+    const slot = findSurfaceByParams(params => isPreviewSlotFor(params, slotKey));
+    if (!slot || slot.minimized || (slot.id === callerId && slotKey === undefined)) return null;
     const token = beginSlotSwitch(slot.id, () => lath.getMeta(slot.id)?.params);
     return token === null ? null : { id: slot.id, token };
   }, [findSurfaceByParams, lath]);
   // Slot id -> the run a retarget interrupted and never replaced, because a
-  // newer preview superseded it or it was cancelled: that run is on its way
-  // out, though its shell may report it running a while longer. The request
-  // that finishes with no preview left to come types its command again.
-  const interruptedSlotRuns = useRef(new Map<string, InterruptedRun>());
-  // Previews dispatched and not yet finished, counted before their queue.
-  const pendingPreviews = useRef(0);
+  // newer preview superseded it or it was cancelled, with the slot's key (''
+  // unkeyed): that run is on its way out, though its shell may report it
+  // running a while longer. The request that finishes with no preview left to
+  // come for that key types its command again.
+  const interruptedSlotRuns = useRef(new Map<string, InterruptedRun & { slotKey: string }>());
+  // Previews dispatched and not yet finished, per slot key ('' unkeyed),
+  // counted before their queue: one held on another key's dialog never holds
+  // this key's recovery.
+  const pendingPreviews = useRef(new Map<string, number>());
+  const countPendingPreview = useCallback((slotKey: string, by: 1 | -1) => {
+    const count = (pendingPreviews.current.get(slotKey) ?? 0) + by;
+    if (count > 0) pendingPreviews.current.set(slotKey, count);
+    else pendingPreviews.current.delete(slotKey);
+  }, []);
   // Surface id -> stops watching an interrupted run for a late prompt.
   const lateRestores = useRef(new Map<string, () => void>());
   useEffect(() => () => {
@@ -1048,7 +1070,7 @@ export function useDorControl({
    *  again, once its shell is back at a prompt: within the grace, under the
    *  caller's launch lock; later, off it (`restoreOnLatePrompt`). No request's
    *  signal stops it. */
-  const restoreInterruptedRun = useCallback(async (id: string, run = interruptedSlotRuns.current.get(id)): Promise<void> => {
+  const restoreInterruptedRun = useCallback(async (id: string, run: InterruptedRun | undefined = interruptedSlotRuns.current.get(id)): Promise<void> => {
     interruptedSlotRuns.current.delete(id);
     const command = toolCommandFromParams(lath.getMeta(id)?.params);
     if (!command) return;
@@ -1288,7 +1310,7 @@ export function useDorControl({
           || (params.link !== 'current' && params.link !== 'new')
           || (params.history !== undefined && (params.link !== 'current' || !historical))
           || (params.fragment !== undefined && !validToolFragment(params.fragment))
-          || params.preview || params.fresh || params.minimized) {
+          || params.preview || params.slot !== undefined || params.fresh || params.minimized) {
           detail.respond({ ok: false, error: 'invalid Tool navigation' });
           return;
         }
@@ -1315,21 +1337,28 @@ export function useDorControl({
           return;
         }
       }
-      // The preview slot is one reused pane, never another instance or a Door.
-      if (booleanParam(params.preview) && (stringParam(params.file) === undefined
+      // The preview slot is one reused pane, never another instance or a Door;
+      // it shows a file or a named Tool, whose arguments stand for its target.
+      if (booleanParam(params.preview) && ((stringParam(params.file) === undefined && nonblankParam(params.name) === undefined)
         || booleanParam(params.fresh) || booleanParam(params.minimized))) {
-        detail.respond({ ok: false, error: 'preview takes one file, without fresh or minimized' });
+        detail.respond({ ok: false, error: 'preview takes one file or named Tool, without fresh or minimized' });
         return;
       }
-      // Taken before the queue, so a newer preview supersedes this one while it
-      // waits there or while it interrupts the slot.
-      const previewSignal = booleanParam(params.preview) ? supersedePreviews(detail.signal) : null;
-      if (previewSignal) pendingPreviews.current += 1;
+      if (params.slot !== undefined && (!booleanParam(params.preview) || !validToolSlot(params.slot))) {
+        detail.respond({ ok: false, error: booleanParam(params.preview) ? 'a preview slot is 1 to 256 bytes with no control character' : 'slot requires preview' });
+        return;
+      }
+      /** The preview's slot key; none for the unkeyed slot. */
+      const slotKey = validToolSlot(params.slot) ? params.slot : undefined;
+      // Taken before the queue, so a newer preview for its key supersedes this
+      // one while it waits there or while it interrupts the slot.
+      const previewSignal = booleanParam(params.preview) ? supersedePreviews(detail.signal, slotKey) : null;
+      if (previewSignal) countPendingPreview(slotKey ?? '', 1);
       // Acknowledged at once, before lookup: the slot holds what it shows as a
       // ghost. This request's retarget commits the switch; anything else ends
       // it, which is a no-op once it has committed or a newer preview has
       // taken it over.
-      const slotSwitch = previewSignal ? beginPreviewSwitch(detail.surfaceId) : null;
+      const slotSwitch = previewSignal ? beginPreviewSwitch(detail.surfaceId, slotKey) : null;
       const settleSwitch = () => {
         if (slotSwitch) endPreviewTransition(slotSwitch.id, slotSwitch.token);
       };
@@ -1350,7 +1379,7 @@ export function useDorControl({
         // A link resolves from its document's directory; a Tool with no
         // document opens from where a plain `open` would.
         const sourceTarget = sourceParams?.toolTarget;
-        const cwd = documentLink && typeof sourceTarget === 'string' ? historical?.cwd ?? directoryOf(sourceTarget) : stringParam(params.cwd)?.trim();
+        const cwd = documentLink && typeof sourceTarget === 'string' ? historical?.cwd ?? directoryOf(sourceTarget) : nonblankParam(params.cwd);
         if (!cwd) {
           detail.respond({ ok: false, error: 'cwd is required' });
           return;
@@ -1359,7 +1388,7 @@ export function useDorControl({
         // that project's grant: open dispatch reaches only user Tools, and would
         // run a same-named one instead.
         const projectEntry = historical?.scope === 'project' && historical.handler !== undefined ? historical : undefined;
-        let toolName = projectEntry?.handler ?? stringParam(params.name)?.trim();
+        let toolName = projectEntry?.handler ?? nonblankParam(params.name);
         const openFile = projectEntry ? undefined : historical?.target ?? stringParam(params.file);
         const toolArgs = projectEntry ? [projectEntry.target] : stringArrayParam(params.args) ?? [];
         const opening = openFile !== undefined;
@@ -1424,7 +1453,8 @@ export function useDorControl({
             auxPresent: !!getAux(id),
           };
         };
-        const findPreviewSlot = () => findSurfaceByParams(isPreviewSlotParams);
+        /** The slot of this request's key. */
+        const findPreviewSlot = () => findSurfaceByParams(candidate => isPreviewSlotFor(candidate, slotKey));
         const runDirectory = (id: string) =>
           getTerminalPaneState(id).cwd?.path ?? stringParam(lath.getMeta(id)?.params?.cwd) ?? cwd;
         /** Answer with a Tool Surface as it stands: by default the command its
@@ -1496,8 +1526,7 @@ export function useDorControl({
               toolScope = lookup.scope;
               toolName = lookup.name;
               // Namespaced under the host-resolved tool name, so two tools in
-              // one repo with scope-only keys stay distinct and a runtime
-              // re-key cannot name another tool's key.
+              // one repo with scope-only keys stay distinct.
               key = namespacedToolKey(lookup.name, lookup.key);
               render = lookup.render;
               viewport = lookup.viewport;
@@ -1721,9 +1750,8 @@ export function useDorControl({
           // History traversal is local to this Surface and never follows a key into another one.
           const placedElsewhere = () => {
             if (traversal || sameDocument) return false;
-            const slot = findPreviewSlot();
             return !!(key && findSurfaceByParams(candidate => matchesToolKey(candidate, toolScope, key)))
-              || !!(slot && slot.id !== id && lath.getMeta(slot.id)?.params?.toolTarget === target);
+              || listPreviewSlots().some(slot => slot.id !== id && (slot.params as { toolTarget?: unknown }).toolTarget === target);
           };
           if (placedElsewhere()) return false;
           // A heading in the document shown is the page's own to scroll.
@@ -1806,15 +1834,21 @@ export function useDorControl({
          *  (docs/specs/dor-tool.md -> Preview slot); `adopted` re-runs its own.
          *  Answers the request, or `false` for the caller to place the Tool
          *  elsewhere: the slot went or was kept. No await separates the
-         *  caller's mark check from the interrupt. */
-        const retargetPreviewSlot = async (slotId: string, status: 'retargeted' | 'adopted'): Promise<boolean> => {
+         *  caller's mark check from the interrupt. `own`, the caller's own
+         *  keyed slot, is answered before the interrupt that ends the `dor`
+         *  asking, and nothing after that answer reaches it. */
+        const retargetPreviewSlot = async (slotId: string, status: 'retargeted' | 'adopted', own: boolean): Promise<boolean> => {
           const pin = !previewSignal;
+          if (own) {
+            respondTool(status, { surfaceId: slotId, command: toolRunCommand(toolRun, slotId), cwd: runDirectory(slotId), minimized: false });
+            detail.respond = () => {};
+          }
           const running = getTerminalPaneState(slotId).currentCommand;
           const input = getSessionInputVersion(slotId);
           const run = running ? { id: running.id, at: Date.now(), input } : undefined;
           // This retarget owns the slot now, whatever an earlier one left.
           lateRestores.current.get(slotId)?.();
-          if (run) interruptedSlotRuns.current.set(slotId, run);
+          if (run) interruptedSlotRuns.current.set(slotId, { ...run, slotKey: previewSlotKeyFromParams(lath.getMeta(slotId)?.params) ?? '' });
           const interrupted = await interruptToPrompt(slotId, previewSignal ?? detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(slotId));
           // The run is on its way out until a successor's line is written; one
           // that survived the interrupt is live.
@@ -1884,15 +1918,15 @@ export function useDorControl({
           return current !== null && current.id !== interruptedSlotRuns.current.get(id)?.id;
         };
 
-        const slot = findPreviewSlot();
         const decision = decidePreviewSlot({
           preview: previewSignal !== null,
+          slotKey,
           fresh: booleanParam(params.fresh),
           callerId,
           tool: { scope: toolScope, name: toolName, run: toolRun },
           target: openTarget,
           keyedMatch: () => key ? findSurfaceByParams(candidate => matchesToolKey(candidate, toolScope, key)) : null,
-          slot: slot && { id: slot.id, params: lath.getMeta(slot.id)?.params, live: commandRuns(slot.id) },
+          slots: listPreviewSlots().map(slot => ({ ...slot, live: commandRuns(slot.id) })),
         });
         if (decision.kind === 'existing') {
           if (decision.pin) previewSlot.pin(decision.id);
@@ -1902,7 +1936,7 @@ export function useDorControl({
           return;
         }
         if (decision.kind === 'retarget') {
-          if (await retargetPreviewSlot(decision.id, decision.rerun ? 'adopted' : 'retargeted')) return;
+          if (await retargetPreviewSlot(decision.id, decision.rerun ? 'adopted' : 'retargeted', decision.own)) return;
         } else if (decision.pin) {
           previewSlot.pin(decision.pin);
         }
@@ -2003,9 +2037,9 @@ export function useDorControl({
         // that renders both capabilities. Typed here, not when the shell
         // mounts, so the request's signal and the Session's input count reach
         // the write, as a retarget's do.
-        // A new preview slot splits from the slot pinned last while it is still
-        // a visible pane, unless `--from` names a reference.
-        const lastPinned = previewSlot.lastPinned.current;
+        // A new preview slot splits from the slot of its key pinned last while
+        // it is still a visible pane, unless `--from` names a reference.
+        const lastPinned = previewSlot.lastPinned(slotKey);
         const pinnedReference = previewSignal && stringParam(params.surface) === undefined && lastPinned
           && nav.hasPane(lastPinned) && isTargetable(lastPinned) ? resolveListedSurface(lastPinned, detail.surfaceId) : null;
         const toolTarget = pinnedReference?.ok ? pinnedReference.value : resolveSplitTarget();
@@ -2018,14 +2052,14 @@ export function useDorControl({
           focusNeutral: !focus,
           // A preview slot is meant to be seen, even beside a Door reference.
           visible: previewSignal !== null || focus,
-          leafMeta: toolLeafMeta(toolName ?? command, { ...toolParams, toolPreview: previewSignal ? true : undefined, toolUnstarted: true }),
+          leafMeta: toolLeafMeta(toolName ?? command, { ...toolParams, toolPreview: previewSignal ? slotKey ?? true : undefined, toolUnstarted: true }),
         });
         if (!created.ok) {
           detail.respond({ ok: false, error: created.message });
           return;
         }
         // A slot skipped as closing may yet survive a refused close.
-        if (previewSignal) previewSlot.pinOthers(created.value.id);
+        if (previewSignal) previewSlot.pinOthers(created.value.id, slotKey);
         // Past its lookup, a newer preview no longer supersedes it, and a pane
         // that never ran its command goes before the next launch can see it.
         if (!await launchAtPrompt(created.value.id, command, {
@@ -2050,11 +2084,11 @@ export function useDorControl({
         try {
           await launch(released);
         } finally {
-          if (previewSignal) pendingPreviews.current -= 1;
+          if (previewSignal) countPendingPreview(slotKey ?? '', -1);
           // A superseded or cancelled retarget left a run interrupted; with no
-          // newer preview to own the slot, it runs its own command again.
-          if (pendingPreviews.current === 0) {
-            for (const id of [...interruptedSlotRuns.current.keys()]) await restoreInterruptedRun(id);
+          // newer preview for its key to own the slot, it runs its own command again.
+          for (const [id, run] of [...interruptedSlotRuns.current]) {
+            if (!pendingPreviews.current.has(run.slotKey)) await restoreInterruptedRun(id);
           }
         }
       }).finally(() => {
@@ -2081,7 +2115,7 @@ export function useDorControl({
         detail.respond({ ok: false, error: 'command cannot be empty' });
         return;
       }
-      const cwd = stringParam(params.cwd)?.trim();
+      const cwd = nonblankParam(params.cwd);
       if (!cwd) {
         detail.respond({ ok: false, error: 'cwd is required' });
         return;

@@ -1,31 +1,23 @@
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
+import { shellIdentityKey } from '../../lib/src/lib/shell-defaults';
 import type { ShellEntry } from './pty-manager';
 
 const KEY = 'dormouse.selectedShellPath';
 
-export function getSelectedShellPath(context: vscode.ExtensionContext): string | undefined {
-  return context.workspaceState.get<string>(KEY) ?? context.globalState.get<string>(KEY);
-}
-
-export async function setSelectedShellPath(
+export async function setSelectedShell(
   context: vscode.ExtensionContext,
-  path: string,
+  shell: ShellEntry,
   scope: 'workspace' | 'global',
 ): Promise<void> {
-  if (scope === 'workspace') {
-    await context.workspaceState.update(KEY, path);
-  } else {
-    // Clear any workspace-scoped value so it doesn't shadow the new global
-    // setting (getSelectedShellPath checks workspaceState first).
-    await context.workspaceState.update(KEY, undefined);
-    await context.globalState.update(KEY, path);
-  }
+  if (scope === 'global') await context.workspaceState.update(KEY, undefined);
+  await (scope === 'workspace' ? context.workspaceState : context.globalState).update(KEY, shellIdentityKey(shell));
 }
 
 export function resolveSelectedShell(
   context: vscode.ExtensionContext,
   shells: ShellEntry[],
 ): ShellEntry | undefined {
-  const saved = getSelectedShellPath(context);
-  return shells.find((s) => s.path === saved) ?? shells[0];
+  const saved = context.workspaceState.get<string>(KEY) ?? context.globalState.get<string>(KEY);
+  // Older selections stored the executable alone, choosing its first entry.
+  return shells.find(s => s.path === saved || shellIdentityKey(s) === saved) ?? shells[0];
 }

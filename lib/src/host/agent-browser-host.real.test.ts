@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -27,7 +27,7 @@ type Host = ReturnType<typeof createBrowserHost>;
 async function withSocketDir(
   session: string,
   page: (url: string) => string,
-  fn: (env: { origin: string; host: Host; binding: { session: string; binaryPath?: string } }) => Promise<void>,
+  fn: (env: { origin: string; host: Host; clipboard: string[]; binding: { session: string; binaryPath?: string } }) => Promise<void>,
 ): Promise<void> {
   const socketDir = await mkdtemp(path.join(os.tmpdir(), 'av-'));
   const priorSocketDir = process.env.AGENT_BROWSER_SOCKET_DIR;
@@ -39,10 +39,11 @@ async function withSocketDir(
   const server = createServer((req, res) => { res.end(page(req.url ?? '/')); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const host = createBrowserHost({ writeClipboardText: () => {}, providers: { 'agent-browser': () => createAgentBrowserProvider() } });
+  const clipboard: string[] = [];
+  const host = createBrowserHost({ writeClipboardText: text => { clipboard.push(text); }, providers: { 'agent-browser': () => createAgentBrowserProvider() } });
   const binding = { session, binaryPath };
   try {
-    await fn({ origin, host, binding });
+    await fn({ origin, host, binding, clipboard });
   } finally {
     await host.request({ provider: 'agent-browser', binding, op: 'close' });
     await host.close();
@@ -143,3 +144,47 @@ test.skipIf(!binaryPath)('real agent-browser: a relaunch reopens its tabs in ord
     expect(await listed()).toBe('/a /b* /c');
   },
 ), 90_000);
+
+test.skipIf(!binaryPath)('real agent-browser: page Copy button, paste event, selection and custom copy', () => withSocketDir(
+  'avclip',
+  () => `<title>Ready</title><meta charset="utf-8"><style>button { width:300px;height:100px }</style>
+    <button onclick="navigator.clipboard.writeText('button text'); document.querySelector('textarea').focus()">Copy</button>
+    <textarea onpaste="this.value = 'paste:' + event.clipboardData.getData('text/plain'); event.preventDefault()"></textarea>
+    <input oncopy="event.clipboardData.setData('text/plain','custom'); event.preventDefault()">
+    <textarea onkeydown="if(event.key === 'Enter') this.value = 'unexpected Enter'"></textarea>`,
+  async ({ origin, host, binding, clipboard }) => {
+    const req = { provider: 'agent-browser', binding } as const;
+    const opened = await host.request({ ...req, op: 'launch', url: origin, headed: false });
+    const viewer = await openViewer((await host.request({ ...req, op: 'view', stream: opened.stream! })).url!);
+    try {
+      await vi.waitFor(() => expect(viewer.frames.length).toBeGreaterThan(0), { timeout: 5000 });
+      const edit = (edit: 'selectAll' | 'copy') => host.request({ ...req, op: 'edit', edit });
+      await vi.waitFor(async () => {
+        const title = await inspect(binding.session, false, 'get', 'title');
+        expect(title.ok && title.stdout.trim()).toBe('Ready');
+      }, { timeout: 5000 });
+      for (const eventType of ['mousePressed', 'mouseReleased']) {
+        viewer.send({ type: 'input_mouse', eventType, button: 'left', x: 50, y: 50, buttons: eventType === 'mousePressed' ? 1 : 0, clickCount: 1 });
+      }
+      await vi.waitFor(() => expect(clipboard).toEqual(['button text']), { timeout: 3000 });
+      const text = "a\nb'🙂";
+      viewer.send({ type: 'input_text', text });
+      await vi.waitFor(async () => {
+        await edit('selectAll');
+        expect((await edit('copy')).text).toBe('paste:' + text);
+      });
+      const tab = () => viewer.send({ type: 'input_keyboard', eventType: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      tab();
+      await vi.waitFor(async () => expect((await edit('copy')).text).toBe('custom'));
+      tab();
+      await vi.waitFor(async () => expect((await edit('copy')).text).toBe(''));
+      viewer.send({ type: 'input_text', text });
+      await vi.waitFor(async () => {
+        await edit('selectAll');
+        expect((await edit('copy')).text).toBe(text);
+      });
+    } finally {
+      viewer.socket.terminate();
+    }
+  },
+), 60_000);

@@ -177,6 +177,10 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   }, [controller]);
 
   const buttonsHeldRef = useRef(0);
+  // Some native WebKit drags report buttons=0 even on mousedown. For those
+  // buttons only, pair the explicit press and release instead of trusting a
+  // move's mask. Other devices still recover a release outside the window.
+  const unreportedButtons = useRef(0);
   const releaseListenersRef = useRef(new Set<(e: MouseEvent) => void>());
   useEffect(() => () => {
     for (const listener of releaseListenersRef.current) window.removeEventListener('mouseup', listener, true);
@@ -206,6 +210,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     const point = toDevice(e);
     if (!point) return;
     buttonsHeldRef.current |= MOUSE_BUTTON_MASKS[e.button] ?? 0;
+    unreportedButtons.current = buttonsHeldRef.current & ~e.buttons;
     // A release off the canvas (a drag past its edge) still ends the page's
     // drag, then its hover; the canvas's own handler takes one over it.
     const pressed = e.button;
@@ -245,6 +250,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     const mask = MOUSE_BUTTON_MASKS[e.button] ?? 0;
     if (!button || !(buttonsHeldRef.current & mask)) return false;
     buttonsHeldRef.current &= ~mask;
+    unreportedButtons.current &= ~mask;
     const point = toDevice(e);
     if (!point) return true;
     controller.send({
@@ -272,7 +278,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     // Hover and wheel take no gate: like an xterm's, they follow the pointer
     // onto any pane on screen, in either mode, selecting nothing.
     // A release made off the canvas is caught up from the buttons still down.
-    const held = buttonsHeldRef.current &= e.buttons;
+    const held = buttonsHeldRef.current &= e.buttons | unreportedButtons.current;
     // A button this canvas never saw pressed belongs to a drag that began
     // elsewhere (another pane's selection); xterm's hover reports skip those
     // moves too.

@@ -222,3 +222,22 @@ test('a row a hand edit left half-deleted reads as removed rather than failing t
   assert.equal(await sweepRemovedPasskeys(), 1);
   assert.deepEqual(socket.sent, [NUDGE]);
 });
+
+test('a row whose publicKey a hand edit left undecodable reads as removed rather than failing the question', async () => {
+  // A revocation by mangling the value rather than deleting the row: `publicKey`
+  // is still a string, but not base64url, so hashing it threw and 500'd every
+  // question, the other passkeys' included.
+  const { stateDir, asks } = await enrolled();
+  await writeFile(
+    join(stateDir, 'account.json'),
+    JSON.stringify({
+      accountId: 'owner',
+      createdAt: 1,
+      passkeys: [
+        { credentialId: 'kept', publicKey: keyOf('kept'), label: 'Phone', createdAt: 1 },
+        { credentialId: 'mangled', publicKey: 'revoked!', label: 'Phone', createdAt: 1 },
+      ],
+    }),
+  );
+  assert.deepEqual(await asks(['kept', 'mangled']), { status: 200, body: { removed: ['mangled'] } });
+});

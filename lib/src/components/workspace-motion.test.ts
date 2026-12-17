@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkspaceMotion, collapseWorkspace, restoreWorkspaceMotion, workspaceInTravel, workspaceIsCollapsed } from './workspace-motion';
 import { LATH_EASING, LATH_MOTION_MS } from '../lib/lath/animator';
 import { cfg } from '../cfg';
+import { MOTION_MS } from './design';
 
 let wall: HTMLDivElement;
 let tab: HTMLDivElement;
@@ -90,7 +91,7 @@ describe('workspace motion', () => {
     expect(wall.style.opacity).toBe('');
   });
 
-  it('dims the outgoing Wall gradually to half opacity before releasing its rendering', () => {
+  it('dims the outgoing Wall on the house curve to half opacity before releasing its rendering', () => {
     const visibility = vi.fn();
     motion.dispose();
     motion = createWorkspaceMotion(wall, 'ws-a', visibility);
@@ -100,7 +101,7 @@ describe('workspace motion', () => {
     motion.fade();
     frame(LATH_MOTION_MS / 2);
     expect(wall.style.transform).toBe('');
-    expect(Number(wall.style.opacity)).toBeCloseTo(0.75);
+    expect(Number(wall.style.opacity)).toBeCloseTo(1 - 0.5 * LATH_EASING(0.5));
     expect(visibility).not.toHaveBeenCalled();
     frame(LATH_MOTION_MS / 2);
     expect(visibility).toHaveBeenCalledWith(false);
@@ -217,6 +218,32 @@ describe('workspace motion', () => {
     motion.hide();
     await pending;
     motion.expand();
+    expect(workspaceIsCollapsed('ws-a')).toBe(true);
+    expect(wall.style.opacity).toBe('0');
+  });
+
+  it('crossfades in place under reduced motion, never scaling', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }) as MediaQueryList);
+    const visibility = vi.fn();
+    motion.dispose();
+    motion = createWorkspaceMotion(wall, 'ws-a', visibility);
+    motion.expand();
+    expect(wall.style.transform).toBe('');
+    expect(wall.style.opacity).toBe('0');
+    frame(MOTION_MS.fast / 2);
+    expect(wall.style.transform).toBe('');
+    expect(Number(wall.style.opacity)).toBeCloseTo(LATH_EASING(0.5));
+    frame(MOTION_MS.fast / 2);
+    expect(wall.style.opacity).toBe('');
+    motion.fade();
+    frame(MOTION_MS.fast);
+    expect(wall.style.opacity).toBe('0.5');
+    expect(visibility).toHaveBeenLastCalledWith(false);
+    const pending = motion.collapse();
+    frame(MOTION_MS.fast / 2);
+    expect(wall.style.transform).toBe('');
+    frame(MOTION_MS.fast / 2);
+    await pending;
     expect(workspaceIsCollapsed('ws-a')).toBe(true);
     expect(wall.style.opacity).toBe('0');
   });

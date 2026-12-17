@@ -1,6 +1,6 @@
 import { isToolControlMethod, TOOL_CONTROL_METHODS, unsupportedControlMethodMessage } from 'dor/protocol';
 import { getPlatformOrNull } from '../../lib/platform';
-import { stringParam } from './dor-control-shared';
+import { nonblankParam, stringParam } from './dor-control-shared';
 import type { DorControlRequest } from './use-dor-control';
 import type { ToolControlResult, ToolHostRequest } from '../../lib/platform/tool-types';
 
@@ -14,7 +14,7 @@ export async function handleToolControl(detail: DorControlRequest): Promise<void
     return;
   }
   const params = detail.params ?? {};
-  const cwd = stringParam(params.cwd)?.trim();
+  const cwd = nonblankParam(params.cwd);
   /** Relays one host read, answering its `status` arm's payload. */
   const relay = async <S extends ToolControlResult['status']>(
     request: ToolHostRequest, status: S, pick: (result: Extract<ToolControlResult, { status: S }>) => unknown,

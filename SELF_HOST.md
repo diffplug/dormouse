@@ -47,11 +47,24 @@ Keep a worksheet, filled in as values become known: laptop OS; its Tailscale DNS
   ```
 - **On Linux, decide the availability shape before installing.** The default is per-login like macOS and Windows: up from login to logout. A machine reached over SSH, or serving with nobody logged in, needs `--linger`. Switching later is `loginctl enable-linger $USER` / `disable-linger`, not a reinstall.
 - **On Windows, one signed-in user at a time owns Tailscale.** A second signed-in profile fails every `tailscale` call with `401 Unauthorized: Tailscale already in use by <user>`, and elevating does not bypass it; that user must sign out or quit the tray app (`quser` lists the sessions). Preflight detects it and names the account.
-- **A Burrow built for this Relay's origin.** The shipped standalone and VS Code Burrows reach only Dormouse Hosted, so a self-host Relay needs a local build of whichever Burrow the user runs, its `DORMOUSE_RELAY_ORIGIN` byte for byte the `DORMOUSE_ORIGIN` the installer writes to `config/relay.env`:
+- **Must build the Burrow with this Relay's origin.** In Bash (Git Bash on Windows), replace the example with `config/relay.env`’s exact `DORMOUSE_ORIGIN`. Choose one build.
 
   ```sh
-  DORMOUSE_RELAY_ORIGIN=https://<laptop>.<tailnet>.ts.net pnpm dogfood:standalone
-  DORMOUSE_RELAY_ORIGIN=https://<laptop>.<tailnet>.ts.net pnpm dogfood:vscode
+  git submodule update --init
+  pnpm install
+  origin=https://laptop.tailnet.ts.net
+  # Existing macOS or Windows install (replaces it, stops Dormouse on Windows)
+  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:standalone
+  # Linux or no existing install (launches in the foreground)
+  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:standalone --no-install
+  # VS Code
+  DORMOUSE_RELAY_ORIGIN="$origin" pnpm dogfood:vscode
+  ```
+
+  Relaunch replaced apps normally. Shipped builds reach only Hosted. After `--no-install`, relaunch from the checkout (append `.exe` on Windows).
+
+  ```sh
+  ./standalone/src-tauri/target/release/dormouse
   ```
 
   That self-host build has no one-time connection, no managed voice, and no auto-update — update it by rebuilding (`docs/specs/relay.md` → "Relay origin").
@@ -243,7 +256,7 @@ Prove it once, while the user is watching:
 
 ## Checkpoint 6: limits and backup
 
-Make these explicit: the relay is down while the laptop sleeps, is shut down, has Tailscale disconnected, or is logged out; the installer does not follow `main`, so updates happen only when the user reruns it; the HTTPS origin is tied to the laptop's Tailscale node name, so renaming or re-enrolling that node means redoing the passkey and every Burrow enrollment; and Tailscale network policy still controls which tailnet members reach the laptop — review existing grants if the tailnet has other users.
+Make these explicit: the relay is down while the laptop sleeps, is shut down, has Tailscale disconnected, or is logged out (except Linux with lingering enabled); the installer does not follow `main`, so updates happen only when the user reruns it; the HTTPS origin is tied to the laptop's Tailscale node name, so renaming or re-enrolling that node means redoing the passkey and every Burrow enrollment; and Tailscale network policy still controls which tailnet members reach the laptop — review existing grants if the tailnet has other users.
 
 Confirm the install root, especially `config` and `state`, is covered by an encrypted backup off the laptop — Time Machine, File History, Déjà Dup/restic/borg. **Check the coverage rather than assuming it**: `%LOCALAPPDATA%` is excluded from File History's default library set and from OneDrive's Known Folder Move, and `~/.local/share` from dotfile-oriented backup rules, so on both the install root is very likely unprotected until added explicitly. A second directory on the same disk is not a backup; these files hold Burrow bearer credentials and a VAPID private key. Rehearse a small restore without overwriting live state.
 

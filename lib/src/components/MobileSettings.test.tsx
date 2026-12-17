@@ -25,12 +25,12 @@ function render(node: React.ReactNode): HTMLDivElement {
 
 /** Every theme is listed on the page: one tap picks it. */
 function pickTheme(container: HTMLElement, label: string) {
-  act(() => container.querySelector<HTMLButtonElement>(`[role="menu"] button[title="${label}"]`)!.click());
+  act(() => container.querySelector<HTMLButtonElement>(`[role="group"][aria-label="Select theme"] button[title="${label}"]`)!.click());
 }
 
 /** The theme marked on, which its row's ring shows. */
 const checkedTheme = (container: HTMLElement) => {
-  const checked = container.querySelector('[aria-checked="true"]')!;
+  const checked = container.querySelector('[aria-pressed="true"]')!;
   expect(checked.parentElement!.style.boxShadow).toContain('2px');
   return checked.getAttribute('title');
 };

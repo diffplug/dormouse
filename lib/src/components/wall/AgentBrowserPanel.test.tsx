@@ -24,7 +24,7 @@ import { encodeViewerFrame } from '../../lib/platform/browser-automation';
 import { focusSession } from '../../lib/terminal-registry';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../lib/workspace-store';
-import { declareSidebarMenuChord } from './keyboard/handle-sidebar-chord';
+import { declareSidebarMenuChord } from './keyboard/chords';
 
 // Any test host counts as a Mac for the forwarder's ⌘A exemption.
 vi.mock('../../lib/select-all', () => ({ isMacSelectAll: (e: KeyboardEvent) => e.type === 'keydown' && e.metaKey && e.key === 'a' }));
@@ -1041,6 +1041,18 @@ describe('AgentBrowserPanel canvas input forwarding', () => {
       }
     });
     expect(sentMouseEvents()).toHaveLength(0);
+  });
+
+  it('keeps a selection drag paired when WebKit reports zero buttons from the press onward', async () => {
+    const canvas = await renderWithMode('passthrough', 'ab-panel');
+    await act(async () => {
+      for (const type of ['mousedown', 'mousemove', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: type === 'mousedown' ? 100 : 190, clientY: 50, button: 0, buttons: 0 }));
+      }
+    });
+    expect(sentMouse().map(m => [m.eventType, m.button, m.buttons])).toEqual([
+      ['mousePressed', 'left', 1], ['mouseMoved', 'left', 1], ['mouseReleased', 'left', 0],
+    ]);
   });
 
   it('catches up a release made off the canvas before ending the hover', async () => {

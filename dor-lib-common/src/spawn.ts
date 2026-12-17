@@ -1,5 +1,4 @@
-/// <reference path="./cross-spawn.d.ts" />
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 import path from 'node:path';
 import { isUncOrDevicePath } from './browser-providers.js';
 import { cmdShimTarget } from './cmd-shim.js';

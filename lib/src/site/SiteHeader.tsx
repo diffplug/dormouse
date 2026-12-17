@@ -4,10 +4,13 @@ export interface SiteNavLink {
   href: string;
   label: string;
   external?: boolean;
-  hideOnMobile?: boolean;
+  /** The breakpoint below which the link is hidden; the wider, the sooner it goes. */
+  hideBelow?: "md" | "lg";
   /** Paths this entry highlights for, when the href itself is never a page. */
   covers?: readonly string[];
 }
+
+const HIDE_BELOW = { md: "hidden md:inline-flex ", lg: "hidden lg:inline-flex " } as const;
 
 interface SiteHeaderProps {
   /** A dark, blurred ground under the header's content, drawn only when given
@@ -73,14 +76,14 @@ function SiteHeader({
       <div className="ml-auto flex min-w-0 items-center gap-3 md:gap-8">
         {controls ? <div className="min-w-0">{controls}</div> : null}
         <nav className="flex shrink-0 items-center gap-3 text-sm min-[360px]:gap-4 min-[360px]:text-base sm:gap-5 sm:text-lg md:gap-10">
-          {links.map(({ href, label, external, hideOnMobile, covers }) => {
+          {links.map(({ href, label, external, hideBelow, covers }) => {
             const isActive = activePath === href || (activePath !== undefined && (covers?.includes(activePath) ?? false));
             return (
               <a
                 key={href}
                 href={href}
                 className={`min-h-11 cursor-pointer items-center transition-colors ${
-                  hideOnMobile ? "hidden md:inline-flex " : "inline-flex "
+                  hideBelow ? HIDE_BELOW[hideBelow] : "inline-flex "
                 }${isActive ? "text-[var(--color-caramel)]" : "hover:text-[var(--color-caramel)]"}`}
                 {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
               >

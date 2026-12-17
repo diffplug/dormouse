@@ -140,6 +140,7 @@ selftest.withMutationReporting(
 // report its own diagnostic.
 for (const [relative, mutate, expected, name] of [
   ['scripts/dor-tool-qc/server.mjs', replaceText("server.listen(0, '127.0.0.1', resolve)", 'server.listen(resolve)'), 'ALLOWED entry no longer binds a loopback listener', 'an ALLOWED file that no longer binds'],
+  [LINT, replaceText("  'scripts/frame-origin-check/serve.mjs':", "  'scripts/frame-origin-check/no-such-file.mjs':"), 'ALLOWED entry names a file that does not exist', 'an ALLOWED file that no longer exists'],
   [LINT, replaceText("const LISTEN_RE = new RegExp(BIND_FORMS.map((form) => form.re).join('|'), 'gs');", 'const LISTEN_RE = /(?!)/gs;'), 'has stopped looking', 'a bind pattern that matches nothing'],
   [LINT, replaceText("call: 'terminal.listen(chunk',", "call: 'terminal.listen(noSuchCall',"), 'CHECK_4_EXCEPTIONS entry no longer matches', 'a CHECK_4_EXCEPTIONS call that no longer matches'],
 ]) {

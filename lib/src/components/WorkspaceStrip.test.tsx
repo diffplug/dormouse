@@ -11,10 +11,13 @@ import { chromeKeyboardHeld, resetChromeKeyboardLeases } from './wall/chrome-key
 import { registerWallHandle, resetWallHandles, stubWallHandle, type WallHandle } from './wall/wall-handles';
 import { ensureResizeObserver, stubResizeObserver } from './wall/wall-test-utils';
 import { installFakeFrames } from './motion-test-utils';
+import { mockStripLayout } from './workspace-strip-test-utils';
+import { subscribeStripTweenFrames } from './workspace-tab-tween';
 import { requestWorkspaceClose, toggleSidebarPin, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { clearTerminalActivity, getActivitySnapshot, setTerminalActivity } from '../lib/terminal-registry';
 import { PRESS_SHRINK_CLASS } from './design';
+import { programPhaseLabel } from './ProgramStatusSlot';
 import { createAlertEpisode } from '../lib/alert-episode';
 import { getTodoSpotlight, resetTodoSpotlight } from '../lib/todo-spotlight';
 import { resetWindowSessionAggregator, setWorkspaceTransferPending } from '../lib/window-session-aggregator';
@@ -895,16 +898,19 @@ describe('tab tweens', () => {
   let tweens: Map<string, string[]>;
   /** A width tween holds its item at its first width until `settle`. */
   let held: Map<Element, number>;
+  /** Every tween not yet settled or cancelled. */
+  let live: Set<object>;
   const frames = installFakeFrames();
   let measure: MockInstance<HTMLElement['getBoundingClientRect']>;
 
   const key = (element: HTMLElement) => element.dataset.workspaceTab ?? '+';
   /** Every tween runs to its end. */
-  const settle = () => { held.clear(); tweens.clear(); };
+  const settle = () => { held.clear(); tweens.clear(); live.clear(); };
 
   beforeEach(() => {
     tweens = new Map();
     held = new Map();
+    live = new Set();
     Object.defineProperty(HTMLElement.prototype, 'animate', {
       configurable: true,
       value(this: HTMLElement, keyframes: Keyframe[]) {
@@ -915,7 +921,12 @@ describe('tab tweens', () => {
           held.set(this, parseFloat(String(from.width)));
         }
         tweens.set(key(this), [...tweens.get(key(this)) ?? [], tween]);
-        return { cancel: () => { held.delete(this); } };
+        const animation = {
+          cancel: () => { held.delete(this); live.delete(animation); },
+          get playState() { return live.has(animation) ? 'running' : 'finished'; },
+        };
+        live.add(animation);
+        return animation;
       },
     });
     // jsdom lays nothing out. In DOM order, `+` is 20px and a tab is 20px of
@@ -958,6 +969,20 @@ describe('tab tweens', () => {
     const first = await renderWith('workspace:2', 'workspace:3');
     await act(async () => { moveWorkspace(first, 1); });
     expect(tweens).toEqual(new Map([[first, ['translate(-40px, 0px)']], ['workspace:2', ['translate(60px, 0px)']]]));
+  });
+
+  it('reports each frame a tab moves, and once more when it settles, to a ring tracking it', async () => {
+    const first = await renderWith('workspace:2');
+    const frame = vi.fn();
+    const unsubscribe = subscribeStripTweenFrames(frame);
+    await act(async () => { moveWorkspace(first, 1); });
+    await act(async () => { frames.advance(16); });
+    expect(frame).toHaveBeenCalledTimes(1);
+    settle();
+    await act(async () => { frames.advance(16); });
+    await act(async () => { frames.advance(16); });
+    expect(frame).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it('tweens the × from the old active tab to the new one, leaving + where it was', async () => {
@@ -1021,8 +1046,10 @@ describe('tab context menu', () => {
     await rightClick(first);
     expect(menuEl()).not.toBeNull();
     // A host that never tears out has no Move to new window.
-    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'close']);
-    expect(items().map((row) => row.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4', '5']);
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'first', 'hide', 'close']);
+    // The reorder and hide rows keep their own keys, the numbers going to the rest.
+    expect(items().map((row) => row.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4', 'ArrowLeft', 'h', '5']);
+    expect(item('first').textContent).toMatch(/\[←\]$/);
     expect(item('copy-id').textContent).toContain('workspace:1');
     expect(item('copy-id').textContent).toMatch(/\[4\]$/);
     expect(menuEl()!.querySelector('[role="separator"]')).not.toBeNull();
@@ -1061,13 +1088,68 @@ describe('tab context menu', () => {
     expect(menuEl()!.style.left).toBe(`${950 + 60 - 224}px`);
   });
 
+  it('reorders a tab first by arrow or hides it last by h, never past the sidebar', async () => {
+    for (const n of [2, 3]) createWorkspace({ id: `workspace:${n}`, activate: false });
+    const order = () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id);
+    await render();
+    await rightClick('workspace:2');
+    await key(menuEl()!, { key: 'h', code: 'KeyH' });
+    expect(order()).toEqual(['workspace:1', 'workspace:3', 'workspace:2']);
+    expect(menuEl()).toBeNull();
+    // A tab not on screen hides without changing what is.
+    expect(getActiveWorkspaceId()).toBe('workspace:1');
+
+    await rightClick('workspace:2');
+    expect(item('hide').getAttribute('aria-description')).toBe('Already last');
+    await act(async () => { item('first').click(); });
+    expect(order()).toEqual(['workspace:2', 'workspace:1', 'workspace:3']);
+
+    await act(async () => { pinSidebar('workspace:3'); });
+    await rightClick('workspace:1');
+    await key(menuEl()!, { key: 'ArrowLeft', code: 'ArrowLeft' });
+    expect(order()).toEqual(['workspace:3', 'workspace:1', 'workspace:2']);
+    await rightClick('workspace:3');
+    expect(item('first').getAttribute('aria-disabled')).toBe('true');
+    expect(item('hide').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('hides the main tab while the keyboard is in the sidebar, showing the next main tab and leaving the keyboard there', async () => {
+    for (const n of [2, 3, 4]) createWorkspace({ id: `workspace:${n}`, activate: false });
+    await act(async () => {
+      pinSidebar('workspace:4');
+      setActiveWorkspace('workspace:4');
+    });
+    await render();
+    await rightClick('workspace:1');
+    expect(item('hide').getAttribute('aria-disabled')).toBeNull();
+    await key(menuEl()!, { key: 'h', code: 'KeyH' });
+    expect(getWorkspacesSnapshot()).toMatchObject({ mainId: 'workspace:2', activeId: 'workspace:4' });
+    expect(getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id)).toEqual(['workspace:4', 'workspace:2', 'workspace:3', 'workspace:1']);
+  });
+
+  it('hides the shown tab, even when last, by showing the first main tab', async () => {
+    for (const n of [2, 3]) createWorkspace({ id: `workspace:${n}`, activate: false });
+    const order = () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id);
+    await render();
+    await rightClick('workspace:1');
+    await key(menuEl()!, { key: 'h', code: 'KeyH' });
+    expect(order()).toEqual(['workspace:2', 'workspace:3', 'workspace:1']);
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
+
+    await act(async () => { setActiveWorkspace('workspace:1'); });
+    await rightClick('workspace:1');
+    expect(item('hide').getAttribute('aria-disabled')).toBeNull();
+    await act(async () => { item('hide').click(); });
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
+  });
+
   it('keeps Use automatic name and Move to new window in place, disabled with a reason where they do not apply', async () => {
     const tearOut = vi.fn();
     await render(<WorkspaceStrip onMoveToNewWindow={tearOut} />);
     // Auto-named, and a window's only Workspace has nothing to stay behind.
     await rightClick(getWorkspacesSnapshot().workspaces[0].id);
-    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'new-window', 'close']);
-    for (const row of ['auto-name', 'sidebar', 'new-window']) {
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'sidebar', 'copy-id', 'first', 'hide', 'new-window', 'close']);
+    for (const row of ['auto-name', 'sidebar', 'first', 'hide', 'new-window']) {
       expect(item(row).getAttribute('aria-disabled')).toBe('true');
       expect(item(row).title).not.toBe('');
     }
@@ -1250,7 +1332,8 @@ describe('tab context menu', () => {
       await rightClick('workspace:2');
       expect(itemKeys()).toEqual([...mainRows.slice(0, -1), 'collapse']);
       expect(item('collapse').textContent).toContain('Collapse sidebar');
-      await key(menuEl()!, { key: String(mainRows.length) });
+      // Numbered past the two reorder rows, which take arrows instead.
+      await key(menuEl()!, { key: String(mainRows.length - 2) });
       expect(getWorkspacesSnapshot().sidebar).toEqual({ id: 'workspace:2', collapsed: true });
       expect(getActiveWorkspaceId()).toBe(first);
 
@@ -1525,11 +1608,120 @@ describe('the sidebar tab', () => {
       expect(slot().style.minWidth).toBe('');
     });
 
-    it('gives the host\'s gap attributes to the empty space beside the sidebar tab alone', async () => {
+    it('gives the host\'s gap attributes to the empty space beside the sidebar tab and after `+` alone', async () => {
       await pinned();
       await render(<WorkspaceStrip gapAttributes={{ 'data-tauri-drag-region': true }} />);
       expect(slot().getAttribute('data-tauri-drag-region')).toBe('true');
-      expect(container.querySelectorAll('[data-tauri-drag-region]')).toHaveLength(1);
+      const regions = [...container.querySelectorAll('[data-tauri-drag-region]')];
+      expect(regions).toHaveLength(2);
+      expect(regions[1].previousElementSibling?.querySelector('[data-workspace-new]')).not.toBeNull();
+      expect(regions.some((region) => region.matches('[data-workspace-tab]'))).toBe(false);
     });
+  });
+});
+
+describe('overflow', () => {
+  const layOut = (room: number) => mockStripLayout(() => room);
+
+  const hidden = () => tabs().filter((tab) => tab.hasAttribute('data-workspace-tab-overflow')).map((tab) => tab.dataset.workspaceTab);
+  const more = () => container.querySelector<HTMLButtonElement>('[data-workspace-more]')!;
+
+  beforeEach(() => {
+    for (const n of [2, 3, 4, 5]) createWorkspace({ id: `workspace:${n}`, activate: false });
+  });
+
+  it('keeps every tab at its natural width and hides the ones with no room behind "N more…"', async () => {
+    layOut(400);
+    await render();
+    // Three tabs and their gaps (318) leave room for the control (66), not a fourth.
+    expect(hidden()).toEqual(['workspace:4', 'workspace:5']);
+    expect(getWorkspaceUiSnapshot().overflowIds).toEqual(['workspace:4', 'workspace:5']);
+    expect(more().dataset.workspaceMore).toBe('shown');
+    expect(more().textContent).toBe('2 more…');
+    expect(tabFor('workspace:4').hasAttribute('inert')).toBe(true);
+    expect(tabs().every((tab) => tab.classList.contains('shrink-0'))).toBe(true);
+  });
+
+  it('shows nothing behind the control when every tab fits', async () => {
+    layOut(600);
+    await render();
+    expect(hidden()).toEqual([]);
+    expect(more().dataset.workspaceMore).toBe('measure');
+    expect(more().getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('fits a tab by the width its tween is heading to, not the one it is leaving', async () => {
+    // workspace:5 is narrowing from 100 to 40: all five fit in 500 (470), as
+    // they would not at the width it shows now (530).
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value(this: HTMLElement) {
+        if (this.dataset.workspaceTab !== 'workspace:5') return [];
+        return [{ effect: { getKeyframes: () => [{ width: '100px' }, { width: '40px' }] } }];
+      },
+    });
+    try {
+      layOut(500);
+      await render();
+      expect(hidden()).toEqual([]);
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
+    }
+  });
+
+  it('swaps the shown Workspace into the last place, keeping store order', async () => {
+    layOut(400);
+    await render();
+    await act(async () => { setActiveWorkspace('workspace:5'); });
+    expect(hidden()).toEqual(['workspace:3', 'workspace:4']);
+    expect(getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id))
+      .toEqual(['workspace:1', 'workspace:2', 'workspace:3', 'workspace:4', 'workspace:5']);
+  });
+
+  it('opens the hidden Workspaces as numbered rows, and a row activates its Workspace', async () => {
+    layOut(400);
+    setWorkspaceSurfaces('workspace:5', ['pane-e']);
+    setTerminalActivity('pane-e', { todo: true });
+    await render();
+    await act(async () => { more().click(); });
+    expect(getWorkspaceUiSnapshot().overflowMenu).toBe(true);
+    expect(chromeKeyboardHeld()).toBe(true);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-workspace-more-item]')];
+    expect(rows.map((row) => row.dataset.workspaceMoreItem)).toEqual(['workspace:4', 'workspace:5']);
+    expect(rows[1].textContent).toContain('TODO');
+
+    await act(async () => { rows[1].click(); });
+    expect(getActiveWorkspaceId()).toBe('workspace:5');
+    expect(getWorkspaceUiSnapshot().overflowMenu).toBe(false);
+    expect(hidden()).toEqual(['workspace:3', 'workspace:4']);
+  });
+
+  it('wears what the hidden Workspaces owe together', async () => {
+    layOut(400);
+    setWorkspaceSurfaces('workspace:4', ['pane-d']);
+    setWorkspaceSurfaces('workspace:5', ['pane-e']);
+    setTerminalActivity('pane-d', { status: 'ALERT_RINGING', episode: createAlertEpisode() });
+    setTerminalActivity('pane-e', { todo: true });
+    await render();
+    expect(more().querySelector('[data-alert-ring-inset]')).not.toBeNull();
+    expect(more().querySelector('.todo-pill-shell')).not.toBeNull();
+    expect(more().getAttribute('aria-label')).toBe('2 more workspaces, 2 needing attention');
+
+    await act(async () => { setTerminalActivity('pane-e', { phase: 'blocked' }); });
+    expect(more().querySelector('[role="img"]')?.getAttribute('aria-label')).toBe(programPhaseLabel('blocked'));
+    // The blocked mark has the TODO pill's place, as on a tab.
+    expect(more().querySelector('.todo-pill-shell')).toBeNull();
+  });
+
+  it('closes the dropdown and shows nothing once every tab fits again', async () => {
+    layOut(400);
+    await render();
+    await act(async () => { more().click(); });
+    await act(async () => {
+      closeWorkspace('workspace:5');
+      closeWorkspace('workspace:4');
+    });
+    expect(getWorkspaceUiSnapshot()).toMatchObject({ overflowIds: [], overflowMenu: false });
+    expect(document.querySelector('[data-workspace-more-menu]')).toBeNull();
   });
 });

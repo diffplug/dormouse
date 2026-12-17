@@ -1,8 +1,5 @@
-import { getToolDirty } from '../../lib/tool-dirty-store';
 import { isToolReaped } from '../../lib/tool-reap-store';
 import type { TransferredTools } from './tool-transfer';
-import { getToolAnnounce } from '../../lib/tool-announce-store';
-import type { ToolAnnounce } from '@dor-tools/api/osc';
 import { snapshotTerminalState, type TransferredTerminalState } from '../../lib/terminal-state-store';
 import { dismissWorkspaceUi } from '../../lib/workspace-ui-store';
 import type { TerminalGrid } from '../../lib/terminal-transfer';
@@ -139,8 +136,6 @@ export interface TransferredTerminal {
   /** The buffer as the escape stream that rebuilds it; `''` for a Session this
    *  Window no longer held. */
   serialized: string;
-  toolAnnounce?: ToolAnnounce;
-  toolDirty?: boolean;
   /** Grid at serialization, applied before replay and before destination fitting. */
   grid?: TerminalGrid;
   semanticState?: TransferredTerminalState;
@@ -178,9 +173,7 @@ export async function captureTransferContent(
     const terminal = getTerminalInstance(id);
     const grid = terminal ? { cols: terminal.cols, rows: terminal.rows } : undefined;
     const mark = marks.get(id);
-    const toolAnnounce = getToolAnnounce(id);
-    const toolDirty = getToolDirty(id);
-    terminals[id] = { serialized, ...(toolDirty === null ? {} : { toolDirty }), ...(toolAnnounce ? { toolAnnounce } : {}), ...(grid ? { grid, semanticState: snapshotTerminalState(id) } : {}), ...(mark === undefined ? {} : { mark }) };
+    terminals[id] = { serialized, ...(grid ? { grid, semanticState: snapshotTerminalState(id) } : {}), ...(mark === undefined ? {} : { mark }) };
   }
   return { terminals };
 }

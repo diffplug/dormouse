@@ -10,6 +10,7 @@ import {
   BURROWS_EMPTY,
   CAMERA_BOOTSTRAP_MESSAGE,
   BurrowsView,
+  FORGET_PHONE_LABEL,
   PUSH_RELAY_DISABLED,
   SCAN_LABEL,
   SetupOrSignin,
@@ -394,6 +395,37 @@ describe('BurrowsView actions', () => {
 
     expect(container.querySelector('[role="group"]')).toBeNull();
     expect(onForget).not.toHaveBeenCalled();
+  });
+
+  it('focuses Remove\'s Cancel, and Esc cancels back to the Remove that asked', () => {
+    const onForget = vi.fn();
+    renderBurrows({ onForget });
+
+    const remove = [...rowFor('Second laptop').querySelectorAll('button')].at(-1)!;
+    act(() => remove.click());
+    expect(document.activeElement).toBe(buttonNamed('Cancel'));
+
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    expect(container.querySelector('[role="group"]')).toBeNull();
+    expect(document.activeElement).toBe(remove);
+    expect(onForget).not.toHaveBeenCalled();
+  });
+
+  it('focuses Forget this phone\'s Cancel, and Esc returns focus to its opener', () => {
+    renderBurrows();
+
+    act(() => buttonNamed(FORGET_PHONE_LABEL)!.click());
+    expect(document.activeElement).toBe(buttonNamed('Cancel'));
+
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    expect(container.querySelector('[role="group"]')).toBeNull();
+    expect(document.activeElement).toBe(buttonNamed(FORGET_PHONE_LABEL));
   });
 
   it('leaves Connect and Pair again tappable on a row read as offline', () => {

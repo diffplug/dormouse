@@ -237,9 +237,9 @@ describe('VSCodeAdapter PTY exit handling', () => {
     // In stream order: a start retires the run before it, and a report later
     // in the same batch belongs to the new run.
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
-      { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false } },
+      { kind: 'toolAnnounce', announce: { port: 6005, name: null, dehydrate: false } },
       { kind: 'toolRunStart' },
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
+      { kind: 'toolAnnounce', announce: { port: 6006, name: null, dehydrate: false } },
     ] }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6006);
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [{ kind: 'toolRunStart' }] }));
@@ -247,7 +247,7 @@ describe('VSCodeAdapter PTY exit handling', () => {
     const repliesBeforeReplay = postMessage.mock.calls.length;
     // A replay holds the reports its owner kept; any OSC 367 in its bytes is nothing.
     windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]367;serve;{"v":1,"port":6009}\x07', toolReports: [
-      { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
+      { kind: 'toolAnnounce', announce: { port: 6007, name: null, dehydrate: false } },
     ] }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6007);
     expect(postMessage.mock.calls).toHaveLength(repliesBeforeReplay);

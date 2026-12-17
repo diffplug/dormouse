@@ -358,8 +358,9 @@ rebuild_windows_installer() {
 
     # The plugin directory sits in the runner's tool cache, outside the
     # checkout tree, so point its `!addplugindir` at the copy CI uploaded.
-    local plugin_dir
-    plugin_dir="$(cd "$(dirname "$(nsis_plugin_path)")" && pwd)"
+    local plugin_path plugin_dir
+    plugin_path=$(nsis_plugin_path)
+    plugin_dir="$(cd "$(dirname "$plugin_path")" && pwd)"
     PLUGIN_DIR="$plugin_dir" perl -i -pe '
         $n += s/^!addplugindir "[^"]*\\NSIS-plugins\\[^"]*"(\r?)$/!addplugindir "$ENV{PLUGIN_DIR}"$1/;
         END { exit($n == 1 ? 0 : 1) }

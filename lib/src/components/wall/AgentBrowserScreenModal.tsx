@@ -42,7 +42,7 @@ import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { BrowserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
 import { iframeRefusal } from './browser-url';
 import {
-  AgentRobotIcon,
+  BrowserProviderIcon,
   BROWSER_DISPLAY_LABEL,
   BrowserDisplayIcon,
   BrowserPresentationIcon,
@@ -253,7 +253,7 @@ export function AgentBrowserScreenModal({
             trailing={<BrowserProviderSwitch providers={providers} value={provider} onChange={chooseProvider} />}
             trades={[[true, 'agents can read/write'], [true, 'any URL']]}
           >
-            {option(screencast, <AgentRobotIcon size={14} className="shrink-0 text-muted" />, 'screencast to this pane', [[false, 'laggy']])}
+            {option(screencast, <BrowserProviderIcon provider={provider} size={14} className="shrink-0 text-muted" />, 'screencast to this pane', [[false, 'laggy']])}
             {option(popout, <BrowserDisplayIcon mode={popoutDisplay} size={14} className="text-muted" />, 'pop-out in its own window', [[true, 'native feel']])}
           </RenderGroup>
         )}

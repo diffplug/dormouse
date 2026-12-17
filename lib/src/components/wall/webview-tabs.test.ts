@@ -79,6 +79,11 @@ describe('a webview Surface\'s tabs', () => {
     tabs.close(`${ID}#1`);
     tabs.close(`${ID}#2`);
     expect(tabs.params()).toEqual({ url: C, tabs: undefined, activeTab: undefined, views: [3] });
+    const saved = { ...params(), ...tabs.params() };
+    tabs.close(`${ID}#3`);
+    Object.assign(saved, tabs.params());
+    forgetAllWebviewTabs();
+    expect(acquireWebviewTabs(ID, saved).snapshot().map(tab => tab.target)).toEqual(['about:blank']);
 
     forgetAllWebviewTabs();
     expect(acquireWebviewTabs(ID, { url: '' }).params()).toEqual({});

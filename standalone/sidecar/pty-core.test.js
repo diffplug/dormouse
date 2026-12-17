@@ -1794,6 +1794,27 @@ test('detectAvailableShells detects PowerShell and cmd on Windows', async () => 
   assert.equal(shells[1].name, 'Command Prompt');
 });
 
+for (const [installed, chosen] of [[['6', '7', '7-preview'], '7'], [['7', '10'], '10'], [['7-preview'], '7-preview']]) {
+  test(`detectAvailableShells offers PowerShell ${chosen} from ${installed.join(', ')}`, async () => {
+    const root = 'C:\\Program Files\\PowerShell';
+    const shells = await detectAvailableShells({
+      platform: 'win32',
+      env: { SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' },
+      fsModule: {
+        statSync(p) {
+          if (installed.some((ver) => p === `${root}\\${ver}\\pwsh.exe`)) return { isFile: () => true, isDirectory: () => false };
+          throw new Error('ENOENT');
+        },
+        readdirSync(dir) {
+          if (dir === root) return [...installed];
+          throw new Error('ENOENT');
+        },
+      },
+    });
+    assert.deepEqual(shells.filter((s) => s.name === 'PowerShell').map((s) => s.path), [`${root}\\${chosen}\\pwsh.exe`]);
+  });
+}
+
 test('detectAvailableShells detects Git Bash on Windows', async () => {
   const existingFiles = new Set([
     'C:\\Windows\\System32\\cmd.exe',
@@ -2854,6 +2875,43 @@ test('a chunk emitted just before list([id]) appears in the replay exactly once'
   assert.equal(events.filter((entry) => entry.event === 'data' && entry.data.data === 'mid-transfer').length, 1);
 });
 
+test('a live reload restores evicted input modes without changing the stream or a transfer', () => {
+  const pty = fakePtyModule();
+  const replays = [];
+  const mgr = create((event, data) => {
+    if (event === 'replay') replays.push(data.data);
+  }, pty.module, {
+    replay: true,
+    sliceSince: (chunks, held, received, mark) => chunks.join('').slice(Math.max(0, held - (received - mark))),
+  });
+  mgr.spawn('a');
+  const { data, exit } = pty.listeners.get('a');
+  const modes = '\x1b[?2004h\x1b[>5u\x1b[?1004h';
+  data(modes);
+  const tail = 'x'.repeat(200_000);
+  data(tail);
+  const mark = mgr.receivedChars('a');
+  assert.equal(mark, modes.length + tail.length);
+  assert.equal(mgr.outputSince('a', 0), tail);
+  mgr.list(['a']);
+  assert.ok(replays.pop().endsWith(tail));
+  mgr.list(['a']);
+  const prefix = replays.pop().slice(0, -tail.length);
+  assert.match(prefix, /\x1b\[>5u/);
+  assert.match(prefix, /\x1b\[\?2004h/);
+  assert.match(prefix, /\x1b\[\?1004h/);
+  data('next');
+  mgr.list(['a'], 'ws', 'transfer', { a: mark });
+  assert.equal(replays.pop(), 'next');
+  exit({ exitCode: 0 });
+  mgr.list(['a']);
+  assert.equal(replays.pop(), tail.slice(4) + 'next');
+  mgr.spawn('a');
+  pty.listeners.get('a').data('new shell');
+  mgr.list(['a']);
+  assert.equal(replays.pop(), 'new shell');
+});
+
 // A transfer's split point: everything a reader consumed before it saw the
 // `marked` line is at or before the mark, and a replay since that mark is
 // exactly the rest — so the two halves tile the stream with nothing lost and
@@ -3179,4 +3237,55 @@ test('resolveSpawnConfig stops a Windows pane running a program from its working
   }
   const posix = resolveSpawnConfig(undefined, { platform: 'darwin', env: { SHELL: '/bin/zsh', HOME: '/Users/t' }, osModule: { homedir: () => '/Users/t', tmpdir: () => '/tmp' }, fsModule: integrationFsModule });
   assert.equal(posix.env.NoDefaultCurrentDirectoryInExePath, undefined);
+});
+
+test('the removed-directory notice is kept in the replay a reconnecting webview reads', () => {
+  const events = [];
+  const mgr = create((event, data) => events.push({ event, data }), {
+    spawn() { return { pid: 1, onData() {}, onExit() {}, resize() {}, write() {}, kill() {} }; },
+  }, { replay: true, platform: 'linux' });
+  const missing = path.join(__dirname, 'no-such-directory-for-this-test');
+  mgr.spawn('pane-1', { cwd: missing });
+  const notice = `\r\nunable to restore because directory ${missing} was removed\r\n`;
+  assert.deepEqual(events.filter((e) => e.event === 'data').map((e) => e.data.data), [notice]);
+  mgr.list(['pane-1']);
+  assert.equal(events.find((e) => e.event === 'replay').data.data, notice);
+  assert.equal(mgr.receivedChars('pane-1'), notice.length);
+});
+
+// libuv's pool runs a write when a worker frees, which on a loaded machine is
+// after the terminal it was for has closed and the next one has opened on the
+// same fd number (#2366). Held here, a write in the pool must reach nothing.
+test('a write still in the pool when a POSIX terminal closes never reaches the fd its master leaves', {
+  skip: process.platform === 'win32', timeout: 10_000,
+}, async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const nodePty = require('node-pty');
+  let master;
+  const write = fs.write;
+  t.mock.method(fs, 'write', (fd, ...rest) => (fd === master ? setTimeout(() => write(fd, ...rest), 200) : write(fd, ...rest)));
+  let exited;
+  const exit = new Promise((resolve) => { exited = resolve; });
+  const mgr = create((event) => { if (event === 'exit') exited(); }, {
+    spawn: (...args) => { const p = nodePty.spawn(...args); master = p.fd; return p; },
+  });
+  t.after(() => mgr.killAll());
+  mgr.spawn('pane-1', { shell: '/bin/sleep', args: ['30'] });
+  mgr.write('pane-1', 'typed into pane-1\r');
+  mgr.kill('pane-1');
+  await exit;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dormouse-fd-'));
+  const file = path.join(dir, 'next');
+  // Opened until one takes the closed master's number.
+  const opened = [];
+  try {
+    do opened.push(fs.openSync(file, 'w')); while (opened.at(-1) < master);
+    assert.equal(opened.at(-1), master);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(fs.readFileSync(file, 'utf8'), '');
+  } finally {
+    for (const fd of opened) fs.closeSync(fd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

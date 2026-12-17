@@ -31,15 +31,30 @@ import {
 import { approvalTag, printableExact, renderToolResponse, toolRunText, toolTags } from './terminal-text.js';
 import { runToolPicker } from './tool-picker.js';
 
-/** Every state `dor tool` reports, in help order. Only a preview, which
- *  `dor tool` never asks for, is superseded or retargeted. */
+/** Every state `dor tool` reports, in help order. */
 const TOOL_COMMAND_STATES: ReadonlyArray<readonly [CommandState, string]> = [
   ['unconfirmed', 'a new Surface; its command is not yet seen starting'],
   ['running', 'the shell reported the command running'],
   ['awaiting_approval', 'the pane waits for you to approve the project dormouse.yml; nothing has run'],
-  ['queued', 'not started yet: a takeover, answered before its command is typed so dor can exit and free the shell, or a reused Tool whose re-run has not started'],
-  ['ended', 'the new or restarted command already ended, perhaps with a nonzero exit'],
+  ['queued', 'not started yet: a takeover, answered before its command is typed so dor can exit and free the shell, or a reused or retargeted Tool whose run has not started'],
+  ['ended', 'the new or restarted command already ended, perhaps with a nonzero exit, or a newer preview superseded this one'],
 ];
+
+/** `--preview` and `--slot`, shared by `dor tool` and `dor open`: the slot is
+ *  one reused pane, never another instance or a Door. */
+export function previewFlagsConflict(flags: { readonly preview?: boolean; readonly slot?: string; readonly fresh?: boolean; readonly minimize?: boolean }): Error | undefined {
+  if (flags.slot !== undefined && !flags.preview) return new Error('--slot requires --preview');
+  if (flags.preview && (flags.fresh || flags.minimize)) {
+    return new Error(`--preview cannot be combined with ${flags.fresh ? '--fresh' : '--minimize'}`);
+  }
+  return undefined;
+}
+
+/** The request fields `--preview` and `--slot` add; none without them, so an
+ *  older host sees the request it always did. */
+export function previewParams(flags: { readonly preview?: boolean; readonly slot?: string }): Pick<ToolSurfaceRequest, 'preview' | 'slot'> {
+  return flags.preview ? { preview: true, ...(flags.slot !== undefined ? { slot: flags.slot } : {}) } : {};
+}
 
 interface ToolFlags {
   readonly list?: boolean;
@@ -51,6 +66,8 @@ interface ToolFlags {
   readonly from?: string;
   readonly cwd?: string;
   readonly workspace?: string;
+  readonly preview?: boolean;
+  readonly slot?: string;
 }
 
 // A named tool waits on the same shell-integration handshake `dor ensure` does,
@@ -60,14 +77,15 @@ interface ToolFlags {
 export const TOOL_TIMEOUT_MS = 20_000;
 
 // Keep in sync with `parameters.flags`.
-const FLAGS_WITH_VALUES = new Set(['--cwd', '--from', '--workspace']);
-const BOOLEAN_FLAGS = new Set(['--focus', '--list', '--json', '--minimize', '--fresh', '--global']);
+const FLAGS_WITH_VALUES = new Set(['--cwd', '--from', '--workspace', '--slot']);
+const BOOLEAN_FLAGS = new Set(['--focus', '--list', '--json', '--minimize', '--fresh', '--global', '--preview']);
 
 /** stricli's usage line, which the help replaces with one per form. */
 const STRICLI_USAGE = '  dor tool [--focus] [--global] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path]<TO-EOL>';
 const LAUNCH_FLAGS = '[--global] [--focus] [--json] [--minimize] [--fresh] [--from handle] [--cwd path] [--workspace ref]';
 const USAGE = [
   `  dor tool ${LAUNCH_FLAGS} <name> [args...]`,
+  '  dor tool --preview [--slot key] [--global] [--focus] [--json] [--from handle] [--cwd path] [--workspace ref] <name> [args...]',
   '  dor tool [--focus] [--json] [--minimize] [--from handle] [--cwd path] [--workspace ref] -- <command>...',
   `  dor tool ${LAUNCH_FLAGS}`,
   '  dor tool --list [--global] [--cwd path] [--json]',
@@ -129,7 +147,7 @@ export const toolCommand: Command = {
 
 Two forms. \`dor tool <name>\` runs an entry from the nearest dormouse.yml, walking up from the working directory, falling back to user-global tools. --global skips project discovery. The user file is $XDG_CONFIG_HOME/dormouse/dormouse.yml, or ~/.config/dormouse/dormouse.yml. \`dor tool -- <command>\` designates any command as a tool without a registry entry. Named tools accept arguments: \`dor tool <name> [args...]\`, or \`dor tool <name> -- <args...>\` for arguments beginning with a dash. Use an argument-list \`run\` in the configuration to accept inputs.
 
-A tool has an identity if and only if its dormouse.yml entry gave it one, via prespawn_dedupe. With a key, a second invocation whose key matches reveals the running surface instead of starting a duplicate. Without one — and for every \`dor tool -- <command>\` — each invocation creates a fresh surface. Nothing is keyed on the command or the working directory: run the same command twice and you get two tools.
+A tool has an identity if and only if its dormouse.yml entry gave it one, via prespawn_dedupe. With a key, a second invocation whose key matches reveals the running surface instead of starting a duplicate. Without one, each invocation creates a fresh surface unless a preview slot in this Workspace already shows that tool with the same arguments (see --preview below), and every \`dor tool -- <command>\` creates one. Nothing is keyed on the command or the working directory: run the same command twice and you get two tools.
 
 --fresh ignores a declared key and always creates.
 
@@ -143,9 +161,11 @@ ${focusHelp}
 
 --cwd sets the working directory used to find dormouse.yml and to run the command; it defaults to the directory dor was invoked from.
 
+--preview shows a named Tool in this Workspace's preview slot, as dor open --preview shows a file: its arguments stand for the file, so the slot already showing the Tool with the same arguments is revealed, and any other preview retargets the slot in place, reporting "retargeted", or "superseded" when a newer preview replaced it first. Running it again without --preview keeps that slot open. --slot <key> names which slot, as for dor open; --slot requires --preview, and --preview rejects --fresh, --minimize, and the -- <command> form.
+
 --list runs nothing: it prints the Tools \`dor tool <name>\` would find from the working directory — the nearest project dormouse.yml and whether you have approved it, then the user file. Each Tool shows its command, render, port strategy, and whether it has a key, then the comment block directly above its entry, which is where a Tool is documented. A user Tool that a project Tool of the same name hides is marked shadowed. A user Tool imported from another dormouse.yml shows that file, and one that does not resolve is marked broken with the reason. --global lists only user Tools.
 
-Without a name or --, in an interactive terminal, a fuzzy finder lists the Tools --list would. Type to filter, ↑/↓ or the mouse to select, Enter or a double-click to run. Beside the list — or on one status line when the terminal is narrower than 100 columns — it shows the highlighted Tool's tags, file, and description. A shadowed user Tool runs as --global would run it. Esc or Ctrl+C cancels, exiting 1 silently. The other flags apply to the chosen Tool. With no Tool declared, it prints the listing instead. Without a terminal, or with --json, it prints what --list prints, unless --focus, --minimize, --fresh, --from, or --workspace asks for a launch.
+Without a name or --, in an interactive terminal, a fuzzy finder lists the Tools --list would. Type to filter, ↑/↓ or the mouse to select, Enter or a double-click to run. Beside the list — or on one status line when the terminal is narrower than 100 columns — it shows the highlighted Tool's tags, file, and description. A shadowed user Tool runs as --global would run it. Esc or Ctrl+C cancels, exiting 1 silently. The other flags apply to the chosen Tool. With no Tool declared, it prints the listing instead. Without a terminal, or with --json, it prints what --list prints, unless --focus, --minimize, --fresh, --from, --workspace, --preview, or --slot asks for a launch.
 
 ${commandStateHelp(TOOL_COMMAND_STATES)}
 
@@ -199,6 +219,8 @@ JSON output:
         workspace: workspaceFlag,
         cwd: { kind: 'parsed', parse: cwdParser, brief: 'Working directory for the tool file and the command.', optional: true, placeholder: 'path' },
         list: { kind: 'boolean', brief: 'List the declared Tools instead of running one.', optional: true, withNegated: false },
+        preview: { kind: 'boolean', brief: "Show a named Tool in this Workspace's preview slot.", optional: true, withNegated: false },
+        slot: { kind: 'parsed', parse: stringParser, brief: 'With --preview, the preview slot to use.', optional: true, placeholder: 'key' },
       },
       positional: {
         kind: 'array',
@@ -211,10 +233,11 @@ JSON output:
 };
 
 async function runToolCommand(this: DorCommandContext, flags: ToolFlags, ...rest: string[]): Promise<void | Error> {
-  const conflict = focusMinimizeConflict(flags);
+  const conflict = focusMinimizeConflict(flags) ?? previewFlagsConflict(flags);
   if (conflict) return conflict;
   // A listing resolves like a launch but places nothing.
-  const placing = flags.focus !== undefined || flags.minimize || flags.fresh || flags.from !== undefined || flags.workspace !== undefined;
+  const placing = flags.focus !== undefined || flags.minimize || flags.fresh || flags.from !== undefined || flags.workspace !== undefined
+    || flags.preview === true || flags.slot !== undefined;
   if (flags.list === true) {
     if (placing) return new Error('--list takes only --global, --cwd, and --json');
     return listTools(this, flags);
@@ -223,6 +246,8 @@ async function runToolCommand(this: DorCommandContext, flags: ToolFlags, ...rest
   // `validateToolArgs` already accepted this argv, so the walk cannot fail.
   const head = headPositionals(this.commandArgs);
   const named = head.ok && head.value.length > 0;
+  // A preview shows a Tool its arguments identify; a bare command has neither.
+  if (flags.preview && !named) return new Error('--preview requires a tool name');
   const placement = launchPlacement(this, flags);
   if (placement instanceof Error) return placement;
   return dispatchToolSurface(this, {
@@ -241,6 +266,7 @@ function launchPlacement(context: DorCommandContext, flags: ToolFlags) {
     focus: flags.focus === true,
     surface: flags.from,
     cwd,
+    ...previewParams(flags),
   };
 }
 

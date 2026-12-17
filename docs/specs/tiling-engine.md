@@ -72,7 +72,7 @@ Drags use pointer events only, never HTML5 DnD, so CDP drives them. **Must hit-t
 
 A pane drag starts on a leaf's header, and **never while zoomed or during a sash drag**. The press has already run the header's click path, so a drag begins from passthrough on that pane (rationale). Drops surface as proposals the Wall commits: drag start moves selection onto the dragged pane, a candidate drop `move`s it, and a release below the wall minimizes it with its token. Escape, pointer cancellation, a real window blur (`docs/specs/layout.md` → Corner cases #2), or a release on nothing cancels, and a Door stays. **Must shield every `<iframe>` from the pointer during a pane, Door, sash, or Workspace tab drag**, so Tool and browser panes drag and resize like terminals (`shieldFrames` in `lib/src/lib/frame-shield.ts`). **Must delegate pane drops on the strip or another shown Wall to `docs/specs/layout.md` → Moving Surfaces between Workspaces** before local hit-testing.
 
-A Door drag-out **never starts while zoomed** and yields no swap. Its drop inserts the Surface at the hit-tested position — **the token is not consulted, because the user chose the position**.
+A Door drag-out **never starts while zoomed** and yields no swap. **Insert at the hit-tested position only if the Door still belongs to this Wall at release.** Ignore the token.
 
 Source of truth: `createDragController` in `lib/src/components/wall/lath-drag-controller.ts`.
 

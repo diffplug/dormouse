@@ -16,7 +16,15 @@ export type CanaryRecallSnapshot = {
  * The second-opinion audit's counts over one canary run's seeds
  * (docs/specs/security-audit.md -> "Second-opinion audit"); `either` null when not computed.
  */
-export type CodexCounts = { url: string; caught: number; either: number | null; unfinished: number };
+export type CodexCounts = {
+  url: string;
+  caught: number;
+  either: number | null;
+  unfinished: number;
+  model?: string;
+  reportedAt?: string;
+  retrospectiveAt?: string;
+};
 
 /** One run inside a week. `seeded` and `caught` are null for a run that left no record. */
 export type RecallRun = {
@@ -40,23 +48,25 @@ export type RecallWeek = {
   seeded: number;
   caught: number;
   percent: number | null;
-  /** Runs that week with a domain that left no finished report. */
+  /** Unfinished Claude reports across all runs that week. */
   unfinished: number;
   /** Runs that week that left no record, and so add nothing to its counts. */
   unrecorded: number;
   /**
    * The second-opinion audit, over that week's runs it was paired with; null when
-   * none was. `either` is over every counted run, a run Codex did not see
-   * adding Claude's catches alone, so it never falls below `percent`; null
-   * when a paired run did not compute it, which plots no point that week.
+   * none was. Either uses the same paired seeds. A missing overlap on any
+   * pair leaves the week open unless the aggregate counts determine it exactly.
    */
   codex: {
     runs: number;
+    unfinished: number;
     seeded: number;
     caught: number;
     percent: number;
     either: number | null;
     eitherPercent: number | null;
+    eitherInferred: boolean;
+    eitherUnfinished: number;
   } | null;
 };
 
@@ -75,11 +85,8 @@ export const dayOf = (at: string) => `${MONTHS[Number(at.slice(5, 7)) - 1]} ${Nu
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * The weeks from the first one holding a run in the window through the as-of
- * week, oldest first, each run bucketed by its UTC time. Weeks before the
- * first run predate the canary rather than miss it, so they are left off; a
- * week with no run after it stays in the list, so the x axis keeps time to
- * scale and the line breaks there rather than dropping to zero.
+ * Keep gaps for whole weeks without runs. The current UTC week only joins
+ * the plot once a canary runs, so it doesn't reserve space for a future run.
  */
 export function recallWeeks(snapshot: CanaryRecallSnapshot): RecallWeek[] {
   const runs: RecallRun[] = [
@@ -88,8 +95,9 @@ export function recallWeeks(snapshot: CanaryRecallSnapshot): RecallWeek[] {
   ].sort((a, b) => a.at.localeCompare(b.at) || a.url.localeCompare(b.url));
   const asOf = Date.parse(`${snapshot.asOf}T00:00:00Z`);
   const mondays = runs.map((run) => mondayOf(Date.parse(run.at)));
-  const first = mondays.length > 0 ? Math.min(...mondays) : mondayOf(asOf - snapshot.windowDays * DAY);
-  const last = Math.max(mondayOf(asOf), ...mondays);
+  if (!mondays.length) return [];
+  const first = Math.min(...mondays);
+  const last = Math.max(mondayOf(asOf) - WEEK, ...mondays);
   const weeks: RecallWeek[] = [];
   for (let monday = first; monday <= last; monday += WEEK) {
     const mine = runs.filter((_, i) => mondays[i] === monday);
@@ -99,25 +107,42 @@ export function recallWeeks(snapshot: CanaryRecallSnapshot): RecallWeek[] {
     const paired = counted.filter((run) => run.codex);
     const codexSeeded = paired.reduce((n, run) => n + run.seeded!, 0);
     const codexCaught = paired.reduce((n, run) => n + run.codex!.caught, 0);
-    const either = paired.some((run) => run.codex!.either === null)
-      ? null
-      : counted.reduce((n, run) => n + (run.codex ? run.codex.either! : run.caught!), 0);
+    let either: number | null = 0;
+    let eitherInferred = false;
+    for (const run of paired) {
+      const codex = run.codex!;
+      if (codex.either !== null) {
+        either += codex.either;
+        continue;
+      }
+      const lower = Math.max(run.caught!, codex.caught);
+      const upper = Math.min(run.seeded!, run.caught! + codex.caught);
+      if (lower !== upper) {
+        either = null;
+        break;
+      }
+      either += lower;
+      eitherInferred = true;
+    }
     weeks.push({
       start: isoDay(monday),
       runs: mine,
       seeded,
       caught,
       percent: seeded > 0 ? Math.round((caught / seeded) * 100) : null,
-      unfinished: mine.filter((run) => run.unfinished > 0).length,
+      unfinished: counted.reduce((n, run) => n + run.unfinished, 0),
       unrecorded: mine.length - counted.length,
       codex: codexSeeded > 0
         ? {
             runs: paired.length,
+            unfinished: paired.reduce((n, run) => n + run.codex!.unfinished, 0),
             seeded: codexSeeded,
             caught: codexCaught,
             percent: Math.round((codexCaught / codexSeeded) * 100),
             either,
-            eitherPercent: either === null ? null : Math.round((either / seeded) * 100),
+            eitherPercent: either === null ? null : Math.round((either / codexSeeded) * 100),
+            eitherInferred: either !== null && eitherInferred,
+            eitherUnfinished: paired.reduce((n, run) => n + run.unfinished + run.codex!.unfinished, 0),
           }
         : null,
     });
@@ -125,88 +150,73 @@ export function recallWeeks(snapshot: CanaryRecallSnapshot): RecallWeek[] {
   return weeks;
 }
 
-/** The label beside a week's point, in words: "15 of 16", never "15/16". */
-export function weekLabel(week: RecallWeek): string | null {
-  if (week.percent !== null) return `${week.caught} of ${week.seeded}${week.unfinished > 0 ? "*" : ""}`;
-  return week.unrecorded > 0 ? "no record" : null;
-}
-
-/** A week's counts, one fact each: the hover popup's lines after its "Week of" title. */
-export function weekFacts(week: RecallWeek): string[] {
-  const counted = week.runs.length - week.unrecorded;
-  const facts = [
-    week.percent === null
-      ? "no counts"
-      : `Claude caught ${week.caught} of ${week.seeded} over ${plural(counted, "run")} (${week.percent}%)`,
-  ];
-  if (week.codex) {
-    facts.push(`Codex caught ${week.codex.caught} of ${week.codex.seeded} over ${plural(week.codex.runs, "run")} (${week.codex.percent}%)`);
-    // Not computed says nothing, so it is left out rather than shown as such.
-    if (week.codex.either !== null) facts.push(`Caught by either: ${week.codex.either} of ${week.seeded} (${week.codex.eitherPercent}%)`);
-  }
-  if (week.unfinished > 0) facts.push(`${plural(week.unfinished, "run")} with a domain that left no finished report`);
-  if (week.unrecorded > 0) facts.push(`${plural(week.unrecorded, "run")} left no record`);
-  return facts;
-}
-
-/** What a screen reader says about a week. */
-export function weekDescription(week: RecallWeek): string {
-  return `Week of ${dayOf(week.start)}: ${weekFacts(week).join("; ")}`;
-}
-
-/**
- * Whether each week's label sits above its point: on the side away from the
- * line (above a peak, below a dip), flipped when the labelled week before it
- * sits on the same side at nearly the same height, so labels never meet. A
- * week with nothing plotted sits on the axis, its label above.
- */
-export function labelsAbove(weeks: RecallWeek[]): boolean[] {
-  const sides: boolean[] = [];
-  let previous: { above: boolean; height: number; index: number } | null = null;
-  weeks.forEach((week, i) => {
-    if (week.percent === null) {
-      sides.push(true);
-      if (week.unrecorded > 0) previous = { above: true, height: 0, index: i };
-      return;
-    }
-    const near = [weeks[i - 1], weeks[i + 1]].flatMap((w) => (w && w.percent !== null ? [w.percent] : []));
-    let above = near.length === 0 || week.percent >= near.reduce((a, b) => a + b, 0) / near.length;
-    if (previous && previous.index === i - 1 && previous.above === above && Math.abs(previous.height - week.percent) < 20) {
-      above = !above;
-    }
-    sides.push(above);
-    previous = { above, height: week.percent, index: i };
-  });
-  return sides;
-}
-
-/**
- * The x axis: the first week, then each week with a point, the month named
- * only where it changes ("Oct 12", "19", "Nov 2"). A 30-day window spans at
- * most six weeks, and six such labels fit one row at a phone's width.
- */
-export function weekTicks(weeks: RecallWeek[]): { start: string; index: number; label: string }[] {
-  const ticks = weeks.flatMap((week, index) => (index === 0 || weekLabel(week) !== null ? [{ start: week.start, index }] : []));
-  return ticks.map((tick, i) => ({
-    ...tick,
-    label: i > 0 && ticks[i - 1].start.slice(5, 7) === tick.start.slice(5, 7) ? dayOf(tick.start).split(" ")[1] : dayOf(tick.start),
-  }));
+/** Use the canary dates, even when its second opinion was published later. */
+export function weekDates(week: RecallWeek): string {
+  const first = week.runs[0]?.at ?? week.start;
+  const last = week.runs[week.runs.length - 1]?.at ?? isoDay(Date.parse(week.start) + 6 * DAY);
+  if (first.slice(0, 10) === last.slice(0, 10)) return dayOf(first);
+  const end = first.slice(0, 7) === last.slice(0, 7) ? Number(last.slice(8, 10)) : dayOf(last);
+  return `${dayOf(first)}–${end}`;
 }
 
 const EXTERNAL = { target: "_blank", rel: "noopener noreferrer" } as const;
 const GRID = [100, 50, 0];
-
-/**
- * The two lines, told apart by marker shape as well as color, since the color
- * comes from the reader's theme: Claude in the accent with round points, Codex
- * in the text color with square ones. Caught by either is in the hover popup
- * only: drawn, it mostly hid under Claude's line.
- */
 const SERIES = {
-  claude: { label: "Claude, the release gate", stroke: "var(--docs-accent)" },
-  codex: { label: "Codex, second opinion", stroke: "color-mix(in srgb, var(--color-text) 65%, transparent)" },
+  claude: { label: "Claude", stroke: "var(--docs-accent)" },
+  codex: { label: "Codex", stroke: "var(--docs-card-text-muted)" },
+  either: { label: "Caught by either", stroke: "var(--color-text)" },
 } as const;
 type Series = keyof typeof SERIES;
+function score(week: RecallWeek, series: Series) {
+  if (series === "claude") return week;
+  const pair = week.codex;
+  if (series === "codex" || !pair) return pair;
+  return { caught: pair.either, percent: pair.eitherPercent, seeded: pair.seeded, unfinished: pair.eitherUnfinished };
+}
+
+export function weekLabel(week: RecallWeek, series: Series): string {
+  if (week.runs.length === 0) return "No run";
+  const result = score(week, series);
+  if (!result) return "No report";
+  if (result.percent === null) return series === "either" ? "Unknown" : "No score";
+  return `${result.caught} of ${result.seeded}${result.unfinished ? "*" : ""}`;
+}
+
+/** The popup and the screen reader share the same details. */
+export function weekFacts(week: RecallWeek, showCodex: boolean): string[] {
+  if (!week.runs.length) return ["No canary ran"];
+  const facts: string[] = [];
+  if (week.percent !== null) {
+    const runs = week.runs.length - week.unrecorded;
+    facts.push(`Claude caught ${week.caught} of ${week.seeded} over ${plural(runs, "run")} (${week.percent}%)`);
+  }
+  if (week.codex) {
+    const { caught, seeded, runs, percent, either, eitherPercent } = week.codex;
+    facts.push(`Codex caught ${caught} of ${seeded} over ${plural(runs, "run")} (${percent}%)`);
+    if (either !== null) facts.push(`Either audit caught ${either} of ${seeded} (${eitherPercent}%)${week.codex.eitherInferred ? ", exact from the individual counts" : ""}`);
+    else facts.push("Overlap between the reports is unknown");
+  } else if (showCodex && week.percent !== null) {
+    facts.push("No Codex report");
+  }
+  for (const run of week.runs) {
+    const when = week.runs.length > 1 ? ` on ${dayOf(run.at)}` : "";
+    if (run.seeded === null) facts.push(`No record${when}`);
+    else if (!run.seeded) facts.push(`No seeds${when}`);
+    if (run.unfinished) facts.push(`Claude had ${plural(run.unfinished, "unfinished report")}${when}`);
+    if (run.codex?.model) {
+      const { model, retrospectiveAt, reportedAt } = run.codex;
+      const evaluated = retrospectiveAt ? `, retrospective evaluation on ${retrospectiveAt}` : "";
+      const reported = reportedAt ? `, report filed ${reportedAt.slice(0, 10)} UTC` : "";
+      facts.push(`Codex model for ${dayOf(run.at)}: ${model}${evaluated}${reported}`);
+    }
+    if (run.codex?.unfinished) facts.push(`Codex had ${plural(run.codex.unfinished, "unfinished report")}${when}`);
+  }
+  return facts;
+}
+
+export function weekDescription(week: RecallWeek, showCodex: boolean): string {
+  return `${weekDates(week)}. ${weekFacts(week, showCodex).join(". ")}.`;
+}
 
 /** One polyline per unbroken run of weeks with a value: a week without one breaks the line. */
 function segmentsOf(values: (number | null)[], x: (i: number) => number): string[][] {
@@ -220,83 +230,49 @@ function segmentsOf(values: (number | null)[], x: (i: number) => number): string
   return segments;
 }
 
-function SeriesSwatch({ series }: { series: Series }) {
-  const { stroke } = SERIES[series];
+/** The row keys and the plotted points use the same shape, even without color. */
+function Marker({ series, unfinished = false, overlap = false }: { series: Series; unfinished?: boolean; overlap?: boolean }) {
+  const color = SERIES[series].stroke;
+  if (series === "either") {
+    return <span className="block size-3.5 shrink-0 rotate-45 border-2 sm:size-4" style={{ borderColor: color, borderStyle: unfinished ? "dashed" : "solid" }} />;
+  }
   return (
-    <svg aria-hidden="true" className="h-2 w-6 overflow-visible" viewBox="0 0 24 8">
-      <line x1="0" y1="4" x2="24" y2="4" style={{ stroke }} strokeWidth={2} />
-      <SeriesMarker series={series} cx={12} cy={4} r={3} />
-    </svg>
+    <span
+      className={`block shrink-0 border-2 ${series === "claude" ? "size-2.5 rounded-full" : overlap ? "size-4" : "size-2.5"}`}
+      style={{ borderColor: color, background: unfinished ? "var(--docs-card-tint)" : color }}
+    />
   );
 }
 
-/** A point's shape around (cx, cy), `r` its half-width. */
-function SeriesMarker({ series, cx, cy, r }: { series: Series; cx: number; cy: number; r: number }) {
-  const fill = SERIES[series].stroke;
-  if (series === "claude") return <circle cx={cx} cy={cy} r={r} style={{ fill }} />;
-  // The square a little smaller, so the two read as the same weight.
-  return <rect x={cx - r * 0.9} y={cy - r * 0.9} width={r * 1.8} height={r * 1.8} style={{ fill }} />;
-}
-
-/** The legend, shown once any week has a second-opinion point: identity is never color alone. */
-function RecallLegend() {
-  return (
-    <ul aria-label="Lines" className={`mt-4 flex flex-wrap gap-x-5 gap-y-1 ${CARD_MUTED_TEXT_CLASS}`}>
-      {(Object.keys(SERIES) as Series[]).map((series) => (
-        <li key={series} className="flex items-center gap-1.5">
-          <SeriesSwatch series={series} />
-          {SERIES[series].label}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * Percent caught per UTC week, 0–100% up the y axis, oldest to newest left to
- * right. The pointer's x alone picks a week, whose counts show in one popup.
- * Focused, the plot shows the latest week with a point, ←/→ step between
- * such weeks, and blur or Esc hides the popup.
- */
 function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
   const n = weeks.length;
   const x = (i: number) => ((i + 0.5) / n) * 100;
-  const [hovered, setHovered] = useState<number | null>(null);
-  const shown = hovered !== null && weekLabel(weeks[hovered]) !== null ? hovered : null;
-  const lines: [Series, string[][]][] = [
-    ["codex", segmentsOf(weeks.map((w) => w.codex?.percent ?? null), x)],
-    ["claude", segmentsOf(weeks.map((w) => w.percent), x)],
-  ];
-  const above = labelsAbove(weeks);
+  const showCodex = weeks.some((week) => week.codex);
+  const series: Series[] = showCodex ? ["claude", "codex", "either"] : ["claude"];
+  const [shown, setShown] = useState<number | null>(null);
   const pick = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     if (box.width <= 0) return;
-    setHovered(Math.min(n - 1, Math.max(0, Math.floor(((event.clientX - box.left) / box.width) * n))));
+    const column = Math.floor(((event.clientX - box.left) / box.width) * n);
+    setShown(Math.min(n - 1, Math.max(0, column)));
   };
-  // The weeks a key can land on: those with a point, so the popup has something to show.
-  const pointed = weeks.flatMap((week, i) => (weekLabel(week) !== null ? [i] : []));
   const step = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      setHovered(null);
-      return;
-    }
-    const delta = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-    if (delta === 0 || pointed.length === 0) return;
+    if (event.key === "Escape") setShown(null);
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const at = shown === null ? -1 : pointed.indexOf(shown);
-    const next = at === -1 ? pointed.length - 1 : Math.min(pointed.length - 1, Math.max(0, at + delta));
-    setHovered(pointed[next]);
+    const delta = event.key === "ArrowLeft" ? -1 : 1;
+    setShown(shown === null ? n - 1 : Math.min(n - 1, Math.max(0, shown + delta)));
   };
   return (
-    <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">
-      <div aria-hidden="true" className={`relative my-6 h-40 w-10 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
+    <div className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 gap-y-2 text-xs sm:gap-x-3 sm:text-sm">
+      <div aria-hidden="true" className={`relative my-3 h-32 text-right font-mono sm:h-40 ${CARD_MUTED_TEXT_CLASS}`}>
         {GRID.map((pct) => (
           <span key={pct} className="absolute right-0 -translate-y-1/2" style={{ top: `${100 - pct}%` }}>
             {pct}%
           </span>
         ))}
       </div>
-      <div className="relative my-6 h-40">
+      <div className="relative my-3 h-32 sm:h-40">
         {GRID.map((pct) => (
           <div
             key={pct}
@@ -305,69 +281,43 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
             style={{ top: `${100 - pct}%` }}
           />
         ))}
-        <svg
-          aria-hidden="true"
-          className="absolute inset-0 h-full w-full overflow-visible"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-        >
-          {lines.flatMap(([series, segments]) =>
-            segments.map((segment) => (
-              <polyline
-                key={`${series}-${segment[0]}`}
-                points={segment.join(" ")}
-                fill="none"
-                style={{ stroke: SERIES[series].stroke }}
-                strokeWidth={2}
-                strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            )),
-          )}
-        </svg>
-        {/* The second-opinion audit's points; the week's own point below describes both. */}
-        {weeks.map((week, i) =>
-          week.codex ? (
-            <svg
-              key={`codex-${week.start}`}
-              aria-hidden="true"
-              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 overflow-visible"
-              style={{ left: `${x(i)}%`, top: `${100 - week.codex.percent}%` }}
-              viewBox="0 0 10 10"
-            >
-              <SeriesMarker series="codex" cx={5} cy={5} r={5} />
-            </svg>
-          ) : null,
-        )}
-        <ol aria-label="Percent caught per week, oldest first" className="pointer-events-none absolute inset-0">
-          {weeks.map((week, i) => {
-            const label = weekLabel(week);
-            if (label === null) return null;
-            const marker = week.percent === null
-              ? "border-2 border-dashed border-[var(--color-text)]/50"
-              : week.unfinished > 0
-                ? "border-2 border-[var(--docs-accent)] bg-[var(--color-bg)]"
-                : "bg-[var(--docs-accent)]";
-            return (
-              <li
-                key={week.start}
-                className="absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-                style={{ left: `${x(i)}%`, top: `${week.percent === null ? 100 : 100 - week.percent}%` }}
-              >
-                <span aria-hidden="true" className={`block size-2.5 rounded-full ${marker}`} />
-                <span className="sr-only">{weekDescription(week)}</span>
-                {/* The card's own surface, page then tint, so a grid line passes behind the words. */}
-                <span
-                  aria-hidden="true"
-                  className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[var(--color-bg)] ${above[i] ? "bottom-full" : "top-full"}`}
-                >
-                  <span className={`block rounded bg-[var(--color-text)]/[0.04] px-1 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
-                    {label}
+        {/* Layer the diamond, square and circle so tied scores keep their markers. */}
+        {[...series].reverse().map((key) => {
+          const values = weeks.map((week) => score(week, key)?.percent ?? null);
+          return (
+            <div key={key} aria-hidden="true" className="pointer-events-none absolute inset-0">
+              <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
+                {segmentsOf(values, x).map((segment) => (
+                  <polyline
+                    key={segment[0]}
+                    points={segment.join(" ")}
+                    fill="none"
+                    style={{ stroke: SERIES[key].stroke }}
+                    strokeWidth={key === "either" ? 4 : 2}
+                    strokeDasharray={key === "either" ? "5 4" : undefined}
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+              </svg>
+              {weeks.map((week, i) => {
+                const result = score(week, key);
+                if (result?.percent == null) return null;
+                return (
+                  <span
+                    key={week.start}
+                    className="absolute -translate-x-1/2 -translate-y-1/2"
+                    style={{ left: `${x(i)}%`, top: `${100 - result.percent}%` }}
+                  >
+                    <Marker series={key} unfinished={result.unfinished > 0} overlap={key === "codex" && result.percent === week.percent} />
                   </span>
-                </span>
-              </li>
-            );
-          })}
+                );
+              })}
+            </div>
+          );
+        })}
+        <ol aria-label="Percent caught per week, oldest first. Dates are UTC." className="sr-only">
+          {weeks.map((week) => <li key={week.start}>{weekDescription(week, showCodex)}</li>)}
         </ol>
         {shown !== null ? (
           <>
@@ -379,98 +329,108 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
             <div
               aria-hidden="true"
               data-testid="week-popup"
-              className={`pointer-events-none absolute top-0 z-20 w-max rounded-lg border border-[var(--color-text)]/15 bg-[var(--color-bg)] p-2 font-mono ${MUTED_TEXT_CLASS}`}
-              // Beside the guide, on the side with room.
-              style={x(shown) > 50 ? { right: `calc(${100 - x(shown)}% + 0.5rem)` } : { left: `calc(${x(shown)}% + 0.5rem)` }}
+              className={`pointer-events-none absolute bottom-0 z-10 w-max max-w-full rounded-lg border border-[var(--color-text)]/15 bg-[var(--color-bg)] p-2 shadow-sm ${x(shown) > 50 ? "left-0" : "right-0"} ${MUTED_TEXT_CLASS}`}
             >
-              <p className="text-[var(--color-text)]">Week of {dayOf(weeks[shown].start)}</p>
-              {weekFacts(weeks[shown]).map((fact) => (
-                <p key={fact}>{fact}</p>
+              <p className="font-medium text-[var(--color-text)]">{weekDates(weeks[shown])}</p>
+              {weekFacts(weeks[shown], showCodex).map((fact, i) => (
+                <p key={i}>{fact}</p>
               ))}
             </div>
           </>
         ) : null}
-        {/*
-          The whole plot answers the pointer, by x alone. A touch keeps its week until the next one or until focus leaves the plot.
-          Focusable for a sighted keyboard user; a screen reader reads the weeks from the list above.
-        */}
         <div
           tabIndex={0}
           role="group"
-          aria-label="Weekly counts: left and right arrow keys move between weeks"
+          aria-label="Weekly counts. Use the left and right arrow keys to move between weeks."
           className="absolute inset-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--docs-accent)]"
-          onFocus={() => setHovered((week) => week ?? (pointed.length > 0 ? pointed[pointed.length - 1] : null))}
-          onBlur={() => setHovered(null)}
+          onFocus={() => setShown((week) => week ?? n - 1)}
+          onBlur={() => setShown(null)}
           onKeyDown={step}
           onPointerMove={pick}
           onPointerDown={pick}
           onPointerLeave={(event) => {
-            if (event.pointerType === "mouse") setHovered(null);
+            if (event.pointerType === "mouse") setShown(null);
           }}
         />
       </div>
-      <div />
-      <div aria-hidden="true" className={`relative h-5 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
-        {weekTicks(weeks).map(({ start, index, label }) => (
-          <span
-            key={start}
-            className="absolute top-0 -translate-x-1/2 whitespace-nowrap"
-            style={{ left: `${x(index)}%` }}
-          >
-            {label}
-          </span>
-        ))}
+      {/* Each column sits directly below its points. Counts stay readable even when the lines meet. */}
+      <span aria-hidden="true" className={`text-right ${CARD_MUTED_TEXT_CLASS}`}>
+        <span className="hidden sm:inline">Canary · </span>UTC
+      </span>
+      <div aria-hidden="true" className={`grid auto-cols-fr grid-flow-col items-end text-center text-balance ${CARD_MUTED_TEXT_CLASS}`}>
+        {weeks.map((week) => <span key={week.start} className="wrap-anywhere">{weekDates(week)}</span>)}
       </div>
+      {series.map((key) => (
+        <div key={key} aria-hidden="true" className="contents">
+          <span className="flex items-center gap-1 font-medium sm:gap-2">
+            <Marker series={key} />
+            {SERIES[key].label}
+          </span>
+          <div className="grid auto-cols-fr grid-flow-col items-center text-center font-mono">
+            {weeks.map((week, i) => (
+              <span
+                key={week.start}
+                className={`rounded py-0.5 text-balance wrap-anywhere ${shown === i ? "bg-[var(--color-text)]/10" : ""} ${score(week, key)?.percent == null ? `font-sans ${CARD_MUTED_TEXT_CLASS}` : ""}`}
+              >
+                {weekLabel(week, key)}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
 
-/**
- * The audit's measured recall, which `/security` shows above the security
- * spec (docs/specs/security-audit.md -> "Canary recall").
- * The as-of date stays beside the figure, so a stale snapshot reads as one.
- */
+/** The snapshot date and the dates of the canaries answer different questions. */
 export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnapshot }) {
-  const { asOf, windowDays, runsUrl, seeded, caught } = snapshot;
+  const { asOf, windowDays, runsUrl, seeded, caught, unrecorded } = snapshot;
   const weeks = recallWeeks(snapshot);
-  const any = snapshot.runs.length + snapshot.unrecorded.length > 0;
-  const unfinished = snapshot.runs.some((run) => run.unfinished > 0 || (run.codex?.unfinished ?? 0) > 0);
-  const secondOpinion = weeks.some((week) => week.codex !== null);
-  const either = weeks.some((week) => week.codex?.either != null);
+  const unfinished = (["claude", "codex"] as const).flatMap((key) => {
+    const counts: string[] = [];
+    for (const week of weeks) {
+      for (const run of week.runs) {
+        const count = key === "claude" ? run.unfinished : run.codex?.unfinished;
+        if (count) counts.push(`${counts.length ? count : plural(count, "unfinished report")} on ${dayOf(run.at)}`);
+      }
+    }
+    return counts.length ? [`${SERIES[key].label} had ${counts.join(counts.length === 2 ? " and " : ", ")}.`] : [];
+  });
   return (
     <aside aria-label="Canary recall" className={`mb-6 ${CARD_CLASS} text-[var(--color-text)]`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="font-display text-xl">Canary recall</p>
+        <p className={`text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+          {windowDays} days ending <time dateTime={asOf}>{dayOf(asOf)}, {asOf.slice(0, 4)}</time>
+        </p>
+      </div>
       {seeded > 0 ? (
-        <p className="flex flex-wrap items-baseline gap-x-2">
+        <p className="mt-2 flex items-center gap-3">
           <span className="font-display text-4xl">{Math.round((caught / seeded) * 100)}%</span>
-          <span>
-            recall: the audit caught {caught} of {seeded} seeded vulnerabilities
+          <span className="text-base leading-snug sm:text-lg">
+            Claude caught {caught} of {seeded} seeded vulnerabilities.
           </span>
         </p>
       ) : (
-        <p className="font-display text-xl">No canary has run in the last {windowDays} days.</p>
+        <p className="mt-2">{weeks.length ? "No canary scores are available." : "No canary ran in this window."}</p>
       )}
-      <p className={`mt-2 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
-        A canary seeds known vulnerabilities into a throwaway copy of the repository and counts
-        how many the audit reports. Summed over the canary runs of the {windowDays} days before{" "}
-        {asOf}.{any ? " Each point is one week, Monday to Sunday UTC; point at a week, or focus the graph and press ← or →, for its counts." : ""}
-        {secondOpinion
-          ? ` The second-opinion audit also runs Codex on some canaries' seeds; its line covers only those runs${either ? ", and a week's counts add the seeds either audit caught" : ""}.`
-          : ""}
-      </p>
-      {secondOpinion ? <RecallLegend /> : null}
-      {any ? <RecallGraph weeks={weeks} /> : null}
-      {unfinished ? (
-        <p className={`mt-4 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
-          * A domain left no finished report, and its seeds count as missed; a hollow point marks a week where a Claude run had one.
+      {weeks.length > 0 ? <RecallGraph weeks={weeks} /> : null}
+      {weeks.some((w) => w.codex) ? (
+        <p className={`mt-3 text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+          Caught by either counts each seed once across paired reports.
+          {weeks.some((w) => w.codex?.eitherInferred) && ` Individual scores determine the exact total for ${weeks.filter((w) => w.codex?.eitherInferred).map(weekDates).join(", ")}.`}
+          {weeks.some((w) => w.codex && w.codex.either === null) && " Unknown means the reports do not give their overlap."}
         </p>
       ) : null}
-      {snapshot.unrecorded.length > 0 ? (
-        <p className={`mt-4 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
-          A run that scored nothing left no record and adds nothing to its week; a week with only such runs is a
-          dashed point on the axis.
-        </p>
+      {unfinished.length > 0 || unrecorded.length > 0 ? (
+        <div className={`mt-4 space-y-1 border-t border-[var(--color-text)]/15 pt-3 text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+          {unfinished.length > 0 ? (
+            <p>* {unfinished.join(" ")} Unreported seeds count as misses.</p>
+          ) : null}
+          {unrecorded.length > 0 ? <p>{plural(unrecorded.length, "run")} left no record and contributed no counts.</p> : null}
+        </div>
       ) : null}
-      <p className="mt-3">
+      <p className="mt-3 text-base">
         <a href={runsUrl} className={LINK_CLASS} {...EXTERNAL}>
           Every audit and canary run →
         </a>

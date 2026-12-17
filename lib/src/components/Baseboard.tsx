@@ -126,6 +126,10 @@ export interface BaseboardProps {
    *  (constrained embedders without a Wall) leaves Doors click-only. */
   onDoorDragStart?: (item: DooredItem, press: { clientX: number; clientY: number }) => void;
 }
+
+type SettingsChoice = { dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | { dialog: 'improve' };
+type SettingsOpen = SettingsChoice & { sequence: number };
+
 export function Baseboard({ items, onReattach, notice, controls = true, hint = true, onDoorDragStart }: BaseboardProps) {
   const { elements: doorElements, bumpVersion } = useContext(DoorElementsContext);
   const selectedId = useContext(SelectedIdContext);
@@ -150,7 +154,13 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
   const rightClusterEl = useRef<HTMLDivElement>(null);
   const [rightClusterWidth, setRightClusterWidth] = useState(0);
   const layoutMetrics = useRef({ doorGap: 0, arrowWidth: 0 });
-  const [settingsOpen, setSettingsOpen] = useState<{ dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | { dialog: 'improve' } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<SettingsOpen | null>(null);
+  // Each opening is a fresh dialog: the gear can take a click while Settings
+  // collapses, and that opening must neither reuse the collapsing dialog nor
+  // be closed when its collapse lands.
+  const settingsSequence = useRef(0);
+  const openSettings = useCallback((dialog: SettingsChoice) => setSettingsOpen({ ...dialog, sequence: ++settingsSequence.current }), []);
+  const closeSettings = (shown: SettingsOpen) => setSettingsOpen((current) => (current === shown ? null : current));
   const workspaceSettingsTrigger = useRef<HTMLButtonElement | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [settingsPreview, setSettingsPreview] = useState<{
@@ -180,7 +190,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
       if (upsell) setSettingsPreview((shown) => shown && { ...shown, upsell });
     });
   };
-  const showSettingsAt = useCallback((topic: TopicId) => setSettingsOpen({ dialog: 'application', topic }), []);
+  const showSettingsAt = useCallback((topic: TopicId) => openSettings({ dialog: 'application', topic }), [openSettings]);
 
   // Only the active Wall shows its dialogs; an inactive one keeps them open
   // for its return, as it keeps a kill prompt.
@@ -195,7 +205,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
     event.stopPropagation();
     workspaceSettingsTrigger.current = event.currentTarget;
     closeSettingsPreview();
-    setSettingsOpen({ dialog: 'workspace' });
+    openSettings({ dialog: 'workspace' });
   };
   const workspaceSettingsActions = {
     onContextMenu: openWorkspaceSettings,
@@ -426,7 +436,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
               aria-label="Improve Dormouse"
               title="Improve Dormouse"
               aria-haspopup="dialog"
-              onClick={() => setSettingsOpen({ dialog: 'improve' })}
+              onClick={() => openSettings({ dialog: 'improve' })}
             >
               <WrenchIcon size={16} weight="bold" />
             </button>}
@@ -471,7 +481,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
                 ref={settingsButton}
                 onClick={() => {
                   closeSettingsPreview();
-                  setSettingsOpen({ dialog: 'application' });
+                  openSettings({ dialog: 'application' });
                 }}
               >
                 <SlidersHorizontalIcon size={16} weight="bold" />
@@ -496,9 +506,10 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
 
       {dialog?.dialog === 'application' && (
         <SettingsDialog
+          key={dialog.sequence}
           initialTopic={dialog.topic}
           anchorRef={settingsButton}
-          onClose={() => setSettingsOpen(null)}
+          onClose={() => closeSettings(dialog)}
         />
       )}
       {dialog?.dialog === 'improve' && <ImproveDormouseModalHost onClose={() => setSettingsOpen(null)} />}

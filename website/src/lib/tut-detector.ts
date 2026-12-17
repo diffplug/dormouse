@@ -36,7 +36,6 @@ interface PasteStoreModule {
 
 interface ThemeStoreModule {
   subscribeToActiveTheme: (listener: () => void) => () => void;
-  getActiveThemeId: () => string;
 }
 
 /** One options object rather than a growing positional list, matching the
@@ -70,7 +69,6 @@ export class TutDetector {
   private pendingMoveClearTimer: ReturnType<typeof setTimeout> | null = null;
   private prevActivity = new Map<string, ActivityState>();
   private prevMouse = new Map<string, MouseSelectionState>();
-  private previousThemeId = '';
   private speechStore: SpeechStoreModule | undefined;
   private disposables: (() => void)[] = [];
   private ports: PortsWatcher | null = null;
@@ -101,9 +99,6 @@ export class TutDetector {
     for (const [id, s] of this.mouseStore.getMouseSelectionSnapshot()) {
       this.prevMouse.set(id, { ...s });
     }
-    // Same guard, one value wide: the page restores a persisted theme at boot,
-    // which must not read as the user having picked one.
-    this.previousThemeId = this.themeStore.getActiveThemeId();
 
     this.disposables.push(
       this.activityStore.subscribeToActivity(() => this.processActivity()),
@@ -122,7 +117,7 @@ export class TutDetector {
       this.mouseStore.subscribeToMouseSelection(() => this.processMouse()),
     );
     this.disposables.push(
-      this.themeStore.subscribeToActiveTheme(() => this.processTheme()),
+      this.themeStore.subscribeToActiveTheme(() => this.state.markComplete("th-theme")),
     );
     if (this.commandStore) {
       this.disposables.push(watchDorOpen(this.state, this.commandStore));
@@ -214,15 +209,6 @@ export class TutDetector {
       clearTimeout(this.pendingMoveClearTimer);
       this.pendingMoveClearTimer = null;
     }
-  }
-
-  /** Compare consecutive themes so choosing the startup theme after a progress
-   *  reset still counts, while duplicate notifications never do. */
-  private processTheme(): void {
-    const current = this.themeStore.getActiveThemeId();
-    const changed = current !== this.previousThemeId;
-    this.previousThemeId = current;
-    if (changed) this.state.markComplete("th-theme");
   }
 
   private processActivity(): void {

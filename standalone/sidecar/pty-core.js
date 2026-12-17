@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
+const { ReplayBuffer } = require('./replay-buffer');
 const { createPortScanner } = require('./port-scanner');
 const { powerShellLiteral, resolveDefaultShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
 
@@ -364,9 +365,10 @@ const DISTRO_ONLY = Symbol('distro-only');
 function hostDirectory(dir, { platform, shell }) {
   if (platform !== 'win32' || typeof dir !== 'string' || !/^\/(?!\/)/.test(dir)) return dir;
   const stem = shellStem(shell);
-  const drive = (stem === 'wsl' ? /^\/mnt\/([a-z])(?:\/(.*))?$/i : stem === 'bash' ? /^\/([a-z])(?:\/(.*))?$/i : null)?.exec(dir);
-  if (drive) return `${drive[1].toUpperCase()}:\\${(drive[2] || '').replace(/\//g, '\\')}`;
-  return stem === 'wsl' ? DISTRO_ONLY : dir;
+  if (stem === 'bash') return canonicalizeWindowsCwd(dir);
+  if (stem !== 'wsl') return dir;
+  const drive = /^\/mnt\/([a-z])(?:\/(.*))?$/i.exec(dir);
+  return drive ? `${drive[1].toUpperCase()}:\\${(drive[2] || '').replace(/\//g, '\\')}` : DISTRO_ONLY;
 }
 
 // Enable OSC 633 shell integration for shells that support reliable injection,
@@ -632,7 +634,11 @@ async function detectWindowsShells(runtime = {}) {
   ];
   for (const dir of pwshDirs) {
     try {
-      const versions = fsModule.readdirSync(dir).sort().reverse();
+      // A stable install before a preview beside it (`7` before `7-preview`),
+      // then the highest version by number (`10` before `7`).
+      const preview = (ver) => Number(/-preview$/i.test(ver));
+      const versions = fsModule.readdirSync(dir)
+        .sort((a, b) => preview(a) - preview(b) || b.localeCompare(a, 'en', { numeric: true }));
       for (const ver of versions) {
         const pwshPath = path.win32.join(dir, ver, 'pwsh.exe');
         if (fileExists(pwshPath, fsModule)) {
@@ -1646,6 +1652,34 @@ function releaseExitedWindowsPty(p) {
 }
 module.exports.releaseExitedWindowsPty = releaseExitedWindowsPty;
 
+// node-pty 1.2.0-beta.19 on POSIX writes the master by its fd number, and its
+// read socket closes that fd without stopping the writer: a write still in
+// libuv's pool, or queued behind one, then lands on whatever next takes the
+// number, such as the next terminal's input (#2366). So the socket's close
+// drops the queue and waits for a write in flight to return. A node-pty without
+// these internals is left as it is. Remove once a release we adopt fixes
+// microsoft/node-pty#987 (#2412).
+function closeWriterWithMaster(p) {
+  const socket = p?._socket;
+  const writer = p?._writeStream;
+  const destroy = socket?._destroy;
+  if (typeof destroy !== 'function' || !Array.isArray(writer?._writeQueue)) return;
+  socket._destroy = function (error, callback) {
+    // A queued write with no EAGAIN retry pending is in the pool. Its callback
+    // calls `_processWriteQueue`, or empties the queue on an error.
+    let returned = writer._writeQueue.length === 0 || writer._writeImmediate !== undefined;
+    clearImmediate(writer._writeImmediate);
+    writer.write = () => {};
+    writer._processWriteQueue = () => { returned = true; };
+    const close = () => {
+      if (!returned && writer._writeQueue.length > 0) return void setTimeout(close, 1);
+      writer._writeQueue.length = 0;
+      destroy.call(this, error, callback);
+    };
+    close();
+  };
+}
+
 /** Whether `pid` still runs. An unknown pid reads as running: ConPTY names its
  *  shell's only once connected. EPERM is a process this one may not signal. */
 function isProcessAlive(pid) {
@@ -1691,7 +1725,7 @@ function isProcessAlive(pid) {
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -1708,7 +1742,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   // `received` is everything ever received and is never decremented, so it is the
   // only stable coordinate for marking a position in a pane's output
   // (docs/specs/transport.md -> "Universal invariants").
-  const sessions = new Map(); // id -> { chunks: string[], chars: number, received: number }
+  const sessions = new Map(); // id -> { buffer: ReplayBuffer, shell, exitCode? }
   const REPLAY_CHARS = 200000;
   const ptyShells = new Map(); // id -> resolved shell executable
   // Repaint restoration belongs to the PTY owner, where every local and remote
@@ -1846,6 +1880,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       failSpawn(id, err);
       return;
     }
+    if (platform !== 'win32') closeWriterWithMaster(p);
 
     cancelRepaint(id);
     cancelInput(id);
@@ -1860,7 +1895,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       console.error(`[pty-core] spawn replaced a live PTY under ${id}; stopping the old one`);
       try { stopPty(displaced); } catch (error) { console.error(`[pty-core] stopping the displaced PTY under ${id} failed:`, error.message); }
     }
-    const session = { chunks: [], chars: 0, received: 0, shell: config.shell };
+    const session = { buffer: new ReplayBuffer(REPLAY_CHARS), shell: config.shell };
     sessions.set(id, session);
     ptyShells.set(id, config.shell);
 
@@ -1883,21 +1918,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       // reassigns ownership and then asks for `list([id])` — so the chunk it
       // suppressed has to already be in the buffer the replay is built from,
       // exactly once (docs/specs/transport.md -> "Transferring a Workspace").
-      if (replay && current === p) {
-        session.chunks.push(data);
-        session.chars += data.length;
-        session.received += data.length;
-        // Drop whole chunks off the front, then trim the head: O(chunk) per write.
-        while (session.chunks.length > 1 && session.chars - session.chunks[0].length >= REPLAY_CHARS) session.chars -= session.chunks.shift().length;
-        if (session.chars > REPLAY_CHARS) {
-          let head = session.chunks[0].slice(session.chars - REPLAY_CHARS);
-          // A cut between a surrogate pair leaves a lone low surrogate, which
-          // the host's JSON parser rejects along with the whole replay line.
-          if (/^[\uDC00-\uDFFF]/.test(head)) head = head.slice(1);
-          session.chars -= session.chunks[0].length - head.length;
-          session.chunks[0] = head;
-        }
-      }
+      if (replay && current === p) session.buffer.append(data);
       send('data', { id, data });
     };
 
@@ -1919,9 +1940,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       ptyShells.delete(id);
     });
 
-    if (config.cwdWarning) {
-      send('data', { id, data: `\r\n${config.cwdWarning}\r\n` });
-    }
+    if (config.cwdWarning) output(`\r\n${config.cwdWarning}\r\n`, p);
 
     console.error(`[pty-core] spawned: ${id} (${config.shell}, ${config.cols}x${config.rows})`);
   }
@@ -2053,7 +2072,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
    *  pane for growth pays nothing instead of a full `join()`. */
   function receivedChars(id) {
     const session = sessions.get(id);
-    return session ? session.received : 0;
+    return session?.buffer.received ?? 0;
   }
 
   /** The output received after a `receivedChars` mark. This is the buffer lookup;
@@ -2062,7 +2081,8 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   function outputSince(id, mark) {
     const session = sessions.get(id);
     if (!session || !sliceSince) return '';
-    return sliceSince(session.chunks, session.chars, session.received, mark);
+    const { chunks, chars, received } = session.buffer;
+    return sliceSince(chunks, chars, received, mark);
   }
 
   /** The shell the current generation started, while it lives: the Burrow's
@@ -2202,7 +2222,9 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       // Workspace"). Without a shared `sliceSince` there is no mark arithmetic,
       // and the whole buffer is the safe answer.
       const mark = marks && typeof marks[id] === 'number' ? marks[id] : null;
-      const data = mark !== null && sliceSince ? outputSince(id, mark) : sessions.get(id).chunks.join('');
+      const data = mark !== null && sliceSince
+        ? outputSince(id, mark)
+        : sessions.get(id).buffer.replay(mark === null && ptys.has(id));
       send('replay', { id, data, ...addressed });
     }
   }
@@ -2250,15 +2272,20 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
           auxTerminals.set(request.id, { parentId: request.restore.parentId });
         } else auxTerminals.delete(request.id);
         onAux(request.id, auxTerminals.has(request.id));
-      } else if (request.op === 'openDirectory') {
+      } else if (request.op === 'openDirectory' || request.op === 'revealFile') {
         // The resolver is the only thing that touches the path: a `stat` or
         // `realpath` here would follow a link to a share and reach its host.
         const hostPath = hostDirectory(request.path, { platform, shell: sessions.get(request.id)?.shell });
         if (hostPath === DISTRO_ONLY) throw new Error('Explorer opens only a WSL directory under /mnt');
-        const nativePath = await canonicalDirectory(hostPath);
-        if (!nativePath) throw new Error('Directory is unavailable');
+        const file = request.op === 'revealFile' && typeof hostPath === 'string' ? hostPath : null;
+        const native = platform === 'win32' ? path.win32 : path.posix;
+        const directory = await canonicalDirectory(file === null ? hostPath : native.dirname(file));
+        if (!directory) throw new Error('Directory is unavailable');
+        // Only macOS's opener shows one file in its folder; elsewhere it would
+        // open the file, so its folder is what opens.
+        const nativePath = file !== null && platform === 'darwin' ? native.join(directory, native.basename(file)) : directory;
         // Absolute canonical path is one argument; no shell interprets OSC text.
-        openNativeDirectory(nativePath, (error) => {
+        openNative(nativePath, (error) => {
           send('context', { ...result, ...(error ? { error: error.message } : {}) });
         });
         return;

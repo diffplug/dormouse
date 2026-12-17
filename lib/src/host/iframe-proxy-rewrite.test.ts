@@ -302,6 +302,28 @@ describe('the shim addresses the grant and app, not the world', () => {
     expect(frame.dispatched).toEqual(['dormouse:theme', 'dormouse:theme']);
   });
 
+  it('says it wears the theme after each one it takes, changed or not', () => {
+    const delivered: Array<Record<string, unknown>> = [];
+    const frame = shimFrame(APP, (data) => delivered.push(data as Record<string, unknown>));
+    const data = { __dormouse: 'theme', kind: 'vscode-dark', scheme: 'dark', vars: { '--vscode-editor-background': '#123456' } };
+    frame.emit('message', { source: {}, origin: APP, data });
+    expect(delivered.filter(d => d.__dormouse === 'themed')).toHaveLength(0);
+    frame.emit('message', { source: frame.parent, origin: APP, data });
+    frame.emit('message', { source: frame.parent, origin: APP, data });
+    expect(delivered.filter(d => d.__dormouse === 'themed')).toHaveLength(2);
+  });
+
+  it('answers a ping only from its parent at the app origin', () => {
+    const delivered: Array<Record<string, unknown>> = [];
+    const frame = shimFrame(APP, (data) => delivered.push(data as Record<string, unknown>));
+    const pongs = () => delivered.filter(data => data.__dormouse === 'pong').length;
+    frame.emit('message', { source: {}, origin: APP, data: { __dormouse: 'ping' } });
+    frame.emit('message', { source: frame.parent, origin: PROXY, data: { __dormouse: 'ping' } });
+    expect(pongs()).toBe(0);
+    frame.emit('message', { source: frame.parent, origin: APP, data: { __dormouse: 'ping' } });
+    expect(pongs()).toBe(1);
+  });
+
   it('flags the document\'s own load reports, and only those', () => {
     const delivered: Array<Record<string, unknown>> = [];
     const frame = shimFrame(APP, (data) => delivered.push(data as Record<string, unknown>));
@@ -372,6 +394,7 @@ describe('the shim addresses the grant and app, not the world', () => {
     delivered.length = 1;
 
     outer.emit('message', { origin: PROXY, data: { __dormouse: 'unknown', secret: 'x' } });
+    outer.emit('message', { origin: PROXY, data: { __dormouse: 'pong' } });
     outer.emit('message', { origin: 'https://evil.example', data: { __dormouse: 'leader' } });
     expect(delivered).toHaveLength(1);
 

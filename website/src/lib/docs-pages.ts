@@ -38,9 +38,10 @@ export type DocsPage = {
    *
    * `homepage` is the on-site obligation: the marketing page is the one most
    * able to strand a reference, so a page reachable from the rail alone must
-   * say so by omitting it. The changelog is the deliberate omission — readers
-   * reach it from the rail and from the standalone updater's deep link, and
-   * the homepage sells the product rather than its release history.
+   * say so by omitting it, as the changelog and the compatible-agents guide
+   * do. Readers reach the changelog from the rail and from the standalone
+   * updater's deep link, and the homepage sells the product rather than its
+   * release history.
    *
    * Named for the obligation rather than for a state: every page here is
    * published, routed, and prerendered. `checkRoutesToReferences` reads this.

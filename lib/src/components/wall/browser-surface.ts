@@ -16,7 +16,7 @@ import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-c
 import { isBrowsableUrl, parseBrowserTabPages, type BrowserAutomationProvider, type BrowserTabPages } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { getPlatformOrNull } from '../../lib/platform';
-import { withoutRehydrateParam } from '@dor-tools/api/osc';
+import { validToolSlot as validPreviewSlotKey, withoutRehydrateParam } from '@dor-tools/api/osc';
 
 /** A measured Playwright ratio belongs to its native context; only a ratio
  * explicitly requested for this Surface may be replayed on its next open. */
@@ -183,15 +183,10 @@ export function toolKeysEqual(paramsKey: unknown, key: readonly string[] | null)
  * Namespace a declared key under the tool identity the *host* resolved from the
  * spawn (`docs/specs/dor-tool.md` -> Identity and dedupe).
  *
- * Two things depend on this, and both break without it. Scope-only keys are
- * legal — the spec calls the declared list "scope inside that namespace" — so
- * `docs` and `api` both declaring `[$HERE]` must stay distinct. And a
- * key that arrives at runtime over OSC 367 comes from process output: without a
- * namespace it could name another tool's key, and the next `dor tool <that
- * tool>` would adopt — and Ctrl+C and re-run — the announcing pane instead.
+ * Scope-only keys are legal, so `docs` and `api` both declaring `[$HERE]` must
+ * stay distinct.
  *
- * `null` for an identityless tool, which never matches anything, so an OSC
- * re-key cannot mint an identity for a `dor tool -- <command>`.
+ * `null` for an identityless tool, which never matches anything.
  */
 export function namespacedToolKey(
   toolName: string | null,
@@ -219,10 +214,23 @@ export function toolListIdentity(params: unknown): Pick<Surface, 'toolName' | 't
   return { toolName: params.toolName, toolScope, ...(origin ? { toolOrigin: toolScope === 'user' ? origin : { file: origin.file } } : {}) };
 }
 
-/** Whether params mark the Workspace's preview slot (`docs/specs/dor-tool.md`
- *  -> Preview slot). Pinning deletes the mark. */
+/** Whether params mark one of the Workspace's preview slots, of any key
+ *  (`docs/specs/dor-tool.md` -> Preview slot): `toolPreview` is `true` on the
+ *  unkeyed slot and the key on a keyed one. Pinning deletes the mark. */
 export function isPreviewSlotParams(params: unknown): boolean {
-  return isToolParams(params) && params.toolPreview === true;
+  return isToolParams(params) && (params.toolPreview === true || validPreviewSlotKey(params.toolPreview));
+}
+
+/** A marked slot's key; undefined for the unkeyed slot, and for any Surface
+ *  that is not a slot. */
+export function previewSlotKeyFromParams(params: unknown): string | undefined {
+  return isToolParams(params) && validPreviewSlotKey(params.toolPreview) ? params.toolPreview : undefined;
+}
+
+/** Whether params mark the Workspace's slot for `key`, undefined being the
+ *  unkeyed slot: a Workspace keeps at most one per key. */
+export function isPreviewSlotFor(params: unknown, key: string | undefined): boolean {
+  return isPreviewSlotParams(params) && previewSlotKeyFromParams(params) === key;
 }
 
 /** The keyed-dedupe predicate every Tool launch shares

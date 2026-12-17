@@ -247,6 +247,60 @@ async function dualAcceptPair(suite, suites = CONNECTION_SUITES) {
   return { initiator, responder };
 }
 
+// Model a browser with WebCrypto X25519 but no ML-KEM. Hide just the KEM
+// capability while one peer runs, leaving the other on Node's native path.
+async function withoutNativeKem(run) {
+  const subtle = crypto.subtle;
+  Object.defineProperties(subtle, {
+    encapsulateBits: { configurable: true, value: undefined },
+    decapsulateBits: { configurable: true, value: undefined },
+  });
+  try {
+    return await run();
+  } finally {
+    delete subtle.encapsulateBits;
+    delete subtle.decapsulateBits;
+  }
+}
+
+for (const nativeClient of [true, false]) {
+  test(`hybrid handshake with native ML-KEM only on the ${nativeClient ? 'Client' : 'Burrow'}`, async (t) => {
+    const subtle = Object.getPrototypeOf(crypto.subtle);
+    const generate = t.mock.method(subtle, 'generateKey');
+    const encap = t.mock.method(subtle, 'encapsulateBits');
+    const decap = t.mock.method(subtle, 'decapsulateBits');
+    const { initiator, responder } = await dualAcceptPair(NOISE_IKHFS_PSK2_PROTOCOL_NAME);
+    const send = () => initiator.writeMessage();
+    const reply = () => responder.writeMessage(EMPTY, PSK);
+    await responder.readMessage(await (nativeClient ? send() : withoutNativeKem(send)));
+    const message2 = await (nativeClient ? withoutNativeKem(reply) : reply());
+    await initiator.readMessage(message2);
+    assert.deepEqual(initiator.session.handshakeHash, responder.session.handshakeHash);
+    assert.equal(encap.mock.callCount(), nativeClient ? 0 : 1);
+    assert.equal(decap.mock.callCount(), nativeClient ? 1 : 0);
+    const keys = generate.mock.calls.filter((call) => call.arguments[0].name === 'ML-KEM-768');
+    assert.equal(keys.length, nativeClient ? 1 : 0);
+    if (nativeClient) {
+      const { privateKey } = await keys[0].result;
+      assert.equal(privateKey.extractable, false);
+      assert.equal(decap.mock.calls[0].arguments[1], privateKey);
+    }
+  });
+}
+
+test('failure with a native ML-KEM private key ends the handshake', async (t) => {
+  const { initiator, responder } = await dualAcceptPair(NOISE_IKHFS_PSK2_PROTOCOL_NAME);
+  await responder.readMessage(await initiator.writeMessage());
+  const reply = await responder.writeMessage(EMPTY, PSK);
+  const decap = t.mock.method(crypto.subtle, 'decapsulateBits', async () => {
+    throw new Error('native failure');
+  });
+  await assert.rejects(initiator.readMessage(reply), NoiseError);
+  await assert.rejects(initiator.readMessage(reply), /already failed/);
+  assert.equal(decap.mock.callCount(), 1);
+  assert.throws(() => initiator.session, NoiseError);
+});
+
 for (const [suite, length] of [
   [NOISE_IK_PROTOCOL_NAME, IK_MESSAGE_1_OVERHEAD],
   [NOISE_IKHFS_PSK2_PROTOCOL_NAME, IKHFS_MESSAGE_1_OVERHEAD],

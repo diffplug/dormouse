@@ -895,7 +895,7 @@ describe('the sidecar host', () => {
     const replay: { id: string; data: string; toolReports?: unknown; toolLaunch?: unknown } = { id, data: '' };
     host.onPtyEvent('replay', replay);
     expect(replay.toolReports).toEqual([
-      { kind: 'toolAnnounce', announce: { port: 8000, save: '/save', name: null, key: null, dehydrate: false } },
+      { kind: 'toolAnnounce', announce: { port: 8000, save: '/save', name: null, dehydrate: false } },
       { kind: 'toolState', state: { dirty: true } },
     ]);
     // The live run's launch, so the replayed launch line reads as its command.

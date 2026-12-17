@@ -1,5 +1,7 @@
 import { LATH_EASING, LATH_MOTION_MS } from '../lib/lath/animator';
-import { motionIsInstant } from '../lib/ui-geometry';
+import { motionIsInstant, prefersReducedMotion } from '../lib/ui-geometry';
+import { cfg } from '../cfg';
+import { MOTION_MS } from './design';
 import { workspaceTabElement } from './workspace-tab-elements';
 
 /** The Wall's scale at its tab: uniform and near full size, so text never
@@ -47,11 +49,13 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
   let timer: ReturnType<typeof setTimeout> | undefined;
   let complete: (() => void) | undefined;
   let departing = false;
+  /** Reduced motion: the Wall crossfades in place, never scaling. */
+  let still = false;
   /** The tab's centre in the Wall's own coordinates: the Wall grows out of it. */
   let origin = { x: 0, y: 0 };
 
   const paint = () => {
-    if (progress === 1) {
+    if (progress === 1 || still) {
       element.style.transform = '';
       element.style.transformOrigin = '';
     } else {
@@ -87,7 +91,9 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     // change on activation, but the frame already on screen must not jump.
     // Measuring forces layout, so it runs last, only when a tween will start.
     const measurable = () => (progress > 0 && progress < 1) || measure();
-    if (motionIsInstant() || (progress === to && alpha === toAlpha) || !measurable()) {
+    // Reduced motion keeps the switch's crossfade and drops its travel.
+    still = cfg.layout.animate && prefersReducedMotion();
+    if ((motionIsInstant() && !still) || (progress === to && alpha === toAlpha) || (!still && !measurable())) {
       progress = to;
       alpha = toAlpha;
       paint();
@@ -98,7 +104,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     const fromAlpha = alpha;
     // Only the distance left: a reversal runs back from where it is. Alpha's
     // whole travel is 1 ↔ 0.5, so it counts double.
-    const duration = LATH_MOTION_MS * Math.max(Math.abs(to - from), Math.abs(toAlpha - fromAlpha) * 2);
+    const duration = (still ? MOTION_MS.fast : LATH_MOTION_MS) * Math.max(Math.abs(to - from), Math.abs(toAlpha - fromAlpha) * 2);
     const start = performance.now();
     paint();
     return new Promise(resolve => {
@@ -114,9 +120,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
         const t = Math.min(1, Math.max(0, (now - start) / duration));
         const eased = LATH_EASING(t);
         progress = from + (to - from) * eased;
-        // Outgoing content dims gradually while the new Wall covers it.
-        const alphaEase = toAlpha < fromAlpha ? t : eased;
-        alpha = fromAlpha + (toAlpha - fromAlpha) * alphaEase;
+        alpha = fromAlpha + (toAlpha - fromAlpha) * eased;
         paint();
         if (t === 1) finish();
         else raf = requestAnimationFrame(tick);

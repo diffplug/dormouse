@@ -1,8 +1,7 @@
 import { getToolDirty, recordToolDirty, resetToolDirty } from 'dormouse-lib/lib/tool-dirty-store';
-import { getToolAnnounce, resetToolAnnounces } from 'dormouse-lib/lib/tool-announce-store';
 import { applyTerminalSemanticEvents, snapshotTerminalState, removeTerminalPaneState, countRunningSessionsIn, getTerminalPaneState, isPaneOscDriven } from 'dormouse-lib/lib/terminal-state-store';
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformAdapter, PtyInfo } from "dormouse-lib/lib/platform/types";
 import * as workspaceMotion from 'dormouse-lib/components/workspace-motion';
 import type {
@@ -227,7 +226,6 @@ beforeEach(() => {
   mocks.serialize.mockReset().mockReturnValue("");
   mocks.writes.length = 0;
   arrivals = [];
-  resetToolDirty();
   disposeAllSessions();
   mocks.invoke.mockResolvedValue(undefined);
   mocks.listen.mockResolvedValue(() => {});
@@ -1018,13 +1016,24 @@ describe("a torn-out window's boot", () => {
 /** One scan of the strip, shared by the drop index, the caret, and the tear-out
  *  grab offset (`standalone/src/workspace-tabs.ts`). */
 describe("workspaceDropTarget", () => {
-  function strip(count: number): void {
+  afterEach(() => resetWorkspaces());
+
+  /** `count` Workspaces in the store, each with its tab laid out 100px wide but
+   *  those `hidden` in the "N more…" dropdown, which lay out nowhere. */
+  function strip(count: number, hidden: readonly number[] = []): void {
     document.body.innerHTML = "";
-    for (let index = 0; index < count; index += 1) {
+    const ids = Array.from({ length: count }, (_, index) => `w${index}`);
+    if (count) setWorkspaces({ workspaces: ids.map((id) => ({ id, name: id, nameIsAuto: false })), activeId: ids[0] });
+    let left = 0;
+    for (const [index, id] of ids.entries()) {
       const tab = document.createElement("div");
-      tab.dataset.workspaceTab = `w${index}`;
-      tab.getBoundingClientRect = () =>
-        ({ left: index * 100, right: index * 100 + 100, width: 100, height: 24 }) as DOMRect;
+      tab.dataset.workspaceTab = id;
+      if (hidden.includes(index)) tab.dataset.workspaceTabOverflow = "";
+      else {
+        const at = left;
+        tab.getBoundingClientRect = () => ({ left: at, right: at + 100, width: 100, height: 24 }) as DOMRect;
+        left += 100;
+      }
       document.body.append(tab);
     }
   }
@@ -1058,7 +1067,13 @@ describe("workspaceDropTarget", () => {
     // Left of the sidebar's center: just after it, the caret at tab 1's left.
     expect(workspaceDropTarget(10)).toEqual({ index: 1, rect: expect.objectContaining({ left: 100 }) });
     expect(workspaceDropTarget(160).index).toBe(2);
-    resetWorkspaces();
+  });
+
+  it("lands before the tab it is dropped beside, past those in the dropdown", () => {
+    // w2 and w3 are in the dropdown: on screen, w4 follows w1.
+    strip(5, [2, 3]);
+    expect(workspaceDropTarget(160)).toEqual({ index: 4, rect: expect.objectContaining({ left: 200 }) });
+    expect(workspaceDropTarget(60).index).toBe(1);
   });
 
   it("finds one Workspace's own tab, and answers null for one not rendered", () => {
@@ -1069,8 +1084,7 @@ describe("workspaceDropTarget", () => {
 });
 
 
-it.each([true, false])('restores volatile Tool browser/dirty state (%s) without publishing it in the durable Workspace', async dirty => {
-  resetToolAnnounces();
+it('restores a volatile Tool browser binding without publishing it in the durable Workspace, and keeps the reports its replay recorded', async () => {
   const move = payload();
   const stable = { surfaceType: 'tool', command: 'pnpm storybook', toolRender: 'agent-browser-screencast', toolPort: 'announced' };
   move.workspace.session.panes[0] = { ...move.workspace.session.panes[0], surfaceType: 'tool', command: 'pnpm storybook' };
@@ -1079,28 +1093,23 @@ it.each([true, false])('restores volatile Tool browser/dirty state (%s) without 
     leafMeta: { 'pane-a': { component: 'tool', tabComponent: 'tool', title: 'Storybook', params: stable } },
   };
   const browser = { ...stable, url: 'http://localhost:6006/edited', session: 'browser-to-keep', renderMode: 'agent-browser-screencast', toolAnnouncedPort: 6006 };
-  const announce = { port: 6006, name: null, key: null, dehydrate: false };
-  arrivals = [Object.assign(move, { tools: { 'pane-a': browser }, terminals: { 'pane-a': { serialized: '', toolAnnounce: announce, toolDirty: dirty } } })];
-  const plans = await bootFromTearOut(fakePlatform());
+  arrivals = [Object.assign(move, { tools: { 'pane-a': browser } })];
+  const plans = await bootFromTearOut(fakePlatform([], { beforeReplay: () => recordToolDirty('pane-a', true) }));
+  expect(getToolDirty('pane-a')).toBe(true);
+  resetToolDirty();
   expect(plans?.[WORKSPACE_ID].restoredLathLayout).toMatchObject({ leafMeta: { 'pane-a': { params: browser } } });
-  expect(getToolAnnounce('pane-a')).toEqual(announce);
-  expect(getToolDirty('pane-a')).toBe(dirty);
-  expect(JSON.stringify(move.workspace.session)).not.toContain('toolDirty');
   expect(move.workspace.session.lathLayout).toMatchObject({ leafMeta: { 'pane-a': { params: stable } } });
   expect(JSON.stringify(move.workspace.session)).not.toContain('browser-to-keep');
-  resetToolAnnounces();
 });
 
-it('sends Tool browser bindings and explicit clean only with volatile transfer content', async () => {
-  recordToolDirty('pane-a', false);
+it('sends Tool browser bindings only with volatile transfer content', async () => {
   initWorkspaceMoves(fakePlatform([], { marks: { 'pane-a': 42 } }));
   const move = { ...prepared(), tools: { 'pane-a': { surfaceType: 'tool', session: 'browser-to-keep' } } };
   registerWallHandle(stubWallHandle(WORKSPACE_ID, { prepareWorkspaceTransfer: async () => move }));
   void transferWorkspaceTo(WORKSPACE_ID, 'ws-2');
   await contentSent();
   const [, args] = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'transfer_workspace_content')!;
-  expect(args).toMatchObject({ content: { tools: move.tools, terminals: { 'pane-a': { toolDirty: false } } } });
+  expect(args).toMatchObject({ content: { tools: move.tools } });
   const [, persisted] = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'transfer_workspace')!;
   expect(JSON.stringify(persisted)).not.toContain('browser-to-keep');
-  expect(JSON.stringify(persisted)).not.toContain('toolDirty');
 });

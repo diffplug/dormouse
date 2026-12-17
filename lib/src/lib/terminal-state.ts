@@ -335,33 +335,28 @@ export function cwdDisplay(cwd: CwdState, options: DirectoryDisplayOptions = {})
   return cwd.isRemote && cwd.host ? `${cwd.host}:${pathLabel}` : pathLabel;
 }
 
-export function shortestUniqueCwdLabels(
-  cwds: CwdState[],
-  options: DirectoryDisplayOptions = {},
-): Map<string, string> {
-  const uniqueCwds = uniqueByIdentity(cwds);
-  let labels = new Map<string, string>();
-  if (uniqueCwds.length === 0) return labels;
-
-  const maxDepth = Math.max(...uniqueCwds.map((cwd) => pathParts(cwd.path, cwd.pathKind).segments.length), 1);
-  for (let depth = 1; depth <= maxDepth; depth += 1) {
-    const baseLabels = new Map<string, string>();
-    for (const cwd of uniqueCwds) {
-      baseLabels.set(cwdIdentity(cwd), formatTrailingPath(cwd.path, cwd.pathKind, depth));
+export function shortestUniqueCwdLabels(cwds: CwdState[]): Map<string, string> {
+  const unique = uniqueByIdentity(cwds);
+  const maxDepth = Math.max(...unique.map((cwd) => pathParts(cwd.path, cwd.pathKind).segments.length), 1);
+  for (let depth = 1; ; depth += 1) {
+    const labels = withRequiredHostPrefixes(unique, depth);
+    const seen = new Set<string>();
+    const collisions = new Set<string>();
+    for (const label of labels.values()) {
+      if (seen.has(label)) collisions.add(label);
+      seen.add(label);
     }
-    labels = withRequiredHostPrefixes(uniqueCwds, baseLabels);
-    if (findLabelCollisions(uniqueCwds, labels).size === 0) return labels;
-  }
+    if (!collisions.size) return labels;
+    if (depth < maxDepth) continue;
 
-  const remainingCollisions = findLabelCollisions(uniqueCwds, labels);
-  for (const cwd of uniqueCwds) {
-    const id = cwdIdentity(cwd);
-    const label = labels.get(id) ?? cwdDisplay(cwd, options);
-    const needsHost = cwd.isRemote || remainingCollisions.has(label);
-    labels.set(id, needsHost && cwd.host ? `${cwd.host}:${label}` : label);
+    // Suffixes lose repeated and trailing separators. Use the reported
+    // spelling for just those collisions, starting from the unprefixed path.
+    for (const cwd of unique) {
+      const id = cwdIdentity(cwd);
+      if (collisions.has(labels.get(id)!)) labels.set(id, cwd.host ? `${cwd.host}:${cwd.path}` : cwd.path);
+    }
+    return labels;
   }
-
-  return labels;
 }
 
 export function summarizeCommandLine(raw: string): string {
@@ -513,7 +508,7 @@ export function deriveHeader(
   if (samePrimary.length > 1) {
     const candidateCwds = samePrimary.map(effectiveCwd).filter((value): value is CwdState => !!value);
     if (cwd) {
-      secondary = shortestUniqueCwdLabels(candidateCwds, options).get(cwdIdentity(cwd)) ?? cwdDisplay(cwd, options);
+      secondary = shortestUniqueCwdLabels(candidateCwds).get(cwdIdentity(cwd)) ?? cwdDisplay(cwd, options);
     } else {
       secondary = DEFAULT_DIRECTORY_LABEL;
     }
@@ -716,36 +711,22 @@ function uniqueByIdentity(cwds: CwdState[]): CwdState[] {
   return [...result.values()];
 }
 
-function findLabelCollisions(cwds: CwdState[], labels: Map<string, string>): Set<string> {
-  const counts = new Map<string, number>();
-  for (const cwd of cwds) {
-    const label = labels.get(cwdIdentity(cwd));
-    if (!label) continue;
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  return new Set([...counts].filter(([, count]) => count > 1).map(([label]) => label));
-}
-
-function withRequiredHostPrefixes(
-  cwds: CwdState[],
-  baseLabels: Map<string, string>,
-): Map<string, string> {
-  const result = new Map(baseLabels);
+function withRequiredHostPrefixes(cwds: CwdState[], depth: number): Map<string, string> {
+  const result = new Map<string, string>();
   const groups = new Map<string, CwdState[]>();
   for (const cwd of cwds) {
-    const label = baseLabels.get(cwdIdentity(cwd));
-    if (!label) continue;
+    const label = formatTrailingPath(cwd.path, cwd.pathKind, depth);
+    result.set(cwdIdentity(cwd), label);
     const group = groups.get(label) ?? [];
     group.push(cwd);
     groups.set(label, group);
   }
 
   for (const [label, group] of groups) {
-    const hasCollision = group.length > 1;
     const samePathDifferentHosts = new Set(group.map((cwd) => cwd.path)).size < group.length &&
       new Set(group.map((cwd) => cwd.host ?? '')).size > 1;
     for (const cwd of group) {
-      if (cwd.host && (cwd.isRemote || (hasCollision && samePathDifferentHosts))) {
+      if (cwd.host && (cwd.isRemote || samePathDifferentHosts)) {
         result.set(cwdIdentity(cwd), `${cwd.host}:${label}`);
       }
     }

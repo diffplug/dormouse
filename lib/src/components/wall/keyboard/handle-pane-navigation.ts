@@ -1,6 +1,8 @@
 import { ARROW_OPPOSITES, isArrowKey, type ArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
 import { getWorkspacesSnapshot } from '../../../lib/workspace-store';
-import { isWorkspaceSelection, workspaceIdOfSelection } from '../wall-types';
+import { isWorkspaceSelection, stripTargetOfSelection } from '../wall-types';
+import { getWorkspaceUiSnapshot } from '../../../lib/workspace-ui-store';
+import { WORKSPACE_MORE, type WorkspaceStripTarget } from '../../workspace-tab-elements';
 import { getWallHandle, type WallHandle } from '../wall-handles';
 import { nearestInDirection } from '../../../lib/lath/layout';
 import { directionForArrow } from '../lath-wall-engine';
@@ -39,13 +41,18 @@ export function handlePaneNavigation(
   const currentDoors = ctx.doorsRef.current;
 
   if (isWorkspaceSelection(currentType)) {
-    navHistory.current = null;
     if (dir === 'ArrowDown') ctx.returnToPane();
     else if (dir === 'ArrowLeft' || dir === 'ArrowRight') {
-      const ids = [...getWorkspacesSnapshot().workspaces.map(workspace => workspace.id), null];
-      const index = ids.indexOf(workspaceIdOfSelection(currentType, sid));
+      // The strip as drawn: the tabs on screen, then "N more…" while it shows.
+      const { overflowIds } = getWorkspaceUiSnapshot();
+      const targets: WorkspaceStripTarget[] = [
+        ...getWorkspacesSnapshot().workspaces.map(workspace => workspace.id).filter(id => !overflowIds.includes(id)),
+        ...(overflowIds.length > 0 ? [WORKSPACE_MORE] as const : []),
+        null,
+      ];
+      const index = targets.indexOf(stripTargetOfSelection(currentType, sid));
       const next = index + (dir === 'ArrowLeft' ? -1 : 1);
-      if (index >= 0 && next >= 0 && next < ids.length) ctx.selectWorkspace(ids[next]);
+      if (index >= 0 && next >= 0 && next < targets.length) ctx.selectWorkspace(targets[next]);
     }
     return true;
   }
@@ -86,10 +93,8 @@ export function handlePaneNavigation(
     navHistory.current = { direction: dir, fromId: sid, at: targetId };
     ctx.selectPane(targetId);
   } else if (dir === 'ArrowDown' && currentDoors.length > 0) {
-    navHistory.current = null;
     ctx.selectDoor(currentDoors[0].id);
   } else if (dir === 'ArrowUp' && ctx.workspaceId !== undefined) {
-    navHistory.current = null;
     ctx.selectWorkspace(getWorkspacesSnapshot().activeId);
   }
   return true;

@@ -610,6 +610,39 @@ describe('Settings → Network', () => {
     expect(document.activeElement).toBe(container.querySelector('input[aria-label="Add an allowed network range"]'));
   });
 
+  it('reopens Details from a click while its collapse is still playing', async () => {
+    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(ANYWHERE, 'hosted', INTERFACES) });
+    await render();
+    // jsdom lays out nothing and has no Web Animations: give every element a
+    // box and make `animate` a no-op, so the close collapses on a timer.
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      { left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) } as DOMRect,
+    );
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: () => ({ cancel() {} }) });
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      act(() => button('Details').click());
+      const backdrop = document.querySelector<HTMLElement>('[role="dialog"]')!.parentElement!;
+      act(() => {
+        backdrop.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        backdrop.click();
+      });
+      // The collapsing overlay lets clicks through, so Details takes this one.
+      expect(backdrop.style.pointerEvents).toBe('none');
+      act(() => button('Details').click());
+      act(() => vi.runAllTimers());
+
+      const details = document.querySelector<HTMLElement>('[role="dialog"]');
+      expect(details?.textContent).toContain('What Dormouse connects to');
+      expect(details!.parentElement!.style.pointerEvents).not.toBe('none');
+      expect(details!.contains(document.activeElement)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      box.mockRestore();
+      delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+    }
+  });
+
   it('says how many ranges may be allowed rather than sending one too many', async () => {
     const full = Array.from({ length: MAX_ALLOWED_NETWORKS }, (_, i) => `10.${i}.0.0/16`);
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult({ ...LOCAL, allowed: full }, 'hosted', INTERFACES) });

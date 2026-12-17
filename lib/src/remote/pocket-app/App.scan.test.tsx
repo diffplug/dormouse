@@ -65,6 +65,7 @@ import { POCKET_DEPLOYMENT_PATH, deploymentUnreachableMessage } from './deployme
 const fake = vi.hoisted(() => ({
   keyStorage: vi.fn<() => Promise<void>>(),
   noiseSupported: true as boolean,
+  onGone: null as (() => void) | null,
   /** The path callback `App` registered, so a case can report a cutover. */
   onTransportPath: null as
     | ((path: 'relay' | 'direct', cause: 'unsupported' | 'declined' | 'failed' | null) => void)
@@ -137,7 +138,7 @@ vi.mock('../client/pocket-client', async (importOriginal) => ({
     }
     hasPriorUse = () => fake.hasPriorUse;
     registeredPushEndpoint = () => null;
-    setOnBurrowGone = () => undefined;
+    setOnBurrowGone = (fn: (() => void) | null) => { fake.onGone = fn; };
     setOnTransportChanged = (
       callback:
         | ((path: 'relay' | 'direct', cause: 'unsupported' | 'declined' | 'failed' | null) => void)
@@ -416,6 +417,38 @@ describe('a first run, from the scan to the terminal', () => {
     expect(fake.connect).toHaveBeenCalledWith(invitation.burrowId);
     // Approving on the laptop lands the phone in a terminal, not back on a list.
     expect(buttonNamed(container, `‹ ${BURROWS_TITLE}`)).not.toBeNull();
+  });
+
+  it('lists both computers after a signed-out scan connects straight to the second', async () => {
+    fake.hasPriorUse = true;
+    const { url, invitation } = await invitationUrl();
+    const first = await knownBurrow('older', 'Old laptop');
+    const second = await knownBurrow(invitation.burrowId, 'New laptop');
+    fake.pair.mockResolvedValue({ ok: true, record: second });
+    fake.listKnownBurrows.mockResolvedValue([first, second]);
+    fake.listBurrows.mockResolvedValue([first, second].map(({ burrowId, label }) => ({ burrowId, label, online: true })));
+    await boot();
+    await pasteCode(url);
+    expect(fake.connect).toHaveBeenCalledWith(invitation.burrowId);
+    await click(container, `‹ ${BURROWS_TITLE}`);
+    expect(container.textContent).toContain('Old laptop');
+    expect(container.textContent).toContain('New laptop');
+  });
+
+  it('leaves the wall immediately on disconnect even while the scanned list is offline', async () => {
+    const { url, invitation } = await invitationUrl();
+    fake.pair.mockResolvedValue({ ok: true, record: await knownBurrow(invitation.burrowId) });
+    const read = Promise.withResolvers<Awaited<ReturnType<typeof fake.listBurrows>>>();
+    fake.listBurrows.mockReturnValue(read.promise);
+    await boot();
+    await pasteCode(url);
+    expect(buttonNamed(container, `‹ ${BURROWS_TITLE}`)).not.toBeNull();
+    act(() => fake.onGone!());
+    expect(buttonNamed(container, 'Refresh')?.disabled).toBe(false);
+    expect(rowFor(container, 'First laptop')).not.toBeNull();
+    read.reject(new Error('offline'));
+    await settle();
+    expect(alertText(container)).toBe('The connection to the computer ended.');
   });
 
   it('reports a pairing the laptop refused, and lands on the Burrows list', async () => {

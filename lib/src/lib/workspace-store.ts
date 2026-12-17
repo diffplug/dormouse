@@ -210,6 +210,15 @@ export function setActiveWorkspace(id: WorkspaceId): void {
   emit({ ...state, activeId: id, mainId: id });
 }
 
+/**
+ * Show a Workspace other than the sidebar in the main area. The keyboard
+ * follows only from the main area; one in the sidebar stays there.
+ */
+export function showWorkspace(id: WorkspaceId): void {
+  if (!state.workspaces.some((ws) => ws.id === id) || state.sidebar?.id === id || id === state.mainId) return;
+  emit({ ...state, mainId: id, activeId: state.activeId === state.mainId ? id : state.activeId });
+}
+
 /** Add a Workspace at the end of the list, just left of `+`. */
 export function createWorkspace(opts?: { id?: WorkspaceId; name?: string; nameIsAuto?: boolean; activate?: boolean; alertDelivery?: AlertDeliveryOverrides }): WorkspaceMeta {
   if (opts?.id !== undefined && state.workspaces.some((workspace) => workspace.id === opts.id)) {

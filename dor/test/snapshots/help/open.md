@@ -4,7 +4,7 @@ Invocation: `dor open --help`
 
 ```text
 USAGE
-  dor open [--focus] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path] [--tool name] [--preview] [<path>]
+  dor open [--focus] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path] [--tool name] [--preview] [--slot key] [<path>]
   dor open --help
 
 Opens one existing local file or folder. `dor o` is the same command. Relative paths resolve from the caller's directory (or --cwd); symlink aliases resolve to the same path. A file: URL naming this machine is accepted as its path; other URLs and Surface handles are not.
@@ -33,6 +33,8 @@ command_state, the [tag] in text output, says what the reply proves about the co
 
 --preview shows the file or folder in this Workspace's preview slot: one reusable pane, marked by an italic label, that each preview retargets in place — reporting "retargeted", or "superseded" when a newer preview replaced it first. Opening what the slot shows without --preview keeps it open, as do double-clicking its pane header, Keep open in its terminal context, and the Tool reporting unsaved changes; the next preview then gets a new slot. A retarget interrupts the slot with Ctrl+C, so preview Tools should exit on it (less -K, glow); a slot still running a second later is kept open instead. A preview never takes over the calling pane, and a Tool already kept open for it is revealed instead.
 
+--slot <key> with --preview names which preview slot: the Workspace keeps one per key, and previews naming none share the unkeyed one. Every caller naming the same key shares its slot, so a Tool shown in a keyed slot can preview there to replace itself; it is answered "retargeted" before the interrupt that ends it. A key is 1 to 256 bytes with no control character, such as a repository's path. Opening what a slot of any key shows without --preview keeps it open.
+
 FLAGS
      [--focus]      Focus the created or reused Surface.
      [--json]       Print a JSON result or error object.
@@ -43,6 +45,7 @@ FLAGS
      [--cwd]        Directory for resolving the path.
      [--tool]       Use a user Tool, builtin:file, builtin:code, or builtin:folder.
      [--preview]    Show it in this Workspace's preview slot.
+     [--slot]       With --preview, the preview slot to use.
   -h  --help        Print help information and exit
       --            All subsequent inputs should be interpreted as arguments
 

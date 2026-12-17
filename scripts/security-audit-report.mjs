@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { clampIssueBody } from './clamp-issue-body.mjs';
 import { auditedRules, FAIL_IF_RE, isDomainPrompt, proseLines, RULE_ID, scopeOf, sections } from './spec-md.mjs';
 
+export const CODEX_MODEL_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 export const SENTINEL = '<!-- END OF REPORT -->';
 const AUDIT_DIR = '.github/audit';
 /** The open ledger issues' titles, one per line, written before the domains start. */

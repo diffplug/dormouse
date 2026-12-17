@@ -9,7 +9,7 @@ import { stateSequence } from "@dor-tools/api/osc";
 const KEY = "Kx7_-Kx7_-Kx7_-Kx7_-Kx";
 import { parseToolFile } from "dormouse-lib/host/tool-registry";
 import { BANNER, createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
-import { CLOSED_MESSAGE, respond, type RelayMessage } from "./sw-relay";
+import { CLOSED_MESSAGE, connectViewerRelay, respond, type RelayMessage } from "./sw-relay";
 import { playgroundIframeUrl, playgroundToolControl } from "./tool-control";
 import { listenerUrlsByPort } from "dormouse-lib/components/wall/port-url";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../youtube";
@@ -398,6 +398,34 @@ describe("PlaygroundViewers", () => {
 });
 
 describe("the window side of the viewer relay", () => {
+  // The /tools page holds its tour's host and the homepage demo's in one window.
+  it("answers for whichever of the window's hosts owns the token", async () => {
+    const listeners = new Set<(event: { data: unknown; ports: MessagePort[] }) => void>();
+    vi.stubGlobal("navigator", { serviceWorker: {
+      addEventListener: (_: string, fn: Parameters<typeof listeners.add>[0]) => listeners.add(fn),
+      removeEventListener: (_: string, fn: Parameters<typeof listeners.add>[0]) => listeners.delete(fn),
+      startMessages: () => {},
+      register: async () => ({ active: { state: "activated" } }),
+    } });
+    const fs = createPlaygroundFs();
+    const other = new PlaygroundViewers(fs, () => {}, "https://dormouse.sh");
+    const owner = new PlaygroundViewers(fs, () => {}, "https://dormouse.sh");
+    const viewer = owner.open("t1", "__view-file", [README], "/");
+    if (viewer instanceof Error) throw viewer;
+    const releases = [await connectViewerRelay(other), await connectViewerRelay(owner)];
+    const { port1, port2 } = new MessageChannel();
+    try {
+      const answer = new Promise<ViewerResponse | null>((resolve) => { port2.onmessage = ({ data }) => resolve(data); });
+      const event = { data: { type: "playground-fs-request", token: viewer.token, ...get("") }, ports: [port1] };
+      for (const listener of listeners) listener(event);
+      expect(await answer).not.toBeNull();
+    } finally {
+      port1.close(); port2.close();
+      for (const release of releases) release();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("carries a Blob request body in and a Blob answer out, never the stored bytes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 9, 3, 14, 5, 9));

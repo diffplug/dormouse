@@ -20,6 +20,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const motion = installFakeFrames();
 const ORIGIN: MobileGesturePoint = { x: 200, y: 200 };
 const SE = MOBILE_GESTURE_DIRECTION_VECTORS.se;
+const NW = MOBILE_GESTURE_DIRECTION_VECTORS.nw;
 
 /** A drag `distance` along southeast: past `RADIUS_SELECT` it opens the
  *  southeast options, and further out it overshoots them. */
@@ -71,6 +72,18 @@ describe('MobileGestureRadialMenu', () => {
     const overshot = label('Enter');
     expect(overshot.eased).toBe(opened.eased);
     expect(overshot.anchor).not.toBe(opened.anchor);
+  });
+
+  it('fades the chosen group in place as Quit opens, and pops the Quit options in', () => {
+    // Northwest opens Esc, ⌃C, and Quit; Quit sits south of their origin.
+    const opened = { x: ORIGIN.x + NW.x * (RADIUS_SELECT + 1), y: ORIGIN.y + NW.y * (RADIUS_SELECT + 1) };
+    render(mobileGestureStateFromPoints([opened], ORIGIN));
+    const before = ['Esc', '⌃C', 'Quit'].map(label);
+    const quit = mobileGestureStateFromPoints([opened, { x: opened.x, y: opened.y + RADIUS_SELECT + 1 }], ORIGIN);
+    expect(quit.phase).toBe('quit');
+    render(quit);
+    expect(['Esc', '⌃C', 'Quit'].map(label)).toEqual(before);
+    expect(container.querySelectorAll('.mobile-gesture-chip-spawn')).toHaveLength(3);
   });
 
   it('fades a selection in place under reduced motion', () => {

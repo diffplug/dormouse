@@ -70,10 +70,9 @@ type RingSource = 'status' | 'report' | 'exit';
 
 /** The sources a ring holds, or held completions would raise. */
 interface Latch {
-  sources: Set<RingSource>;
-  /** The richest detail its `report` and `exit` sources brought; null when
-   *  `status` is its only source, which derives its own (`latchDetail`). */
-  detail: ActivityNotification | null;
+  /** Status derives its detail from live records. Each other source keeps
+   *  its own until an await consumes it. */
+  sources: Map<RingSource, ActivityNotification | null>;
 }
 
 /** The one ring latch a Session holds (`docs/specs/alert.md` -> Public State). */
@@ -437,7 +436,10 @@ export class AlertManager {
   private latchDetail(entry: AlertEntry, latch: Latch): ActivityNotification {
     const record = latch.sources.has('status') ? attentionRecord(entry.records.list()) : null;
     // A latch is never empty, and `status` leaves it once no record asks for the user.
-    return record ? statusNotification(record) : latch.detail!;
+    if (record) return statusNotification(record);
+    const report = latch.sources.get('report');
+    const exit = latch.sources.get('exit');
+    return report ? richer(exit ?? null, report) : exit!;
   }
 
   // --- Completion events ---
@@ -737,7 +739,7 @@ export class AlertManager {
    * same summons, its detail shown only if at least as rich as what is shown.
    */
   private raiseRing(entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
-    const ring = entry.ring ??= { episode: createAlertEpisode(), sources: new Set(), detail: null };
+    const ring = entry.ring ??= { episode: createAlertEpisode(), sources: new Map() };
     joinLatch(ring, source, detail);
   }
 
@@ -876,7 +878,7 @@ export class AlertManager {
   /** The user is looking: the completion is a TODO already, kept to ring if
    *  they go idle or leave the host — unless it shows a blocked record. */
   private hold(entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
-    joinLatch(entry.held ??= { sources: new Set(), detail: null }, source, detail);
+    joinLatch(entry.held ??= { sources: new Map() }, source, detail);
     this.holdTodo(entry);
   }
 
@@ -922,7 +924,7 @@ export class AlertManager {
     if (held === null) return;
     entry.held = null;
     if (this.auxTerminals.has(id)) return;
-    for (const source of held.sources) this.deliver(id, entry, source, held.detail);
+    for (const [source, detail] of held.sources) this.deliver(id, entry, source, detail);
   }
 
   // --- Alert controls ---
@@ -1142,10 +1144,9 @@ export class AlertManager {
   }
 }
 
-/** Add a source to a latch, keeping the richest non-`status` detail. */
+/** Add a source to a latch, keeping its richest detail. */
 function joinLatch(latch: Latch, source: RingSource, detail: ActivityNotification | null): void {
-  latch.sources.add(source);
-  if (detail) latch.detail = richer(latch.detail, detail);
+  latch.sources.set(source, detail ? richer(latch.sources.get(source) ?? null, detail) : null);
 }
 
 /**

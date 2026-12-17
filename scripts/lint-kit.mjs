@@ -152,7 +152,7 @@ export const PHONE_DIRS = ['lib/src/remote/pocket-app/', 'lib/src/remote/one-tim
 /** Every JavaScript and TypeScript source extension tsc and Node accept. */
 export const SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 /** Tests, stories, and the helpers only they import, by the names this repo gives them. */
-const TEST_OR_HELPER =
+export const TEST_OR_HELPER =
   /(?:\.test\.|\.spec\.|\.stories\.|(?:^|\/)(?:tests?|stories|__tests__)\/|(?:^|\/)test-[^/]*$|test-utils\.|-test-mock\.|-fixtures\.)/;
 
 /** Whether `rel` is a tracked JavaScript or TypeScript source file that ships: under `SHIPPED_DIRS`, and no test or test helper. */
@@ -176,30 +176,32 @@ export const replaceText = (from, to) => (path) => {
 
 /** A lint run past this is stuck, and must not count as the lint failing. */
 const LINT_TIMEOUT_MS = 2 * 60_000;
-/** `scripts/lint-watchdog.mjs`'s status when it killed a stuck lint. */
-const WATCHDOG_EXIT = 124;
 
 /**
  * Run one of the lints in a child and capture the result. `running` names the
- * case, so a stuck run reports which mutation it was under, what the child
- * printed before it stalled, and what each of its threads was waiting on.
+ * case, so a stuck run reports which mutation it was under and what the child
+ * printed before it stalled.
+ *
+ * `--single-threaded`, because a lint that fails ends in `process.exit`, which
+ * on Node 24 can deadlock joining a V8 background compile that waits on a GC
+ * (nodejs/node#64274, fixed upstream but not in 24.24.0), and a self-test fails
+ * the lint hundreds of times (#2047).
  */
 function runLint(script, running) {
   const started = Date.now();
   try {
     return {
       ok: true,
-      stdout: execFileSync(
-        'node',
-        [join(repoRoot, 'scripts', 'lint-watchdog.mjs'), join(repoRoot, 'scripts', script), String(LINT_TIMEOUT_MS)],
-        // The margin is for a watchdog that is itself stuck.
-        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: LINT_TIMEOUT_MS + 30_000 },
-      ),
+      stdout: execFileSync('node', ['--single-threaded', join(repoRoot, 'scripts', script)], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: LINT_TIMEOUT_MS,
+      }),
     };
   } catch (error) {
     const stdout = typeof error?.stdout === 'string' ? error.stdout : '';
     const stderr = typeof error?.stderr === 'string' ? error.stderr : '';
-    if (error?.code === 'ETIMEDOUT' || error?.status === WATCHDOG_EXIT) {
+    if (error?.code === 'ETIMEDOUT') {
       throw new Error(
         `self-test: ${script} was still running after ${LINT_TIMEOUT_MS / 60_000} minutes`
           + ` (killed after ${Date.now() - started} ms) during ${running}\n`

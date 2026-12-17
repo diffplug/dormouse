@@ -97,14 +97,16 @@ export class PickerList {
       case 'down': this.move(1); return true;
       case 'pageUp': this.move(-Math.max(1, this.rows - 1)); return true;
       case 'pageDown': this.move(Math.max(1, this.rows - 1)); return true;
-      case 'home': this.move(-this.ranker.count); return true;
-      case 'end': this.move(this.ranker.count); return true;
+      case 'home': this.move(-Infinity); return true;
+      case 'end': this.move(Infinity); return true;
       default: return false;
     }
   }
 
   private move(delta: number): void {
     const { ranker } = this;
+    // A query and an arrow can arrive in one read, before the first paint.
+    if (!ranker.count) ranker.seed();
     if (ranker.count > 0) ranker.select(Math.max(0, Math.min(ranker.count - 1, ranker.cursor + delta)));
   }
 
@@ -316,20 +318,31 @@ export function shortPath(path: string, home: string | undefined): string {
   return home && (path === home || path.startsWith(`${home}/`) || path.startsWith(`${home}\\`)) ? `~${path.slice(home.length)}` : path;
 }
 
-/** Columns a code point occupies: 0 for combining marks and joiners, 2 for
- *  East Asian wide and emoji, else 1. */
-function charWidth(char: string): number {
-  const code = char.codePointAt(0)!;
-  if (/\p{M}|‍|[︀-️]/u.test(char)) return 0;
+const graphemes = new Intl.Segmenter();
+
+/** `text` split into grapheme clusters, the unit a terminal gives cells. */
+export function clusters(text: string): string[] {
+  return Array.from(graphemes.segment(text), ({ segment }) => segment);
+}
+
+/** Columns a grapheme cluster occupies, as xterm.js's `UnicodeGraphemesAddon`
+ *  counts them: 0 for a lone mark or joiner; 2 for emoji presentation (its own,
+ *  or a VS16's) and East Asian wide; else 1. A ZWJ sequence, a skin tone, or a
+ *  flag is one cluster, so it takes its first character's width. */
+export function clusterWidth(cluster: string): number {
+  const code = cluster.codePointAt(0)!;
+  if (/^(?:\p{M}|\u200d|[\ufe00-\ufe0f])/u.test(cluster)) return 0;
+  if (cluster.includes('\ufe0f') || /^\p{Emoji_Presentation}/u.test(cluster)) return 2;
   if ((code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3)
     || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60)
-    || (code >= 0xffe0 && code <= 0xffe6) || (code >= 0x1f300 && code <= 0x1faff) || (code >= 0x20000 && code <= 0x3fffd)) return 2;
+    || (code >= 0xffe0 && code <= 0xffe6) || (code >= 0x20000 && code <= 0x3fffd)) return 2;
   return 1;
 }
 
+/** Columns `text` fills, its SGR escapes taking none. */
 export function displayWidth(text: string): number {
   let width = 0;
-  for (const char of stripSgr(text)) width += charWidth(char);
+  for (const cluster of clusters(stripSgr(text))) width += clusterWidth(cluster);
   return width;
 }
 
@@ -343,10 +356,10 @@ export function clip(text: string, width: number): string {
   if (displayWidth(text) <= width) return text;
   let out = '';
   let used = 0;
-  for (const char of text) {
-    const next = charWidth(char);
+  for (const cluster of clusters(text)) {
+    const next = clusterWidth(cluster);
     if (used + next > width - 1) break;
-    out += char;
+    out += cluster;
     used += next;
   }
   return `${out}…`;

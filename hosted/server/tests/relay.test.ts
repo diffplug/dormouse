@@ -68,6 +68,7 @@ import {
   testVapidKeys,
 } from "./bundle";
 import { limitOf, untilLimited } from "./rate-limit";
+import "./database-services";
 
 // The Hosted Relay's routes (`docs/specs/hosted.md` -> "Relay") in real
 // workerd against real Postgres, driven the way Pocket and a Burrow drive the

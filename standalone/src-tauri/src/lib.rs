@@ -924,7 +924,7 @@ fn finish_window_close(app: &AppHandle, label: &str) {
 /// graceful stop: no window is left to wait for that stop's acknowledgement,
 /// and one still tearing down owns its PTYs through `pty_graceful_kill`.
 ///
-/// Reached whenever a window goes away still owning shells — the close
+/// Reached, outside a quit, whenever a window goes away still owning shells — the close
 /// ack-timeout path ran no teardown at all, and a teardown that overran its
 /// budget can leave stragglers. Unowned output routes nowhere
 /// (`routing::owner`), so without this they would run on invisibly.
@@ -2676,6 +2676,18 @@ fn fit_geometry(saved: WindowGeometry, min: (f64, f64), monitors: &[WindowGeomet
     fit
 }
 
+/// `fit_geometry` against the window minimum from `tauri.conf.json` and the
+/// displays `monitor_rects` reports, for any box a window opens at.
+fn fit_to_displays(app: &AppHandle, rect: WindowGeometry, monitors: &[(WindowGeometry, f64)]) -> WindowGeometry {
+    let first = app.config().app.windows.first();
+    let min = (
+        first.and_then(|w| w.min_width).unwrap_or(0.0),
+        first.and_then(|w| w.min_height).unwrap_or(0.0),
+    );
+    let logical: Vec<WindowGeometry> = monitors.iter().map(|(rect, _)| *rect).collect();
+    fit_geometry(rect, min, &logical)
+}
+
 /// The physical box a saved box came from, on a platform whose displays each
 /// have their own logical space (Windows). The box was saved as physical ÷ the
 /// scale of the display it sat on, and `monitors` measures each display in
@@ -2828,15 +2840,9 @@ fn session_file_names(dir: &Path) -> Vec<String> {
 /// order `restorable_labels` produced (`main` first). The cap is a ceiling on
 /// how many windows one launch may open; the excess stays on disk untouched.
 fn restore_windows(app: &AppHandle, dir: &Path, labels: &[String]) {
-    let first = app.config().app.windows.first();
-    let min = (
-        first.and_then(|w| w.min_width).unwrap_or(0.0),
-        first.and_then(|w| w.min_height).unwrap_or(0.0),
-    );
     let monitors = monitor_rects(app);
-    let logical: Vec<WindowGeometry> = monitors.iter().map(|(rect, _)| *rect).collect();
     let saved_box = |label: &str| {
-        read_geometry(dir, label).map(|saved| SavedGeometry { rect: fit_geometry(saved.rect, min, &logical), ..saved })
+        read_geometry(dir, label).map(|saved| SavedGeometry { rect: fit_to_displays(app, saved.rect, &monitors), ..saved })
     };
     // Maximized after the box is in place, so restoring down returns to it.
     if let Some(window) = app.get_webview_window(routing::MAIN_LABEL) {
@@ -3869,7 +3875,7 @@ fn take_arrivals(window: tauri::Window, windows: tauri::State<'_, WindowState>) 
     routing::arrival_payloads(&guard(&windows.arrivals), window.label())
 }
 
-/// A closing window whose close asked nothing leaves its snapshot here, for
+/// A reopenable window leaves its snapshot here on close, for
 /// Reopen (docs/specs/reopen.md); its geometry is the cached box. The snapshot
 /// keeps the closed window's ids, marked `reopened`: the window that boots from
 /// it remaps them.
@@ -3904,7 +3910,10 @@ fn reopen_closed_window(
             write_session_to(&dir, &label, &closed.snapshot)?;
         }
         append_log(format!("[window] reopening a closed window as {label}"));
-        build_window(&app, &label, closed.geometry).inspect_err(|_| {
+        // Fit as boot does: the display it closed on may be gone.
+        let monitors = monitor_rects(&app);
+        let geometry = closed.geometry.map(|rect| fit_to_displays(&app, rect, &monitors));
+        build_window(&app, &label, geometry).inspect_err(|_| {
             // No window to own it: a snapshot left behind would open at the next launch.
             let _disk = guard(&ARRIVAL_DISK_LOCK);
             let _ = remove_session_from(&dir, &label);
@@ -4920,7 +4929,12 @@ pub fn run() {
                         // Drop label-keyed ownership synchronously; only the
                         // returned arrivals need the blocking journal worker.
                         let (lost, orphaned) = state.drop_window(&label);
-                        reap_orphaned_ptys(app, &label, orphaned);
+                        // A quit's teardowns leave their stopped PTYs owned, and
+                        // its exit stops the sidecar with every PTY, so a reap
+                        // here would only log a false orphan.
+                        if !quit_walking(app) && !quit_approved(app) {
+                            reap_orphaned_ptys(app, &label, orphaned);
+                        }
                         change_registry(app, &state, |registry| workspaces::forget_window(registry, &label));
                         lost
                     } else { Vec::new() };

@@ -20,7 +20,7 @@ export function dispatchToolOpens(id: string, events: readonly ToolEvent[]): voi
   for (const event of events) if (event.kind === 'toolOpen') dispatchToolOpen(id, event.open);
 }
 
-function dispatchToolOpen(id: string, { path, place, trusted, fragment }: ToolOpen): void {
+function dispatchToolOpen(id: string, { path, place, trusted, fragment, slot }: ToolOpen): void {
   const sequence = (newest.get(id) ?? 0) + 1;
   newest.set(id, sequence);
   // A document link resolves from here only for a Tool showing no document.
@@ -30,8 +30,11 @@ function dispatchToolOpen(id: string, { path, place, trusted, fragment }: ToolOp
   if (place === 'self' || (place === 'new' && !trusted)) {
     return requestOpen(id, { file: path, link: place === 'self' ? 'current' : 'new', fragment, cwd }, trusted);
   }
+  // A slot names which preview pane, read only on a `preview` place: a failed
+  // `new` retries in the unkeyed slot.
+  const keyed = place === 'preview' && slot !== undefined ? { slot } : {};
   const open = (preview: boolean, settled?: (failed: boolean) => void) =>
-    requestOpen(id, { file: path, preview, fragment, cwd }, trusted, settled);
+    requestOpen(id, { file: path, preview, fragment, cwd, ...(preview ? keyed : {}) }, trusted, settled);
   open(place === 'preview', (failed) => {
     // A failed activate shows its failure in the slot as a failed select does.
     if (failed && place === 'new' && newest.get(id) === sequence) open(true);

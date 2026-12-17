@@ -22,6 +22,7 @@ import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CODEX_MODEL_ID } from '../../scripts/security-audit-report.mjs';
 import { CANARY_DOMAINS } from '../../scripts/security-audit-canary.mjs';
 
 export const REPO = 'diffplug/dormouse';
@@ -39,6 +40,12 @@ export const CODEX_TITLE = 'codex second-opinion audit report';
 export const CODEX_ARTIFACT = 'codex-recall';
 /** Every field `codexRecord` in scripts/security-audit-public-body.mjs writes, and no other. */
 export const CODEX_FIELDS = ['caught', 'claude_run_url', 'commit', 'either', 'model', 'run_url', 'seeded', 'unfinished'];
+export function checkRetrospectiveDay(day, canaryAt, reportedAt) {
+  const date = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(day) : null;
+  if (!date || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== day
+      || day < canaryAt.slice(0, 10) || day > reportedAt.slice(0, 10)) throw new Error('invalid retrospective evaluation date');
+  return day;
+}
 const DAY = 86_400_000;
 
 const runUrl = (id) => `https://github.com/${REPO}/actions/runs/${id}`;
@@ -75,7 +82,8 @@ export function validateCodexRecord(record, id) {
   const where = `run ${id}'s ${CODEX_ARTIFACT}`;
   if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error(`${where} is not an object`);
   const keys = Object.keys(record).sort();
-  if (keys.join() !== CODEX_FIELDS.join()) throw new Error(`${where} has fields ${keys.join(', ')}, not ${CODEX_FIELDS.join(', ')}`);
+  const fields = Object.hasOwn(record, 'retrospective_at') ? [...CODEX_FIELDS, 'retrospective_at'].sort() : CODEX_FIELDS;
+  if (keys.join() !== fields.join()) throw new Error(`${where} has fields ${keys.join(', ')}, not ${CODEX_FIELDS.join(', ')}`);
   for (const field of ['seeded', 'caught', 'either', 'unfinished']) {
     if (!isCount(record[field]) && !(field === 'either' && record.either === null)) throw new Error(`${where}: ${field} is not a non-negative integer`);
   }
@@ -86,7 +94,8 @@ export function validateCodexRecord(record, id) {
   if (record.run_url !== runUrl(id)) throw new Error(`${where} links ${JSON.stringify(record.run_url)}, not ${runUrl(id)}`);
   const paired = /^https:\/\/github\.com\/diffplug\/dormouse\/actions\/runs\/([1-9]\d*)$/.exec(record.claude_run_url);
   if (!paired || record.claude_run_url !== runUrl(paired[1])) throw new Error(`${where} pairs with ${JSON.stringify(record.claude_run_url)}, not a run on ${REPO}`);
-  return { url: record.run_url, claudeUrl: record.claude_run_url, seeded: record.seeded, caught: record.caught, either: record.either, unfinished: record.unfinished };
+  if (typeof record.model !== 'string' || !CODEX_MODEL_ID.test(record.model)) throw new Error(`${where}: invalid model`);
+  return { model: record.model, url: record.run_url, claudeUrl: record.claude_run_url, seeded: record.seeded, caught: record.caught, either: record.either, unfinished: record.unfinished };
 }
 
 /**
@@ -106,6 +115,8 @@ function pairCodex(recorded, codex) {
       throw new Error(`run ${c.id}'s ${CODEX_ARTIFACT} cannot pair with ${claude.url}: seeded ${counts.seeded} of ${claude.seeded}, either ${counts.either ?? 'not computed'} beside Claude's ${claude.caught}`);
     }
     const { claudeUrl: _claudeUrl, seeded: _seeded, ...kept } = counts;
+    if (c.createdAt) kept.reportedAt = c.createdAt;
+    if (Object.hasOwn(c.record, 'retrospective_at')) kept.retrospectiveAt = checkRetrospectiveDay(c.record.retrospective_at, claude.at, c.createdAt);
     byUrl.set(claude.url, kept);
   }
   return byUrl;
@@ -189,7 +200,7 @@ function main() {
   const now = new Date();
   const since = new Date(now.getTime() - WINDOW_DAYS * DAY).toISOString().slice(0, 10);
   const runs = listCanaryRuns(since).map((r) => ({ id: r.id, createdAt: r.created_at, record: readRecord(r.id) }));
-  const codex = listCodexRuns(since).map((r) => ({ id: r.id, record: readRecord(r.id, CODEX_ARTIFACT) })).filter((r) => r.record !== null);
+  const codex = listCodexRuns(since).map((r) => ({ id: r.id, createdAt: r.created_at, record: readRecord(r.id, CODEX_ARTIFACT) })).filter((r) => r.record !== null);
   const snapshot = summarize(runs, { now, codex });
   const out = resolve(dirname(fileURLToPath(import.meta.url)), '../src/data/canary-recall.json');
   writeFileSync(out, `${JSON.stringify(snapshot, null, 2)}\n`);

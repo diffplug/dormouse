@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import type { OpenHandler } from 'dor/commands/types';
 import { ExternalLinkModal } from './ExternalLinkModal';
 import {
@@ -9,8 +10,12 @@ import {
 } from '../lib/external-link-confirmation';
 import { messageOf } from '../lib/errors';
 import { getPlatform } from '../lib/platform';
-import { fileLinkSource, fileLinkViewers, openFileLink, openWebLink } from './wall/confirmed-file-open';
-import { useDialogKeyboardOwner } from './wall/wall-context';
+import { fileLinkSource, fileLinkViewers, linkAnchor, openFileLink } from './wall/confirmed-file-open';
+import { useDialogKeyboardOwner, WallActionsContext } from './wall/wall-context';
+import { urlTargets } from './wall/TerminalContextView';
+import { hostPageModes } from './wall/browser-automation';
+import { iframeRefusal } from './wall/browser-url';
+import { rememberBrowserProvider } from './wall/BrowserProviderSwitch';
 
 export function ExternalLinkModalHost() {
   const pending = useSyncExternalStore(
@@ -46,22 +51,18 @@ function forHost(request: PendingExternalLink): PendingExternalLink {
   return { ...request, decision: { status: 'blocked', scheme: d.scheme, displayUri: d.displayUri, reason } };
 }
 
-/** Where a terminal's web link opens on a host with pane webviews, the default first. */
-const WEB_LINK_HANDLERS: OpenHandler[] = [
-  { tool: 'webview', description: 'A webview pane beside the terminal', reason: 'built-in' },
-  { tool: 'system browser', description: 'The browser this computer opens links with', reason: 'built-in' },
-];
-
 function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
   const [shown] = useState(() => forHost(request));
   const decision = shown.decision.status === 'openable' && shown.verdict !== 'deceptive' ? shown.decision : null;
   // A `file:` link opens through `dor open`, never the system URL opener.
   const [source] = useState(() => decision?.scheme === 'file' ? fileLinkSource(request.source) : null);
   const fileSource = typeof source === 'object' ? source : null;
-  // A terminal's http(s) link opens in a webview pane where the host has them.
-  const [webSource] = useState(() => (decision?.scheme === 'http' || decision?.scheme === 'https')
-    && request.source && getPlatform().paneWebview ? request.source : null);
-  const [handlers, setHandlers] = useState<OpenHandler[]>(webSource ? WEB_LINK_HANDLERS : []);
+  // A terminal's http(s) link opens wherever a page can on this host, a pane beside it first.
+  const [webSource] = useState(() => (decision?.scheme === 'http' || decision?.scheme === 'https') && request.source ? request.source : null);
+  const actions = useContext(WallActionsContext);
+  const targets = webSource ? urlTargets(hostPageModes(), { iframeRefusal: iframeRefusal(decision!.uri) }).filter(target => !target.disabled) : [];
+  const [viewers, setViewers] = useState<OpenHandler[]>([]);
+  const handlers = webSource ? targets.map(({ text, icon }) => ({ tool: text, icon })) : viewers;
   const [error, setError] = useState(typeof source === 'string' ? source : undefined);
   const [busy, setBusy] = useState(fileSource !== null);
   // A cancelled or replaced dialog ignores its outstanding replies and callbacks.
@@ -77,7 +78,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
     fileLinkViewers(decision.uri, fileSource).then(found => {
       if (!current()) return;
       setBusy(false);
-      setHandlers(found);
+      setViewers(found);
     }, fail);
   // keyed per request
   }, []);
@@ -91,7 +92,12 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
 
   const confirm = (selected = 0) => {
     if (!decision || !current() || busy) return;
-    if (webSource && handlers[selected]?.tool === 'webview') return settle(openWebLink(decision.uri, webSource));
+    const mode = targets[selected]?.mode;
+    if (webSource && mode && mode !== 'system') {
+      const { provider } = parseRenderMode(mode);
+      if (provider) rememberBrowserProvider(provider);
+      return settle(Promise.resolve().then(() => actions.onOpenBrowserPane?.(linkAnchor(webSource), decision.uri, mode)));
+    }
     if (source === null) {
       const platform = getPlatform();
       if (!platform.openExternal) return setError('This host cannot open external links.');
@@ -107,7 +113,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
       return;
     }
     if (typeof source === 'string') return setError(source);
-    settle(openFileLink(decision.uri, source, selected > 0 ? handlers[selected].tool : undefined));
+    settle(openFileLink(decision.uri, source, selected > 0 ? viewers[selected].tool : undefined));
   };
 
   return (
@@ -116,7 +122,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
       onCancel={clearExternalLinkConfirmation}
       onConfirm={confirm}
       handlers={handlers}
-      userGesture={request.userGesture}
+      deliberate={request.deliberate}
       busy={busy}
       error={error}
     />

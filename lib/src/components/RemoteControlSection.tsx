@@ -42,7 +42,7 @@ import {
 } from '../remote/burrow/burrow-status-store';
 
 /** What `not-entitled` reads, in a Hosted build, the only kind that can latch it. */
-export const NOT_ENTITLED_COPY = 'Your Hosted plan doesn’t include remote control right now.';
+export const NOT_ENTITLED_COPY = 'Your Hosted plan doesn’t include remote control right now. Renew it, then Reconnect.';
 
 /** What `removed` reads: the account it was removed from, or the self-host Relay. */
 export function removedCopy(

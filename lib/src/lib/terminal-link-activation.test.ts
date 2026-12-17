@@ -34,7 +34,8 @@ afterEach(() => {
   removeTerminalPaneState(SESSION);
 });
 
-const click = (detail: number, uri = URI, text = 'docs/README.md') => activateTerminalLink(SESSION, { detail }, uri, text);
+const PLAIN = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+const click = (detail: number, uri = URI, text = 'docs/README.md', modifiers = {}) => activateTerminalLink(SESSION, { detail, ...PLAIN, ...modifiers }, uri, text);
 
 describe('activateTerminalLink', () => {
   it('previews an eligible link on a click, as a dor open from its Session', () => {
@@ -81,7 +82,23 @@ describe('activateTerminalLink', () => {
     click(1, URI, 'EADME.md');
     click(1, 'https://example.com/README.md', 'README.md');
     expect(requests).toEqual([]);
-    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: 'https://example.com/README.md', displayText: 'README.md', userGesture: true });
+    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: 'https://example.com/README.md', displayText: 'README.md' });
+  });
+
+  // A plain click also focuses a pane, and the program chose the text under it.
+  it('lets Enter and digits answer only a click whose text shows its target, or that held a modifier', () => {
+    const ask = (text: string, modifiers = {}) => {
+      click(1, 'https://example.com/a', text, modifiers);
+      return getExternalLinkConfirmationSnapshot()?.deliberate;
+    };
+    expect(ask('https://example.com/a')).toBe(true);
+    expect(ask('see the report')).toBe(false);
+    expect(ask('example.com')).toBe(false);
+    // Blank cells show nothing at all.
+    expect(ask('  ')).toBe(false);
+    for (const modifier of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey']) expect(ask('see the report', { [modifier]: true })).toBe(true);
+    click(1, 'https://github.com/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23');
+    expect(getExternalLinkConfirmationSnapshot()?.deliberate).toBe(true);
   });
 
   it('sends every link to the dialog on a host that cannot open files', () => {
@@ -95,7 +112,7 @@ describe('activateTerminalLink', () => {
   it('falls back to the dialog when the open fails', () => {
     click(1);
     requests[0].respond({ ok: false, error: 'not a local file link' });
-    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: URI, displayText: 'docs/README.md', userGesture: false });
+    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: URI, displayText: 'docs/README.md', deliberate: false });
   });
 
   it('opens the dialog once for a double-click whose preview and pin both fail', () => {

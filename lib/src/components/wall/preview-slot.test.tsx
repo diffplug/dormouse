@@ -273,7 +273,7 @@ async function handed(id: string, port: number): Promise<unknown> {
   const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>(`[data-lath-leaf="${id}"] iframe`)).at(-1);
   // A Surface the Wall created has no PTY in the fake's own table.
   vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
-  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
+  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, dehydrate: false }));
   await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
   const value = new URL(frame()!.src).searchParams.get('rehydrate');
   return value === null ? null : JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
@@ -383,11 +383,24 @@ describe('dor open --preview', () => {
     await startTool(result.surfaceId, result.command);
   });
 
-  it.each([{ fresh: true }, { minimized: true }, {}])('refuses a preview that is not one file in the slot: %j', async (extra) => {
+  it.each([{ fresh: true }, { minimized: true }, {}])('refuses a preview that is not one file or named Tool in the slot: %j', async (extra) => {
     const toolControl = installHost();
     await mountWall([]);
-    const params = Object.keys(extra).length ? { file: 'a.md', preview: true, ...extra } : { name: 'viewer', args: ['a.md'], preview: true };
-    expect((await request(params)).mock.calls[0][0]).toEqual({ ok: false, error: 'preview takes one file, without fresh or minimized' });
+    const params = Object.keys(extra).length ? { file: 'a.md', preview: true, ...extra } : { command: ['view', 'a.md'], preview: true };
+    expect((await request(params)).mock.calls[0][0]).toEqual({ ok: false, error: 'preview takes one file or named Tool, without fresh or minimized' });
+    expect(toolControl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ file: 'a.md', slot: 'k' }, 'slot requires preview'],
+    [{ file: 'a.md', preview: true, slot: '' }, 'a preview slot is 1 to 256 bytes with no control character'],
+    [{ file: 'a.md', preview: true, slot: 'k\x07' }, 'a preview slot is 1 to 256 bytes with no control character'],
+    [{ file: 'a.md', preview: true, slot: 'k'.repeat(257) }, 'a preview slot is 1 to 256 bytes with no control character'],
+    [{ file: 'a.md', preview: true, slot: 7 }, 'a preview slot is 1 to 256 bytes with no control character'],
+  ])('refuses a slot key without a preview, or one past its bounds: %j', async (params, error) => {
+    const toolControl = installHost();
+    await mountWall([]);
+    expect((await request(params)).mock.calls[0][0]).toEqual({ ok: false, error });
     expect(toolControl).not.toHaveBeenCalled();
   });
 
@@ -1116,6 +1129,19 @@ describe('an OSC 367 open', () => {
     expect(toolControl).toHaveBeenCalledTimes(1);
   });
 
+  it('previews in the slot an open\'s `slot` names, a slot of its own beside the unkeyed one', async () => {
+    await mountFolder();
+    await emit('folder', { kind: 'toolOpen', open: { path: '/repo/docs/a.md', place: 'preview', trusted: true, slot: '/repo/docs' } } as ReturnType<typeof open>);
+    expect(await createdSlot()).toMatchObject({ toolPreview: '/repo/docs', toolTarget: '/repo/docs/a.md' });
+    const keyed = (await leafOrder())[2];
+    await emit('folder', open('/repo/docs/b.md', true));
+    await waitUntil(() => leafCount() === 4);
+    const unkeyed = (await leafOrder()).find(id => !['surface:a', 'folder', keyed].includes(id))!;
+    await waitUntil(() => typed[unkeyed]?.length > 0);
+    expect(await paramsOf(unkeyed)).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/b.md' });
+    await startTool(unkeyed, String((await paramsOf(unkeyed))?.command));
+  });
+
   it('shows a failed select in the slot through the error viewer', async () => {
     await mountFolder();
     await emit('folder', open('/repo/docs/x.pdf', true));
@@ -1303,7 +1329,7 @@ describe('a terminal link', () => {
     fake.toolControl = vi.fn(async request => request.op === 'open-handlers'
       ? { status: 'open-handlers' as const, handlers: { handlers: [{ tool: 'viewer', description: 'view', reason: 'open rule' }], config: '/config/dormouse.yml' } }
       : openLookup('a.md'));
-    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, 'file:///repo/a.md', '[Report]'));
+    await act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail: 1 }), 'file:///repo/a.md', '[Report]'));
     expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
     expect(fake.toolControl).toHaveBeenCalledTimes(1);
     await act(async () => openFileButton().click());
@@ -1329,7 +1355,7 @@ describe('a terminal link', () => {
       return openLookup('/elsewhere/private page.html');
     });
     const uri = 'file:///repo/notes.txt';
-    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
+    await act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail: 1 }), uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
     await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === uri);
     await waitUntil(() => !openFileButton().disabled);
     await act(async () => openFileButton().click());
@@ -1347,7 +1373,7 @@ describe('a terminal link', () => {
   it('reports a closed source instead of opening next to an unrelated terminal', async () => {
     await mountSlot();
     fake.toolControl = vi.fn(async () => ({ status: 'open-handlers' as const, handlers: { handlers: [], config: '/config/dormouse.yml' } }));
-    await act(async () => activateTerminalLink('closed-pane', { detail: 1 }, 'file:///repo/a.md', '[Report]'));
+    await act(async () => activateTerminalLink('closed-pane', new MouseEvent('click', { detail: 1 }), 'file:///repo/a.md', '[Report]'));
     await act(async () => openFileButton().click());
     await waitUntil(() => document.body.querySelector('[role="alert"]') !== null);
     expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
@@ -1360,7 +1386,7 @@ describe('a terminal link', () => {
     const toolControl = await mountSlot();
     // The host resolves a link's URL to the file it names.
     toolControl.mockImplementation(async request => openLookup(new URL(request.target!).pathname.slice('/repo/'.length)));
-    const click = (detail: number) => act(async () => activateTerminalLink('surface:a', { detail }, 'file:///repo/a.md', 'a.md'));
+    const click = (detail: number) => act(async () => activateTerminalLink('surface:a', new MouseEvent('click', { detail }), 'file:///repo/a.md', 'a.md'));
     await click(1);
     await click(2);
     await waitUntil(() => container.querySelector('[data-lath-leaf="surface:slot"] .italic') === null);
@@ -1391,11 +1417,11 @@ describe('a switching slot', () => {
   const layerOf = (element: Element) => element.closest<HTMLElement>('[data-browser-layer]')!;
   const terminalHalf = () => inSlot<HTMLElement>('[data-tool-half="terminal"]')[0];
   const browserHalf = () => inSlot<HTMLElement>('[data-tool-half="browser"]')[0];
-  const ghosted = (element: Element) => /\bpreview-ghost(-static)?\b/.test(element.className);
+  const ghosted = (element: Element) => /\bpreview-ghost\b/.test(element.className);
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
     fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false }));
+    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, dehydrate: false }));
   };
   const runs = (line: string) => () => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === line;
   const sleep = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
@@ -1405,8 +1431,8 @@ describe('a switching slot', () => {
     const [old] = frames();
     expect(ghosted(layerOf(old))).toBe(false);
     const respond = await request({ file: 'b.md', preview: true });
-    // The same frame, blurred and inert; reduced motion holds a static blur.
-    expect(layerOf(old).className).toContain('preview-ghost-static');
+    // The same frame, blurred and inert.
+    expect(layerOf(old).className).toContain('preview-ghost');
     expect(layerOf(old).hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
     await waitUntil(runs('view /repo/b.md'));
@@ -1504,7 +1530,7 @@ describe('a switching slot', () => {
     keepByHeader();
     act(() => returnToPrompt('surface:slot'));
     await waitUntil(() => leafCount() === 3);
-    const ghostsWhileWaiting = inSlot('.preview-ghost-static').length;
+    const ghostsWhileWaiting = inSlot('.preview-ghost').length;
     const created = newLeaf();
     await startTool(created, 'view /repo/b.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
@@ -1530,7 +1556,7 @@ describe('a switching slot', () => {
   it('shows a terminal-only Tool once its output goes quiet, not on its echo', async () => {
     await mountSlot({ program: ZSH });
     const respond = await request({ file: 'b.md', preview: true });
-    expect(terminalHalf().className).toContain('preview-ghost-static');
+    expect(terminalHalf().className).toContain('preview-ghost');
     expect(terminalHalf().hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
     // The shell echoes the line it was typed, its launch included.
@@ -1656,7 +1682,7 @@ describe('Tool document navigation', () => {
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });
-    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true }));
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, dehydrate: true }));
     await answer(await request({ file: '/repo/b.md', link: 'current', fragment: 'setup' }, 'surface:slot'));
     expect(await handed('surface:slot', 4001)).toEqual({ v: 1, fragment: 'setup' });
     // b.md's run declared nothing: no payload is waited for as it leaves.
@@ -2170,7 +2196,7 @@ describe('dor open with cmd selected', () => {
 
   it('waits for no dehydrate from a cmd Tool it replaces rather than interrupts', async () => {
     await cmdTool('surface:slot');
-    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, key: null, dehydrate: true }));
+    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, dehydrate: true }));
     const stop = vi.spyOn(toolReapStore, 'beginToolStop');
     const spawned = spawnsOf('surface:slot');
     const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
@@ -2202,7 +2228,7 @@ it('keeps what a takeover\'s run announces as its line is written, as a shell th
   fake.setInputHandler('surface:a', data => {
     typed['surface:a'].push(data);
     reportRunning('surface:a', 'view /repo/a.md');
-    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, key: null, dehydrate: false });
+    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, dehydrate: false });
   });
   expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
   act(() => returnToPrompt('surface:a'));
@@ -2322,5 +2348,142 @@ describe('a Tool launch its mint refuses', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
     expect(typed['surface:a']).toEqual([]);
     expect((await paramsOf('surface:a'))?.surfaceType).not.toBe('tool');
+  });
+});
+
+describe('keyed preview slots', () => {
+  /** The user host: `pridm <pr>` is a named Tool keyed on its arguments, its
+   *  arguments standing for its target; files open in the viewer. */
+  function installKeyedHost() {
+    const toolControl = vi.fn(async (request: { op: string; target?: string; tool?: string; name?: string; args?: string[] }): Promise<ToolControlResult> =>
+      request.op === 'open' ? openLookup(request.target!, request.tool) : {
+        status: 'ok' as const, scope: 'user' as const, projectRoot: '/repo', path: '/config/dormouse.yml', name: 'pridm',
+        run: ['pridm', ...request.args!], key: ['/repo', ...request.args!], render: 'iframe' as const, port: 'announced' as const, warnings: [],
+      });
+    Object.assign(fake, { toolControl });
+    return toolControl;
+  }
+  /** A pridm Tool's params for `pr`, marked with `key` unless it is undefined. */
+  const pridmParams = (pr: string, key?: string) => ({
+    surfaceType: 'tool', command: `pridm ${pr}`, toolArgv: ['pridm', pr], cwd: '/repo', toolName: 'pridm', toolScope: 'user',
+    toolRender: 'iframe', toolPort: 'announced', toolKey: ['pridm', '/repo', pr], ...(key !== undefined ? { toolPreview: key } : {}),
+  });
+  const preview = (pr: string, slot?: string) => ({ name: 'pridm', args: [pr], preview: true, focus: false, ...(slot ? { slot } : {}) });
+
+  it('keeps one slot per key beside the unkeyed slot, each retargeted only by its own key\'s previews', async () => {
+    await mountSlot();
+    installKeyedHost();
+    const a = await answer(await request(preview('1', 'a')));
+    expect(a.status).toBe('created');
+    await startTool(a.surfaceId, 'pridm 1');
+    const b = await answer(await request(preview('2', 'b')));
+    expect(b.status).toBe('created');
+    await startTool(b.surfaceId, 'pridm 2');
+    expect(new Set([a.surfaceId, b.surfaceId, 'surface:slot']).size).toBe(3);
+    expect(await paramsOf(a.surfaceId)).toMatchObject({ toolPreview: 'a' });
+    expect(await paramsOf(b.surfaceId)).toMatchObject({ toolPreview: 'b' });
+    expect(await paramsOf('surface:slot')).toMatchObject({ toolPreview: true });
+
+    // A second preview of key a retargets a's slot alone.
+    expect(await answer(await request(preview('3', 'a')))).toMatchObject({ status: 'retargeted', surfaceId: a.surfaceId });
+    expect(typed[a.surfaceId].slice(-2)).toEqual(['\x03', 'pridm 3\r']);
+    expect(await paramsOf(a.surfaceId)).toMatchObject({ command: 'pridm 3', toolPreview: 'a' });
+    // An unkeyed preview still uses its own slot.
+    expect(await answer(await request({ file: 'b.md', preview: true, focus: false }))).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/b.md\r']);
+    expect(typed[b.surfaceId].filter(input => input === '\x03')).toEqual([]);
+    expect(leafCount()).toBe(4);
+    for (const id of [a.surfaceId, b.surfaceId, 'surface:slot']) expect(await listRow(id)).toMatchObject({ preview: true });
+    expect(focusOf('surface:a')).toBe('true');
+  });
+
+  it('retargets a keyed slot from its own Session, answering before the interrupt that ends the dor asking', async () => {
+    installKeyedHost();
+    await mountWall([{ id: 'surface:k', params: pridmParams('1', 'k'), title: 'pridm' }]);
+    shell('surface:a', null);
+    shell('surface:k', 'pridm 1');
+    const typedAtAnswer: string[][] = [];
+    const respond = vi.fn(() => { typedAtAnswer.push([...typed['surface:k']]); });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+        requestId: crypto.randomUUID(), method: SURFACE_CONTROL_METHODS.tool, surfaceId: 'surface:k',
+        params: { cwd: '/repo', ...preview('2', 'k') }, signal: requests.signal, respond,
+      } }));
+    });
+    expect(await answer(respond)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:k', command: 'pridm 2' });
+    expect(typedAtAnswer).toEqual([[]]);
+    await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:k').currentCommand?.rawCommandLine === 'pridm 2');
+    expect(typed['surface:k']).toEqual(['\x03', 'pridm 2\r']);
+    expect(await paramsOf('surface:k')).toMatchObject({ command: 'pridm 2', toolPreview: 'k' });
+    expect(leafCount()).toBe(2);
+    expect(respond).toHaveBeenCalledTimes(1);
+    expect(focusOf('surface:a')).toBe('true');
+  });
+
+  it('types a keyed slot\'s interrupted viewer again without waiting on another key\'s open dialog', async () => {
+    installHost();
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolPreview: 'a' }) }, { id: 'surface:c', params: viewerParams('c.md', { toolPreview: undefined }) }]);
+    shell('surface:a', null);
+    shell('surface:slot', 'view /repo/a.md');
+    shell('surface:c', 'view /repo/c.md');
+    // An unkeyed preview held on the script question, the launch queue released.
+    const held = dispatch(SURFACE_CONTROL_METHODS.tool, { file: 'page.html', preview: true, cwd: '/repo' }, 'surface:a', { terminalLink: true });
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/repo/page.html');
+    const minted = Promise.withResolvers<MintedLaunch | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const first = await request({ file: 'b.md', preview: true, slot: 'a' });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    // A newer preview of key a reveals the pinned c.md: nothing replaces a.md.
+    const second = await request({ file: 'c.md', preview: true, slot: 'a' });
+    await act(async () => minted.resolve({ launch: '0123456789abcdef0123456789abcdef' }));
+    expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:slot' });
+    expect(await answer(second)).toMatchObject({ surfaceId: 'surface:c' });
+    await waitUntil(() => typed['surface:slot'].length === 2);
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/a.md\r']);
+    expect(held).not.toHaveBeenCalled();
+    act(() => dialogButton('Cancel').click());
+    await waitUntil(() => held.mock.calls.length > 0);
+  });
+
+  it('lets a preview supersede only its own key\'s', async () => {
+    installKeyedHost();
+    await mountWall([{ id: 'surface:k', params: pridmParams('1', 'k'), title: 'pridm' }, { id: 'surface:j', params: pridmParams('5', 'j'), title: 'pridm' }]);
+    shell('surface:a', null);
+    shell('surface:k', 'pridm 1');
+    shell('surface:j', 'pridm 5');
+    let first!: ReturnType<typeof vi.fn>, other!: ReturnType<typeof vi.fn>, newest!: ReturnType<typeof vi.fn>;
+    await act(async () => {
+      first = dispatchTool(preview('2', 'k'));
+      other = dispatchTool(preview('6', 'j'));
+      newest = dispatchTool(preview('3', 'k'));
+    });
+    expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:k' });
+    expect(await answer(other)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:j', command: 'pridm 6' });
+    expect(await answer(newest)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:k', command: 'pridm 3' });
+  });
+
+  it('pins a keyed slot by a launch of its Tool and arguments, whatever key it names', async () => {
+    installKeyedHost();
+    await mountWall([{ id: 'surface:k', params: pridmParams('1', 'k'), title: 'pridm' }]);
+    shell('surface:a', null);
+    shell('surface:k', 'pridm 1');
+    expect(await answer(await request({ name: 'pridm', args: ['1'] }))).toMatchObject({ status: 'existing', surfaceId: 'surface:k' });
+    expect(typed['surface:k']).toEqual([]);
+    expect(await paramsOf('surface:k')).not.toHaveProperty('toolPreview');
+    // Pinned, it is the keyed match a preview of its arguments reveals.
+    expect(await answer(await request(preview('1', 'k')))).toMatchObject({ status: 'existing', surfaceId: 'surface:k' });
+    expect(leafCount()).toBe(2);
+  });
+
+  it('saves a keyed slot\'s key in its own field, never as the mark a build without keys reads', async () => {
+    installKeyedHost();
+    await mountWall([{ id: 'surface:k', params: pridmParams('1', 'k'), title: 'pridm' }]);
+    shell('surface:a', null);
+    shell('surface:k', 'pridm 1');
+    const state = await saved();
+    const row = state.panes.find(pane => pane.id === 'surface:k')?.tool;
+    expect(row).toMatchObject({ previewSlot: 'k' });
+    expect(row).not.toHaveProperty('preview');
+    expect(state.lathLayout.leafMeta['surface:k'].params?.toolPreview).toBe('k');
   });
 });

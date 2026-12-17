@@ -16,6 +16,8 @@ import { getStorage, loadJson, saveJson } from './local-json-store';
  * (remote/Pocket) leave the store empty and the row hidden.
  */
 
+export { shellIdentityKey } from './shell-defaults';
+
 const SELECTED_KEY = 'dormouse:selected-shell';
 
 const isString = (value: unknown): value is string => typeof value === 'string';
@@ -47,11 +49,6 @@ export function shellIdentityEquals(
   const rightArgs = right.args ?? [];
   return leftArgs.length === rightArgs.length
     && leftArgs.every((arg, index) => arg === rightArgs[index]);
-}
-
-/** Stable identity for keyed rendering; see `shellIdentityEquals`. */
-export function shellIdentityKey(shell: ShellIdentity): string {
-  return JSON.stringify([shell.path, shell.args ?? []]);
 }
 
 function shellEntryEquals(left: ShellEntry, right: ShellEntry): boolean {

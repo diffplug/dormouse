@@ -9,6 +9,9 @@ import {
   type BurrowResult,
 } from '../../lib/src/host/remote/service-protocol';
 
+/** What a peer reply budget adds over the inner ask: two socket hops. */
+const PEER_HOP_MARGIN_MS = 2_000;
+
 /**
  * The broker's wait for one peer window. Derived, not chosen: that wait strictly
  * contains the peer's own full-budget fan-out to its webviews plus two socket
@@ -16,10 +19,10 @@ import {
  * hops. Equal budgets would make a slow sibling look like a timeout on the
  * broker's side and throw away results that were on their way.
  */
-export const PEER_REPLY_BUDGET_MS = ASK_BUDGET_MS + 2_000;
+export const PEER_REPLY_BUDGET_MS = ASK_BUDGET_MS + PEER_HOP_MARGIN_MS;
 
 /** {@link PEER_REPLY_BUDGET_MS} for answering `op`. */
-export const peerReplyBudgetMs = (op: string): number => askBudgetMs(op) + 2_000;
+export const peerReplyBudgetMs = (op: string): number => askBudgetMs(op) + PEER_HOP_MARGIN_MS;
 
 /** Broker → peer window. `op` is intentionally opaque to this transport. */
 export type PeerLinkRequest =

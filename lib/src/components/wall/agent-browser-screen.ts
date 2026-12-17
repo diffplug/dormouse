@@ -33,6 +33,11 @@ export function displayView(mode: BrowserDisplayMode): BrowserView | 'iframe' | 
   return mode === 'iframe' || mode === 'webview' ? mode : mode.slice(mode.lastIndexOf('-') + 1) as BrowserView;
 }
 
+/** The automated browser a display mode is driven by, or null for an undriven renderer. */
+export function displayProvider(mode: BrowserDisplayMode): BrowserAutomationProvider | null {
+  return mode === 'iframe' || mode === 'webview' ? null : mode.slice(0, mode.lastIndexOf('-')) as BrowserAutomationProvider;
+}
+
 export function browserDisplayMode(
   snapshot: Pick<ScreenSnapshot, 'renderMode' | 'syncEngaged'>,
 ): BrowserDisplayMode {

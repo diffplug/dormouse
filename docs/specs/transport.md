@@ -113,7 +113,9 @@ Source of truth: `ITERM2_COMPAT_VERSION` in `standalone/sidecar/pty-core.js` and
 
 **Must keep collection tokens unique across webview reloads.** A host serving several windows echoes the `requestInit` token on the `pty:list` and every `pty:replay` behind it (rationale). **Must accept an answer carrying no token** for hosts with one collector per JS realm (VS Code, Pocket). **Never interpret `timedOut` as an accepted empty list**: the host may still hold live shells.
 
-Source of truth: `collectLivePtys` in `lib/src/lib/reconnect.ts`.
+**Full live replays must restore modes preceding the retained output** (rationale). Preserve each screen’s kitty stack, active screen, cursor keys, keypad, mouse tracking and encoding, bracketed paste, focus and color reports, and Windows input. **Exclude this prefix from stream positions, marked reads and exited replays.**
+
+Source of truth: `ReplayBuffer` in `standalone/sidecar/replay-buffer.js` and `collectLivePtys` in `lib/src/lib/reconnect.ts`.
 
 **Seeded titles reject the sentinels.** Saved pane and door titles come back through `setTerminalUserTitle()`, which rejects the reserved `<idle>` prefix (`docs/specs/terminal-state.md` → Supported OSC Inputs); the seed also skips `<unnamed>`, the default panel placeholder (rationale).
 
@@ -174,7 +176,7 @@ Source of truth: the message schema in `vscode-ext/src/message-types.ts` (`Webvi
 | Host → webview | `terminal:semanticEvents` | Normalized CWD / prompt-command / title events the owner's parser derived, in stream order. |
 | Host → webview | `terminal:toolEvents` | Ordered keyed Tool announcements, state, `open` requests, and run starts (`docs/specs/dor-tool.md` → OSC 367). |
 | Webview → host | `tool:control` (`ToolLaunchRequest`) | The owner mints a launch id for its PTY `id`, answering with the shell it started (`docs/specs/dor-tool.md` → OSC 367). |
-| Host → webview | `pty:replay` | `toolReports`: a live PTY's last run's `serve` and `state` its owner kept; `toolLaunch`: the launch id and command its owner holds (`docs/specs/dor-tool.md` → OSC 367). |
+| Host → webview | `pty:replay` | `toolReports`: a live PTY's last run's `serve`, `state`, `files` its owner kept; `toolLaunch`: the launch id and command its owner holds (`docs/specs/dor-tool.md` → OSC 367). |
 | Host → webview | `terminal:clipboardOffer` | One decoded `OSC 52` write, offered to the copy editor (`docs/specs/mouse-and-clipboard.md` §4.6). |
 | Host → webview | `terminal:clientInput` | A remote Client wrote to this Session, which is no longer untouched (`docs/specs/layout.md` → "Kill confirmation"). |
 | Webview → host | `pty:spawn` | `options.alert`: a cold-restored pane's persisted alert state (`docs/specs/alert.md` → Public State). |

@@ -16,21 +16,20 @@ import posterUrl from "../assets/video-climb-blink-and-stare.webp";
 import videoUrl from "../assets/video-climb-blink-and-stare.mp4";
 import visualStudioIconUrl from "../assets/visual-studio-icon.svg";
 import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "dormouse-lib/site/peek";
-import elevenLabsGrantsUrl from "../assets/elevenlabs-grants.png";
 import standaloneLatest from "@standalone-latest";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../components/site-tokens";
 import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/PocketDemoPhone";
 import { ImageToolDemo, loadImageToolWall } from "../components/dor-tool-demo/ImageToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
-import { StandaloneDemoWindow, type StandaloneSidebar, type StandaloneTab } from "../components/vscode-demo/StandaloneDemoWindow";
+import { AcornStandaloneWindow } from "../components/vscode-demo/StandaloneDemoWindow";
 import { WindowCarousel } from "../components/WindowCarousel";
 import { CopyPasteDemo, loadCopyPasteWall } from "../components/copy-paste-demo/CopyPasteDemo";
 import { loadPortsWall, PortsDemo } from "../components/ports-demo/PortsDemo";
 import { sitePath } from "dormouse-lib/site/site-paths";
-import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
-import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
-import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
+import { HOSTED_REFS } from "dormouse-lib/lib/hosted-links";
+import SiteFooter from "../components/SiteFooter";
+import { DOWNLOAD_ACCENT_STYLE, FollowCard } from "../components/FollowCard";
 
 /** Multiplier on scroll required to drive the hero animation.
  *  1 = baseline, 2 = half as sensitive, 0.5 = twice as sensitive. */
@@ -117,15 +116,6 @@ const HERO_GATE_SCRIPT = `(() => {
   setTimeout(() => root.setAttribute('${HERO_GATE_ATTR}', 'open'), 3000);
 })();`;
 
-const downloadAccentStyle = {
-  "--download-accent": "oklch(72% 0.15 72)",
-  "--download-accent-strong": "oklch(77% 0.16 72)",
-  "--download-border": "color-mix(in oklch, var(--download-accent) 58%, transparent)",
-  "--download-primary": "color-mix(in oklch, var(--download-accent) 72%, var(--color-bg))",
-  "--download-primary-hover": "color-mix(in oklch, var(--download-accent-strong) 82%, var(--color-bg))",
-  "--download-panel": "color-mix(in oklch, var(--color-surface) 82%, var(--color-bg))",
-  "--download-panel-hover": "color-mix(in oklch, var(--download-accent) 12%, var(--download-panel))",
-} as CSSProperties;
 
 const DOWNLOAD_BUTTON_BASE =
   "relative z-10 inline-flex min-w-0 items-center justify-start rounded-md border font-display leading-none transition-[rotate,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0";
@@ -222,17 +212,7 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
   },
 };
 
-/** The standalone demo's Workspaces: the one shown, and two beside it, one
- *  still working. */
-const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name: "api", working: true }, { name: "docs" }];
-/** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
-const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 310 };
 
-const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
-/** The product's account on X, where releases are announced. */
-const DORMOUSE_X_URL = "https://x.com/dormouse_sh";
-/** The author's Substack, where the project's essays are published. */
-const NEDSHED_URL = "https://nedshed.dev";
 
 function DownloadButton({
   href,
@@ -278,48 +258,6 @@ function DownloadButton({
         <span className="min-w-0 truncate">{children}</span>
       </span>
     </a>
-  );
-}
-
-/**
- * The button tokens `siteButton` reads, pinned to the download section's
- * accent. `body` carries the picked terminal theme's `--vscode-*` for the live
- * demos, so left alone `--docs-accent` would follow that theme's link colour
- * on a page whose own colours a reader cannot retheme.
- */
-const FOLLOW_CARD_ACCENT = {
-  "--docs-accent": "var(--download-accent)",
-  "--docs-button-text": "var(--download-accent)",
-} as CSSProperties;
-
-/** The card's lead button: the solid fill of the section's own lead, "Try it in the Playground". */
-const FOLLOW_BUTTON_SOLID =
-  "flex min-h-12 w-full items-center justify-center rounded-md border px-4 py-3 text-center font-display text-base transition-[background-color,border-color] "
-  + "border-[var(--download-accent)] bg-[var(--download-primary)] text-[var(--color-text)] "
-  + "hover:border-[var(--download-accent-strong)] hover:bg-[var(--download-primary-hover)]";
-
-/**
- * The card that closes "Get Dormouse": where to follow the project. It wears
- * the Hosted page's founding card (`founding-glow` in lib/src/site/site.css,
- * the one filled button the dormice dance for), so it reads as
- * an action and not as a footnote.
- */
-function FollowCard() {
-  return (
-    <div
-      className={`mt-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8 ${CARD_BASE_CLASS} founding-glow`}
-      style={FOLLOW_CARD_ACCENT}
-    >
-      <h3 className="font-display text-2xl leading-none text-[var(--color-text)]">Follow along</h3>
-      <div className="grid gap-3 sm:grid-cols-2 lg:w-[36rem] lg:shrink-0">
-        <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
-          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>Protips on X @dormouse_sh</Peek>
-        </a>
-        <a href={NEDSHED_URL} target="_blank" rel="noopener" className={PEEK_HOST_CLASS}>
-          <Peek peek="right" button={ACTION_CLASS}>Dev log at nedshed.dev</Peek>
-        </a>
-      </div>
-    </div>
   );
 }
 
@@ -873,7 +811,7 @@ export default function Home() {
         {/* 1. Distribution + layout — one terminal, two homes */}
         <section id="features" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY}`}>
           <div>
-            <h2 className="font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] mb-6">Tmux with browsers, for VS Code and Standalone</h2>
+            <h2 className="font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] mb-6">Tmux with browsers, for Standalone and VS Code</h2>
             <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
               <p className="text-lg leading-relaxed opacity-70">
                 Soft as a mouse, sharp as a tmux. A real tiling layout for
@@ -882,16 +820,16 @@ export default function Home() {
                 tmux keybinds.
               </p>
               <p className="text-lg leading-relaxed opacity-70">
-                Inside VS Code it follows your theme exactly - hard to tell it isn't built in.
-                Standalone, it's a Tauri app that starts in a blink. Same features in both places.
+                Standalone, it's a Tauri app that starts in a blink.
+                Inside VS Code it follows your theme exactly - hard to tell it isn't built in. Same features in both places.
               </p>
             </div>
           </div>
           <WindowCarousel
             className="mt-8"
             slides={[
+              { label: "Standalone", content: <AcornStandaloneWindow /> },
               { label: "VS Code", content: <VsCodeDemoWindow tab="video" panel="agent" playable aspect={0.66} /> },
-              { label: "Standalone", content: <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} /> },
             ]}
           />
         </section>
@@ -964,23 +902,30 @@ export default function Home() {
               A browser and a terminal in one pane. How was it ever so hard?
             </p>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
-              5 seconds of integration work and your dev servers are now Tools,
+              <a href="https://dor.tools/#1-wrap-a-command-you-already-run" target="_blank" rel="noopener" className={SITE_LINK_CLASS}>
+                5 seconds of integration work
+              </a>{" "}
+              and your dev servers are now Tools,
               with folder-based deduplication so you never look at a server
               from the wrong worktree again.
             </p>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
-              5 minutes of integration work and you can make your own tools with
+              <a href="https://dor.tools/#3-write-your-own" target="_blank" rel="noopener" className={SITE_LINK_CLASS}>
+                5 minutes of integration work
+              </a>{" "}
+              and you can make your own tools with
               navigation, save, dehydration, etc. One click and you have a coding
               agent ready to improve the tool you were in the middle of using.
             </p>
             <p className="text-lg leading-relaxed opacity-70">
               Commit the tools to your project repo, keep them as global personal
-              tools, or anything in-between.
+              tools, or anything in-between.{" "}
+              <a href={sitePath("/tools")} className={SITE_LINK_CLASS}>Your personal RSI has arrived.</a>
             </p>
           </div>
         </section>
 
-        {/* 5. Selection and copy/paste — text left, video right */}
+        {/* 5. Selection and copy/paste — text left, the copy-paste demo right */}
         <section className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[2fr_3fr] gap-8 md:gap-12 items-start`}>
           <CopyPasteDemo className="order-2" />
           <div className="order-1">
@@ -996,7 +941,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="download" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY}`} style={downloadAccentStyle}>
+        <section id="download" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY}`} style={DOWNLOAD_ACCENT_STYLE}>
           <h2 className="font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] text-[var(--color-text)]">Get Dormouse</h2>
           <p className="mb-4 text-lg leading-relaxed opacity-70">A dormouse knows when to wake up. Multitasking terminal for mice and thumbs.</p>
           <div className={DOWNLOAD_GRID_CLASS}>
@@ -1016,29 +961,6 @@ export default function Home() {
               fill
             >
               Compare to…
-            </DownloadButton>
-
-            <div className="mt-7 sm:col-span-full">
-              <DownloadGroupHeader icon={<VsCodeIcon className="size-6" />}>VS Code Extension</DownloadGroupHeader>
-              <p className="mb-1 text-lg leading-relaxed opacity-70">Also works in Cursor, Windsurf, Antigravity, or any other VS Code fork.</p>
-            </div>
-            <DownloadButton
-              href="https://marketplace.visualstudio.com/items?itemName=diffplug.dormouse"
-              icon={<StorefrontIcon size={22} weight="bold" />}
-              peek="marketplace"
-              variant="wide"
-              fill
-            >
-              Visual Studio Marketplace
-            </DownloadButton>
-            <DownloadButton
-              href="https://open-vsx.org/extension/diffplug/dormouse"
-              icon={<CubeIcon size={22} weight="bold" />}
-              peek="openVsx"
-              variant="wide"
-              fill
-            >
-              Open VSX Registry
             </DownloadButton>
           </div>
 
@@ -1102,42 +1024,34 @@ export default function Home() {
               )}
             </div>
           </div>
-          <FollowCard />
+          <div className={`${DOWNLOAD_GRID_CLASS} mt-8`}>
+            <div className="sm:col-span-full">
+              <DownloadGroupHeader icon={<VsCodeIcon className="size-6" />}>VS Code Extension</DownloadGroupHeader>
+              <p className="mb-1 text-lg leading-relaxed opacity-70">Also works in Cursor, Windsurf, Antigravity, or any other VS Code fork.</p>
+            </div>
+            <DownloadButton
+              href="https://marketplace.visualstudio.com/items?itemName=diffplug.dormouse"
+              icon={<StorefrontIcon size={22} weight="bold" />}
+              peek="marketplace"
+              variant="wide"
+              fill
+            >
+              Visual Studio Marketplace
+            </DownloadButton>
+            <DownloadButton
+              href="https://open-vsx.org/extension/diffplug/dormouse"
+              icon={<CubeIcon size={22} weight="bold" />}
+              peek="openVsx"
+              variant="wide"
+              fill
+            >
+              Open VSX Registry
+            </DownloadButton>
+          </div>
+          <FollowCard className="mt-10" />
         </section>
 
-        <footer className="border-t border-[var(--color-text)]/20 py-10">
-          <div className="mx-auto max-w-5xl px-4 md:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base text-center text-[var(--color-text)]/50">
-            <a href={sitePath("/dor")} className={FOOTER_LINK_CLASS}>CLI reference</a>
-            <a href={sitePath("/agent-skill")} className={FOOTER_LINK_CLASS}>Agent skill</a>
-            <a href={sitePath("/self-host")} className={FOOTER_LINK_CLASS}>How to self-host</a>
-            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className={FOOTER_LINK_CLASS}>Dormouse Hosted</a>
-            <a href={sitePath("/security")} className={FOOTER_LINK_CLASS}>Security</a>
-            <a href={sitePath("/privacy")} className={FOOTER_LINK_CLASS}>Hosted privacy</a>
-            <a href={sitePath("/terms")} className={FOOTER_LINK_CLASS}>Hosted terms</a>
-            <a href={sitePath("/supply-chain")} className={FOOTER_LINK_CLASS}>Supply Chain</a>
-            <a href="https://github.com/diffplug/dormouse/issues" className={FOOTER_LINK_CLASS}>Report an issue</a>
-            <a href={DORMOUSE_X_URL} className={FOOTER_LINK_CLASS}>@dormouse_sh on X</a>
-            <p>
-              Built by{" "}
-              <a href={NEDSHED_URL} className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
-              <span className="whitespace-nowrap">
-                (the labs division of{" "}
-                <a href="https://diffplug.com" className={FOOTER_LINK_CLASS}>DiffPlug LLC</a>)
-              </span>
-            </p>
-            {/* The ElevenLabs Grants program requires this logo at the bottom of the site. A mask so it takes the theme's text color. */}
-            <a
-              href="https://elevenlabs.io/startup-grants"
-              aria-label="ElevenLabs Grants"
-              className="block h-3 w-[137px] bg-[var(--color-text)]/50 hover:bg-[var(--color-text)]"
-              style={{
-                maskImage: `url("${elevenLabsGrantsUrl}")`,
-                maskSize: "contain",
-                maskRepeat: "no-repeat",
-              }}
-            />
-          </div>
-        </footer>
+        <SiteFooter hostedRef={HOSTED_REFS.home} />
       </div>
     </div>
   );

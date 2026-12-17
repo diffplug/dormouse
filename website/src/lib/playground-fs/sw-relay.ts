@@ -9,6 +9,19 @@ export interface RelayMessage extends Omit<ViewerRequest, "closed"> {
 /** What the worker posts on a request's channel once the page that sent it is gone. */
 export const CLOSED_MESSAGE = "playground-fs-closed";
 
+/** Every viewer host in this window. The worker asks a window once, on one
+ * channel, and takes its first answer, so one listener answers for them all. */
+const hosts = new Set<PlaygroundViewers>();
+
+function onMessage(event: MessageEvent) {
+  const data = event.data as RelayMessage | undefined;
+  const port = event.ports[0];
+  if (data?.type !== "playground-fs-request" || !port) return;
+  const owner = [...hosts].find((viewers) => viewers.owns(data.token));
+  if (owner) void respond(owner, data, port);
+  else port.postMessage(null);
+}
+
 /**
  * Registers the `/playground-fs/` service worker (`public/playground-fs/sw.js`)
  * and answers its requests for `viewers`' tokens. Resolves once the worker is
@@ -18,19 +31,19 @@ export const CLOSED_MESSAGE = "playground-fs-closed";
 export async function connectViewerRelay(viewers: PlaygroundViewers): Promise<() => void> {
   const container = navigator.serviceWorker;
   if (!container) throw new Error("this browser has no service worker, which the playground's viewers need");
-  const onMessage = (event: MessageEvent) => {
-    const data = event.data as RelayMessage | undefined;
-    const port = event.ports[0];
-    if (data?.type !== "playground-fs-request" || !port) return;
-    void respond(viewers, data, port);
-  };
-  container.addEventListener("message", onMessage);
-  // The page is outside the worker's scope, so it is never controlled and
-  // `ready` never settles; messages wait for this call instead.
-  container.startMessages();
+  if (!hosts.size) {
+    container.addEventListener("message", onMessage);
+    // The page is outside the worker's scope, so it is never controlled and
+    // `ready` never settles; messages wait for this call instead.
+    container.startMessages();
+  }
+  hosts.add(viewers);
   const registration = await container.register(`${VIEWER_SCOPE}sw.js`, { scope: VIEWER_SCOPE });
   await activated(registration);
-  return () => container.removeEventListener("message", onMessage);
+  return () => {
+    hosts.delete(viewers);
+    if (!hosts.size) container.removeEventListener("message", onMessage);
+  };
 }
 
 function activated(registration: ServiceWorkerRegistration): Promise<void> {

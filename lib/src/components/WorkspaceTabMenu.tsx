@@ -3,11 +3,13 @@ import { workspaceTabElement } from './workspace-tab-elements';
 import { nameWorkspace, ONLY_WORKSPACE_REFUSAL, requestWorkspaceClose, requestWorkspaceRename, toggleSidebar, toggleSidebarPin, workspaceCloseRefusal, workspaceMoveRefusal, workspaceSidebarRefusal } from './wall/workspace-lifecycle';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
-import { getWorkspacesSnapshot, type WorkspaceMeta } from '../lib/workspace-store';
+import { getWorkspacesSnapshot, moveWorkspace, showWorkspace, type WorkspaceMeta } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
 
 /** Fixed for the anchor's start/end flip; a long id truncates. */
 const MENU_WIDTH_PX = 224;
+/** Why the sidebar's own tab never reorders (`docs/specs/layout.md` → "Sidebar"). */
+const SIDEBAR_REORDER_REFUSAL = 'The sidebar always leads';
 
 /**
  * A Workspace tab's context menu (`docs/specs/layout.md` → "Workspace tabs").
@@ -22,6 +24,7 @@ export function WorkspaceTabMenu({
   workspace,
   onMoveToNewWindow,
   onlyWorkspace,
+  onActivate,
 }: {
   menu: WorkspaceMenu;
   workspace: WorkspaceMeta;
@@ -30,10 +33,21 @@ export function WorkspaceTabMenu({
   /** A window's only Workspace never tears out: that would rebuild the same
    *  window under a new label. */
   onlyWorkspace: boolean;
+  /** The strip's activation, as a click on a tab. */
+  onActivate: (id: WorkspaceId) => void;
 }) {
   const { id } = workspace;
-  const sidebar = getWorkspacesSnapshot().sidebar;
+  const { sidebar, workspaces, mainId, activeId } = getWorkspacesSnapshot();
   const isSidebar = sidebar?.id === id;
+  // The main tabs' ends: the store keeps the sidebar ahead of them.
+  const index = workspaces.findIndex((entry) => entry.id === id);
+  const first = sidebar ? 1 : 0;
+  const last = workspaces.length - 1;
+  // Hiding the main tab shows the first other one instead, as no Workspace's
+  // tab leaves the strip while it is on screen. A keyboard in the sidebar stays
+  // there, as when pinning the main Workspace.
+  const shown = mainId === id;
+  const successor = workspaces[index === first ? first + 1 : first];
   const items: RowMenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },
     {
@@ -49,6 +63,29 @@ export function WorkspaceTabMenu({
       run: () => { toggleSidebarPin(id); },
     },
     { key: 'copy-id', label: 'Copy id', hint: id, run: () => { void writeTextToClipboard(id); } },
+    {
+      key: 'first',
+      label: 'Reorder to first',
+      separatorBefore: true,
+      shortcut: { key: 'ArrowLeft', glyph: '←' },
+      disabledReason: isSidebar ? SIDEBAR_REORDER_REFUSAL : index === first ? 'Already first' : undefined,
+      run: () => { moveWorkspace(id, first); },
+    },
+    {
+      // Last in the strip, which is the end of "N more…" once tabs overflow.
+      key: 'hide',
+      label: 'Hide and move to last',
+      shortcut: { key: 'h', glyph: 'h' },
+      disabledReason: isSidebar ? SIDEBAR_REORDER_REFUSAL
+        : first === last ? 'The only tab'
+        : index === last && !shown ? 'Already last' : undefined,
+      run: () => {
+        moveWorkspace(id, last);
+        if (!shown || !successor) return;
+        if (activeId === mainId) onActivate(successor.id);
+        else showWorkspace(successor.id);
+      },
+    },
     ...(onMoveToNewWindow
       ? [{
           key: 'new-window',

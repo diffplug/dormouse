@@ -32,7 +32,7 @@ CWD, sourced `osc7`, `osc9_9`, `osc633` (`P ; Cwd=`), `osc1337` (`CurrentDir=`):
 - **A path opening with two separators in either spelling is remote**, OSC 7's `file:////host/share` included (`isUncOrDevicePath` in `dor-lib-common/src/browser-providers.ts`).
 - **Must preserve native CWD text, including percent signs, semicolons and edge spaces; percent-decode only OSC 7 file URIs** (rationale).
 - `process` — the adapter polled the PTY's process for its working directory.
-- `manual` — seeded via `cwdFromManualPath()`. `seedTerminalManualCwd()` (session restore) writes it **only into a pane with no CWD yet**; `seedLaunchedCommand()` (known spawn directory) applies it **unconditionally** — safe only at spawn, before any OSC has reported.
+- `manual` — a spawn or restore seed, or a cmd prompt ([Keystroke fallback](#keystroke-fallback)).
 
 Command lifecycle, for both `OSC 133` and `OSC 633`, as `ShellActivity` (from `unknown`); any event applies in any state:
 
@@ -95,7 +95,7 @@ Source of truth: `applyShellIntegration` in `standalone/sidecar/pty-core.js`; th
 
 **Must sign every boundary and command line the shipped scripts emit**, but `P ; Cwd=`, with a trailing `;<nonce>`: a fresh one the host draws per PTY spawn, which pty-core passes as `DORMOUSE_SHELL_NONCE` only to a shell it injects, dropping any inherited one.
 
-- **The scripts must move the nonce out of the environment before any user file runs, and out of an exported `PS1`**, so no command inherits it.
+- **The scripts must move the nonce out of the environment before any user file runs, and out of an exported `PS1`**, so no command inherits it; PowerShell's profile and a user `-Command` run before its script (`docs/specs/security-local.md` -> "Terminal output"; rationale).
 - **Once a PTY's owner parse has read one correctly signed boundary, it must ignore every other `OSC 633` boundary or command line and every `OSC 133` boundary for the rest of that PTY generation.** Until then it reads unsigned ones, so a shell Dormouse does not inject still reports (rationale).
 - **A replay sent with its PTY's nonce must be read signed from its first byte**; the host sends it once that PTY's owner parse has signed (rationale).
 - **Never sign a reported directory**: it is display and split inheritance only, never where a Tool or a restarted command runs (`docs/specs/dor-tool.md` -> "Persistence and hosts", `docs/specs/dor-cli.md` -> "Host Plumbing"; rationale).
@@ -139,7 +139,7 @@ Source of truth: `recordTerminalUserInput` / `recordTerminalOutput` / `seedPromp
 |---|---|
 | `osc7`, `osc9_9`, `osc633`, `osc1337` | Wins over everything. **Once an OSC has reported a directory, only a later OSC can replace it.** |
 | `process` | Updates only when the current source is `null`, `manual`, or another `process` reading — **source-based, never time-based**; fills the gap when the shell emits no CWD OSC. |
-| `manual` | Initial seed only; replaceable by any later source. |
+| `manual` | **Must seed only a pane without a CWD.** A cmd prompt can update an existing directory. Any later source can replace a manual reading. |
 | (none) | Default `null`. |
 
 **Must scope process-CWD answers to their originating PTY run**, discarding them after exit, disposal, or respawn (pinned by `lib/src/lib/terminal-lifecycle.cwd.test.ts`).
@@ -169,7 +169,7 @@ Header priority — first match wins:
 
 Callers showing one Session's label use `deriveSurfaceLabel()` = `deriveHeader` + `resolveDisplayPrimary()`, which substitutes the Session's saved/fallback title when the derived primary is the generic `shell` label. **`<idle>` is never substituted**, so an idle pane is not mislabeled with a stale saved title.
 
-**Duplicate primary labels get a shortest unique directory secondary label** — from `currentCommand.cwdAtStart` while a command runs, else `pane.cwd`.
+**Must distinguish duplicate primary labels by the shortest unique directory suffix**, from `currentCommand.cwdAtStart` while a command runs, else `pane.cwd`. Where suffixes still collide, keep the reported path and show its host at most once.
 
 Source of truth: `deriveHeader` / `deriveSurfaceLabel` / `resolveDisplayPrimary` / `meaningfulTerminalTitle` in `lib/src/lib/terminal-state.ts`.
 

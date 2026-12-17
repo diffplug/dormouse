@@ -36,9 +36,9 @@ import {
 } from 'node:crypto';
 
 export const IK_PROTOCOL_NAME = 'Noise_IK_25519_ChaChaPoly_SHA256';
-export const IKHFS_PROTOCOL_NAME = 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256';
+const IKHFS_PROTOCOL_NAME = 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256';
 export const IKPSK2_PROTOCOL_NAME = 'Noise_IKpsk2_25519_ChaChaPoly_SHA256';
-export const IKHFS_PSK2_PROTOCOL_NAME = 'Noise_IKhfs+psk2_25519+MLKEM768_ChaChaPoly_SHA256';
+const IKHFS_PSK2_PROTOCOL_NAME = 'Noise_IKhfs+psk2_25519+MLKEM768_ChaChaPoly_SHA256';
 
 /** The fixed PKCS#8 DER prefix of an `id-X25519` private key, before the raw scalar. */
 export const PKCS8_X25519_HEADER = Buffer.from('302e020100300506032b656e04220420', 'hex');
@@ -53,7 +53,7 @@ const sha256 = (...parts) => createHash('sha256').update(Buffer.concat(parts)).d
 const hmac = (key, ...parts) => createHmac('sha256', key).update(Buffer.concat(parts)).digest();
 
 /** An X25519 keypair from a raw 32-byte scalar. */
-export function referenceKeyPair(scalar) {
+function referenceKeyPair(scalar) {
   const privateKey = createPrivateKey({
     key: Buffer.concat([PKCS8_X25519_HEADER, scalar]),
     format: 'der',
@@ -83,7 +83,7 @@ function kemPrivateKey(seed) {
 }
 
 /** The encapsulation key OpenSSL derives from a 64-byte `d || z`. */
-export function referenceKemKey(seed) {
+function referenceKemKey(seed) {
   return Buffer.from(createPublicKey(kemPrivateKey(seed)).export({ format: 'jwk' }).pub, 'base64url');
 }
 

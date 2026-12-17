@@ -8,6 +8,7 @@ import { betterAuthMigrations } from "@pgstencil/auth/better-auth-migrations";
 import { migrate, readMigrations } from "pgstencil/database";
 import { queryDatabase } from "pgstencil/postgres";
 import { createTestContext } from "pgstencil/testing";
+import "./database-services";
 
 /**
  * Every Dormouse migration, by the SHA-256 of its LF-normalized text

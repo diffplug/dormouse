@@ -1,17 +1,18 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
-import { digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
+import { ArrowCounterClockwiseIcon, ArrowLeftIcon, ArrowLineUpIcon, ArrowsOutSimpleIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, DeviceMobileIcon, FileIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, ListIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { CHOICE_ICON_SLOT_CLASS, CHOICE_KEY_SLOT_CLASS, digitKey, ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { pressKeyed, stepFocus } from '../focus-step';
-import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
+import { activateContextKey, BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
-import { BROWSER_DISPLAY_LABEL } from './BrowserDisplayIcon';
+import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor } from 'dor-lib-common/browser-providers';
+import { BROWSER_DISPLAY_LABEL, BrowserDisplayIcon } from './BrowserDisplayIcon';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { preferredBrowserProvider, rememberBrowserProvider } from './BrowserProviderSwitch';
+import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 import type { PortUrlEntry } from './port-url';
-import type { RenderMode } from './agent-browser-screen';
+import { browserDisplayMode, type RenderMode } from './agent-browser-screen';
 import { usePhoneUrls } from './push-to-phone';
 import type { PhoneUrl } from '../../host/remote/service-protocol';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
@@ -31,32 +32,40 @@ export type ContextScan = { status: 'scanning' | 'failed' } | { status: 'loaded'
 /** Every action may fail asynchronously; the view reports the failure. */
 type Action = () => void | Promise<void>;
 
-/** A launch target or (`push`) a page to push to a phone; `label` names an unavailable one's reason. */
-type PortAction = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean };
+/** A renderer (`mode`) or (`push`) a phone a page can open in; `label` names an unavailable one's reason. */
+type UrlTarget = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean; icon: ReactNode };
 
-/** Every launch target, `providers`' in order, named as the Display modal names them, so the
- *  terminal's port row and the browser context number a renderer alike; the system browser, which leaves the app, last. */
-function portActions(providers: readonly BrowserAutomationProvider[], offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
+/** A renderer's glyph: its display identity as its Door shows it (a screencast as it first opens,
+ *  resizing with its pane); the system browser leaving the app. */
+const targetIcon = (mode: PortMode) => mode === 'system'
+  ? <ArrowSquareOutIcon size={14} />
+  : <BrowserDisplayIcon mode={browserDisplayMode({ renderMode: mode, syncEngaged: true })} size={14} />;
+
+/** Where a page can open (`docs/specs/dor-browser.md` -> "Open Targets"), each renderer named as the Display modal
+ *  names it, so every list numbers one alike; a phone URL is named by its network where there are several. */
+export function urlTargets(offered: readonly RenderMode[], { current, iframeRefusal = null, phone = null }: {
+  current?: RenderMode; iframeRefusal?: string | null; phone?: readonly PhoneUrl[] | null;
+} = {}): UrlTarget[] {
+  const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
+  const showing = current && parseRenderMode(current).provider;
+  const first = showing && providers.includes(showing) ? showing : preferredBrowserProvider(providers);
   const targets: { mode: PortMode; text: string; unavailable: string | null }[] = [
-    // Where the host has pane webviews, a web page opens in one by default.
     ...(offered.includes('webview') ? [{ mode: 'webview' as const, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
     { mode: 'iframe', text: BROWSER_DISPLAY_LABEL.iframe, unavailable: iframeRefusal ?? (offered.includes('iframe') ? null : 'Iframe unavailable on this host') },
-    ...providers.flatMap(provider => (['screencast', 'popout'] as const).map(presentation => {
+    ...[first, ...providers.filter(provider => provider !== first)].flatMap(provider => (['screencast', 'popout'] as const).map(presentation => {
       const mode = renderModeFor(provider, presentation);
       const { label } = BROWSER_PROVIDER_GUI[provider];
       return { mode, text: `${label} ${presentation}`, unavailable: offered.includes(mode) ? null : `${label} unavailable on this host` };
     })),
     { mode: 'system', text: 'system browser', unavailable: null },
   ];
-  return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable }));
-}
-
-/** One push action per URL a phone can open the page at, each named by its network where there are several. */
-function phoneActions(urls: readonly PhoneUrl[]): PortAction[] {
-  return urls.map(({ url, network, refusal }) => ({
-    push: url, text: urls.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
-    label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal,
-  }));
+  return [
+    ...targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable, icon: targetIcon(target.mode) })),
+    ...(phone ?? []).map(({ url, network, refusal }) => ({
+      push: url, text: phone!.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
+      label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal, icon: <DeviceMobileIcon size={14} />,
+    })),
+  ];
 }
 
 export interface TerminalContextViewProps {
@@ -85,8 +94,11 @@ export interface TerminalContextViewProps {
   warning?: string;
   /** The renderers a port's page can open in on this host. */
   offered: readonly RenderMode[];
-  /** Present only while a Tool serves: where its page shows, the renders it declares, and the swap. */
-  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void> };
+  /** Present only while a Tool serves: where its page shows, the renders it declares, the swap, and a screencast's size. */
+  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void>; size?: BrowserContextSize; onBreak?(): void };
+  /** What a Tool says it has open, in its order. */
+  files?: readonly ContextFile[];
+  onFile?(file: ContextFile, action: ContextFileAction): void | Promise<void>;
   explorerLabel: string; canExplore: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
@@ -94,8 +106,6 @@ export interface TerminalContextViewProps {
   onReset: Action; onPromote: Action;
   /** Present only for a Tool: closes the context and opens the improve modal. */
   onImprove?(): void;
-  /** Present only for a Tool: closes the context and asks to Break it (`docs/specs/dor-tool.md` → Run end). */
-  onBreak?(): void;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
   /** Present only while the source is a preview slot: keep it open. */
@@ -103,6 +113,11 @@ export interface TerminalContextViewProps {
   /** Open on the Reset confirmation. */
   initialReset?: boolean;
 }
+
+/** A file or folder a Tool says it has open; `display` is `path` as the context shows it.
+ *  `shownHere`: this pane is already where the file opens. */
+export interface ContextFile { label?: string; path: string; display: string; canReveal: boolean; shownHere?: boolean }
+export type ContextFileAction = 'copy' | 'reveal' | 'open' | 'terminal';
 
 /** A context action's box, shared with the rows' off-screen measurements and the dialogs' choices. */
 const ACTION_BOX_CLASS = 'inline-flex h-6 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-1.5';
@@ -216,6 +231,7 @@ const IMPROVE_ICON = <WrenchIcon size={15} />;
 const IMPROVE_TEXT = 'improve tool';
 /** Muted marks leading the directory and port rows in place of a label column. */
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
+const FILE_ICON = <FileIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
 const BELL_ICON = <BellIcon size={14} className="shrink-0 text-muted" />;
 const DISPLAY_ICON = <BrowserIcon size={14} className="shrink-0 text-muted" />;
@@ -290,7 +306,7 @@ export function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: str
 /** Where a page can show, shared by a terminal's port row and the display rows of a browser and a serving Tool:
  *  one action that lists every launch target, of every offered provider, and each phone the page can be pushed to.
  *  With `current`, the renderer showing the page names itself and the action switches it. */
-export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush }: {
+export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush, onBreak }: {
   /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
   url: string;
   /** The renderers the page can show in; the system browser is always offered. */
@@ -302,17 +318,16 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   onPort(mode: PortMode): Promise<boolean>;
   /** Absent for a Tool's page, which lists only `offered`: the renders it declares (`docs/specs/dor-tool.md` → The tool capability set). */
   onPush?(url: string): Promise<boolean>;
+  /** A serving Tool's Break, which ends the list. */
+  onBreak?(): void;
 }) {
-  const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
-  const showing = current && parseRenderMode(current).provider;
-  const first = showing && providers.includes(showing) ? showing : preferredBrowserProvider(providers);
   const phone = usePhoneUrls(onPush ? url : null);
   const [pending, setPending] = useState(false);
   const launch = async (action: () => Promise<boolean>) => {
     setPending(true);
     try { await action(); } finally { setPending(false); }
   };
-  const choices: ContextChoice[] = [...portActions([first, ...providers.filter(provider => provider !== first)], offered, iframeRefusal), ...phone ? phoneActions(phone) : []]
+  const choices: ContextChoice[] = urlTargets(offered, { current, iframeRefusal, phone })
     .filter(({ mode }) => onPush || offered.includes(mode as RenderMode))
     .map(({ mode, push, ...action }) => ({ ...action, current: !!mode && mode === current, onChoose: () => void launch(() => {
       if (push !== undefined) return onPush!(push);
@@ -320,6 +335,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
       if (provider) rememberBrowserProvider(provider);
       return onPort(mode!);
     }) }));
+  if (onBreak) choices.push({ text: 'break tool apart', label: 'Break this Tool apart', key: CONTEXT_KEYS.break, icon: <LinkBreakIcon size={14} />, onChoose: onBreak });
   const text = current ? 'switch…' : 'open in…';
   return <>
     {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
@@ -328,6 +344,78 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
       <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={CONTEXT_KEYS.openIn} /></ActionFace>
     </ContextChoices>
   </>;
+}
+
+/** A screencast's viewport: Resize with pane, or a Fixed size. */
+export interface BrowserContextSize {
+  resize: boolean;
+  /** The preset the Fixed size matches. */
+  preset?: string;
+  presets: Record<string, FixedBrowserViewport>;
+  /** The Fixed size when no preset matches it. */
+  custom?: FixedBrowserViewport;
+  onResize(): void | Promise<void>;
+  onPreset(name: string): void | Promise<void>;
+  /** Opens the Display modal, which edits any size. */
+  onCustom(): void;
+}
+
+/** The presets offered by name, each keyed in `BROWSER_CONTEXT_KEYS`; any other size is in the list after them. */
+const NAMED_SIZES = ['desktop', 'phone'] as const;
+const dimensions = ({ width, height }: FixedBrowserViewport) => `${width} × ${height}`;
+
+export function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(action: () => void | Promise<void>): Promise<boolean> }) {
+  const K = BROWSER_CONTEXT_KEYS;
+  const named = NAMED_SIZES.filter(name => name in size.presets);
+  const isNamed = (name: string) => (named as readonly string[]).includes(name);
+  // The size shown now when no button names it: another preset, or a custom one.
+  const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
+  const choose = (name: string) => void attempt(() => size.onPreset(name));
+  return <div data-context-size className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1">
+    <ArrowsOutSimpleIcon size={14} className="shrink-0 text-muted" />
+    {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
+    <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><span><Mnemonic text="resize" k={K.resize} /><span className={WIDE_HINT_CLASS}> with pane</span></span></ContextAction>
+    <ContextChoices label="Other sizes" shortcut={K.size} pressed={!!other} choices={[
+      ...Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => ({ text: `${name} ${dimensions(viewport)}`, current: !size.resize && size.preset === name, onChoose: () => choose(name) })),
+      { text: 'custom…', onChoose: size.onCustom },
+    ]}>{other ?? 'more'}…</ContextChoices>
+  </div>;
+}
+
+/** One open file: its label, its path, and what can be done with it. Copy and reveal are one press;
+ *  the numbered list has every action, so the row's digit reaches them all from the keyboard. */
+function FileRow({ file, shortcut, explorerLabel, onFile }: { file: ContextFile; shortcut?: string; explorerLabel: string; onFile(action: ContextFileAction): Promise<boolean> }) {
+  const [copied, copy] = useConfirmation(() => onFile('copy'));
+  const name = file.label ? `${file.label}: ${file.display}` : file.display;
+  // A folder's path ends with its separator, which belongs to its name.
+  const folder = /[\\/]$/.test(file.display);
+  const cut = file.display.slice(0, -1).search(/[^\\/]*$/);
+  return <div role="listitem" data-context-file className="col-span-3 grid h-6 grid-cols-subgrid items-center">
+    <span className="flex items-center gap-1">{folder ? FOLDER_ICON : FILE_ICON}{file.label && <span className="max-w-[12ch] truncate font-semibold" title={file.label}>{file.label}</span>}</span>
+    {/* Right-to-left so truncation drops the start, never the name; the isolate keeps the path's own order. */}
+    <span className="min-w-0 truncate [direction:rtl]" title={file.display}><bdi><span className="text-muted">{file.display.slice(0, cut)}</span>{file.display.slice(cut)}</bdi></span>
+    <span className="flex items-center">
+      <ContextAction label={`Copy path of ${name}`} onClick={copy}><ActionFace status={copied ? COPY_CHECK : null}>{COPY_ICON}</ActionFace></ContextAction>
+      <ContextOpenAction label={file.canReveal ? `${explorerLabel}: ${name}` : 'Folder unavailable on this host'} disabled={!file.canReveal} compact onOpen={() => onFile('reveal')}>{EXPLORE_ICON}</ContextOpenAction>
+      <ContextChoices label={`Actions for ${name}`} heading={name} shortcut={shortcut} choices={[
+        { text: 'copy path', onChoose: copy },
+        { text: actionText(explorerLabel), disabled: !file.canReveal, onChoose: () => void onFile('reveal') },
+        ...file.shownHere ? [] : [{ text: 'open in another pane', onChoose: () => void onFile('open') }],
+        { text: 'open a terminal there', onChoose: () => void onFile('terminal') },
+      ]}><ListIcon size={15} /></ContextChoices>
+    </span>
+  </div>;
+}
+
+/** The files a Tool says it has open, their labels and paths in columns; nothing while there are none. */
+function FileList({ files, explorerLabel, onFile }: { files: readonly ContextFile[]; explorerLabel: string; onFile(file: ContextFile, action: ContextFileAction): Promise<boolean> }) {
+  if (files.length === 0) return null;
+  return <div data-context-files className="mt-1 border-t border-border pl-1 pt-1">
+    <div className="text-xs text-muted">files</div>
+    <div role="list" aria-label="Files" className="grid grid-cols-[auto_minmax(0,max-content)_auto] items-center justify-start gap-x-1.5">
+      {files.map((file, index) => <FileRow key={index} file={file} shortcut={digitKey(index)} explorerLabel={explorerLabel} onFile={action => onFile(file, action)} />)}
+    </div>
+  </div>;
 }
 
 /** Every program status record as name, state, message, and tag; nothing while there are none. */
@@ -456,7 +544,8 @@ export function useContextAttempt() {
 }
 
 /** One row of a context dialog's list; `label` names it, and is its tooltip, where `text` does not (an unavailable row's reason). */
-export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; onChoose(): void }
+export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; icon?: ReactNode; onChoose(): void }
+
 
 /** A choice row's box; the row Enter chooses is drawn as `data-active` however the dialog opened, a window without focus included. */
 const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS} data-active:text-link data-active:bg-current/10 data-active:outline data-active:outline-focus-ring`;
@@ -471,6 +560,11 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
 }) {
   const root = useRef<HTMLDivElement>(null);
   const workspaceActive = useContext(WorkspaceActiveContext);
+  const icons = choices.some(choice => choice.icon);
+  /** A row's key, and in a list with icons its icon, each in its slot. */
+  const lead = (k: string | undefined, icon: ReactNode) => icons
+    ? <><span className={CHOICE_KEY_SLOT_CLASS}><KeyHint k={k} /></span><span className={CHOICE_ICON_SLOT_CLASS}>{icon}</span></>
+    : <KeyHint k={k} />;
   // The row focus starts on, then follows focus; the escape row is `choices.length`.
   const [active, setActive] = useState(() => { const first = choices.findIndex(choice => !choice.disabled); return first < 0 ? choices.length : first; });
   useEffect(() => {
@@ -505,12 +599,16 @@ function ContextDialog({ label, onClose, className, choices, escape = 'back', ch
           <button type="button" data-choice data-choice-key={key} disabled={choice.disabled} aria-label={choice.label ?? choice.text} title={choice.label}
             aria-current={choice.current || undefined} aria-busy={choice.busy || undefined} aria-disabled={choice.busy || undefined} onClick={choice.busy ? undefined : choice.onChoose}
             data-active={index === active || undefined} onFocus={() => setActive(index)} className={CHOICE_ROW_CLASS}>
-            {choice.key ? <Mnemonic text={choice.text} k={choice.key} /> : <><KeyHint k={key} /><span className="truncate">{choice.text}</span></>}
+            {lead(key, choice.icon)}
+            <span className="truncate">{choice.text}</span>
             {choice.current && <span className="flex shrink-0 items-center gap-1 text-muted"><CheckIcon size={12} weight="bold" />current</span>}
           </button>
         </Fragment>;
       })}
-        <button type="button" data-choice-escape onClick={onClose} data-active={active === choices.length || undefined} onFocus={() => setActive(choices.length)} className={`${CHOICE_ROW_CLASS} text-muted`}><KeyHint k={CONTEXT_KEYS.close} />{escape}</button>
+        <button type="button" data-choice-escape onClick={onClose} data-active={active === choices.length || undefined} onFocus={() => setActive(choices.length)} className={`${CHOICE_ROW_CLASS} text-muted`}>
+          {lead(CONTEXT_KEYS.close, escape === 'back' ? <ArrowLeftIcon size={14} /> : <XIcon size={14} />)}
+          {escape}
+        </button>
       </ContextKeysContext.Provider>
     </div>
   </div>;
@@ -673,10 +771,13 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             <DirRow cwd={p.cwd} explorerLabel={p.explorerLabel} canExplore={p.canExplore} onExplore={() => attempt(p.onExplore)} onCopyPath={() => attempt(p.onCopyPath)} />
             {/* A Tool's page is its browser, swapped in place; it has no port row. */}
-            {isTool ? p.display && <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
-              {DISPLAY_ICON}
-              <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
-            </div> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
+            {isTool ? p.display && <>
+              <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
+                {DISPLAY_ICON}
+                <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} onBreak={p.display.onBreak && (() => { close(); p.display!.onBreak!(); })} />
+              </div>
+              {p.display.size && <SizeRow size={p.display.size} attempt={attempt} />}
+            </> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
               {PORT_ICON}
               {p.scan.status === 'scanning' ? <span className="truncate text-muted">Scanning ports…</span> : p.scan.status === 'failed' ? <span className="truncate text-error">Port scan failed · Reopen to try again</span> : !selected ? <span className="truncate text-muted">No listening ports</span> : <>
                 <span className="min-w-0 truncate" title={portText(selected)}>{/* A narrow row keeps the port, never ellipsized down to a letter. */}<span className={WIDE_HINT_CLASS}>{selected.host}</span>:{selected.port}<span className={`text-muted ${WIDE_HINT_CLASS}`}> {selected.processName}</span></span>
@@ -696,10 +797,8 @@ export function TerminalContextView(p: TerminalContextViewProps) {
         {notification && <div data-context-notification className="flex h-6 min-w-0 items-center gap-1 pl-1" title={[notification.heading, notification.body].filter(Boolean).join('\n')}>
           {BELL_ICON}<span className="truncate">{notification.heading && <span className="font-semibold">{notification.heading}</span>}{notification.heading && notification.body && ' '}{notification.body && <span className="text-muted">{notification.body}</span>}</span>
         </div>}
+        <FileList files={p.files ?? []} explorerLabel={p.explorerLabel} onFile={(file, action) => attempt(() => p.onFile?.(file, action))} />
         <StatusList records={p.records ?? []} commandTitle={p.commandTitle ?? ''} />
-        {p.onBreak && <div data-context-break className="flex justify-end">
-          <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={() => { close(); p.onBreak!(); }}><LinkBreakIcon size={15} /><Mnemonic text="break tool apart" k={CONTEXT_KEYS.break} /></ContextAction>
-        </div>}
         {!resetting && error && <ContextDiagnostic className="mt-1 break-words border-l-4 border-error bg-error/10 px-3 py-2">{error}</ContextDiagnostic>}
       </div> : <>
         {/* The aux header: what the terminal is, what it can do, and the way back to properties. */}
@@ -708,7 +807,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           style={{ paddingLeft: 12 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top') }}>
           {/* Named at every width, so a Tool's own terminal never passes for an aux terminal. */}
           <span className="flex shrink-0 items-center gap-2 font-semibold"><TerminalIcon size={15} /><span className="@[48rem]:hidden">{terminalName}</span><span className="hidden @[48rem]:inline">{terminalName} terminal</span></span>
-          {statusLabel && <div className="flex min-w-0 items-center gap-2 text-muted">{p.runningCommand !== undefined ? <CircleNotchIcon size={13} className="shrink-0 animate-spin" /> : <CheckIcon size={13} className="shrink-0" />}<span className="truncate" title={statusLabel}>{statusLabel}</span></div>}
+          {statusLabel && <div className="flex min-w-0 items-center gap-2 text-muted">{p.runningCommand !== undefined ? <CircleNotchIcon size={13} className="shrink-0 animate-spin motion-reduce:animate-none" /> : <CheckIcon size={13} className="shrink-0" />}<span className="truncate" title={statusLabel}>{statusLabel}</span></div>}
           {!isTool && <div className="flex shrink-0 items-center gap-1">
             <ContextAction label="Reset aux terminal" onClick={requestReset}><ArrowCounterClockwiseIcon size={13} /><span className={WIDE_LABEL_CLASS}>{resetAsks ? 'Reset…' : 'Reset'}</span></ContextAction>
             <ContextAction label="Move this terminal into a new pane" busy={busy} onClick={() => void submit(p.onPromote)}><ArrowLineUpIcon size={15} /><span className={WIDE_LABEL_CLASS}>Promote</span></ContextAction>

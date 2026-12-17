@@ -5,13 +5,13 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { AGENT_BROWSER_SOCKET_DIR_ENV, sessionForKey } from 'dor-lib-common/browser-providers';
+import { AGENT_BROWSER_SOCKET_DIR_ENV, BROWSER_REQUEST_TIMEOUT_MS, sessionForKey } from 'dor-lib-common/browser-providers';
 import { treeKillCommand } from 'dor-lib-common';
 // cross-spawn, not node:child_process: this script spawns `dor` and
 // `agent-browser`, which are `.cmd` shims on Windows that a bare-name spawn
 // can't resolve (ENOENT) and Node >=22 won't run directly (EINVAL). cross-spawn
 // handles both and is a no-op on POSIX. See docs/specs/dor-cli.md.
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 import { createInterface } from 'node:readline';
 // The bridge's security boundary, in its own module so it is testable —
 // see standalone/scripts/dev-host-guard.test.mjs.
@@ -288,8 +288,7 @@ const fireAndForget = {
 };
 
 const invokeMap = {
-  // BROWSER_REQUEST_TIMEOUT_MS in dor-lib-common/src/browser-providers.ts.
-  browser_request: ({ request }) => requestSidecar('browser:request', { request }, 'browser:result', (data) => data.result, 40000),
+  browser_request: ({ request }) => requestSidecar('browser:request', { request }, 'browser:result', (data) => data.result, BROWSER_REQUEST_TIMEOUT_MS),
   get_available_shells: (_args) => requestSidecar('pty:getShells', {}, 'pty:shells', (data) => data.shells ?? []),
   pty_send_input: ({ id, events, inputId }) => requestSidecar('pty:sendInput', { id, events, inputId }, 'pty:inputDone', data => data, 24 * 60 * 60 * 1000),
   pty_get_cwds: ({ ids }) => requestSidecar('pty:getCwds', { ids }, 'pty:cwds', (data) => data.cwds ?? {}),
@@ -606,8 +605,8 @@ async function callerToolId() {
 }
 
 /**
- * The inner app's agent-browser daemons, each with its browser. They never idle
- * out, and once their socket directory goes nothing can reach them again, so
+ * The inner app's agent-browser daemons, each with its browser. Once
+ * their socket directory goes nothing can reach them again, so
  * they go with the run. Every `<session>.pid` there was written during this run,
  * by a daemon the inner app started. The whole tree is read before any signal,
  * since a browser whose daemon dies first is reparented out of reach.

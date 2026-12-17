@@ -139,7 +139,7 @@ This system has no "primary" accent in the brand sense. The closest analogue is 
 
 ### Status
 - **Terminal Background / Foreground** (`var(--vscode-terminal-background)` / `var(--vscode-terminal-foreground)`): the terminal content surface and xterm default text. Orthogonal to the chrome.
-- **Error** (`var(--vscode-terminal-ansiRed)`): destructive actions and kill-confirm letter flash.
+- **Error** (`var(--vscode-terminal-ansiRed)`): destructive actions and the kill-confirm letter.
 - **Success** (`var(--vscode-terminal-ansiGreen)`): TODO check.
 - **Alarm** (`var(--vscode-terminal-ansiYellow)` baseline; runtime-overridden): alert tint. `computeDynamicPalette()` replaces each `--color-alarm-vs-*` token with plain white or black by the OKLab lightness of its background (active header, inactive header, Door, or terminal body), so every alarm inset and the whole-Pane alarm treatment stay maximally legible on any surface.
 
@@ -204,7 +204,7 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 | `--motion-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | The default: anything entering, leaving, pressed, hovered, or travelling (`LATH_EASING` in JS) |
 | `--motion-ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Something already on screen moving or pulsing in place: panes making room or swapping (`LATH_MOVE_EASING` in JS), the alarm pulse, the surface flash |
 | `--motion-ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | A collapse into a point: the terminal context into its pinhole, Settings into its button |
-| `--motion-ease-spring` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | State resolution only: the TODO check, the kill letter, the copy flash. Never on an exit or on layout |
+| `--motion-ease-spring` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | State resolution only: the TODO check, the copy flash. Never on an exit or on layout |
 | `--motion-fast` | 150ms | Hover, press, small fades, every exit, focus travel |
 | `--motion-enter` | 200ms | A popover-sized entrance: the terminal context, its scrim, the preview ghost |
 
@@ -231,7 +231,7 @@ Doors are the pane-header indicators on the baseboard. The most signature compon
 - **Surface:** `bg-door-bg` + `text-door-fg`. These resolve at runtime via `computeDynamicPalette()` and may match either the inactive-header palette or the terminal palette, whichever has stronger separation from `app-bg`.
 - **Dimensions:** `h-6` (24px), `min-w-[68px]`, `max-w-[220px]`; the button pads `px-2.5` (10px), with `gap-2` between its glyph, title, and badges.
 - **Type:** `text-sm font-medium font-mono`.
-- **Content:** leading browser-display icon cluster on a browser Surface (`size={12}` each, `gap-0.5` — a wide robot plus the presentation glyph, or the presentation glyph alone for `iframe`; named in the Door's accessible name), then a browser's tab count from two (`text-xs tabular-nums`); truncated title; optional TODO pill (`text-xs font-semibold tracking-[0.08em]`, success-tinted when flourishing).
+- **Content:** leading browser-display icon cluster on a browser Surface (`size={12}` each, `gap-0.5` — the provider's glyph (agent-browser's wide robot, Playwright's mask) plus the presentation glyph, or the presentation glyph alone for `iframe`; named in the Door's accessible name), then a browser's tab count from two (`text-xs tabular-nums`); truncated title; optional TODO pill (`text-xs font-semibold tracking-[0.08em]`, success-tinted when flourishing).
 - **Alarm:** one 2px inset overlay (`--color-alarm-vs-door`) draws the edge for both the unlabelled ring, where it flashes once on arrival, and `SPOKEN`, which persists until the ring clears and adds a speaker icon *beside* the TODO pill instead of evicting it. `SPEAKING` instead inverts and pulses the whole Door and takes the badge slot for its speaker-plus-label, for one utterance. Both speech states carry a speaker icon (shape, not color); all three name the state in the accessible name. The row inventory is `alertRingRow` in `lib/src/components/alert-ring.tsx`; the overlay's layering is `docs/specs/layout.md` → Alarm overlay.
 - **Hover/Focus:** no decorative hover on the door itself; the focus state is conveyed by the parent pane's selection ring, not by a per-door treatment. The door is a labelled `role="group"` wrapper with one button that reattaches.
 

@@ -91,6 +91,10 @@ export type MobileGestureTrackingState =
       currentPoint: MobileGesturePoint;
       parentDirection: MobileGestureDirection;
       baseDirection: MobileGestureDirection;
+      // The parent options phase's `displayOptionOrigin` and `displayOptionEntry`
+      // as Quit opened, so its group fades out where it stood.
+      displayParentOrigin: MobileGesturePoint;
+      displayParentEntry: MobileGesturePoint;
       optionOrigin: MobileGesturePoint;
       displayOptionOrigin: MobileGesturePoint;
       displayOptionEntry: MobileGesturePoint;
@@ -462,6 +466,8 @@ export function updateMobileGesture(
         currentPoint: point,
         parentDirection: state.selectedDirection,
         baseDirection: optionState.candidate.direction,
+        displayParentOrigin: state.displayOptionOrigin,
+        displayParentEntry: state.displayOptionEntry,
         optionOrigin: quitOrigin,
         displayOptionOrigin: displayQuitOrigin,
         displayOptionEntry: displayQuitOrigin,

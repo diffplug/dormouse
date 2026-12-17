@@ -1,4 +1,5 @@
 import { captureToolParams } from './wall/tool-transfer';
+import { ShellSpawnNotice, type ShellSpawnNoticeState } from './wall/ShellSpawnNotice';
 import { isWorkspaceTransferPending } from '../lib/window-session-aggregator';
 import { TerminalContextContext, type ContextMode, type ContextView, type TerminalContextOpenOptions, type TerminalContextState } from './wall/wall-context';
 import { TERMINAL_CONTEXT_EXIT_MS } from './design';
@@ -8,9 +9,9 @@ import type { PortUrlEntry } from './wall/port-url';
 import { beginPromotion, cancelPromotion, closeAuxParent, finishPromotion, getAux, auxHasWork } from '../lib/aux-terminal';
 import { isAuxSession } from '../lib/terminal-store';
 import { programSummary } from '../lib/program-status';
-import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import { Baseboard } from './Baseboard';
-import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-elements';
+import { WORKSPACE_MORE, workspaceTabElement, type WorkspaceStripTarget } from './workspace-tab-elements';
 import { collapseWorkspace, restoreWorkspaceMotion, workspaceIsCollapsed } from './workspace-motion';
 import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import { ToolEditorCloseModalHost } from './ToolEditorCloseModalHost';
@@ -76,9 +77,10 @@ import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
-import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, isWorkspaceShown, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
+import { getWorkspaceUiSnapshot, subscribeToWorkspaceUi } from '../lib/workspace-ui-store';
 import { awaitWallEmpty } from './wall/close-all';
-import { closeKind, type CloseKind } from './wall/close-kind';
+import { closeKind, isReplaceableShell, type CloseKind } from './wall/close-kind';
 import { registerWallHandle, type WallHandle } from './wall/wall-handles';
 import { mintSurfaceId, seedSurfaceIds } from '../lib/surface-ids';
 import { prepareWorkspaceTransfer } from './wall/workspace-transfer';
@@ -166,13 +168,6 @@ type ShellSpawnRequest = {
   announce?: boolean;
 };
 
-type ShellSpawnNoticeState = {
-  id: string;
-  text: string;
-  nonce: number;
-  duration: number;
-};
-
 export type { DoorChip, WallEvent, WallMode } from './wall/wall-types';
 export {
   ModeContext,
@@ -212,37 +207,6 @@ function replaceWithTerminal(lath: LathWallEngine, id: string, newId: string): v
   lath.store.replaceLeaf(id, newId, terminalLeafMeta());
   disposeSession(id);
   clearLocalSurfaceActivity(id);
-}
-
-function ShellSpawnNotice({
-  notice,
-  paneElements,
-  version,
-}: {
-  notice: ShellSpawnNoticeState | null;
-  paneElements: Map<string, HTMLElement>;
-  version: number;
-}) {
-  void version;
-  if (!notice) return null;
-  const target = paneElements.get(notice.id);
-  if (!target) return null;
-  const rect = target.getBoundingClientRect();
-  return (
-    <div
-      key={notice.nonce}
-      className="shell-spawn-notice pointer-events-none fixed z-[90] rounded border border-border bg-surface-raised px-2.5 py-1 font-mono text-xs text-foreground shadow-md"
-      style={{
-        top: rect.top + 38,
-        left: rect.left + rect.width / 2,
-        transform: 'translateX(-50%)',
-        maxWidth: Math.min(420, Math.max(0, rect.width - 16)),
-        '--notice-ms': `${notice.duration}ms`,
-      } as CSSProperties}
-    >
-      {notice.text}
-    </div>
-  );
 }
 
 // --- Main component ---
@@ -341,8 +305,7 @@ export function Wall({
    *  trivial close: input to either of its capabilities is input to the Tool
    *  (docs/specs/dor-tool.md → The tool capability set). */
   const closeKindOf = (id: string): CloseKind => closeKind(id, lath.getMeta(id)?.params);
-  /** A blank shell may be replaced in place; one that owns an aux terminal is not blank. */
-  const isReplaceableShell = (id: string): boolean => closeKindOf(id) === 'trivial' && !getAux(id);
+  const canReplaceShell = (id: string) => isReplaceableShell(id, lath.getMeta(id)?.params);
   // One reference-counted lease per open dialog: overlapping dialogs each hold
   // their own, so the one closing cannot release the other's suppression.
   const dialogKeyboardActiveRef = useRef(false);
@@ -424,7 +387,6 @@ export function Wall({
   const zoomed = zoomedId !== null;
   const [shellSpawnNotice, setShellSpawnNotice] = useState<ShellSpawnNoticeState | null>(null);
   const shellSpawnNoticeCounterRef = useRef(0);
-  const shellSpawnNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Keep the approval prompt mounted until its shell launch is fully staged.
   // The Set suppresses duplicate button clicks without exposing the terminal
   // half early (toolPending is the render-time no-PTY guard).
@@ -512,7 +474,6 @@ export function Wall({
     if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-    if (shellSpawnNoticeTimerRef.current) clearTimeout(shellSpawnNoticeTimerRef.current);
   }, []);
 
   // --- External event notifications ---
@@ -522,8 +483,8 @@ export function Wall({
     onEventRef.current?.(event);
   }, []);
 
-  // Confirm runs the kill (its fade) concurrently with the letter flash so the
-  // pane fade begins while the flash is still playing.
+  // Confirm runs the kill (its fade) concurrently with the prompt's fade, so the
+  // pane begins fading while the prompt is still leaving.
   const rejectKill = useCallback(() => {
     const ck = confirmKillRef.current;
     if (!ck || ck.exit) return;
@@ -558,24 +519,26 @@ export function Wall({
 
   /** Select a pane: the Wall state is the sole selection authority (Lath has no
    *  concept of selection/activation). */
+  const setSelection = useCallback((id: string | null, type: WallSelectionKind) => {
+    if (type !== 'pane' || navHistory.current?.at !== id) navHistory.current = null;
+    selectedIdRef.current = id;
+    selectedTypeRef.current = type;
+    setSelectedId(id);
+    setSelectedType(type);
+  }, []);
+
   const selectPane = useCallback((id: string) => {
     if (doorKillReturnRef.current?.id !== id) doorKillReturnRef.current = null;
     releaseZoomExcept(id);
     lastPaneIdRef.current = id;
-    selectedIdRef.current = id;
-    selectedTypeRef.current = 'pane';
-    setSelectedId(id);
-    setSelectedType('pane');
-  }, [releaseZoomExcept]);
+    setSelection(id, 'pane');
+  }, [releaseZoomExcept, setSelection]);
 
   const selectDoor = useCallback((id: string) => {
     if (doorKillReturnRef.current?.id !== id) doorKillReturnRef.current = null;
     releaseZoomExcept();
-    selectedIdRef.current = id;
-    selectedTypeRef.current = 'door';
-    setSelectedId(id);
-    setSelectedType('door');
-  }, [releaseZoomExcept]);
+    setSelection(id, 'door');
+  }, [releaseZoomExcept, setSelection]);
 
   /** The last selected pane while it is still live, else the first live pane. */
   const livePaneId = useCallback((): string | undefined => {
@@ -588,22 +551,43 @@ export function Wall({
     if (id) selectPane(id);
   }, [livePaneId, selectPane]);
 
-  const selectWorkspace = useCallback((id: string | null) => {
+  const selectWorkspace = useCallback((target: WorkspaceStripTarget) => {
     doorKillReturnRef.current = null;
-    const element = workspaceTabElement(id);
-    if (workspaceId === undefined || !element) return;
+    // The strip draws a change to its overflow a render after the store has
+    // it: a dropdown tab about to be shown, or "N more…" about to appear.
+    const { overflowIds } = getWorkspaceUiSnapshot();
+    const pending = target === WORKSPACE_MORE ? overflowIds.length > 0 : target !== null && overflowIds.includes(target);
+    if (workspaceId === undefined || (!pending && !workspaceTabElement(target))) return;
     releaseZoomExcept();
-    selectedIdRef.current = id ?? '+';
-    selectedTypeRef.current = id === null ? 'workspace-new' : 'workspace';
-    setSelectedId(selectedIdRef.current);
-    setSelectedType(selectedTypeRef.current);
-    revealWorkspaceTab(element);
-  }, [workspaceId, releaseZoomExcept]);
+    if (target === null) setSelection('+', 'workspace-new');
+    else if (target === WORKSPACE_MORE) setSelection('…', 'workspace-more');
+    else setSelection(target, 'workspace');
+  }, [workspaceId, releaseZoomExcept, setSelection]);
 
-  useEffect(() => subscribeToWorkspaces(() => {
-    if (selectedTypeRef.current === 'workspace'
-      && !getWorkspacesSnapshot().workspaces.some(workspace => workspace.id === selectedIdRef.current)) returnToPane();
-  }), [returnToPane]);
+  // A highlighted tab that leaves the strip hands its place on: a closed one to
+  // the panes, one gone into the dropdown to "N more…", and that, once nothing
+  // overflows, to `+`.
+  useEffect(() => {
+    const reconcile = () => {
+      const id = selectedIdRef.current;
+      const type = selectedTypeRef.current;
+      // Only a selection in the strip has anything to reconcile.
+      if (type === 'workspace-more') {
+        if (getWorkspaceUiSnapshot().overflowIds.length === 0) selectWorkspace(null);
+        return;
+      }
+      if (type !== 'workspace' || !id) return;
+      const snapshot = getWorkspacesSnapshot();
+      const { overflowIds } = getWorkspaceUiSnapshot();
+      if (!snapshot.workspaces.some(workspace => workspace.id === id)) {
+        returnToPane();
+      } else if (overflowIds.includes(id) && !isWorkspaceShown(id, snapshot)) {
+        selectWorkspace(WORKSPACE_MORE);
+      }
+    };
+    const unsubscribes = [subscribeToWorkspaces(reconcile), subscribeToWorkspaceUi(reconcile)];
+    return () => unsubscribes.forEach(unsubscribe => unsubscribe());
+  }, [returnToPane, selectWorkspace]);
 
   const removeDoor = useCallback((id: string) => {
     const nextDoors = doorsRef.current.filter(d => d.id !== id);
@@ -626,19 +610,15 @@ export function Wall({
   }, [selectPane]);
 
   const showShellSpawnNotice = useCallback((id: string, text: string, duration = 1500) => {
-    if (shellSpawnNoticeTimerRef.current) {
-      clearTimeout(shellSpawnNoticeTimerRef.current);
-    }
     setShellSpawnNotice({
       id,
       text,
       nonce: ++shellSpawnNoticeCounterRef.current,
       duration,
     });
-    shellSpawnNoticeTimerRef.current = setTimeout(() => {
-      setShellSpawnNotice(null);
-      shellSpawnNoticeTimerRef.current = null;
-    }, duration);
+  }, []);
+  const expireShellSpawnNotice = useCallback((nonce: number) => {
+    setShellSpawnNotice(current => current?.nonce === nonce ? null : current);
   }, []);
 
   const transferRefusal = useCallback((id?: string): string | null => {
@@ -700,8 +680,8 @@ export function Wall({
     if (nextDoor) { selectDoor(nextDoor); return; }
     const survivorId = lath.listPanes()[0]?.id ?? null;
     if (survivorId) selectPane(survivorId);
-    else setSelectedId(null);
-  }, [selectDoor, selectPane, lath]);
+    else setSelection(null, selectedTypeRef.current);
+  }, [selectDoor, selectPane, setSelection, lath]);
 
   /** Kill a Surface with no pane: a Door, or a pending kill. */
   const disposeDetached = useCallback((id: string): void => {
@@ -1138,6 +1118,13 @@ export function Wall({
         if (renaming !== null && !lath.store.has(renaming)) {
           renamingRef.current = null;
           setRenamingPaneId(null);
+        }
+        // So does a Kill prompt whose Surface another route closed (`dor kill`,
+        // a Client): it would hold command mode's keys for a pane that is gone.
+        const staged = confirmKillRef.current;
+        if (staged && !staged.exit && !lath.store.has(staged.id)) {
+          confirmKillRef.current = null;
+          setConfirmKill(null);
         }
       }
       if (closingWorkspaceRef.current || movingSurfaceRef.current) return;
@@ -1674,12 +1661,7 @@ export function Wall({
 
     const newId = preparedId ?? mintSurfaceId();
     const browserMeta = browserLeafMeta(title, params);
-    // Replace-in-place is reserved for a reference with no browser — a blank
-    // untouched shell. Anything holding web content (a browser surface today, a
-    // tool that has both later) must split beside it instead of being destroyed.
-    const replaceUntouchedShell = !preserveSource && !hasBrowser(reference.kind) && isReplaceableShell(reference.id);
-
-    if (replaceUntouchedShell) {
+    if (!preserveSource && canReplaceShell(reference.id)) {
       // Whether the user's current selection sits on the pane being replaced.
       const selectionReplaced = selectedTypeRef.current === 'pane' && selectedIdRef.current === reference.id;
       // Atomic identity swap in place; then dispose the old terminal session.
@@ -1746,7 +1728,7 @@ export function Wall({
       const shouldReplaceUntouched =
         detail.replaceUntouched === true &&
         selectedPaneVisible &&
-        isReplaceableShell(selectedPaneId!);
+        canReplaceShell(selectedPaneId!);
       const shellName = detail.name?.trim() || 'terminal';
 
       if (shouldReplaceUntouched) {
@@ -1758,7 +1740,7 @@ export function Wall({
         return;
       }
 
-      if (detail.replaceUntouched === true && selectedDoor && isReplaceableShell(selectedDoor.id)) {
+      if (detail.replaceUntouched === true && selectedDoor && canReplaceShell(selectedDoor.id)) {
         handleReattachRef.current(selectedDoor, {
           enterPassthrough: false,
           afterRestore: {
@@ -1983,8 +1965,7 @@ export function Wall({
       movingSurfaceRef.current = true;
       doorsRef.current = savedDoors; setDoors(savedDoors);
       lath.store.restoreSnapshot(snapshot);
-      selectedIdRef.current = selected; setSelectedId(selected);
-      selectedTypeRef.current = type; setSelectedType(type);
+      setSelection(selected, type);
       lastPaneIdRef.current = last;
       modeRef.current = savedMode; setMode(savedMode);
       setTerminalContext(context);
@@ -1999,7 +1980,6 @@ export function Wall({
       if (closingWorkspaceRef.current || lath.isDying(id) || isClosingSurface(id)) throw new Error('The Surface is closing');
       if (getAux(id)?.promoting) throw new Error('Wait for aux terminal promotion before moving this Surface');
       if (isToolDirty(id, meta.params)) throw new Error('Save or discard Tool edits before moving this Surface');
-      if (meta.params?.toolUnstarted === true) throw new Error('Wait for the Tool to start before moving this Surface');
       captureToolParams(lath, [id]);
       if ((meta.params?.launchSession && !meta.params?.session) || getAgentBrowserSurfaceController(id)?.snapshot().phase === 'launching') throw new Error('Wait for the browser to connect before moving this Surface');
       const params = { ...meta.params };
@@ -2022,7 +2002,7 @@ export function Wall({
             enterCommandMode();
             const nextId = livePaneId();
             if (nextId) selectPane(nextId);
-            else { selectedIdRef.current = null; setSelectedId(null); lastPaneIdRef.current = null; }
+            else { setSelection(null, selectedTypeRef.current); lastPaneIdRef.current = null; }
           }
           publishMembership();
           return rollback;
@@ -2238,8 +2218,8 @@ export function Wall({
     onMinimize: (id: string) => {
       minimizePane(id);
     },
-    onSplitH: (id: string | null, source: 'keyboard' | 'mouse' = 'mouse') => {
-      addSplitPanel(id, 'right', 'horizontal', source);
+    onSplitH: (id: string | null, source: 'keyboard' | 'mouse' = 'mouse', cwd?: string) => {
+      addSplitPanel(id, 'right', 'horizontal', source, cwd);
     },
     onSplitV: (id: string | null, source: 'keyboard' | 'mouse' = 'mouse') => {
       addSplitPanel(id, 'below', 'vertical', source);
@@ -2401,26 +2381,27 @@ export function Wall({
         selectPane(id);
       }
     },
-    onOpenBrowserPane: (id, url) => {
+    onOpenBrowserPane: (id, url, mode) => {
       // A new-tab request from the iframe shim, with a click behind it or
-      // confirmed: in a pane webview as its `dor webview`, else in a new pane
-      // beside the source.
+      // confirmed, or a confirmed terminal link: in a pane webview as its
+      // `dor webview`, else in a new pane beside the source.
       const reference = buildDorSurfaces().find((s) => s.id === id);
-      if (!reference) return;
-      const renderMode = newTabRenderMode(url);
+      if (!reference) throw new Error('The originating pane is no longer available.');
+      const renderMode = mode ?? newTabRenderMode(url);
       const plain = renderMode === 'webview' || renderMode === 'iframe';
       // A launch that fails takes its pane with it.
-      openBrowserPage({ surfaceType: 'browser', renderMode, url, ...(plain ? {} : { launchFallback: 'close' }) },
-        { minimized: false, focus: true, fresh: renderMode !== 'webview', place: () => ({ ok: true, value: reference }) });
+      const opened = openBrowserPage({ surfaceType: 'browser', renderMode, url, ...(plain ? {} : { launchFallback: 'close' }) },
+        { minimized: false, focus: mode ? undefined : true, fresh: renderMode !== 'webview', preserveSource: true, place: () => ({ ok: true, value: reference }) });
+      if (!opened.ok) throw new Error(opened.message);
     },
     onBreakTool: (id: string) => {
       if (transferRefusal(id)) return;
       // As Kill does: the confirm keystroke must reach the Wall, not the pane's
       // xterm. Break always asks, since nothing rejoins what it splits.
       const params = lath.getMeta(id)?.params;
-      if (!isToolParams(params) || toolFace(params) === 'pending-approval' || !nav.hasPane(id) || lath.isDying(id)) return;
+      if (toolFace(params) !== 'browser' || !nav.hasPane(id) || lath.isDying(id)) return;
       enterCommandMode();
-      setConfirmKill({ id, char: randomKillChar(), action: 'break', serving: browserUrlFromParams(params) !== null });
+      setConfirmKill({ id, char: randomKillChar(), action: 'break' });
     },
     onBrowserLaunchFailed: (id, error) => {
       // The one liveness check every creator's fallback shares.
@@ -2531,19 +2512,18 @@ export function Wall({
   breakToolRef.current = async (id: string) => {
     if (transferRefusal(id)) return;
     // docs/specs/dor-tool.md -> Run end: the Tool becomes the plain
-    // terminal it runs in, still running, and a serving page reopens —
+    // terminal it runs in, still running, and its page reopens —
     // reloaded, at the URL on screen, in the renderer it used where this
     // host has it — as an ordinary browser Surface beside it.
     const params = lath.getMeta(id)?.params;
-    if (!isToolParams(params) || toolFace(params) === 'pending-approval') return;
-    if (!await consentDocumentGone(id, params)) return;
+    if (toolFace(params) !== 'browser' || !await consentDocumentGone(id, params)) return;
     // Only an http(s) page reopens, as a swap judges it; a transient or error
     // page on screen falls back to the Tool's own URL.
     const shownUrl = browserSurfaceUrl(getAgentBrowserScreenController(id)?.chrome().url ?? '') ?? browserUrlFromParams(params);
     const mode = resolveRenderMode(params);
+    if (!shownUrl) return;
     if (terminalContextRef.current?.id === id) setTerminalContext(null);
     endToolDesignation(lath, id);
-    if (!shownUrl) return;
     const provider = parseRenderMode(mode).provider;
     const reference = buildDorSurfaces().find((s) => s.id === id);
     if (!reference) return;
@@ -2593,7 +2573,15 @@ export function Wall({
     mounted: terminalContext,
     mode: contextView.mode,
     focusRequest: contextView.focusRequest,
-    setMode: (mode: ContextMode, focusTerminal = false) => setContextView(view => view.mode === mode && !focusTerminal ? view : { mode, focusRequest: focusTerminal ? ++focusRequests.current : undefined }),
+    setMode: (mode: ContextMode, focusTerminal = false) => {
+      // Reset waits for the host. A later opening or a switch to properties
+      // owns the keyboard, even when it belongs to the same pane.
+      if (terminalContext !== terminalContextRef.current || terminalContext?.closing) return;
+      if (focusTerminal && !activeRef.current) return;
+      if (!focusTerminal && contextView.mode === mode) return;
+      const focusRequest = focusTerminal ? ++focusRequests.current : undefined;
+      setContextView(current => current === contextView ? { mode, focusRequest } : current);
+    },
     terminalFocused: () => {
       const id = terminalContextRef.current?.id;
       // The source keeps no focus while its context holds the keyboard.
@@ -2730,10 +2718,9 @@ export function Wall({
     setDoorDrag(null);
     if (!dd || !target) return;
     const item = dd.item;
-    // Every Door has store meta (minimize retains it, `addDoor` registers a
-    // born-minimized one, `seed` restores it); the fallback matches `handleReattach`
-    // so a drop can never be silently swallowed.
-    const meta = lath.getMeta(item.id) ?? terminalLeafMeta();
+    // A kill or move during the drag can retire this Door before release.
+    const meta = lath.getMeta(item.id);
+    if (!meta || !doorsRef.current.some(door => door.id === item.id)) return;
     const r = lath.store.insertLeaf(item.id, meta, target);
     if (!r.ok) return; // insert failed (unexpected) → the Door stays put
     removeDoor(item.id);
@@ -2825,6 +2812,7 @@ export function Wall({
 
             <ShellSpawnNotice
               notice={shellSpawnNotice}
+              onExpire={expireShellSpawnNotice}
               paneElements={paneElements}
               version={paneElementsVersion}
             />
@@ -2840,7 +2828,7 @@ export function Wall({
                 <ToolEditorCloseModalHost />
                 <AgentBrowserScreenModalHost />
                 {improving && <ToolImproveModalHost id={improving} lath={lath} onClose={closeImprove}
-                  onOpenTerminal={directory => addSplitPanel(improving, 'right', 'horizontal', 'mouse', directory)} />}
+                  onOpenTerminal={directory => wallActions.onSplitH(improving, 'mouse', directory)} />}
                 {enableBurrow ? (
                   <Suspense fallback={null}>
                     <RemotePairingModalHost />

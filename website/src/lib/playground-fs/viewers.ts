@@ -15,7 +15,8 @@ import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, v
 import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suite/folder-viewer-page";
 import { imageEditability } from "@dor-tools/suite/image-editability";
 import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
-import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
+import { mediaType, parseJsonBody, responseHeaders } from "@dor-tools/scaffold/internal";
+import { HOST_SAVE_ROUTE, HttpError, pathSegments, savePages, type SavePages } from "@dor-tools/scaffold/shared";
 import { openSequence, parseToolSaveReply, readRehydrateParam, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
@@ -90,6 +91,8 @@ export class PlaygroundViewers {
     private readonly write: (terminalId: string, data: string) => void,
     /** The Wall's origin, which the instrumented pages report to. */
     private readonly embedderOrigin: string,
+    /** Told of each answered request, as a real viewer's server would log it. */
+    private readonly onRequest?: (terminalId: string, request: ViewerRequest, status: number) => void,
   ) {}
 
   /** Calls `listener` each time a Markdown viewer accepts a pasted image. */
@@ -144,7 +147,7 @@ export class PlaygroundViewers {
    * over HTTP: the path's token names the viewer, which must be that run's. */
   async hostRequest({ id, path }: ToolSaveRequest): Promise<ToolSaveResult> {
     // Only the exact path announced matches.
-    const token = path.slice(VIEWER_SCOPE.length).split("/", 1)[0];
+    const token = tokenOf(path);
     const viewer = this.viewers.get(token);
     if (viewer?.kind !== "editor" || viewer.terminalId !== id || path !== `${VIEWER_SCOPE}${token}/${HOST_SAVE_ROUTE}`) {
       return { saved: false, error: "The Tool no longer offers this save endpoint." };
@@ -171,6 +174,11 @@ export class PlaygroundViewers {
     return { token, path: `${prefix}${page}`, ...viewer.kind === "editor" && { save: `${prefix}${HOST_SAVE_ROUTE}` }, target };
   }
 
+  /** Whether `token` names one of this host's open viewers. */
+  owns(token: string): boolean {
+    return this.viewers.has(token);
+  }
+
   /** The answer for one request to `token`'s viewer, or null when this window has none. */
   async handle(token: string, request: ViewerRequest): Promise<ViewerResponse | null> {
     const viewer = this.viewers.get(token);
@@ -185,6 +193,7 @@ export class PlaygroundViewers {
       if (!(error instanceof HttpError)) throw error;
       answer = reply(error.status, error.message, "text/plain; charset=utf-8");
     }
+    this.onRequest?.(viewer.terminalId, request, answer.status);
     // A Blob copies the bytes once, so a stored file's bytes never leave the window.
     const body = typeof answer.body === "string" ? answer.body : new Blob([answer.body as Uint8Array<ArrayBuffer>]);
     return { status: answer.status, body, headers: { ...responseHeaders(CSP[viewer.kind]), "Content-Type": answer.type, ...answer.headers } };
@@ -312,4 +321,9 @@ export class PlaygroundViewers {
     if (!this.fs.kind(path)) throw new HttpError(404, "no such entry");
     return path;
   }
+}
+
+/** The viewer token a path under `VIEWER_SCOPE` names. */
+export function tokenOf(path: string): string {
+  return path.slice(VIEWER_SCOPE.length).split("/", 1)[0];
 }

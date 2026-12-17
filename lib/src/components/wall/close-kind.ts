@@ -46,3 +46,8 @@ export function closeKind(id: string, params: unknown): CloseKind {
     case 'tool': return isReopenableTool(id, params) ? 'reopenable' : 'confirm';
   }
 }
+
+/** Even an untouched aux terminal belongs to the user when replacing a shell. */
+export function isReplaceableShell(id: string, params: unknown): boolean {
+  return !getAux(id) && closeKind(id, params) === 'trivial';
+}

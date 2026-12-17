@@ -1,7 +1,7 @@
 import { useWorkspaceAlertPolicy } from './wall/use-workspace-alert-policy';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { POPUP_SURFACE_CLASS } from './design';
+import { MOTION_MS, POPUP_SURFACE_CLASS } from './design';
 import { AlarmSettingsSection } from './SettingsDialog';
 import { AlarmUpsellLine, type UpsellTopic } from './AlarmUpsellLine';
 import type { AlertSink } from '../lib/alert-delivery-model';
@@ -9,12 +9,13 @@ import type { AlarmUpsell } from '../lib/alarm-upsell';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 import { motionIsInstant, OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
 import { useWindowShown } from './wall/use-surface-visibility';
+import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 
 /** How long the preview shows before it fades; also the grace once the line is let go. */
 const SHOW_MS = 2000;
 /** Long enough to read the live line and reach it. */
 const SHOW_WITH_UPSELL_MS = 6000;
-const FADE_MS = 250;
+const FADE_MS = MOTION_MS.fast;
 /** How long the switch shows its old position before it flips, so the change is seen. */
 export const FLIP_AFTER_MS = 300;
 
@@ -70,6 +71,8 @@ export function SettingsPreview({
   // A hidden window holds it too, for the full time once shown again.
   const shown = useWindowShown();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  // Its switch is a choice that draws over the Wall, so pane webviews hide while it shows.
+  useOccludePaneWebviews(true);
   const { setTriggerEl, setMenuEl, menuStyle } = useAnchoredMenu(true, 416, {
     side: 'above',
     align: 'end',
@@ -103,7 +106,7 @@ export function SettingsPreview({
     <div
       ref={setSurface}
       role="status"
-      className={`${POPUP_SURFACE_CLASS} overflow-hidden p-4 transition-opacity duration-250 ${fading ? 'opacity-0' : 'opacity-100'}`}
+      className={`${POPUP_SURFACE_CLASS} overflow-hidden p-4 transition-opacity ${fading ? 'opacity-0' : 'opacity-100'}`}
       style={{ ...menuStyle, maxWidth: `calc(100% - ${OVERLAY_VIEWPORT_MARGIN_PX * 2}px)` }}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}

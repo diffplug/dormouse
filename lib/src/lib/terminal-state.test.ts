@@ -149,6 +149,11 @@ describe('terminal CWD normalization', () => {
     expect(cwdDisplay(remote)).toBe('prod-box:me/app');
   });
 
+  it('keeps the reported paths when suffixes collide without doubling remote hosts', () => {
+    const cwds = ['file://build/work/app', 'file://build/work/app/', 'file://other/tmp'].map(uri => cwdFromOsc7(uri)!);
+    expect([...shortestUniqueCwdLabels(cwds).values()]).toEqual(['build:/work/app', 'build:/work/app/', 'other:tmp']);
+  });
+
   it('does not duplicate UNC roots in full-depth labels', () => {
     const share = cwdFromOsc9_9('\\\\server\\share\\repo\\app', 100)!;
     const otherShare = cwdFromOsc9_9('\\\\server\\other\\repo\\app', 100)!;

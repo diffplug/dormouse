@@ -294,8 +294,9 @@ export class TauriAdapter implements PlatformAdapter {
     this.sessionStore.hydrate(seed);
     // Started here, at the same boot boundary as the session blob, but NOT
     // awaited: the claim is another sidecar round trip and `restoreWindow` is
-    // the only reader (`standalone/src/main.tsx`). `getRecoveryCommands` stays
-    // synchronous because the cold restore reads it before React mounts.
+    // the only reader (`standalone/src/window-restore.ts`).
+    // `getRecoveryCommands` stays synchronous because the cold restore reads
+    // it before React mounts.
     this.recoveryReady = claimRecoveryCommands(
       (paneIds) => rawInvoke<Record<string, string>>("take_recovery_commands", { paneIds }),
       this.windowSlot.read(),
@@ -388,8 +389,7 @@ export class TauriAdapter implements PlatformAdapter {
    * The target set is what this window owns, and Rust alone decides it
    * (`docs/specs/standalone.md` -> "Windows"), so a sibling's terminals are not
    * nameable from here. Warn-and-proceed, because a stalled kill must not wedge
-   * a teardown; callers own the timeout, so the bounds live in one place
-   * (`quit.ts`).
+   * a teardown; callers own the timeout (`quit.ts`, `window-close.ts`).
    */
   async gracefulKillPtys(timeoutMs: number): Promise<void> {
     try {

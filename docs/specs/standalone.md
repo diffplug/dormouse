@@ -36,7 +36,7 @@ Source of truth: `standalone/src-tauri/src/lib.rs` (`SidecarState`, the `#[tauri
 
 **Managed-voice audio is the one byte payload that rides the pipe**, as base64 in its `voice:result` line (rationale; `docs/specs/transport.md` → "Managed voice").
 
-**A blocking command must be async** — `#[tauri::command(async)]` or a plain `#[tauri::command]` over an `async fn`. Tauri runs a sync command on the main thread, where waiting on the sidecar or the arrival-journal lock stops the webview painting for the whole round trip (rationale). **The clipboard commands included**: their non-Windows branches round-trip through the sidecar. A source-scanning test in `lib.rs` enforces it.
+**A blocking command must be async** — `#[tauri::command(async)]` or a plain `#[tauri::command]` over an `async fn`. Tauri runs a sync command on the main thread, where waiting on the sidecar or the arrival-journal lock stops the webview painting for the whole round trip (rationale). **The clipboard commands included**: macOS waits on the sidecar, Linux on GTK. A source-scanning test in `lib.rs` enforces it.
 
 `pty_graceful_kill`: §Routing; `docs/specs/transport.md` → Graceful shutdown. **The sidecar keeps each PTY's latest 200,000 UTF-16 code units for replay.** Pinned by `standalone/sidecar/pty-core.test.js`. `dor` control plumbing and the sidecar env: `docs/specs/dor-cli.md` → Host Plumbing.
 
@@ -166,7 +166,7 @@ Source of truth: `standalone/src-tauri/src/workspaces.rs`; `standalone/src-tauri
 | everything else | — | every window |
 
 - **Ownership is minted only in `pty_spawn`**, dropped by `pty_kill` or the window going away, and reassigned by a transfer. **Never dropped by an exit, nor does an exit end a transfer's marking phase** (rationale). Minting clears any suppression left under that id. `pty_kill` drops the owner before the sidecar removes the Session's alert entry, so the removal's state reaches no window.
-- **A PTY event no window owns is dropped, and the shell is reaped** (rationale). `Destroyed` sends `pty:reap` for whatever the departing window still owned; the sidecar removes their alert entries and kills them. **The quit teardown's `pty:gracefulKill` removes no entry**: windows still show those PTYs.
+- **A PTY event no window owns is dropped, and the shell is reaped** (rationale). Outside a quit, `Destroyed` sends `pty:reap` for whatever the departing window still owned; the sidecar removes their alert entries and kills them. A quit's exit stops the sidecar with every PTY instead. **The quit teardown's `pty:gracefulKill` removes no entry**: windows still show those PTYs.
 - **A `dor` request naming a Surface no window owns is answered with an error**, never handed to a sibling.
 - **`pty_request_init`, `pty_graceful_kill` and `capture_agent_recovery` target the invoking window's own PTYs and take no ids**: a window tearing down must never touch a sibling's terminals. Each also excludes what an arrival claims (§Arrival queue).
 - **Every webview listener names its own window**: Tauri delivers an `emit_to` event to any listener with the default `Any` target (rationale). `listenToWindow` in `standalone/src/window-label.ts` is the only caller of the event API, pinned by `standalone/scripts/window-listeners.test.mjs`.
@@ -179,7 +179,7 @@ Source of truth: `route` in `standalone/src-tauri/src/routing.rs`; `dispatch_sid
 
 **Geometry is a sibling of the snapshot**, `sessions/<label>.geometry.json`, written through the same atomic writer and re-applied at boot, a maximized one over its unmaximized box. No `tauri-plugin-window-state` (rationale).
 
-**Every window has a minimum size**, set in `standalone/src-tauri/tauri.conf.json` and cloned to every later window. **A restored box is raised to it and re-centered on the primary display unless a minimum-size patch is visible** (rationale).
+**Every window has a minimum size**, set in `standalone/src-tauri/tauri.conf.json` and cloned to every later window. **A restored or reopened box is raised to it and re-centered on the primary display unless a minimum-size patch is visible** (rationale).
 
 Source of truth: `note_geometry` / `restore_windows` / `fit_geometry` in `standalone/src-tauri/src/lib.rs`.
 
@@ -195,12 +195,12 @@ Source of truth: `WindowEvent::Destroyed` in `standalone/src-tauri/src/lib.rs`.
 
 1. Rust prevents the close and emits `dormouse://window-close-requested`.
 2. The webview acks; failing that, a watchdog destroys the window, **keeping its snapshot**.
-3. It asks when any of *its own* Workspaces' closes would (`docs/specs/reopen.md` → "Workspaces and windows"), and hands Rust a reopen record when it asked nothing.
+3. It applies the confirmation and Reopen rules in `docs/specs/reopen.md` → "Workspaces and windows".
 4. It removes its snapshot, kills its PTYs, and calls back `close_window`.
 
 - **Must attempt to remove the blob, geometry and temp sibling included, before killing this Window's PTYs** (`docs/specs/transport.md` → "The governing rule"). A removal failure is logged and the close proceeds.
 - **It runs no agent-recovery capture**: nothing resumes; Reopen rebuilds.
-- **It confirms on a pending download as well**: the download lives in this webview, so nothing else can install it (`docs/specs/auto-update.md`).
+- **Must also confirm before discarding an approved update.** That prompt alone leaves the window reopenable (`docs/specs/auto-update.md`).
 - **Must refuse every later save for a label whose close removed its snapshot, geometry included, for the process lifetime**; no label is reused within a process.
 
 **The ack and confirm gates are one shared flow with the quit** (`createTeardownFlow` in `standalone/src/teardown-flow.ts`): a quit votes and waits its turn in the walk, a close tears down at once.

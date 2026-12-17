@@ -87,7 +87,7 @@
       "homepage": "https://github.com/watchexec/process-wrap",
       "declaredName": "process-wrap",
       "versions": [
-        "11.0.0"
+        "11.1.0"
       ]
     },
     {
@@ -97,7 +97,7 @@
       "homepage": "https://serde.rs",
       "declaredName": "serde",
       "versions": [
-        "1.0.229"
+        "1.0.230"
       ]
     },
     {
@@ -117,7 +117,7 @@
       "homepage": "https://tauri.app/",
       "declaredName": "tauri",
       "versions": [
-        "2.13.0"
+        "2.13.1"
       ]
     },
     {
@@ -127,7 +127,7 @@
       "homepage": "https://tauri.app/",
       "declaredName": "tauri-build",
       "versions": [
-        "2.8.0"
+        "2.8.1"
       ]
     },
     {
@@ -226,15 +226,6 @@
       "homepage": "https://github.com/dropbox/rust-alloc-no-stdlib",
       "versions": [
         "0.3.0"
-      ]
-    },
-    {
-      "name": "android_system_properties",
-      "license": "MIT OR Apache-2.0",
-      "author": "Nicolas Silva <nical@fastmail.com>",
-      "homepage": "https://github.com/nical/android_system_properties",
-      "versions": [
-        "0.1.5"
       ]
     },
     {
@@ -447,30 +438,12 @@
       ]
     },
     {
-      "name": "bs58",
-      "license": "MIT OR Apache-2.0",
-      "author": "bs58-rs contributors",
-      "homepage": "https://github.com/Nullus157/bs58-rs",
-      "versions": [
-        "0.5.1"
-      ]
-    },
-    {
       "name": "bumpalo",
       "license": "MIT OR Apache-2.0",
       "author": "Nick Fitzgerald <fitzgen@gmail.com>",
       "homepage": "https://github.com/fitzgen/bumpalo",
       "versions": [
         "3.20.2"
-      ]
-    },
-    {
-      "name": "bytemuck",
-      "license": "MIT OR Zlib OR Apache-2.0",
-      "author": "Lokathor <zefria@gmail.com>",
-      "homepage": "https://github.com/Lokathor/bytemuck",
-      "versions": [
-        "1.25.0"
       ]
     },
     {
@@ -597,15 +570,6 @@
       "homepage": "https://github.com/rust-lang/cfg-if",
       "versions": [
         "1.0.4"
-      ]
-    },
-    {
-      "name": "chrono",
-      "license": "MIT OR Apache-2.0",
-      "author": "Kang Seonghoon and contributors",
-      "homepage": "https://github.com/chronotope/chrono",
-      "versions": [
-        "0.4.44"
       ]
     },
     {
@@ -1494,24 +1458,6 @@
       ]
     },
     {
-      "name": "iana-time-zone",
-      "license": "MIT OR Apache-2.0",
-      "author": "Andrew Straw <strawman@astraw.com>, René Kijewski <rene.kijewski@fu-berlin.de>, Ryan Lopopolo <rjl@hyperbo.la>",
-      "homepage": "https://github.com/strawlab/iana-time-zone",
-      "versions": [
-        "0.1.65"
-      ]
-    },
-    {
-      "name": "iana-time-zone-haiku",
-      "license": "MIT OR Apache-2.0",
-      "author": "René Kijewski <crates.io@k6i.de>",
-      "homepage": "https://github.com/strawlab/iana-time-zone",
-      "versions": [
-        "0.1.2"
-      ]
-    },
-    {
       "name": "ico",
       "license": "MIT",
       "author": "Matthew D. Steele <mdsteele@alum.mit.edu>",
@@ -1984,15 +1930,6 @@
       ]
     },
     {
-      "name": "num-traits",
-      "license": "MIT OR Apache-2.0",
-      "author": "The Rust Project Developers",
-      "homepage": "https://github.com/rust-num/num-traits",
-      "versions": [
-        "0.2.19"
-      ]
-    },
-    {
       "name": "objc2-cloud-kit",
       "license": "MIT OR Zlib OR Apache-2.0",
       "author": "Mads Marquart",
@@ -2444,24 +2381,6 @@
       ]
     },
     {
-      "name": "ref-cast",
-      "license": "MIT OR Apache-2.0",
-      "author": "David Tolnay <dtolnay@gmail.com>",
-      "homepage": "https://github.com/dtolnay/ref-cast",
-      "versions": [
-        "1.0.25"
-      ]
-    },
-    {
-      "name": "ref-cast-impl",
-      "license": "MIT OR Apache-2.0",
-      "author": "David Tolnay <dtolnay@gmail.com>",
-      "homepage": "https://github.com/dtolnay/ref-cast",
-      "versions": [
-        "1.0.25"
-      ]
-    },
-    {
       "name": "regex",
       "license": "MIT OR Apache-2.0",
       "author": "The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>",
@@ -2620,9 +2539,7 @@
       "author": "Graham Esau <gesau@hotmail.co.uk>",
       "homepage": "https://graham.cool/schemars/",
       "versions": [
-        "0.8.22",
-        "0.9.0",
-        "1.2.1"
+        "0.8.22"
       ]
     },
     {
@@ -2685,7 +2602,7 @@
       "author": "Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>",
       "homepage": "https://serde.rs",
       "versions": [
-        "1.0.229"
+        "1.0.230"
       ]
     },
     {
@@ -2694,7 +2611,7 @@
       "author": "Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>",
       "homepage": "https://serde.rs",
       "versions": [
-        "1.0.229"
+        "1.0.230"
       ]
     },
     {
@@ -2878,15 +2795,6 @@
       ]
     },
     {
-      "name": "softbuffer",
-      "license": "MIT OR Apache-2.0",
-      "author": "Kirill Chibisov",
-      "homepage": "https://github.com/rust-windowing/softbuffer",
-      "versions": [
-        "0.4.8"
-      ]
-    },
-    {
       "name": "soup3",
       "license": "MIT",
       "author": "The Gtk-rs Project Developers",
@@ -3065,7 +2973,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.8.0"
+        "2.8.1"
       ]
     },
     {
@@ -3074,7 +2982,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.8.0"
+        "2.8.1"
       ]
     },
     {
@@ -3092,7 +3000,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.13.0"
+        "2.13.1"
       ]
     },
     {
@@ -3101,7 +3009,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.13.0"
+        "2.14.0"
       ]
     },
     {
@@ -3110,7 +3018,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.11.0"
+        "2.11.1"
       ]
     },
     {
@@ -3194,24 +3102,6 @@
       "homepage": "https://github.com/unicode-org/icu4x",
       "versions": [
         "0.8.3"
-      ]
-    },
-    {
-      "name": "tinyvec",
-      "license": "MIT OR Zlib OR Apache-2.0",
-      "author": "Lokathor <zefria@gmail.com>",
-      "homepage": "https://github.com/Lokathor/tinyvec",
-      "versions": [
-        "1.11.0"
-      ]
-    },
-    {
-      "name": "tinyvec_macros",
-      "license": "MIT OR Apache-2.0 OR Zlib",
-      "author": "Soveu <marx.tomasz@gmail.com>",
-      "homepage": "https://github.com/Soveu/tinyvec_macros",
-      "versions": [
-        "0.1.1"
       ]
     },
     {
@@ -3719,6 +3609,15 @@
       ]
     },
     {
+      "name": "windows",
+      "license": "MIT OR Apache-2.0",
+      "author": "Microsoft",
+      "homepage": "https://github.com/microsoft/windows-rs",
+      "versions": [
+        "0.101.0"
+      ]
+    },
+    {
       "name": "windows_aarch64_gnullvm",
       "license": "MIT OR Apache-2.0",
       "author": "Microsoft",
@@ -3811,7 +3710,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.3.2"
+        "0.3.2",
+        "0.101.0"
       ]
     },
     {
@@ -3820,7 +3720,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.62.2"
+        "0.62.2",
+        "0.101.0"
       ]
     },
     {
@@ -3829,7 +3730,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.3.2"
+        "0.3.2",
+        "0.101.0"
       ]
     },
     {
@@ -3838,7 +3740,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.60.2"
+        "0.60.2",
+        "0.101.0"
       ]
     },
     {
@@ -3847,7 +3750,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.59.3"
+        "0.59.3",
+        "0.101.0"
       ]
     },
     {
@@ -3856,7 +3760,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.2.1"
+        "0.2.1",
+        "0.101.0"
       ]
     },
     {
@@ -3865,7 +3770,17 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.3.1"
+        "0.3.1",
+        "0.101.0"
+      ]
+    },
+    {
+      "name": "windows-reference",
+      "license": "MIT OR Apache-2.0",
+      "author": "Microsoft",
+      "homepage": "https://github.com/microsoft/windows-rs",
+      "versions": [
+        "0.101.0"
       ]
     },
     {
@@ -3883,7 +3798,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.4.1"
+        "0.4.1",
+        "0.101.0"
       ]
     },
     {
@@ -3892,7 +3808,8 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.5.1"
+        "0.5.1",
+        "0.101.0"
       ]
     },
     {
@@ -3925,7 +3842,17 @@
       "author": "Microsoft",
       "homepage": "https://github.com/microsoft/windows-rs",
       "versions": [
-        "0.2.1"
+        "0.2.1",
+        "0.101.0"
+      ]
+    },
+    {
+      "name": "windows-time",
+      "license": "MIT OR Apache-2.0",
+      "author": "Microsoft",
+      "homepage": "https://github.com/microsoft/windows-rs",
+      "versions": [
+        "0.101.0"
       ]
     },
     {

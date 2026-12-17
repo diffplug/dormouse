@@ -16,6 +16,7 @@ export function captureToolParams(lath: LathWallEngine, ids: readonly string[]):
     if (!params || !isToolParams(params)) continue;
     // Approval and browser startup own asynchronous work in this webview. Let
     // them settle before moving their UI and ownership to another one.
+    if (params.toolUnstarted === true) throw new Error('Wait for the Tool to start before moving it');
     if (toolPendingFromParams(params)) throw new Error('Approve or decline pending Tools before moving this Workspace');
     if (toolNavigationPending(params)) throw new Error('Wait for Tool navigation to finish before moving this Workspace');
     // Its PTY is about to be killed in this webview (docs/specs/dor-tool.md -> Reaping).

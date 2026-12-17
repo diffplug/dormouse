@@ -19,8 +19,9 @@ export interface PendingExternalLink {
   decision: ExternalUriDecision;
   /** What the dialog adds below the target. */
   note?: string;
-  /** Raised during the user's own click on the link, not later on a reply. */
-  userGesture?: boolean;
+  /** Raised during a click that meant the link (`docs/specs/mouse-and-clipboard.md`
+   *  -> "OSC 8 hyperlinks"), not later on a reply. */
+  deliberate?: boolean;
   /** Set when another flow awaits the decision: the dialog only answers, and
    *  that flow opens. Called once; a cancel, replacement, or abort answers false. */
   answer?: (confirmed: boolean) => void;
@@ -30,11 +31,11 @@ let nextId = 0;
 let pendingExternalLink: PendingExternalLink | null = null;
 const listeners = new Set<() => void>();
 
-export function requestExternalLinkConfirmation(uri: string, displayText: string = '', source?: ExternalLinkSource, userGesture = false): void {
+export function requestExternalLinkConfirmation(uri: string, displayText: string = '', source?: ExternalLinkSource, deliberate = false): void {
   replacePending({
     id: ++nextId,
     source,
-    userGesture,
+    deliberate,
     uri,
     displayText,
     verdict: classifyDisplayMatch(uri, displayText),

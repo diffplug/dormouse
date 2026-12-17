@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWorkspace, getWorkspacesSnapshot, pinSidebar, resetWorkspaces } from '../../../lib/workspace-store';
-import { handleSidebarChord, sidebarChordModifier } from './handle-sidebar-chord';
+import { sidebarChordModifier } from './chords';
+import { handleSidebarChord } from './handle-sidebar-chord';
 
 const press = (mods: string) => new KeyboardEvent('keydown', {
   key: 'b', code: 'KeyB', cancelable: true,

@@ -65,19 +65,26 @@ overrides:
   # (minimatch pattern amplification). Glob 14 also brings patched minimatch.
   # Keep these scoped to the affected consumers and vulnerable declared ranges;
   # an upstream dependency removal or fixed-only range makes its entry inactive.
-  "archiver-utils>glob@<14.0.2": 14.0.8
-  "@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2": 14.0.8
-  "@vscode/vsce>minimatch@<11.0.1": 11.0.10
+  "archiver-utils>glob@<14.0.2": 15.0.3
+  "@vscode/vsce>minimatch@<11.0.1": 11.0.13
   # GHSA-qxr8-q827-836c (glob ignore brace expansion) and GHSA-c859-jr93-m5j4
   # (minimatch.escape): their declared ranges admit no fixed release.
-  "js-beautify>glob@<14.0.6": 14.0.8
-  "mjml-cli>glob@<14.0.6": 14.0.8
-  "mjml-cli>minimatch@<11.0.8": 11.0.10
-  "editorconfig>minimatch@<11.0.8": 11.0.10
+  "js-beautify>glob@<14.0.6": 15.0.3
+  "mjml-cli>glob@<14.0.6": 15.0.3
+  "mjml-cli>minimatch@<11.0.8": 11.0.13
+  "editorconfig>minimatch@<11.0.8": 11.0.13
   # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j (DOMPurify SAFE_FOR_TEMPLATES);
   # Monaco pins 3.4.17 exactly.
   "monaco-editor>dompurify@<3.5.0": 3.5.1
   "mermaid@11>dompurify@<3.5.0": 3.5.1
+  # GHSA-9j36-46c5-8qff (css-what selector serialization recursion): the
+  # declared ranges of css-select, cheerio-select, and svgo admit no fixed
+  # release. 8.x is ESM-only; Node's require(esm) loads it for the CJS callers.
+  "cheerio-select>css-what@<8.1.0": 8.1.0
+  "css-select>css-what@<8.1.0": 8.1.0
+  "svgo>css-what@<8.1.0": 8.1.0
+  # GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr. Miniflare pins ws 8.23.1.
+  "miniflare>ws@<8.23.2": 8.23.2
   # formdata-node 4 depends on the deprecated node-domexception; 6 has no
   # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
   # Cloudflare SDK (under wrangler) imports.

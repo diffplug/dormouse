@@ -178,7 +178,7 @@ pub fn read_file_paths() -> Vec<String> {
 /// BMP, returning the path — or None when the clipboard holds no image. A
 /// CF_DIB is a bare device-independent bitmap (no file header), so we prepend a
 /// 14-byte BITMAPFILEHEADER to make a valid .bmp with no decode/re-encode. The
-/// macOS/Linux sidecar path saves PNGs; the extension differs but the file is a
+/// macOS sidecar and Linux GTK paths save PNGs; the extension differs but the file is a
 /// valid image either way, and the path is only handed to whatever command the
 /// user runs against it.
 pub fn read_image_as_file_path() -> Option<String> {

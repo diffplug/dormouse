@@ -39,7 +39,7 @@
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "cross-spawn": "^7.0.6"
+    "cross-spawn": "^8.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.6",

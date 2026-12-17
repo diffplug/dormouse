@@ -388,7 +388,7 @@ function awaitClient(outcome) {
   };
 }
 
-// Windows resolves a path case-insensitively and `which` returns the extension
+// Windows resolves a path case-insensitively and the PATH walk returns the extension
 // as PATHEXT spells it, not as the file on disk does — so a `.cmd` install is
 // legitimately reported as `...\\agent-browser.CMD`. Compare accordingly there.
 function assertSamePath(actual, expected, message) {
@@ -1724,7 +1724,7 @@ test('agent-browser spawns the PATH-resolved absolute path, never the bare name'
     });
     // The spawn takes the resolved path. Spawning the bare name instead would
     // hand the inherited cwd a code-execution primitive on Windows, where
-    // cross-spawn's `which` searches it before PATH — docs/specs/dor-cli.md ->
+    // cross-spawn searches it before PATH — docs/specs/dor-cli.md ->
     // "Spawning External Binaries".
     assert.equal(ab.calls.length, 2);
     for (const [target] of ab.calls) assertSamePath(target, binPath);
@@ -1735,11 +1735,7 @@ test('agent-browser spawns the PATH-resolved absolute path, never the bare name'
 test('agent-browser skips a PATH entry that is not an executable file', async () => {
   await withTempDir('dor-ab-skip-', async (shadowRoot) => {
     await withTempDir('dor-ab-real-', async (realRoot) => {
-      // `which` (and so cross-spawn, which the bare-name spawn used to reach)
-      // walks past a directory or a non-executable file. resolveBinaryPath now
-      // picks what gets spawned, so a laxer test would turn a PATH entry `which`
-      // ignored into an EACCES/EISDIR failure instead of finding the real
-      // install further along.
+      // Spawning a directory or non-executable file here would mask the real install.
       const ext = process.platform === 'win32' ? '.cmd' : '';
       await mkdir(join(shadowRoot, `agent-browser${ext}`));
       // Off Windows a second shadow, a regular file without the executable bit:
@@ -2379,6 +2375,56 @@ test('tool -- sends argv as a command, never a name', async () => {
       cwd: '/work/site',
     },
   }]);
+});
+
+test('tool --preview --slot asks for that preview slot for a named Tool and its arguments', async () => {
+  const client = fixtureClient();
+  client.toolSurface = async function toolSurface(request) {
+    this.requests.push({ method: 'toolSurface', request });
+    return { status: 'retargeted', commandState: 'queued', surfaceId: 'surface:5', command: 'node /p/main.ts 12', cwd: request.cwd, minimized: false, key: ['pridm', '/p', '12'] };
+  };
+  const result = await runCli(['tool', '--preview', '--slot', 'github.com/diffplug/spotless', 'pridm', '--', '12'], { client, env: { PWD: '/work/site' } });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const { request } = client.requests[0];
+  assert.equal(request.name, 'pridm');
+  assert.deepEqual(request.args, ['12']);
+  assert.equal(request.preview, true);
+  assert.equal(request.slot, 'github.com/diffplug/spotless');
+  assert.equal(result.stdout, 'retargeted surface:5  [queued]  "node /p/main.ts 12"\n');
+  // Without --slot, the unkeyed slot; without --preview, neither field.
+  const unkeyed = fixtureClient();
+  await runCli(['tool', '--preview', 'pridm', '12'], { client: unkeyed, env: { PWD: '/work/site' } });
+  assert.equal(unkeyed.requests[0].request.preview, true);
+  assert.equal('slot' in unkeyed.requests[0].request, false);
+  const plain = fixtureClient();
+  await runCli(['tool', 'pridm', '12'], { client: plain, env: { PWD: '/work/site' } });
+  assert.equal('preview' in plain.requests[0].request, false);
+  assert.equal('slot' in plain.requests[0].request, false);
+});
+
+test('tool and open refuse --slot without --preview, and --preview with --fresh, --minimize, or a bare command, before asking the host', async () => {
+  for (const [argv, message] of [
+    [['tool', '--slot', 'k', 'pridm'], /--slot requires --preview/],
+    [['open', '--slot', 'k', 'a.md'], /--slot requires --preview/],
+    [['tool', '--preview', '--fresh', 'pridm'], /--preview cannot be combined with --fresh/],
+    [['tool', '--preview', '--minimize', 'pridm'], /--preview cannot be combined with --minimize/],
+    [['tool', '--preview', '--', 'pnpm', 'dev'], /--preview requires a tool name/],
+    [['tool', '--list', '--preview'], /--list takes only/],
+  ]) {
+    const client = fixtureClient();
+    const result = await runCli(argv, { client, env: { PWD: '/repo' } });
+    assert.equal(result.exitCode, 1, argv.join(' '));
+    assert.match(result.stderr, message, argv.join(' '));
+    assert.equal(client.requests.length, 0, argv.join(' '));
+  }
+});
+
+test('open --preview --slot forwards the key', async () => {
+  const client = fixtureClient();
+  const result = await runCli(['open', '--preview', '--slot', 'a', 'a.md'], { client, env: { PWD: '/repo' } });
+  assert.equal(result.exitCode, 0);
+  assert.equal(client.requests[0].request.preview, true);
+  assert.equal(client.requests[0].request.slot, 'a');
 });
 
 test('tool --fresh forwards the opt-out', async () => {

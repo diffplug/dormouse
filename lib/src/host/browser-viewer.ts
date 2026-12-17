@@ -73,6 +73,10 @@ export function measuredViewport(value: unknown): MeasuredViewport | undefined {
     : undefined;
 }
 
+/** Input an `Upstream` may hold waiting on its browser before `input`
+ *  answers false and the viewer socket closes. */
+export const INPUT_BACKLOG = 256;
+
 /** A provider's subscription behind one viewer socket. */
 export interface Upstream {
   /** Whether the host can capture this browser: false for one it can only
@@ -344,6 +348,13 @@ export class BrowserView implements ViewerSink {
 
   state(message: ViewerState): void {
     if (this.closed || this.socket.readyState !== WebSocket.OPEN) return;
+    if (message.type === 'status' && message.viewportWidth && message.viewportHeight) {
+      const size = { width: message.viewportWidth, height: message.viewportHeight };
+      // A new viewport may send no frame that names it, or none at all
+      // (rationale): capture the page at its new size.
+      if (this.last && (size.width !== this.size?.width || size.height !== this.size.height)) this.pulse();
+      this.size = size;
+    }
     this.socket.send(JSON.stringify(message));
   }
 

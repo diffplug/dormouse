@@ -39,6 +39,7 @@ import type { ManagedVoicePort } from '../lib/platform/managed-voice-types';
 import { makeStubManagedVoicePort } from '../lib/platform/test-ports';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
 import { FLIP_AFTER_MS } from './SettingsPreview';
+import { paneWebviewsOccluded } from '../lib/pane-webview-occlusion';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -340,6 +341,18 @@ describe('Baseboard settings controls', () => {
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('hides pane webviews while a preview with no live line shows', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    expect(paneWebviewsOccluded()).toBe(false);
+    act(() => container.querySelector<HTMLButtonElement>('[data-alarm-setting="speech"]')!.click());
+    expect(document.querySelector('[data-alarm-upsell]')).toBeNull();
+    expect(paneWebviewsOccluded()).toBe(true);
+    act(() => vi.advanceTimersByTime(2000 + 250));
+    expect(document.querySelector('[role="status"]')).toBeNull();
+    expect(paneWebviewsOccluded()).toBe(false);
+  });
+
   it('flips at once on a toggle while open, from its button or its own switch', () => {
     vi.useFakeTimers();
     act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
@@ -590,9 +603,42 @@ describe('Baseboard settings controls', () => {
     );
     expect(uninstall).not.toBeNull();
     act(() => uninstall?.click());
+    // The × asks first, in its row.
+    expect(getActiveThemeId()).toBe(INSTALLED_THEME.id);
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'Uninstall')!.click());
 
     expect(getActiveThemeId()).toBe(KIMBIE_DARK);
     expect(document.querySelector('[aria-label="Theme: Kimbie Dark"]')).not.toBeNull();
+  });
+
+  it('reopens Settings from the gear while its collapse is still playing', () => {
+    vi.useFakeTimers();
+    // jsdom lays out nothing and has no Web Animations: give every element a
+    // box and make `animate` a no-op, so the close collapses on a timer.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      { left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) } as DOMRect,
+    );
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: () => ({ cancel() {} }) });
+    try {
+      act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+      const gear = container.querySelector<HTMLButtonElement>('[data-open-settings]')!;
+      act(() => gear.click());
+      const backdrop = document.querySelector<HTMLElement>('[role="dialog"]')!.parentElement!;
+      act(() => {
+        backdrop.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        backdrop.click();
+      });
+      // The collapsing overlay lets clicks through, so the gear takes this one.
+      expect(backdrop.style.pointerEvents).toBe('none');
+      act(() => gear.click());
+      act(() => vi.runAllTimers());
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      expect(dialog!.parentElement!.style.pointerEvents).not.toBe('none');
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+    }
   });
 });
 

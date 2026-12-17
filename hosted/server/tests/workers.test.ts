@@ -55,6 +55,7 @@ import {
 } from "./bundle";
 import { limitOf, untilLimited } from "./rate-limit";
 import { RUNTIME_ROLES, workerDatabases } from "./worker-roles";
+import "./database-services";
 
 const origin = ORIGINS.account;
 const voiceOrigin = ORIGINS.voice;

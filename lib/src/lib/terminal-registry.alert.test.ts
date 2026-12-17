@@ -24,7 +24,6 @@ import {
   isPaneOscDriven,
   mountElement,
   mountRenderer,
-  refitSession,
   acknowledgeSession,
   clearLocalSurfaceActivity,
   clearTerminalActivity,
@@ -1347,15 +1346,13 @@ describe('registry renderer ownership', () => {
 
   it('never fits on mount, leaving settled geometry to the caller', () => {
     const entry = createSession('renderer-fit');
-    const fit = vi.spyOn(entry.fit, 'fit');
+    const resize = vi.spyOn(entry.terminal, 'resize');
     const frame = vi.spyOn(globalThis, 'requestAnimationFrame');
     mountElement('renderer-fit', createContainer() as unknown as HTMLElement);
     // Neither now nor on a later frame: only the mount knows whether the container
     // holds committed geometry or an entrance still animating.
-    expect(fit).not.toHaveBeenCalled();
+    expect(resize).not.toHaveBeenCalled();
     expect(frame).not.toHaveBeenCalled();
-    refitSession('renderer-fit');
-    expect(fit).toHaveBeenCalledOnce();
   });
 
   it('releases the renderer when an aux terminal is parked', () => {

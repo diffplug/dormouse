@@ -12,6 +12,8 @@ export {
 export {
   BROWSER_PROVIDERS,
   agentBrowserSpawnEnv,
+  AGENT_BROWSER_IDLE_MS,
+  isManagedBrowserSession,
   parseStreamPort,
   sessionForKey,
   streamStatusArgs,

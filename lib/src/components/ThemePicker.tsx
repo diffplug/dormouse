@@ -139,7 +139,7 @@ export function ThemePicker({
 
   if (variant === 'list') {
     return (
-      <div role="menu" aria-label="Select theme" className="flex overflow-hidden rounded">
+      <div role="group" aria-label="Select theme" className="flex overflow-hidden rounded">
         <ThemeList themes={themes} activeId={activeId} onSelect={selectTheme} onUninstall={deleteTheme} />
       </div>
     );
@@ -181,7 +181,7 @@ export function ThemePicker({
             activeId={activeId}
             onSelect={selectTheme}
             onUninstall={deleteTheme}
-            numbered
+            menu
           />
 
           <div className="shrink-0 border-t border-border p-1 empty:hidden">

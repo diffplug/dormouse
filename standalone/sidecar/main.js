@@ -328,8 +328,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  // Close any headed pop-out windows so quitting never orphans a real Chrome
-  // window (spec → "Pop-Out" lifecycle). Bounded so a hung agent-browser
+  // End pop-outs and managed headless sessions. Bounded so a hung agent-browser
   // can't wedge the exit; mirrors the VS Code host's deactivate(). Must stay
   // inside Rust's `shutdown_sidecar_and_wait` grace (~2.5s) in lib.rs.
   try {

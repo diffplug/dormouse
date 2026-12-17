@@ -47,7 +47,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 - **`remote-lib-common/`** — Security primitives + remote wire contract shared by `relay`, the Burrow module in `lib`, and the Pocket app (bare ES2022 — no DOM or Node types)
 - **`dor-lib-common/`** — Cross-platform external-process spawning (`spawnAndCapture`) and pure helpers (browser providers, local paths, IP literals) shared by `dor`, the `lib` host, and the webview. Despite the parallel names, the two `*-lib-common` packages are unrelated: `remote-lib-common` is remote security/wire, `dor-lib-common` is spawn plumbing and those helpers.
 - **`dor-tools/`** — Dor Tools (MIT), the submodule `diffplug/dor-tools` (moving its pin: `docs/specs/dor-tools-suite.md` → Packaging):
-  - `api/` (`@dor-tools/api`) — The Tool integration protocol (OSC 367) for Tools and their hosts; no runtime dependencies, on npm at 0.x.
+  - `api/` (`@dor-tools/api`) — The Tool integration protocol (OSC 367) for Tools and their hosts; no runtime dependencies, on npm.
   - `scaffold/` (`@dor-tools/scaffold`) — Helpers for building a Tool on `api`: the capability server, save relay, and page theme.
   - `suite/` (`@dor-tools/suite`) — The built-in Tools (`builtin:file` viewer and editors, `builtin:code` source editor, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
 
@@ -77,7 +77,7 @@ A spec is the accurate reference for the current code: it states the invariants 
 - **`docs/specs/webview-pane.md`** — The `webview` render mode, a native child webview showing a page at its real origin in standalone on macOS 14+ and Windows: host boundary, lifetime, visibility, keyboard.
 - **`docs/specs/dor-tool.md`** — Dor Tools: the `tool` Surface — a terminal and a browser on one Session spine — its capability-gated verbs, OSC 367 contract, designation, trust, serving, and persistence.
 - **`docs/specs/dor-tools-suite.md`** — The built-in Tools `builtin:file` (local-file viewer with text, Markdown, and image editors), `builtin:code`, and `builtin:folder`: formats, grants, disk saves, listings, and their runtime packaging.
-- **`docs/specs/dor-tools-api.md`** — `@dor-tools/api`, the MIT Tool-protocol package: its license and dependency boundary, entry points, consumers, and the road to publishing 1.0.
+- **`docs/specs/dor-tools-api.md`** — `@dor-tools/api`, the MIT Tool-protocol package: its license and dependency boundary, entry points, versioning, and consumers.
 - **`docs/specs/dor-tools-scaffold.md`** — `@dor-tools/scaffold`, the MIT helpers a Tool is built from: its dependency boundary and entry points.
 - **`docs/specs/vscode.md`** — VS Code: webview ↔ Workspace mapping, persistence ordering, CSP, the build (update policy, `engines.vscode` floor).
 - **`docs/specs/standalone.md`** — Tauri host: the Rust ↔ Node-sidecar bridge, boot sequence, AppBar, persistence, shutdown ordering, the build/dev workflow.
@@ -152,7 +152,7 @@ Eight sibling lints run in `pnpm test`. Seven enforce one invariant a spec state
 
 ## Markdown
 
-**Must write each markdown paragraph and list item on one source line**, in every tracked `*.md` and `*.mdx`: a newline is a block boundary, never a wrap, and never a hard line break. `scripts/md-unwrap.mjs` (`pnpm lint:md`, part of `pnpm test`) enforces it; `node scripts/md-unwrap.mjs --fix` joins wrapped paragraphs. `pnpm setup:git` makes `scripts/md-merge.mjs` this clone's merge driver for them, so edits to different sentences of one paragraph merge; a conflict leaves its sentences one per line for `--fix` to rejoin once resolved.
+**Must write each markdown paragraph and list item on one source line**, in every tracked `*.md` and `*.mdx` except `dor-tools/SHOWCASE.md` (one screenshot per line, as dor-tools requires): a newline is a block boundary, never a wrap, and never a hard line break. `scripts/md-unwrap.mjs` (`pnpm lint:md`, part of `pnpm test`) enforces it; `node scripts/md-unwrap.mjs --fix` joins wrapped paragraphs. `pnpm setup:git` makes `scripts/md-merge.mjs` this clone's merge driver for them, so edits to different sentences of one paragraph merge; a conflict leaves its sentences one per line for `--fix` to rejoin once resolved.
 
 ## Design
 

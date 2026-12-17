@@ -15,8 +15,8 @@ const invokeSave: SessionSaveFn = (value) => rawInvoke("save_session", { state: 
  * with an in-memory cache seeded once at boot from the Rust file store, with
  * writes forwarded asynchronously to Rust.
  *
- * `getState()` stays synchronous (cold-start restore reads it before React
- * mounts): reads hit the cache, and the cache is hydrated in `init()` — which
+ * `getWindowState()` stays synchronous (cold-start restore reads it before
+ * React mounts): reads hit the cache, and the cache is hydrated in `init()` — which
  * `bootstrap()` awaits before restore — mirroring how the VS Code adapter reads
  * a host-injected seed.
  *

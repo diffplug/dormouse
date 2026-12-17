@@ -19,10 +19,11 @@ import { leafTree } from '../lib/lath/model';
 import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_WIDTH, WorkspaceWindow } from './WorkspaceWindow';
 import { sidebarResizing } from './SidebarDivider';
 import { TerminalResizeContext } from './wall/wall-context';
-import { PANE_GUTTER_PX, paneHeader } from './design';
+import { MOTION_MS, PANE_GUTTER_PX, paneHeader } from './design';
 import { WorkspaceMotion } from './WorkspaceMotion';
 import { Wall } from './Wall';
 import { WorkspaceStrip } from './WorkspaceStrip';
+import { mockStripLayout } from './workspace-strip-test-utils';
 import * as workspaceStore from '../lib/workspace-store';
 import * as workspaceMotion from './workspace-motion';
 import * as uiGeometry from '../lib/ui-geometry';
@@ -602,13 +603,31 @@ describe('WorkspaceWindow', () => {
     expect(wallFor(first).querySelector('[data-session-id="surface:a"][data-focused="true"]')).not.toBeNull();
   });
 
+  it('hands a highlighted tab that goes into the dropdown to "N more…", which Enter opens', async () => {
+    createWorkspace({ id: 'workspace:2', activate: false });
+    createWorkspace({ id: 'workspace:3', activate: false });
+    let room = 600;
+    mockStripLayout(() => room);
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    for (const key of ['ArrowUp', 'ArrowRight']) {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+    }
+    room = 200;
+    // Any render of the strip measures again, as its resize observer would.
+    await act(async () => { workspaceStore.renameWorkspace('workspace:3', 'Three'); });
+    expect(getWorkspaceUiSnapshot().overflowIds).toEqual(['workspace:2', 'workspace:3']);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(getWorkspaceUiSnapshot().overflowMenu).toBe(true);
+  });
+
   it('mounts one Wall per Workspace with exactly one active, and seeds only the boot Workspace', async () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     await render();
     expect(leafIdsIn(first)).toEqual(['surface:a']);
 
     const second = await act(async () => createWorkspace({ id: 'workspace:2' }).id);
-    await flush();
+    // The harness's reduced motion keeps the switch's crossfade: wait it out.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, MOTION_MS.fast + 30)); });
 
     expect(walls().map((wall) => wall.dataset.workspaceShown)).toEqual(['false', 'true']);
     expect(getActiveWorkspaceId()).toBe(second);
@@ -1285,7 +1304,7 @@ describe('a sidebar beside the main Workspace', () => {
       });
     }
     const pointer = (type: string, clientX: number, target: EventTarget = window) => act(async () => {
-      target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+      target.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, button: 0, clientX }));
     });
 
     const commits = vi.fn();
@@ -1607,6 +1626,18 @@ describe('arrows between the sidebar and main', () => {
     // In-Wall arrows still win short of the edge.
     await press('ArrowRight');
     expect(at()).toEqual([main, 'm2']);
+  });
+
+  it('forgets the crossing when the selected pane becomes a Door and comes back', async () => {
+    await columns();
+    await press('ArrowDown');
+    await press('ArrowLeft');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    await press('m');
+    await press('m');
+    expect(at()).toEqual([SIDEBAR, 's2']);
+    await press('ArrowRight');
+    expect(at()).toEqual([main, 'm1']);
   });
 
   it('lands in command mode in a column left in passthrough', async () => {
@@ -2324,6 +2355,34 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     await act(async () => { await vi.waitFor(() => expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only])); });
     // Its going is no close of the user's, so Reopen has nothing to bring back.
     expect(_reopenRecordsForTesting()).toHaveLength(0);
+  });
+
+  it.each(['renamed', 'iframe'])('keeps a replacement the user used during the countdown (%s)', async use => {
+    const only = getActiveWorkspaceId();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { requestWorkspaceClose(only); });
+    await flush();
+    const replacement = getActiveWorkspaceId();
+    const handle = getWallHandle(replacement)!;
+    const [shell] = handle.surfaceIds();
+    vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation(id => id === shell);
+    if (use === 'renamed') {
+      await act(async () => { workspaceStore.renameWorkspace(replacement, 'debug'); });
+    } else {
+      const respond = vi.fn();
+      await act(async () => {
+        await handle.handleDorControl({
+          requestId: 'frame', method: SURFACE_CONTROL_METHODS.iframe,
+          params: { url: 'http://localhost:5173/' }, respond,
+        });
+      });
+      expect(respond).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'replaced' }) }));
+    }
+    const members = handle.surfaceIds();
+    await act(async () => { restorePendingKill(pendingKillKey('workspace', only)); });
+    await flush();
+    expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only, replacement]);
+    expect(getWallHandle(replacement)?.surfaceIds()).toEqual(members);
   });
 
   it('takes back the unused replacement for a pended last Workspace beside the sidebar', async () => {

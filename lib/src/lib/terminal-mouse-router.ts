@@ -1,4 +1,4 @@
-import type { IMarker, Terminal } from '@xterm/xterm';
+import type { ILink, ILinkProvider, IMarker, Terminal } from '@xterm/xterm';
 import {
   beginDrag,
   dragShape,
@@ -50,6 +50,23 @@ function clearTemporaryOverrideAfterMouseDispatch(id: string): void {
       setOverride(id, 'off');
     }
   });
+}
+
+// xterm exposes link activation publicly, but locating a link requires its
+// built-in OSC 8 provider (first registered, with a synchronous reply).
+// Read the buffer even when returning to the same cell after a dialog:
+// xterm clears hover on mouseleave and caches the last cell across re-entry.
+function oscLinkAt(terminal: Terminal, row: number, col: number): ILink | undefined {
+  const { _core } = terminal as unknown as { _core?: { _linkProviderService: { linkProviders: ILinkProvider[] } } };
+  let found: ILink | undefined;
+  const x = col + 1;
+  const y = row + 1;
+  _core?._linkProviderService.linkProviders[0]?.provideLinks(y, links => {
+    // Every returned range intersects this row, including wrapped links.
+    found = links?.find(({ range: { start, end } }) =>
+      (start.y < y || start.x <= x) && (end.y > y || x <= end.x));
+  });
+  return found;
 }
 
 export function attachTerminalMouseRouter({
@@ -154,6 +171,8 @@ export function attachTerminalMouseRouter({
   // program untouched; this only remembers where it went, so a copy chord can
   // open the editor over what the program is highlighting.
   let programDrag: { row: number; b: number; clientX: number; clientY: number; last: { clientX: number; clientY: number } | null } | null = null;
+
+  let pressedLink: ILink | undefined;
 
   const terminalOwnsEvent = (ev: MouseEvent | PointerEvent) => {
     const state = getMouseSelectionState(id);
@@ -325,15 +344,21 @@ export function attachTerminalMouseRouter({
       consumePointerEvent(ev, true);
       return;
     }
+    if (ev.button === 0) pressedLink = undefined;
     beginPendingDrag(ev, { touchLike: false });
   };
 
-  // xterm's own selection runs from a press on its element, which bubbles there
-  // after the linkifier on its screen has seen it. A multi-click or Shift-click
-  // there would paint a selection the terminal does not own and no copy reads,
-  // so a press the terminal owns stops at the screen (spec §3.1).
+  // xterm's screen handles links. Its parent handles selection and reports a
+  // press to the PTY, arming the corresponding document-level release listener.
   const onScreenMouseDown = (ev: MouseEvent) => {
-    if (ev !== ownedMousePress || (ev.detail < 2 && !ev.shiftKey)) return;
+    if (programDrag && ev.button === 0) {
+      const { row, col } = computeCell(ev);
+      pressedLink = oscLinkAt(terminal, row, col);
+      if (!pressedLink) return;
+      programDrag = null;
+    } else if (ev !== ownedMousePress || (ev.detail < 2 && !ev.shiftKey)) {
+      return;
+    }
     consumePointerEvent(ev);
     terminal.focus();
   };
@@ -406,6 +431,22 @@ export function attachTerminalMouseRouter({
     // The button came up inside the iframe; cancel any pending outside-release
     // finalize (see onWindowPointerUp) and end the drag through the normal path.
     awaitingOutsideMouseUp = false;
+    if (pressedLink && ev.button === 0) {
+      const down = pressedLink;
+      pressedLink = undefined;
+      if (!ev.composedPath().includes(mouseCaptureElement)) return;
+      // We own the release even if the target moved or was repainted. Only a
+      // release on the same link runs the provider's normal activation.
+      consumePointerEvent(ev);
+      const { row, col } = computeCell(ev);
+      const up = oscLinkAt(terminal, row, col);
+      if (up && up.text === down.text &&
+          up.range.start.x === down.range.start.x && up.range.start.y === down.range.start.y &&
+          up.range.end.x === down.range.end.x && up.range.end.y === down.range.end.y) {
+        up.activate(ev, up.text);
+      }
+      return;
+    }
     if (programDrag && ev.button === 0) {
       trackProgramDrag(ev);
       finishProgramDrag();
@@ -457,7 +498,10 @@ export function attachTerminalMouseRouter({
   };
 
   const onWindowPointerCancel = (ev: PointerEvent) => {
-    if (ev.pointerType === 'mouse') return;
+    if (ev.pointerType === 'mouse') {
+      pressedLink = undefined;
+      return;
+    }
     if (activePointerId !== ev.pointerId) return;
     pendingDrag = null;
     activePointerId = null;

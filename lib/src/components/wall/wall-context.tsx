@@ -50,7 +50,8 @@ export const DoorElementsContext = createContext<PaneElementsState>({
 export interface WallActions {
   onKill: (id: string) => void;
   onMinimize: (id: string) => void;
-  onSplitH: (id: string | null, source?: 'keyboard' | 'mouse') => void;
+  /** `cwd` starts the new terminal there instead of where `id` is. */
+  onSplitH: (id: string | null, source?: 'keyboard' | 'mouse', cwd?: string) => void;
   onSplitV: (id: string | null, source?: 'keyboard' | 'mouse') => void;
   onZoom: (id: string) => void;
   /** A click on a pane's body or header: enter passthrough on it, acknowledging
@@ -74,12 +75,12 @@ export interface WallActions {
    *  (docs/specs/dor-browser.md → "Display Modal And Render Swaps"). screencast ↔
    *  popout is handled inside the agent-browser panel and does not route here. */
   onSwapRenderMode: (id: string, mode: RenderMode, viewport?: import('dor-lib-common/browser-viewports').BrowserViewportSetting) => void;
-  /** Open a URL as a new browser pane, split next to `id` — an iframe, or an
-   *  agent-browser screencast for a page the iframe cannot show. The iframe
-   *  renderer is single-frame, so a page's new-tab request (target=_blank /
-   *  window.open, surfaced by the proxy shim) becomes a new pane
-   *  (docs/specs/dor-browser.md → "Iframe Shim"). */
-  onOpenBrowserPane?: (id: string, url: string) => void;
+  /** Open a URL in a browser pane next to `id`, throwing why it could not.
+   *  With no `mode`, a page's new-tab request (target=_blank / window.open,
+   *  surfaced by the proxy shim), in its `newTabRenderMode`, focused
+   *  (docs/specs/dor-browser.md → "Iframe Shim"); with one, a confirmed
+   *  terminal link, focus-neutral as its `dor webview` would be. */
+  onOpenBrowserPane?: (id: string, url: string, mode?: RenderMode) => void;
   /** A browser Surface's first launch failed: apply its `launchFallback`. */
   onBrowserLaunchFailed?: (id: string, error: string) => void;
   /** Resolve a pending tool's approval: grant and start it, or close its pane
@@ -89,7 +90,7 @@ export interface WallActions {
    *  Preview slot). A double-click on its Pane header, or Keep open in its
    *  terminal context. */
   onPinPreview?: (id: string) => void;
-  /** Break a Tool into its plain terminal and, if serving, an ordinary browser
+  /** Break a serving Tool into its plain terminal and an ordinary browser
    *  Surface beside it (`docs/specs/dor-tool.md` -> Run end). */
   onBreakTool?: (id: string) => void;
 }

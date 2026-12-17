@@ -202,12 +202,12 @@ export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: ()
 }
 
 /** Where the pane would take the focus, its open confirm takes it instead,
- *  on its default unless already inside: the confirm answers its keys, the
- *  pane frame never does. False with none open. */
+ *  on its default, or itself with none, unless already inside: the confirm
+ *  answers its keys, the pane frame never does. False with none open. */
 export function focusPaneDialog(pane: HTMLElement | null): boolean {
   const dialog = pane?.querySelector<HTMLElement>('[data-pane-dialog]');
   if (!dialog) return false;
-  if (!dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>('[data-modal-key="1"]')?.focus({ preventScroll: true });
+  if (!dialog.contains(document.activeElement)) (dialog.querySelector<HTMLElement>('[data-modal-key="1"]') ?? dialog).focus({ preventScroll: true });
   return true;
 }
 

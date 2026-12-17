@@ -34,7 +34,7 @@ import {
   markToolReaped,
   takeToolReap,
 } from '../../lib/tool-reap-store';
-import { isToolParams, toolPendingFromParams } from './browser-surface';
+import { isPreviewSlotParams, isToolParams, toolPendingFromParams } from './browser-surface';
 import type { LathWallEngine } from './lath-wall-engine';
 import { retireToolRun } from './use-tool-serving';
 
@@ -61,7 +61,7 @@ export function toolReapBlocker(id: string, params: Record<string, unknown> | un
   if (isPendingKillSession(id)) return 'it is a pending kill';
   if (toolPendingFromParams(params)) return 'awaiting approval';
   if (toolNavigationPending(params)) return 'document navigation is pending';
-  if (params.toolPreview === true) return 'a preview slot';
+  if (isPreviewSlotParams(params)) return 'a preview slot';
   // A popped-out browser is in sight in its own window, Door or not.
   if (parseRenderMode(params.renderMode).presentation === 'popout') return 'its browser is popped out';
   const entry = registry.get(id);

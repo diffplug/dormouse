@@ -37,7 +37,7 @@ The CLI also reads `DORMOUSE_AGENT_BROWSER_BIN` and `DORMOUSE_PLAYWRIGHT_BIN`, t
 
 **Must convert MSYS drive paths to native Windows paths before sending a caller cwd.**
 
-**Must compare discovery and reuse cwds with the same normalization:** MSYS drive paths (including bare drive roots), Windows slash direction, and drive-letter case are equivalent; directory-name case remains significant, and missing cwds never match.
+**Must compare discovery and reuse cwds with the same normalization:** MSYS drive paths (including bare drive roots), Windows slash direction, and drive-letter case are equivalent; case and spaces in directory names remain significant. Missing cwds never match.
 
 Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, `withoutInheritedMsysOriginalPath` in `standalone/sidecar/pty-core.js`, `callerWorkingDirectory` in `dor/src/commands/shared.ts`, `cwdPathsEqual` in `dor/src/commands/cwd.ts`.
 
@@ -57,8 +57,8 @@ Source of truth: `WSL_CLI_ENV` in `standalone/sidecar/pty-core.js`, `dor/bin/dor
 
 **Must leave Windows shim quoting to `spawnAndCapture`.** Forwarded argv can contain literal percent expressions; never interpolate them into an independently constructed shell command. (rationale)
 
-- **`dor agent-browser`, `dor playwright` and both browser hosts spawn the `PATH`-resolved absolute path, never the bare name** — cross-spawn resolves a bare name through `which`, which searches the cwd before `PATH` on Windows (rationale).
-- **Within the `PATH` directories, and only those, the walk must select the file `which` would**, mirroring `getPathInfo` in `which/which.js` — a divergence either runs a different binary or reports a present install as missing. **Never extend the search to the cwd**, which is the one place `which` looks and the rule above exists to exclude.
+- **Must spawn the `PATH`-resolved absolute path for `dor agent-browser`, `dor playwright` and both browser hosts. Never search the cwd implicitly.** (rationale)
+- **Must preserve the first executable in `PATH` order across launcher upgrades.** On Windows try a dotted name as written first, then follow `PATHEXT` in order, falling back to `.EXE;.CMD;.BAT;.COM` when unset or empty (rationale).
 - **Must resolve only to an absolute path**: a relative `PATH` entry is skipped, and a relative explicit path (one with a separator) is a missing install.
 - **A bare name the walk cannot resolve is a missing install, reported before the spawn** — including when there is no `PATH` to search at all, since the spawn's own fallback is the bare name.
 

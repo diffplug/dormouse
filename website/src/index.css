@@ -1,10 +1,12 @@
 @import "tailwindcss";
 /* Served from dormouse.sh, not Google Fonts, so a visit makes no third-party
-   request. The monospace faces at regular weight only; the prose face is one
-   variable file, so its bold is drawn rather than synthesized. Each file
-   carries unicode-range subsets, so a page fetches only the scripts it uses. */
+   request. The monospace faces at regular weight only, plus the display
+   face's italic; the prose face is one variable file, so its bold is drawn
+   rather than synthesized. Each file carries unicode-range subsets, and a
+   face is fetched only where a page uses it. */
 @import "@fontsource/ubuntu-mono/400.css";
 @import "@fontsource/ubuntu-sans-mono/400.css";
+@import "@fontsource/ubuntu-sans-mono/400-italic.css";
 @import "@fontsource-variable/ubuntu-sans/wght.css";
 
 /* Library components compile from source here (the `dormouse-lib` alias in
@@ -25,34 +27,18 @@
 @source not "../../lib/src/**/*.stories.ts";
 @source not "../../lib/src/**/*.stories.tsx";
 
-/* Override lib's terminal-app styles (body overflow:hidden, #root height:100vh,
-   body font-family system font) which Vite loads globally. The terminal
-   playground routes re-apply them when they mount. Higher specificity
-   (html body) is required so we beat the lib's `body` rule after those routes
-   import dormouse-lib/index.css. */
+/* Override lib's terminal-app body styles (overflow:hidden, system font),
+   which the terminal playground routes load when they import
+   dormouse-lib/index.css. Higher specificity (html body) is required so we
+   beat the lib's `body` rule. The site renders into <body> itself, so lib's
+   #root rule matches nothing here. */
 html body {
   overflow: auto;
   font-family: var(--font-body);
 }
 
-#root {
-  height: auto;
-}
-
-html body.pocket-marketing-body {
-  overflow: auto;
-}
-
-body.pocket-marketing-body #root {
-  height: auto;
-}
-
 html body.pocket-terminal-body {
   overflow: hidden;
-}
-
-body.pocket-terminal-body #root {
-  height: 100dvh;
 }
 
 /* The shown label's rule in a demo carousel, filling for its turn

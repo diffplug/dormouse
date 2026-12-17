@@ -56,7 +56,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readRepoFile, repoRoot, SOURCE_EXT, trackedFiles } from './lint-kit.mjs';
+import { readRepoFile, repoRoot, SOURCE_EXT, TEST_OR_HELPER, trackedFiles } from './lint-kit.mjs';
 
 /**
  * The three suites, until the IK sunset removes the first. Spelled here rather
@@ -960,22 +960,10 @@ export const RULES = [
   },
 ];
 
-/**
- * Every tracked source file under one of `trees`, excluding tests.
- *
- * The test exclusion covers the three shapes this repo actually uses: a
- * `.test.` infix, a `test/` directory, and the `test-*.ts` helpers that live in
- * `lib/src/remote/` beside the code they drive.
- */
+/** Every tracked source file under one of `trees`, excluding tests and the helpers only they import. */
 function sourceFilesUnder(trees) {
   return trackedFiles().filter(
-    (file) =>
-      trees.some((tree) => file.startsWith(tree)) &&
-      SOURCE_EXT.test(file) &&
-      !/\.test\./.test(file) &&
-      !/(?:^|\/)tests?\//.test(file) &&
-      !/(?:^|\/)test-[^/]*$/.test(file) &&
-      !/-test-utils\.[a-z]+$/.test(file),
+    (file) => trees.some((tree) => file.startsWith(tree)) && SOURCE_EXT.test(file) && !TEST_OR_HELPER.test(file),
   );
 }
 

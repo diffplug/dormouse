@@ -16,6 +16,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
+import { within } from '../lib/settle-within';
+import { clipboardInput } from './browser-clipboard';
 import { tcpAccepts } from './tcp-accepts';
 // All external spawns go through dor-lib-common's spawnAndCapture, which owns the
 // Windows recipe (cross-spawn for PATHEXT/.cmd, windowsHide, exit-vs-close). The
@@ -23,6 +25,8 @@ import { tcpAccepts } from './tcp-accepts';
 import {
   BROWSER_PROVIDERS,
   agentBrowserSpawnEnv,
+  AGENT_BROWSER_IDLE_MS,
+  isManagedBrowserSession,
   isDirectory,
   resolveBinaryPath,
   parseStreamPort,
@@ -36,7 +40,7 @@ import { WebSocket } from 'ws';
 import { isAllowedAgentBrowserBinary } from '../lib/agent-browser-binary';
 import { neutralBrowserCwd } from './browser-neutral-cwd';
 import { parseAgentBrowserTabs, type AgentBrowserTab, type ListedTab } from '../lib/agent-browser-tab';
-import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerState } from '../lib/platform/browser-automation';
+import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type ViewerState } from '../lib/platform/browser-automation';
 import type { BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
 import { CAPTURE_TIMEOUT_MS } from './browser-capture';
 import { measuredViewport, type MeasuredViewport, type Upstream, type ViewerSink } from './browser-viewer';
@@ -74,6 +78,7 @@ export interface AgentBrowserProviderDeps {
  *  viewport is emulated at the left of a window this wide, which the daemon's
  *  frames show (docs/specs/dor-browser.md → "Viewer Socket"; rationale). */
 const CHROME_MIN_WINDOW_WIDTH = 500;
+const windowWidth = (viewportWidth: number) => Math.max(viewportWidth, CHROME_MIN_WINDOW_WIDTH);
 
 // A frame's bulk is base64, whose alphabet has no `"` or `:`: these mark a
 // control message large enough to pass for a frame.
@@ -296,6 +301,52 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     return url;
   }
 
+  // `daemonAction`'s refusal when the session's daemon is gone or replaced.
+  const NOT_LIVE_DAEMON = 'not the live daemon of this stream';
+
+  // Only manage our own namespace. A raw session can belong to another
+  // application. A viewer can disappear for hours while its Surface is parked.
+  const retained = new Map<string, { binding: ProviderBinding; stream: number }>();
+  let renewing: ReturnType<typeof setInterval> | undefined;
+  let shuttingDown = false;
+  // An attach or a viewer can finish dialing a stream shutdown already saw.
+  const closingStreams = new Map<string, number>();
+  async function closeManaged(binding: ProviderBinding, stream: number): Promise<void> {
+    if (closingStreams.get(binding.session) === stream) return;
+    closingStreams.set(binding.session, stream);
+    const reason = await daemonAction(binding, stream, { action: 'close' });
+    if (reason) log(`[agent-browser] closing ${binding.session}: ${reason}`);
+  }
+
+  function retain(binding: ProviderBinding, stream: number): void | Promise<void> {
+    if (!isManagedBrowserSession(binding.session) || headedSessions.has(binding.session)) return;
+    if (shuttingDown) return closeManaged(binding, stream);
+    retained.set(binding.session, { binding, stream });
+    renewing ??= setInterval(() => {
+      for (const { binding, stream } of retained.values()) {
+        // A user-set timeout (including zero) takes precedence over renewal.
+        if ((binding.env ?? process.env).AGENT_BROWSER_IDLE_TIMEOUT_MS) continue;
+        void daemonAction(binding, stream, { action: 'stream_status' }).then((reason) => {
+          if (!reason) return;
+          log(`[agent-browser] renewing ${binding.session}: ${reason}`);
+          // Its daemon ended without a release (`dor agent-browser close`, a
+          // crash), so nothing is left to renew. A newer daemon the session
+          // was retained for meanwhile keeps its entry.
+          if (reason === NOT_LIVE_DAEMON && retained.get(binding.session)?.stream === stream) forget(binding.session);
+        }, log);
+      }
+    }, AGENT_BROWSER_IDLE_MS / 3);
+    renewing.unref?.();
+  }
+
+  function forget(session: string): void {
+    retained.delete(session);
+    if (!retained.size) {
+      clearInterval(renewing);
+      renewing = undefined;
+    }
+  }
+
   // Each session's browser CDP endpoint, beside the stream port of the daemon
   // that named it: once a headed window has closed, any CLI verb run for its
   // browser opens a blank one (rationale), so a later observer of the same
@@ -327,13 +378,13 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    * One action on the session's daemon over its own socket, beside the state
    * files `liveDaemon` proves it by and only for the daemon streaming on
    * `stream`: a newline-delimited JSON request and one answer line, bounded.
-   * The CLI has no verb for the screencast actions (agent-browser 0.31.1), so
-   * this is the host's one use of the socket. Anything but a `success: true`
+   * Neither a screencast command nor a renewal or shutdown can spawn a
+   * replacement daemon. Anything but a `success: true`
    * answer — no daemon, no endpoint, an error, a timeout, an
    * action a later agent-browser renamed — is a refusal, with its reason.
    */
   async function daemonAction(b: ProviderBinding, stream: number, request: Record<string, unknown>): Promise<string | undefined> {
-    if ((await liveDaemon(b))?.stream !== stream) return 'not the live daemon of this stream';
+    if ((await liveDaemon(b))?.stream !== stream) return NOT_LIVE_DAEMON;
     // Windows daemons publish their actual TCP port; do not guess the CLI's
     // version-dependent fallback hash when that endpoint is absent or stale.
     const port = process.platform === 'win32' ? await readStateNumber(b, 'port') : undefined;
@@ -578,8 +629,20 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
 
     view: viewStream,
 
+    retain,
+    async shutdown() {
+      shuttingDown = true;
+      clearInterval(renewing);
+      // Check the original stream again: a different daemon may have taken
+      // the name since the pane last had a viewer.
+      const closing = [...retained.values()];
+      retained.clear();
+      await Promise.all(closing.map(({ binding, stream }) => closeManaged(binding, stream)));
+    },
+
     // A launch or close replaces the daemon, whose tab ids start over.
     async release(b) {
+      forget(b.session);
       screencasts.delete(b.session);
     },
 
@@ -595,21 +658,64 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
 
   // A foreign socket directory permits viewing but not capturing. Only a
   // stream proven by the host's own state files can drive a capture.
-  async function viewStream(b: ProviderBinding, port: number, { headed }: { headed: boolean }, sink: ViewerSink): Promise<Upstream> {
+  async function viewStream(b: ProviderBinding, port: number, { headed, writeClipboardText }: Parameters<BrowserProvider<ProviderBinding>['view']>[2], sink: ViewerSink): Promise<Upstream> {
     const capturable = (await liveDaemon(b))?.stream === port;
     const socket = new WebSocket(`ws://127.0.0.1:${port}`, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
     let opened = false;
     let closed = false;
     let cdp: WebSocket | undefined;
     let measuring: ReturnType<typeof setTimeout> | undefined;
+    const forward = (message: ViewerBrowserInput) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    };
+    const clipboard = clipboardInput({
+      writeClipboardText, log,
+      forward(message) {
+        // Older streams without target ids and watch-only sessions still take
+        // text the only way the daemon's stream accepts it.
+        if (message.type !== 'input_text') return forward(message);
+        // The daemon takes only key pairs. Forward directly, one per code point.
+        for (const ch of message.text) {
+          if (ch === '\r') continue;
+          const enter = ch === '\n';
+          const key = enter ? 'Enter' : ch;
+          const code = enter ? 'Enter' : '';
+          const windowsVirtualKeyCode = enter ? 13 : 0;
+          forward({ type: 'input_keyboard', eventType: 'keyDown', key, code, text: enter ? '\r' : ch, windowsVirtualKeyCode, modifiers: 0 });
+          forward({ type: 'input_keyboard', eventType: 'keyUp', key, code, text: '', windowsVirtualKeyCode, modifiers: 0 });
+        }
+      },
+      async connect(targetId, signal) {
+        const url = await askCdpEndpoint(b, port);
+        if (!url || signal.aborted) return;
+        const client = new WebSocket(url, { handshakeTimeout: STREAM_CONNECT_TIMEOUT_MS, perMessageDeflate: false });
+        signal.addEventListener('abort', () => client.close(), { once: true });
+        client.on('error', () => client.terminate());
+        const call = cdpCalls(client);
+        const connected = await new Promise<boolean>((resolve) => {
+          client.once('open', () => resolve(true));
+          client.once('close', () => resolve(false));
+        });
+        if (!connected) return;
+        const answer = await within(call('Target.attachToTarget', { targetId, flatten: true }), STREAM_CONNECT_TIMEOUT_MS, 'clipboard attach');
+        const session = (answer as { sessionId?: unknown })?.sessionId;
+        if (typeof session !== 'string') { client.close(); return; }
+        return (method, params) => call(method, params, session);
+      },
+    });
     let lastFrame: Buffer | undefined;
-    let frameViewport: { width: number; height: number } | undefined;
+    // The last frame passed on: its base64 image and metadata size.
+    let lastImage: { data: string; width: unknown; height: unknown } | undefined;
+    // The last frame, while its size is untrustworthy: its `status` may follow it.
+    type FrameMetadata = { deviceWidth?: unknown; deviceHeight?: unknown };
+    let unsized: { metadata: FrameMetadata | undefined; jpeg: Buffer } | undefined;
     // The active tab this stream last reported, from the browser's last known.
     let streamActive = screencasts.get(b.session)?.active;
     let watching: ScreencastState | undefined;
     const cleanup = () => {
       if (closed) return;
       closed = true;
+      clipboard.follow(undefined);
       clearTimeout(measuring);
       cdp?.close();
       // A relaunch may already have replaced this viewer's state.
@@ -659,6 +765,35 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       for (const [tabId, page] of remaining) tabs.push({ tabId, ...page, active: tabId === active });
       send({ type: 'tabs', tabs });
     };
+    // A narrow viewport's frame can arrive before the status that explains
+    // its window width. Recheck the last such frame on the next status.
+    const judge = (metadata: FrameMetadata | undefined, jpeg: Buffer) => {
+      const width = metadata?.deviceWidth;
+      const height = metadata?.deviceHeight;
+      let imageWidth: number | undefined;
+      if (jpeg[0] === 0xff && jpeg[1] === 0xd8) {
+        for (let i = 2; i + 9 <= jpeg.length && jpeg[i] === 0xff; i += 2 + jpeg.readUInt16BE(i + 2)) {
+          const marker = jpeg[i + 1];
+          // SOF0–SOF15, excluding DHT, JPG and DAC.
+          if (marker < 0xc0 || marker > 0xcf || marker === 0xc4 || marker === 0xc8 || marker === 0xcc) continue;
+          imageWidth = jpeg.readUInt16BE(i + 7);
+          break;
+        }
+      }
+      let size = typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0 ? { width, height } : undefined;
+      if (size && imageWidth !== undefined && size.width > imageWidth + 1) {
+        // Screenshots can report device pixels. Only trust a wider window
+        // when status confirms a capped or narrow viewport.
+        const { viewportWidth, viewportHeight } = status ?? {};
+        size = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(size.height - viewportHeight) <= 1
+          && (Math.abs(size.width - viewportWidth) <= 1
+            || (Math.abs(size.width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1))
+          ? { width: viewportWidth, height: viewportHeight } : undefined;
+      }
+      unsized = size ? undefined : { metadata, jpeg };
+      if (size) sink.viewport(size, performance.now());
+      return size;
+    };
     const sendStatus = () => { if (status) send({ ...status, ...windowViewport }); };
     socket.on('error', (error) => log(`[agent-browser] stream error: ${error.message}`));
     const open = new Promise<void>((resolve, reject) => {
@@ -679,7 +814,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       const large = data.length > FRAME_THRESHOLD_BYTES && !CONTROL_MARKERS.some((marker) => data.includes(marker));
       if (large && (headed || lastFrame?.equals(data))) return;
       const text = data.toString();
-      let message: { type?: unknown; data?: unknown; metadata?: { deviceWidth?: unknown; deviceHeight?: unknown }; connected?: unknown; screencasting?: unknown; viewportWidth?: unknown; viewportHeight?: unknown; tabs?: unknown; url?: unknown };
+      let message: { type?: unknown; data?: unknown; metadata?: FrameMetadata; connected?: unknown; screencasting?: unknown; viewportWidth?: unknown; viewportHeight?: unknown; tabs?: unknown; url?: unknown };
       try {
         message = JSON.parse(text);
       } catch {
@@ -689,31 +824,22 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       if (message.type === 'frame' && typeof message.data === 'string') {
         if (!large && (headed || lastFrame?.equals(data))) return;
         lastFrame = data;
-        const jpeg = Buffer.from(message.data, 'base64');
-        // During screenshots the daemon can report device pixels. Trust a
-        // width beyond the JPEG only if status confirms a capped stream.
         const width = message.metadata?.deviceWidth;
         const height = message.metadata?.deviceHeight;
-        let size = typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0 ? { width, height } : undefined;
-        if (size && (status?.viewportWidth === undefined || Math.abs(size.width - status.viewportWidth) > 1)
-          && jpeg[0] === 0xff && jpeg[1] === 0xd8) {
-          for (let i = 2; i + 9 <= jpeg.length && jpeg[i] === 0xff; i += 2 + jpeg.readUInt16BE(i + 2)) {
-            const marker = jpeg[i + 1];
-            // SOF0–SOF15, excluding DHT, JPG and DAC.
-            if (marker < 0xc0 || marker > 0xcf || marker === 0xc4 || marker === 0xc8 || marker === 0xcc) continue;
-            if (size.width > jpeg.readUInt16BE(i + 7) + 1) size = undefined;
-            break;
-          }
-        }
-        // Paint at the last trusted size. Only fresh measurements judge sync.
-        frameViewport = size ?? frameViewport;
-        sink.frame(jpeg, frameViewport, frameViewport && Math.max(frameViewport.width, CHROME_MIN_WINDOW_WIDTH));
-        if (size) sink.viewport(size, performance.now());
+        if (lastImage && lastImage.data === message.data && lastImage.width === width && lastImage.height === height) return;
+        lastImage = { data: message.data, width, height };
+        const jpeg = Buffer.from(message.data, 'base64');
+        // A frame whose size is untrustworthy paints at the last one known.
+        const size = judge(message.metadata, jpeg);
+        sink.frame(jpeg, size, size && windowWidth(size.width));
         return;
       }
       if (message.type === 'url') {
         // A commit edge, never deduplicated: a reload commits the same URL.
-        if (typeof message.url === 'string') sink.state({ type: 'url', url: message.url });
+        if (typeof message.url === 'string') {
+          clipboard.navigated();
+          sink.state({ type: 'url', url: message.url });
+        }
         return;
       }
       if (message.type !== 'status' && message.type !== 'tabs') return;
@@ -723,7 +849,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         if (!Array.isArray(message.tabs)) return;
         listed = parseAgentBrowserTabs(message.tabs);
         sendTabs();
-        const active = listed.find((tab) => tab.active)?.tabId;
+        const shown = listed.find((tab) => tab.active);
+        if (!headed && capturable && !closed) clipboard.follow(shown?.targetId);
+        const active = shown?.tabId;
         if (active === undefined || closed) return;
         sink.shown(active);
         const state = screencastOf(b.session);
@@ -746,6 +874,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         ...(typeof message.viewportHeight === 'number' ? { viewportHeight: message.viewportHeight } : {}),
       };
       sendStatus();
+      if (unsized) judge(unsized.metadata, unsized.jpeg);
     });
     await open;
     if (!closed && !headed) {
@@ -819,28 +948,9 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         if (cdpEndpoints.get(b.session)?.url === url) cdpEndpoints.delete(b.session);
       });
     }).catch((error: unknown) => log(`[agent-browser] CDP observer: ${error instanceof Error ? error.message : String(error)}`));
-    const forward = (message: object) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-    };
     return {
       capturable,
-      input(message) {
-        if (message.type !== 'input_text') {
-          forward(message);
-          return true;
-        }
-        // The daemon takes only key pairs. Forward directly, one per code point.
-        for (const ch of message.text) {
-          if (ch === '\r') continue;
-          const enter = ch === '\n';
-          const key = enter ? 'Enter' : ch;
-          const code = enter ? 'Enter' : '';
-          const windowsVirtualKeyCode = enter ? 13 : 0;
-          forward({ type: 'input_keyboard', eventType: 'keyDown', key, code, text: enter ? '\r' : ch, windowsVirtualKeyCode, modifiers: 0 });
-          forward({ type: 'input_keyboard', eventType: 'keyUp', key, code, text: '', windowsVirtualKeyCode, modifiers: 0 });
-        }
-        return true;
-      },
+      input: clipboard.input,
       close() {
         cleanup();
         socket.close();

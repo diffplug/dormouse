@@ -16,7 +16,7 @@ export class DemoStuck extends Error {}
 
 const POINTER_ID = 7_301;
 
-function easeInOut(t: number): number {
+export function easeInOut(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 }
 

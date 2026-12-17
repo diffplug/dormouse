@@ -16,6 +16,10 @@
 
 The edge gesture routes to either terminal history or a mouse-reporting TUI, neither of which is a browser scroll container. Its coast therefore approximates native scrolling rather than delegating to an overflow element. The exponential decay uses iOS's normal 0.998 rate, documented by [React Native](https://reactnative.dev/docs/scrollview#decelerationrate) (consulted 2026-09). Elapsed-time integration avoids refresh-rate-dependent travel. Recent directional samples avoid stale speed after reversals; release time includes a brief pause, while a longer hold suppresses the coast. Whole terminal lines preclude native subpixel motion and rubber-band bounce; the launch cap bounds wheel reports to a remote TUI.
 
+## Root layout
+
+**Why Paste asks, and `⌃C` never does.** iOS lets a page read the clipboard only from a user activation, and a rose option is picked by a drag, which is none; the confirmation's button is the tap the read needs. `⌃C` is often sent twice quickly to stop an agent, so a question in between would get in its way.
+
 ## Type
 
 **Why no live keystrokes.** A soft keyboard's autocorrect and word prediction act on the text of the field it types into. Sent key by key into an empty hidden field, as the earlier Type mode did, those keystrokes arrived without that help and with corrections replayed as deletions and retypes, which made them unreliable in practice (2026-10). A composed field keeps the keyboard's accuracy.
@@ -31,3 +35,7 @@ The edge gesture routes to either terminal history or a mouse-reporting TUI, nei
 ## Browser
 
 **Why the bar goes.** Its touch modes and Type all act on a terminal, so on a browser they would be controls that do nothing, taking height from the page (decided 2026-11-01). The header stays because it is the way to Sessions and to a Tool's terminal.
+
+## Physical keyboard
+
+**Why Paste's confirmation takes Esc and Enter.** Decided on #2094 (2026-12): a hardware keyboard on an iPad should answer the question it is asked, and the rest stay ignored, so a key meant for the terminal neither answers nor reaches it. A press made before the question, held into it, only repeats, so it never confirms. Whether a keyboard release counts as the user activation iOS needs to read the clipboard is unverified on a device; where it does not, the read is refused and the paste fails exactly as a refused tap does, through the consumer's `onPaste`.

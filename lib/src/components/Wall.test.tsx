@@ -550,13 +550,13 @@ describe('Wall on the Lath engine', () => {
     });
     await flush();
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
-    const ensure = async () => {
+    const ensure = async (cwd = '/repo') => {
       let response: { ok: boolean; result?: { status: string; surfaceId: string } } | undefined;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
           detail: {
             method: SURFACE_CONTROL_METHODS.ensure,
-            params: { command: ['pnpm', 'dev'], cwd: '/repo', surface: 'surface:a' },
+            params: { command: ['pnpm', 'dev'], cwd, surface: 'surface:a' },
             respond: (r: typeof response) => { response = r; },
           },
         }));
@@ -571,6 +571,9 @@ describe('Wall on the Lath engine', () => {
     expect(second.result?.status).toBe('existing');
     expect(second.result?.surfaceId).toBe(first.result?.surfaceId);
     expect(leafCount()).toBe(2);
+    const sibling = await ensure('/repo ');
+    expect(sibling.result?.status).toBe('created');
+    act(() => terminalRegistry.removeTerminalPaneState(sibling.result!.surfaceId));
     act(() => terminalRegistry.removeTerminalPaneState(first.result!.surfaceId));
   });
 
@@ -2294,7 +2297,7 @@ describe('Wall on the Lath engine', () => {
 
   /** An iframe page's new-tab request for `url`, from the proxy. */
   const requestNewTab = (url: string) => act(async () => {
-    window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url } }));
+    window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', source: container.querySelector('iframe')?.contentWindow ?? null, data: { __dormouse: 'open-window', url } }));
   });
   const confirmNewTab = async () => {
     await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!.click(); });
@@ -2852,7 +2855,7 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('drags a parked browser out with its current metadata', async () => {
+  it.each([false, true])('drops only a live browser Door with its current metadata (killed mid-drag: %s)', async killed => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = () => ({
       x: 0,
@@ -2905,14 +2908,18 @@ describe('Wall on the Lath engine', () => {
         window.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: 300 }));
       });
       await flushFrame();
+      if (killed) expect((await dispatchKill(browserId))?.ok).toBe(true);
       act(() => {
         window.dispatchEvent(new MouseEvent('pointerup'));
       });
       await flush();
       expect(container.querySelector(`[data-door-id="${browserId}"]`)).toBeNull();
-      expect(container.querySelector(`[data-lath-leaf="${browserId}"]`)?.hasAttribute('data-lath-parked')).toBe(false);
-
-      await dispatchKill(browserId);
+      const dropped = container.querySelector(`[data-lath-leaf="${browserId}"]`);
+      if (killed) expect(dropped).toBeNull();
+      else {
+        expect(dropped?.hasAttribute('data-lath-parked')).toBe(false);
+        await dispatchKill(browserId);
+      }
       expect(requests('close')).toContainEqual({
         provider: 'agent-browser', binding: { session: 'browser-session', binaryPath: '/new/agent-browser' }, op: 'close',
       });
@@ -5379,6 +5386,26 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('takes a Kill prompt down when its Surface closes by another route', async () => {
+    const untouched = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+      await flush();
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(confirmKillOverlay()).not.toBeNull();
+      // An agent's `dor kill` closes the same Surface while the prompt waits.
+      expect((await dispatchKill('surface:a'))?.ok).toBe(true);
+      await waitUntil(() => container.querySelector('[data-lath-leaf="surface:a"]') === null);
+      expect(confirmKillOverlay()).toBeNull();
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true })); });
+      expect(container.querySelector('[data-door-id="surface:b"]')).not.toBeNull();
+    } finally {
+      untouched.mockRestore();
+    }
+  });
+
   /** pane-a is an untouched shell owning an aux terminal whose own entry is `auxEntry`. */
   function untouchedShellWithAux(auxEntry: Partial<TerminalEntry>): () => void {
     registry.set('surface:a', { untouched: true, terminal: { focus() {}, blur() {} } } as unknown as TerminalEntry);
@@ -5844,7 +5871,7 @@ describe('Wall on the Lath engine', () => {
       const iframe = await dispatchIframe('http://localhost:5173/');
       const openTab = async (url: string) => {
         await act(async () => {
-          window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url } }));
+          window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', source: container.querySelector('iframe')?.contentWindow ?? null, data: { __dormouse: 'open-window', url } }));
         });
         const button = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in agent-browser')!;
         await act(async () => { button.click(); });
@@ -6491,6 +6518,71 @@ it('focuses a pane entered while a context was already open, as one its port lau
   act(() => getWallHandle(DEFAULT_WORKSPACE_ID)!.focusSurface('surface:b', false));
   await flushFrame();
   expect(focus).toHaveBeenCalledWith('surface:b', true);
+});
+
+async function startAuxReset() {
+  const parentId = 'surface:reset';
+  let aux: auxTerminals.AuxTerminal | undefined = { id: 'surface:reset-aux-1', parentId };
+  const opening = Promise.withResolvers<auxTerminals.AuxTerminal>();
+  vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === parentId ? aux : undefined);
+  vi.spyOn(auxTerminals, 'openAux').mockImplementation(async () => aux ?? opening.promise);
+  vi.spyOn(auxTerminals, 'resetAux').mockImplementation(async () => { aux = undefined; auxTerminals.notifyAuxTerminals(); });
+  const focus = vi.spyOn(terminalRegistry, 'focusSession');
+  await act(async () => root.render(<Wall initialPaneIds={[parentId, 'surface:another']} initialMode="command" />));
+  await flush();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '!', bubbles: true, cancelable: true })); });
+  await flush();
+  await flushFrame();
+  expect(focus).toHaveBeenCalledWith('surface:reset-aux-1', true);
+  const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
+  const click = async (label: string) => {
+    await act(async () => context.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+    await flush();
+  };
+  await click('Reset aux terminal');
+  await click('Discard and reset');
+  const finish = async () => {
+    await act(async () => {
+      aux = { id: 'surface:reset-aux-2', parentId };
+      auxTerminals.notifyAuxTerminals();
+      opening.resolve(aux);
+    });
+    await flushFrame();
+  };
+  return { click, finish, focus };
+}
+
+it('focuses the fresh aux terminal after a reset', async () => {
+  const { finish, focus } = await startAuxReset();
+  await finish();
+  expect(focus).toHaveBeenLastCalledWith('surface:reset-aux-2', true);
+});
+
+it.each(['the same', 'another'])('leaves properties open on %s pane when an aux reset finishes late', async which => {
+  const { click, finish, focus } = await startAuxReset();
+  // Leave the confirmation while the host is still finding the new shell's directory.
+  act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  await flush();
+  if (which === 'the same') await click('Show properties');
+  else {
+    await click('Close terminal context');
+    act(() => { container.querySelector('[data-pane-header-for="surface:another"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+    await flush();
+  }
+  const mode = () => container.querySelector<HTMLElement>('[data-terminal-context]')!.dataset.contextMode;
+  expect(mode()).toBe('properties');
+  focus.mockClear();
+  await finish();
+  expect(mode()).toBe('properties');
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it('keeps focus out of an inactive Workspace when an aux reset finishes late', async () => {
+  const { finish, focus } = await startAuxReset();
+  await act(async () => root.render(<Wall initialPaneIds={['surface:reset', 'surface:another']} initialMode="command" active={false} />));
+  focus.mockClear();
+  await finish();
+  expect(focus).not.toHaveBeenCalledWith('surface:reset-aux-2', true);
 });
 
 it('labels the properties\' keys for every opening, and takes `!` into the aux terminal, focus there meaning passthrough', async () => {

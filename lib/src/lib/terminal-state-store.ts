@@ -1,4 +1,5 @@
 import { recordToolDirty } from './tool-dirty-store';
+import { recordToolFiles } from './tool-files-store';
 import { auxMayBeBusy, registry } from './terminal-store';
 import {
   commandWatchKey,
@@ -238,8 +239,10 @@ export function recordTerminalUserInput(id: string, input: string, reader?: Prom
   if (typed) {
     // A Tool's launch line recalled at a cmd prompt reads as its bare command.
     const commandLine = withoutToolLaunch(typed);
-    // A synthetic start has no protocol event to retire the Tool's last report.
+    // A synthetic start has no protocol event to retire the Tool's last
+    // run's unsaved state and open files.
     recordToolDirty(id, null);
+    recordToolFiles(id, []);
     applyTerminalSemanticEvents(id, [
       { type: 'commandLine', commandLine },
       { type: 'commandStart', source: 'user_input' },
@@ -259,6 +262,7 @@ const CMD_PROMPT = /^(?:\S+@\S+\s+)?([A-Za-z]:\\.*)>\s?$/;
 // `user_input` avoids falsely promoting the pane to OSC-driven.
 export function seedLaunchedCommand(id: string, command: string): void {
   recordToolDirty(id, null);
+  recordToolFiles(id, []);
   applyTerminalSemanticEvents(id, [{ type: 'commandLine', commandLine: command }, { type: 'commandStart', source: 'user_input' }]);
 }
 

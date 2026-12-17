@@ -23,7 +23,7 @@ export interface CryptoKeyPairLike {
   readonly privateKey: CryptoKeyLike;
 }
 
-/** The subset of `SubtleCrypto` used by this package (asymmetric keys only). */
+/** The subset of `SubtleCrypto` used by this package. */
 export interface SubtleCryptoLike {
   generateKey(
     algorithm: object,
@@ -55,8 +55,8 @@ export interface WebCryptoLike {
 }
 
 /**
- * The runtime's WebCrypto implementation. Every crypto-touching function in
- * this package takes an optional `crypto` parameter defaulting to this, so
+ * The runtime's WebCrypto implementation. Most crypto-touching functions in
+ * this package take an optional `crypto` parameter defaulting to this, so
  * tests can inject fakes and exotic runtimes can supply their own.
  */
 export function getWebCrypto(): WebCryptoLike {

@@ -319,8 +319,16 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
  * Details for when and what, so the allowed networks stay beside the level.
  */
 function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean }) {
-  const [open, setOpen] = useState(false);
+  // Each opening's sequence, so a click while Details collapses opens a fresh
+  // dialog that the collapse's landing leaves open and focused.
+  const [open, setOpen] = useState<number | null>(null);
+  const latest = useRef(0);
   const details = useRef<HTMLButtonElement>(null);
+  const closed = (shown: number) => {
+    if (latest.current !== shown) return;
+    setOpen(null);
+    details.current?.focus();
+  };
   return (
     <div className="mt-2 text-sm leading-relaxed text-muted">
       {rows.length === 0 ? `Connects to nothing on its own${on ? '' : ', so phones can’t reach this computer'}.` : (
@@ -335,10 +343,12 @@ function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean })
           .
         </>
       )}{' '}
-      <button ref={details} type="button" aria-haspopup="dialog" className={INLINE_ACTION_CLASS} onClick={() => setOpen(true)}>
+      <button ref={details} type="button" aria-haspopup="dialog" className={INLINE_ACTION_CLASS} onClick={() => setOpen(++latest.current)}>
         Details
       </button>
-      {open ? <ConnectionDetails rows={rows} anchorRef={details} onClosed={() => setOpen(false)} /> : null}
+      {open !== null ? (
+        <ConnectionDetails key={open} rows={rows} anchorRef={details} onClosed={() => closed(open)} />
+      ) : null}
     </div>
   );
 }
@@ -353,10 +363,7 @@ function ConnectionDetails({ rows, anchorRef, onClosed }: {
 }) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const close = useAnchoredModalMotion(surfaceRef, anchorRef, () => {
-    onClosed();
-    anchorRef.current?.focus();
-  });
+  const close = useAnchoredModalMotion(surfaceRef, anchorRef, onClosed);
   return (
     <ModalFrame
       titleId={CONNECTIONS_TITLE_ID}

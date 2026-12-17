@@ -109,6 +109,18 @@ describe('PTY manager lifetime and buffers', () => {
     expect(manager.getScrollbackSince('pane-a', data.length)).toBe('end');
   });
 
+  it('keeps a live program’s keyboard mode out of raw recovery reads and exited replays', async () => {
+    const { manager, child } = await startManager();
+    const emit = (data: string) => child.emit('message', { type: 'data', id: 'pane-a', data });
+    const tail = 'x'.repeat(1_000_000);
+    emit('\x1b[>');
+    emit('5u' + tail);
+    expect(manager.getScrollback('pane-a')?.slice(0, 5)).toBe('\x1b[>5u');
+    expect(manager.getScrollbackSince('pane-a', 0)).toBe(tail);
+    child.emit('message', { type: 'exit', id: 'pane-a', exitCode: 0 });
+    expect(manager.getScrollback('pane-a')).toBe(tail);
+  });
+
   it('gracefully kills every live PTY by id and resolves on its own ack', async () => {
     const { manager, child } = await startManager();
     manager.spawn('pane-b');
@@ -212,7 +224,7 @@ describe('PTY manager lifetime and buffers', () => {
     mocks.fork.mockReturnValue(replacement);
     // Node reports the IPC channel closing apart from, and often before, the exit.
     child.connected = false;
-    manager.write('pane-a', 'x');
+    void manager.getCwds([]);
     child.emit('exit', 1);
 
     expect(mocks.fork).toHaveBeenCalledTimes(2);
@@ -305,6 +317,17 @@ describe('output flow control', () => {
     const { manager, child } = await startManager();
     child.emit('exit', 1);
     manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    expect(mocks.fork).toHaveBeenCalledTimes(1);
+  });
+
+  it('never forks a child just to reach a PTY in one that is gone', async () => {
+    const { manager, child } = await startManager();
+    child.emit('exit', 1);
+    manager.write('pane-a', 'x');
+    manager.cancelSendInput('pane-a', 'batch-1');
+    await expect(manager.sendInput('pane-a', [{ kind: 'text', data: 'x' }], 'batch-1')).rejects.toThrow('PTY host exited');
+    manager.resize('pane-a', 100, 30);
+    manager.kill('pane-a');
     expect(mocks.fork).toHaveBeenCalledTimes(1);
   });
 });

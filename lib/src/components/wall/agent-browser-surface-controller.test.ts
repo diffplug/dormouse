@@ -313,6 +313,18 @@ describe('painting', () => {
     expect(drawImage).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['switch', 'reload'])('drops a pending clipboard read across a tab %s', async (change) => {
+    const { controller } = await paintFixture('private clipboard text');
+    const socket = streamSocket(4321)!;
+    const url = 'https://example.com/';
+    const tabs = (tabId: string) => ({ type: 'tabs', tabs: [{ tabId, title: null, url, active: true }] });
+    socket.emitMessage(JSON.stringify(tabs('t1')));
+    controller.handleKeyDownLike({ key: 'v', code: 'KeyV', ctrlKey: !IS_MAC, metaKey: IS_MAC, altKey: false, shiftKey: false });
+    socket.emitMessage(JSON.stringify(change === 'switch' ? tabs('t2') : { type: 'url', url }));
+    await flushMicrotasks();
+    expect(socket.sent.map(raw => JSON.parse(raw).type)).not.toContain('input_text');
+  });
+
   it('drops a pending clipboard read when the browser relaunches before it resolves', async () => {
     const { host, controller } = await paintFixture();
     let resolveClipboard!: (text: string) => void;
@@ -2040,8 +2052,8 @@ describe('tabs across relaunches (docs/specs/dor-browser.md → "Tabs")', () => 
     tabsMessage(1111, [{ tabId: 't1', url: A, active: true }]);
     expect(tabWrites(sink)).toEqual([
       { url: C, tabs: [A, C], activeTab: 1 },
-      { tabs: [A, C], activeTab: 0 },
-      { url: A, tabs: undefined, activeTab: undefined },
+      { url: A, tabs: [A, C], activeTab: 0 },
+      { tabs: undefined, activeTab: undefined },
     ]);
     expect(sink.updateParameters).not.toHaveBeenCalledWith({ url: C });
   });
@@ -2053,6 +2065,18 @@ describe('tabs across relaunches (docs/specs/dor-browser.md → "Tabs")', () => 
     await flushMicrotasks();
     tabsMessage(1111, [{ tabId: 't1', url: A, active: true }, { tabId: 't2', url: B }]);
     expect(tabWrites(sink)).toEqual([]);
+  });
+
+  it('pops out both pages when a blank tab opens after an inactive page', async () => {
+    const host = installBrowserHost({ launch: async () => ({ ok: true, stream: 3456 }) });
+    const controller = withPort('id', { session: 'sess', url: A }, 1111);
+    controller.attachView(makeSink());
+    await flushMicrotasks();
+    tabsMessage(1111, [{ tabId: 't1', url: A, active: true }, { tabId: 't2', url: B }]);
+    tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't2', url: B }, { tabId: 't3', url: 'about:blank', active: true }]);
+    getAgentBrowserScreenController('id')!.actions.setRenderMode?.('agent-browser-popout');
+    await flushMicrotasks();
+    expect(host.requests('launch')).toEqual([expect.objectContaining(onSess({ op: 'launch', url: B, tabs: { urls: [A, B], active: 1 }, headed: true }))]);
   });
 
   it('a restored pane asks its attach to reopen the tabs params name, opening none itself', async () => {

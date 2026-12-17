@@ -41,6 +41,7 @@ import { CHECKOUT_CLOSED, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsAr
 import { ORIGINS } from "./bundle";
 import { CHANGED_PRICES, CHANGED_USD, stripeFake } from "./stripe-fake";
 import { workerDatabases } from "./worker-roles";
+import "./database-services";
 
 // The billing routes in Node, on real Postgres and the Stripe fake: what a
 // signed-in account may ask, what Stripe's webhook does, and what each counts.
@@ -634,7 +635,10 @@ test("the webhook verifies the raw body before any write, caps it, and refuses a
   const event = f.event("customer.updated", { id: "cus_x" });
   const { body, signature } = f.dev.signed(event);
   expect((await f.webhook(body)).status).toBe(400);
-  expect((await f.webhook(body.replace(event.id, "evt_forged"), signature)).status).toBe(400);
+  const refused = await f.webhook(body.replace(event.id, "evt_forged"), signature);
+  expect(refused.status).toBe(400);
+  // The SDK's diagnostic can contain part of the signing secret. Only return pgstencil's fixed message.
+  expect(await refused.json()).toEqual({ message: "Invalid Stripe signature." });
   expect((await f.webhook(body, "t=1,v1=00")).status).toBe(400);
   expect((await f.webhook("x".repeat(WEBHOOK_BODY_BYTES + 1), signature)).status).toBe(413);
   for (const extra of [{ livemode: true }, { api_version: "2020-08-27" }, { account: "acct_connected" }]) {

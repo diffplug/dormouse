@@ -32,7 +32,7 @@ it("shows the counts of the week under the pointer's x, whatever its y, and hide
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   act(() => root!.render(<CanaryRecall snapshot={SNAPSHOT} />));
-  const plot = container.querySelector("ol")!.parentElement!.lastElementChild as HTMLElement;
+  const plot = container.querySelector<HTMLElement>('[role="group"]')!;
   plot.getBoundingClientRect = () => ({ left: 100, top: 0, width: 200, height: 160, right: 300, bottom: 160, x: 100, y: 0, toJSON: () => ({}) });
   const popup = () => container.querySelector('[data-testid="week-popup"]')?.textContent;
   const point = (type: string, clientX: number, clientY: number) =>
@@ -40,10 +40,10 @@ it("shows the counts of the week under the pointer's x, whatever its y, and hide
 
   point("pointermove", 120, 150);
   expect(popup()).toBe(
-    "Week of Oct 5Claude caught 7 of 8 over 1 run (88%)Codex caught 5 of 8 over 1 run (63%)Caught by either: 8 of 8 (100%)",
+    "Oct 7Claude caught 7 of 8 over 1 run (88%)Codex caught 5 of 8 over 1 run (63%)Either audit caught 8 of 8 (100%)",
   );
   point("pointermove", 290, 5);
-  expect(popup()).toBe("Week of Oct 12Claude caught 6 of 8 over 1 run (75%)");
+  expect(popup()).toBe("Oct 16Claude caught 6 of 8 over 1 run (75%)No Codex report");
   point("pointerout", 400, 5);
   point("pointerleave", 400, 5);
   expect(popup()).toBeUndefined();
@@ -57,21 +57,33 @@ it("lets a keyboard user focus the plot, step between weeks with the arrow keys,
   expect(plot.tabIndex).toBe(0);
   const popup = () => container.querySelector('[data-testid="week-popup"]')?.textContent;
   const key = (k: string) => act(() => void plot.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
-  const OCT_5 = "Week of Oct 5Claude caught 7 of 8 over 1 run (88%)Codex caught 5 of 8 over 1 run (63%)Caught by either: 8 of 8 (100%)";
-  const OCT_12 = "Week of Oct 12Claude caught 6 of 8 over 1 run (75%)";
+  const OCT_7 = "Oct 7Claude caught 7 of 8 over 1 run (88%)Codex caught 5 of 8 over 1 run (63%)Either audit caught 8 of 8 (100%)";
+  const OCT_16 = "Oct 16Claude caught 6 of 8 over 1 run (75%)No Codex report";
 
   act(() => plot.focus());
-  expect(popup()).toBe(OCT_12);
+  expect(popup()).toBe(OCT_16);
   key("ArrowLeft");
-  expect(popup()).toBe(OCT_5);
+  expect(popup()).toBe(OCT_7);
   key("ArrowLeft");
-  expect(popup()).toBe(OCT_5);
+  expect(popup()).toBe(OCT_7);
   key("ArrowRight");
-  expect(popup()).toBe(OCT_12);
+  expect(popup()).toBe(OCT_16);
   key("Escape");
   expect(popup()).toBeUndefined();
   key("ArrowLeft");
-  expect(popup()).toBe(OCT_12);
+  expect(popup()).toBe(OCT_16);
   act(() => plot.blur());
   expect(popup()).toBeUndefined();
+});
+
+it("keeps a touched week visible when the finger lifts", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  act(() => root!.render(<CanaryRecall snapshot={SNAPSHOT} />));
+  const plot = container.querySelector<HTMLElement>('[role="group"]')!;
+  plot.getBoundingClientRect = () => new DOMRect(0, 0, 200, 160);
+  for (const type of ["pointerdown", "pointerout", "pointerleave"]) {
+    act(() => void plot.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 35, pointerType: "touch" })));
+  }
+  expect(container.querySelector('[data-testid="week-popup"]')?.textContent).toContain("Oct 7");
 });

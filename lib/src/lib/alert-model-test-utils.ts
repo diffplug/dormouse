@@ -343,7 +343,7 @@ function read(world: World): Snap {
     state.Todo = entry.todo ? 'On' : 'Off';
     const latch = (from: NonNullable<typeof entry.held>, episode: string | null): Latch => ({
       episode,
-      sources: [...from.sources].sort(),
+      sources: [...from.sources.keys()].sort(),
       detail: manager['latchDetail'](entry, from),
     });
     if (entry.ring) ring = latch(entry.ring, entry.ring.episode.id);
@@ -847,8 +847,10 @@ export const INVARIANTS: readonly Invariant[] = [
     check(s) {
       const { pre, post } = s;
       if (pre.ring === null || post.ring === null || pre.ring.episode !== post.ring.episode) return null;
-      // `status` leaving reveals what the other sources brought.
-      if (pre.ring.sources.includes('status') && !post.ring.sources.includes('status')) return null;
+      // Withdrawing the displayed source reveals the richest one left.
+      const sourceOf = ({ detail }: Latch) => detail.source === 'OSC 7501' ? 'status' : detail.source === 'COMMAND_EXIT' ? 'exit' : 'report';
+      if (!post.ring.sources.includes(sourceOf(post.ring))) return 'showing a withdrawn source';
+      if (!post.ring.sources.includes(sourceOf(pre.ring))) return null;
       return RANK[post.ring.detail.source] >= RANK[pre.ring.detail.source] ? null
         : `${pre.ring.detail.source} replaced by ${post.ring.detail.source}`;
     },

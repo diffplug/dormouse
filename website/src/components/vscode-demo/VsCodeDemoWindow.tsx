@@ -23,9 +23,10 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import tinyIconUrl from "dormouse-lib/site/icon-tiny-dark.png";
+import { DEMO_WINDOW_SHADOW } from "../homepage-demos";
 import agentStill from "../../assets/demo-stills/agent.webp";
 import videoStill from "../../assets/demo-stills/video.webp";
-import type { SceneName as SceneName, VsCodeSceneName } from "./scenes";
+import type { SceneName, VsCodeSceneName } from "./scenes";
 // Type only: the Wall itself loads lazily.
 import type { BaseboardPart } from "./VsCodeDemoWall";
 
@@ -179,13 +180,13 @@ function Explorer() {
   );
 }
 
-function Tab({ label, icon, active = false, modified = false }: { label: string; icon: ReactNode; active?: boolean; modified?: boolean }) {
+function Tab({ label, icon, active = false }: { label: string; icon: ReactNode; active?: boolean }) {
   return (
     <div
       className="flex h-full shrink-0 items-center gap-1.5 pr-2 pl-3 text-[13px]"
       style={{
         background: active ? KIMBIE.editor : KIMBIE.tabs,
-        color: modified ? KIMBIE.modified : active ? "#ffffff" : "#ffffff80",
+        color: active ? "#ffffff" : "#ffffff80",
         borderRight: "1px solid #252526",
       }}
     >
@@ -368,7 +369,7 @@ export function VsCodeDemoWindow({
         data-demo-window
         // A window with a playable page leaves its inerting to that page's Wall.
         {...(playable ? {} : { "aria-hidden": true, inert: true })}
-        className="flex flex-col overflow-hidden rounded-[10px] shadow-[0_0_0_1px_rgba(0,0,0,0.5),0_18px_50px_rgba(0,0,0,0.45)] select-none"
+        className={`flex flex-col overflow-hidden rounded-[10px] ${DEMO_WINDOW_SHADOW} select-none`}
         style={windowStyle}
       >
         {/* Title bar: traffic lights, history, command center, layout toggles. */}

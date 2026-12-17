@@ -335,6 +335,7 @@ describe('SurfacePaneHeader — browser chrome', () => {
       [{ ...SCREEN, renderMode: 'agent-browser-screencast', syncEngaged: true }, 'agent-browser-resize', 2],
       [{ ...SCREEN, renderMode: 'agent-browser-screencast', syncEngaged: false }, 'agent-browser-fixed', 2],
       [{ ...SCREEN, renderMode: 'agent-browser-popout', syncEngaged: false }, 'agent-browser-popout', 2],
+      [{ ...SCREEN, renderMode: 'playwright-popout', syncEngaged: false }, 'playwright-popout', 2],
       [{ ...SCREEN, renderMode: 'iframe', syncEngaged: false }, 'iframe', 1],
     ] as const;
 
@@ -346,9 +347,8 @@ describe('SurfacePaneHeader — browser chrome', () => {
       const display = trigger?.querySelector(`[data-browser-display-mode="${displayMode}"]`);
       expect(display).not.toBeNull();
       expect(display?.querySelectorAll('svg'), displayMode).toHaveLength(iconCount);
-      const capability = display?.querySelector('[data-agent-capability-icon="robot-wide"]');
-      if (displayMode === 'iframe') expect(capability, displayMode).toBeNull();
-      else expect(capability, displayMode).not.toBeNull();
+      const capability = display?.querySelector('[data-agent-capability-icon]')?.getAttribute('data-agent-capability-icon');
+      expect(capability, displayMode).toBe(displayMode === 'iframe' ? undefined : displayMode.startsWith('playwright') ? 'mask' : 'robot-wide');
       registration.dispose();
     }
   });
