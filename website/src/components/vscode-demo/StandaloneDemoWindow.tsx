@@ -1,4 +1,4 @@
-import { Suspense, type ComponentType, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { PlusIcon, SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
 import {
   APP_BAR_HEIGHT_PX,
@@ -167,7 +167,58 @@ const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name
 /** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
 const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 310 };
 
+/**
+ * Agents at work on TODO.md's open items, which the editor has no notion of:
+ * a mockup drawn into its frame, outside the document, so nothing is saved
+ * and checking an item clears its mark. Keyed to `TODO_TEXT`'s order: this
+ * week's second and fourth items are at work, its third is blocked. The
+ * item's `::before` is its box and `::after` its checkmark.
+ */
+const AGENT_MARKS_CSS = `
+ul:first-of-type > li[aria-checked="false"]:is([value="2"], [value="3"], [value="4"]) > span:last-child::after {
+  margin-left: 0.6em; font-size: 0.85em; font-style: italic; opacity: 0.6;
+}
+ul:first-of-type > li[aria-checked="false"]:is([value="2"], [value="4"])::before {
+  box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor; border-radius: 50%; background: none;
+  animation: agent-at-work 0.9s linear infinite;
+}
+ul:first-of-type > li[aria-checked="false"]:is([value="2"], [value="4"]) > span:last-child::after { content: "agent at work"; }
+ul:first-of-type > li[aria-checked="false"][value="3"]::before {
+  border-color: var(--blocked); background: color-mix(in srgb, var(--blocked) 20%, transparent);
+}
+ul:first-of-type > li[aria-checked="false"][value="3"]::after {
+  content: "!"; position: absolute; left: 0; top: 0; width: 16px; height: 16px;
+  line-height: 16px; text-align: center; font-weight: 700; color: var(--blocked);
+}
+ul:first-of-type > li[aria-checked="false"][value="3"] > span:last-child::after {
+  content: "agent is blocked!"; color: var(--blocked); opacity: 1; font-style: normal; font-weight: 600;
+}
+:root { --blocked: var(--vscode-editorWarning-foreground, #f0883e); }
+@keyframes agent-at-work { to { transform: rotate(360deg); } }
+`;
+
 /** The acorn project in the standalone app, as the homepage and /tools show it. */
 export function AcornStandaloneWindow() {
-  return <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} />;
+  const root = useRef<HTMLDivElement>(null);
+  // Marks each same-origin frame as it loads: a frame's load never bubbles,
+  // but its capture passes every ancestor.
+  useEffect(() => {
+    const el = root.current!;
+    const mark = (event: Event) => {
+      const doc = event.target instanceof HTMLIFrameElement ? event.target.contentDocument : null;
+      if (!doc?.head || doc.getElementById("agent-marks")) return;
+      const style = doc.createElement("style");
+      style.id = "agent-marks";
+      style.textContent = AGENT_MARKS_CSS;
+      doc.head.append(style);
+    };
+    el.addEventListener("load", mark, true);
+    return () => el.removeEventListener("load", mark, true);
+  }, []);
+  return (
+    <div ref={root}>
+      <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} />
+    </div>
+  );
 }
