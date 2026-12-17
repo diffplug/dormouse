@@ -17,6 +17,8 @@ import type {
   PtyReplayDetail,
   BurrowLink,
   GitInfoResult,
+  AgentSkillsRequest,
+  AgentSkillStatus,
   ToolControlResult,
   ToolHostRequest,
   ToolSaveRequest,
@@ -248,6 +250,12 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     // means "ask again" (lib/src/lib/platform/git-types.ts).
     const result = await this.host.invoke<GitInfoResult | null>("git_info", { paths });
     if (!result) throw new Error("git_info answered nothing");
+    return result;
+  }
+
+  async agentSkills(request: AgentSkillsRequest): Promise<AgentSkillStatus[]> {
+    const result = await this.host.invoke<AgentSkillStatus[] | null>("agent_skills", { request });
+    if (!result) throw new Error("agent_skills answered nothing");
     return result;
   }
 

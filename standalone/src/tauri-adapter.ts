@@ -25,6 +25,8 @@ import type {
   PtyReplayDetail,
   BurrowLink,
   GitInfoResult,
+  AgentSkillsRequest,
+  AgentSkillStatus,
   ToolControlResult,
   ToolHostRequest,
   ToolSaveRequest,
@@ -459,6 +461,13 @@ export class TauriAdapter implements PlatformAdapter {
     // means "ask again" (lib/src/lib/platform/git-types.ts).
     const result = await rawInvoke<GitInfoResult | null>("git_info", { paths });
     if (!result) throw new Error("git_info answered nothing");
+    return result;
+  }
+
+  async agentSkills(request: AgentSkillsRequest): Promise<AgentSkillStatus[]> {
+    // The sidecar reads and writes (shared lib/src/host/agent-skills.ts).
+    const result = await rawInvoke<AgentSkillStatus[] | null>("agent_skills", { request });
+    if (!result) throw new Error("agent_skills answered nothing");
     return result;
   }
 

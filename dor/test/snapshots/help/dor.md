@@ -13,7 +13,7 @@ USAGE
   dor tool --list [--global] [--cwd path] [--json]
   dor open [--focus] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path] [--tool name] [--preview] [--slot key] [<path>]
   dor version [--json]
-  dor skill [--install] [--json] [<topic>]
+  dor skill [--install] [--remove] [--global] [--json] [<topic>]
   dor send <surface> (--text value | --key name | --stdin)... [--json] [--workspace ref]
   dor send <surface> --sequence json [--json] [--workspace ref]
   dor read <surface> [--json] [--lines count] [--scrollback] [--workspace ref]
@@ -47,7 +47,7 @@ COMMANDS
   tool           Run a command as a Dor Tool.
   open           Open a local file or folder with a Dor Tool (alias: o).
   version        Print the dor CLI version.
-  skill          Print the Dormouse agent skill, or install its bootstrap stub.
+  skill          Print the Dormouse agent skill, or install or remove its bootstrap stub.
   send           Send text or key input to a terminal surface.
   read           Read terminal text from a surface.
   await          Wait until a terminal surface finishes.

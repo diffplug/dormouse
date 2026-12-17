@@ -845,6 +845,52 @@ test('skill --install --json reports status and file', async () => {
   });
 });
 
+test('skill --remove takes the block out, deleting a file it alone made', async () => {
+  await withTempDir('dor-skill-', async (dir) => {
+    await writeFile(join(dir, 'CLAUDE.md'), '# Mine\n');
+    await runCli(['skill', '--install'], { env: { PWD: dir } });
+    const kept = await runCli(['skill', '--remove'], { env: { PWD: dir } });
+    assert.equal(kept.stdout, 'updated CLAUDE.md\n');
+    assert.equal(await readFile(join(dir, 'CLAUDE.md'), 'utf8'), '# Mine\n');
+    await rm(join(dir, 'CLAUDE.md'));
+    await runCli(['skill', '--install'], { env: { PWD: dir } });
+    const gone = await runCli(['skill', '--remove'], { env: { PWD: dir } });
+    assert.equal(gone.stdout, 'removed AGENTS.md\n');
+    await assert.rejects(readFile(join(dir, 'AGENTS.md')));
+    const none = await runCli(['skill', '--remove'], { env: { PWD: dir } });
+    assert.equal(none.exitCode, 1);
+    assert.match(none.stderr, /no dor-skill block/);
+  });
+});
+
+test('skill --install --global installs for each agent found, and --remove --global undoes it', async () => {
+  await withTempDir('dor-skill-home-', async (home) => {
+    const host = { ...NODE_HOST, homedir: () => home };
+    const missing = await runCli(['skill', '--install', '--global'], { host });
+    assert.equal(missing.exitCode, 1);
+    assert.match(missing.stderr, /no coding agent found/);
+
+    await mkdir(join(home, '.claude'));
+    const installed = await runCli(['skill', '--install', '--global', '--json'], { host });
+    assert.equal(installed.exitCode, 0);
+    assert.deepEqual(
+      JSON.parse(installed.stdout).agents.map((agent) => [agent.id, agent.state]),
+      [['claude', 'installed'], ['codex', 'not-found']],
+    );
+    assert.match(await readFile(join(home, '.claude', 'skills', 'dormouse', 'SKILL.md'), 'utf8'), /run `dor skill`/);
+    assert.match(await readFile(join(home, '.claude', 'CLAUDE.md'), 'utf8'), /<!-- dor-skill:begin/);
+
+    const removed = await runCli(['skill', '--remove', '--global'], { host });
+    assert.match(removed.stdout, /^Claude Code {2}missing\n/);
+    await assert.rejects(readFile(join(home, '.claude', 'CLAUDE.md')));
+  });
+});
+
+test('skill --global needs --install or --remove, and they exclude each other', async () => {
+  assert.match((await runCli(['skill', '--global'])).stderr, /--global goes with --install or --remove/);
+  assert.match((await runCli(['skill', '--install', '--remove'])).stderr, /choose --install or --remove/);
+});
+
 test('send text output', async () => {
   await snapshot(
     'send-text',

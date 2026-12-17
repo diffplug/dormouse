@@ -8,6 +8,7 @@
 //   - lib/src/host/tool-host.ts           → sidecar/tool-host.cjs
 //   - lib/src/host/tool-save.ts           → sidecar/tool-save.cjs
 //   - lib/src/host/git-info.ts            → sidecar/git-info.cjs
+//   - lib/src/host/agent-skills.ts        → sidecar/agent-skills.cjs
 //   - lib/src/host/remote/sidecar-entry.ts → sidecar/burrow.cjs (the alerts and managed voice too)
 //   - lib/src/host/recovery.ts             → sidecar/recovery.cjs
 // See docs/specs/dor-browser.md, docs/specs/remote-api.md,
@@ -70,6 +71,7 @@ const bundles = [
   { entry: 'tool-host.ts', out: 'tool-host.cjs' },
   { entry: 'tool-save.ts', out: 'tool-save.cjs' },
   { entry: 'git-info.ts', out: 'git-info.cjs' },
+  { entry: 'agent-skills.ts', out: 'agent-skills.cjs' },
   { entry: 'recovery.ts', out: 'recovery.cjs' },
   {
     entry: 'remote/sidecar-entry.ts',

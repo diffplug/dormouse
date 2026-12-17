@@ -360,8 +360,17 @@ Agents **discover the target Surface with `dor list` (filtered), then act on it 
 - **Content ships with the CLI.** The bundle inlines every document, so `dor skill` prints text version-locked to the CLI that staged it. **The skill body must carry no environment detection:** if `dor skill` ran, `dor` is available. **Its connection troubleshooting must distinguish sandbox socket denial from stale caller context**, directing agents to sandbox approval or a fresh caller environment, never socket discovery or authentication bypass.
 - **Bootstrap is a loud stub that barely drifts.** `dor skill --install` writes a marker-delimited block (`<!-- dor-skill:begin` … `dor-skill:end -->`) into the project's agent instructions file, resolved against the invoking shell's PWD. It holds the detection rule plus two mandatory directives (rationale): never background a long-running process (use `dor ensure`), never use a native browser tool (use `dor agent-browser`). **Nothing else may join them**, and **`dor/skill.md` must lead with the same two** (rationale). **Committing the block is the point** — the env guard keeps it inert for collaborators without Dormouse. **A begin marker without a well-ordered end marker fails** rather than guessing.
 - **A topic joins `dor/skill.md` only as a pointer**, and the stub names none.
+- **The user-level install is the same block plus a skill that only points at `dor skill`** (rationale), written by `dor skill --install --global` for each agent whose home exists, where that agent looks:
 
-Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-identical to `dor/skill.md` and `dor/skill-tools.md` by `dor/test/cli-output.test.mjs`; `lib/src/host/skill-tools-guide.test.ts` parses the guide's sequences and examples.
+| Agent | Skill | Always-loaded block |
+|---|---|---|
+| Claude Code | `~/.claude/skills/dormouse/SKILL.md` | `~/.claude/CLAUDE.md` |
+| Codex | `~/.agents/skills/dormouse/SKILL.md` | `~/.codex/AGENTS.md` |
+
+- **An install is current only when both files match this build byte for byte.**
+- **Never write the user's home without their action** (`dor skill`, or a Settings → Agent skills button). Both hosts read the state at startup; the Baseboard nudges, opening that topic, while no agent found has a current install or any has a stale one (rationale).
+
+Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-identical to `dor/skill.md` and `dor/skill-tools.md` by `dor/test/cli-output.test.mjs`; `lib/src/host/skill-tools-guide.test.ts` parses the guide's sequences and examples; the block and the user-level install in `dor-lib-common/src/agent-skills.ts`, which `lib/src/host/agent-skills.ts` serves to Settings in both hosts.
 
 ## Focus intent
 
@@ -409,7 +418,7 @@ Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `
 
 - **Surface a dead control channel in the UI.** A lost bind leaves one `[dor-control]` line on the host's stderr, and all a user sees is `dor` reporting "Dormouse control endpoint is not available in this terminal yet" — which reads like a startup race rather than a channel that will never come up. Open design question: where the visible notice goes, given that the Baseboard carrying the standalone update notice (`docs/specs/auto-update.md`) has no VS Code counterpart. The plumbing exists — both hosts already know the outcome at `ready` (see [Control-channel security](#control-channel-security)).
 
-- **`dor skill` follow-ons** — skill-ecosystem publication (plugin marketplaces, npm) distributes the bootstrap stub, never a copy of the content. A user-level `--global` install variant waits until a story needs it.
+- **`dor skill` follow-ons** — skill-ecosystem publication (plugin marketplaces, npm) distributes the bootstrap stub, never a copy of the content.
 
 - **Cross-Window `--all`.** `dor list --window <ref>` lists one other Window and `--workspace` reaches a sibling's Workspace ([Standalone](#standalone)), but `dor list --all` still lists the answering Window alone; a union would read the registry (`docs/specs/standalone.md` → "Workspace registry").
 - **Cross-Workspace listing in VS Code.** Each Workspace is its own webview there, so `dor list --all` would have to aggregate at the extension host rather than in a per-webview control handler; until it does, VS Code refuses the Workspace-spanning requests ([dor workspace](#dor-workspace)).

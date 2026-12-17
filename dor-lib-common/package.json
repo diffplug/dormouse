@@ -32,6 +32,10 @@
     "./layout-expression": {
       "types": "./dist/layout-expression.d.ts",
       "default": "./dist/layout-expression.js"
+    },
+    "./agent-skills": {
+      "types": "./dist/agent-skills.d.ts",
+      "default": "./dist/agent-skills.js"
     }
   },
   "scripts": {

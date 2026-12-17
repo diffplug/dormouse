@@ -6,6 +6,7 @@ import type {
 } from '@stricli/core';
 import type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode } from 'dor-lib-common/browser-providers';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import type { SkillFiles } from 'dor-lib-common/agent-skills';
 import type { FileFormat } from '@dor-tools/suite/file-viewer-format';
 
 export type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode };
@@ -810,9 +811,8 @@ export interface CliHost {
   connect(endpoint: ControlEndpoint): ControlClient;
   /** Streams the files under `cwd` for `dor open`'s picker. */
   listFiles(cwd: string, options: { onFiles: (paths: string[]) => void; signal: AbortSignal; home?: string }): Promise<{ truncated: boolean }>;
-  /** A text file's contents, or null when it does not exist (`dor skill --install`). */
-  readTextFile(path: string): string | null;
-  writeTextFile(path: string, text: string): void;
+  /** The files `dor skill --install` and `--remove` read and write. */
+  files: SkillFiles;
   /** `dor agent-browser` / `dor playwright`, which drive a local binary. */
   runBrowserCli(provider: BrowserAutomationProvider, args: string[], options: CliOptions): Promise<CliResult>;
   /** The built-in Tools' runtime, for the private `dor __view-*` entries. */

@@ -1,4 +1,5 @@
-import { BellIcon, BroadcastIcon, FlaskIcon, GearIcon, GlobeIcon, InfoIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { BellIcon, BroadcastIcon, FlaskIcon, GearIcon, GlobeIcon, InfoIcon, MagnifyingGlassIcon, NotepadIcon } from '@phosphor-icons/react';
+import { AgentSkillsSettings } from './AgentSkillsSettings';
 import { AboutSettings } from './AboutSettings';
 import { SecondsField, SwitchRow } from './AlarmSettingsControls';
 import { ScrollFades } from './ScrollFades';
@@ -129,6 +130,7 @@ const TOPICS = [
   { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
   { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network'] },
   { id: 'remote', label: 'Remote control', icon: BroadcastIcon, groups: ['phones'] },
+  { id: 'skills', label: 'Agent skills', icon: NotepadIcon, groups: ['agentSkills'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
   { id: 'about', label: 'About', icon: InfoIcon, groups: ['about'] },
 ] as const;
@@ -515,6 +517,13 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
                 <RemoteControlSettings onShowNetwork={showNetwork} />
               </div>
             </TopicSection>
+            {getPlatform().agentSkills && (
+              <TopicSection id="skills" hidden={!visible('skills')}>
+                <section data-setting="agentSkills" hidden={!matches('agentSkills')}>
+                  <AgentSkillsSettings />
+                </section>
+              </TopicSection>
+            )}
             {labsAvailable() && (
               <TopicSection id="labs" hidden={!visible('labs')}>
                 <section data-setting="delayedKill" hidden={!matches('delayedKill')}>

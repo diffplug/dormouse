@@ -5,7 +5,7 @@ import { BROWSER_REQUEST_TIMEOUT_MS, type BrowserRequest, type BrowserResult } f
 import { applyLiveToolEvents } from '../tool-events';
 import { offerProgramCopy } from '../mouse-selection';
 import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-context-types';
-import type { IframeProxyResult, OpenPort, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult, WritePtyOptions } from './types';
+import type { AgentSkillsRequest, AgentSkillStatus, IframeProxyResult, OpenPort, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult, WritePtyOptions } from './types';
 import { launchOf, TOOL_SAVE_BRIDGE_TIMEOUT_MS, TOOL_SAVE_UNANSWERED, type MintedLaunch, type ToolLaunchRequest } from './tool-types';
 import { openPortRequestTimeoutMs, SURFACE_ID_RESERVE_TIMEOUT_MS, TERMINAL_CONTEXT_TIMEOUT_MS } from './types';
 import { createBurrowLinkClient } from '../../host/remote/link-client';
@@ -391,6 +391,15 @@ export class VSCodeAdapter implements PlatformAdapter {
       5000,
     );
     return result ?? { status: 'error', message: 'tool request timed out' };
+  }
+
+  async agentSkills(request: AgentSkillsRequest): Promise<AgentSkillStatus[]> {
+    // The extension host reads and writes (lib/src/host/agent-skills.ts).
+    const reply = await this.requestResponse<{ result?: AgentSkillStatus[]; error?: string }>(
+      'skills:request', 'skills:result', { request }, (msg) => msg, 5000,
+    );
+    if (!reply?.result) throw new Error(reply?.error ?? 'agent skills request timed out');
+    return reply.result;
   }
 
   async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {

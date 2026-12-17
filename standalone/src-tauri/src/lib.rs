@@ -1780,6 +1780,23 @@ fn git_info(
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
 }
 
+// Settings → Agent skills: reads or changes the user-level agent-skill install
+// in the sidecar (shared lib/src/host/agent-skills.ts). Bridge only.
+#[tauri::command(async)]
+fn agent_skills(
+    state: tauri::State<'_, SidecarState>,
+    request: JsonValue,
+) -> Result<JsonValue, String> {
+    let response = request_from_sidecar_timeout(
+        &state,
+        "skills:request",
+        serde_json::json!({ "request": request }),
+        Duration::from_secs(5),
+    )?;
+    sidecar_error(&response)?;
+    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+}
+
 // Resolves a `dor tool <name>` against the nearest dormouse.yml, or records a
 // trust decision, in the sidecar (shared lib/src/host/tool-host.ts). Bridge
 // only — the parsing, the closed substitution set, and the trust record all
@@ -5082,6 +5099,7 @@ pub fn run() {
             tool_save,
             managed_voice,
             git_info,
+            agent_skills,
             pty_request_init,
             dor_control_response,
             burrow_command,
@@ -7272,7 +7290,7 @@ mod tests {
         let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
         for command in [
             "fn capture_agent_recovery(", "fn take_recovery_commands(", "fn iframe_create_proxy_url(",
-            "fn git_info(", "fn tool_control(", "fn tool_save(", "fn managed_voice(",
+            "fn git_info(", "fn agent_skills(", "fn tool_control(", "fn tool_save(", "fn managed_voice(",
             "fn browser_request(",
         ] {
             let body = src.split(command).nth(1).unwrap().split("\n}\n").next().unwrap();
