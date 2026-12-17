@@ -7,7 +7,7 @@ export const CHAPTERS = [
   { id: "open", span: 4, title: "Open its port", line: "Right-click the terminal, it sees the port from the process tree." },
   { id: "fold", span: 4, title: "Fold it", line: "OSC 367 (d-o-r) asks the host terminal to open a browser over top of the terminal." },
   { id: "code", span: 3, title: "Click a source file", line: "A click previews the file: the Tool's own source, in a real code editor." },
-  { id: "markdown", span: 3, title: "Click a Markdown file", line: "Markdown opens as a document you can edit, not as text." },
+  { id: "markdown", span: 3, title: "Click a Markdown file", line: "Markdown opens as WYSIWYG." },
   { id: "explode", span: 4.5, title: "Look behind", line: "Each of these is just an iframe in front of a terminal." },
   { id: "wish", span: 6, title: "Wish it were different", line: "Wish it showed what changed? Right-click: Improve this Tool." },
   { id: "agent", span: 7.6, title: "Ask for it", line: "An agent opens at the Tool's source, edits it, and restarts it in place." },
