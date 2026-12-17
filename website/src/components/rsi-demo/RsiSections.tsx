@@ -39,11 +39,25 @@ function Converge() {
   );
 }
 
-/** Why to build your own, and where to go next. */
-function SomewhereNew() {
+/** Where to go next: Dor Tools, and the Dormouse they run in. */
+function LearnMore({ className = "" }: { className?: string }) {
   const link =
     "group flex items-center justify-between gap-6 py-5 font-display text-lg transition-colors hover:text-[var(--color-caramel)]";
   const arrow = "shrink-0 text-[var(--color-caramel)] transition-transform group-hover:translate-x-1";
+  return (
+    <nav className={`divide-y divide-[var(--color-text)]/15 border-y border-[var(--color-text)]/15 ${className}`} aria-label="Learn more">
+      <a href="https://dor.tools" className={link}>
+        Learn more about Dor Tools <span className={arrow}>→</span>
+      </a>
+      <a href={sitePath("/")} className={link}>
+        Learn more about Dormouse, the Human Attention Interface they run in <span className={arrow}>→</span>
+      </a>
+    </nav>
+  );
+}
+
+/** Why to build your own, and where to go next. */
+function SomewhereNew() {
   return (
     <section className="mx-auto max-w-6xl px-6 pb-8 pt-12 md:pt-20">
       <div className="grid items-center gap-10 md:grid-cols-[minmax(0,1fr)_auto]">
@@ -60,14 +74,7 @@ function SomewhereNew() {
           <Converge />
         </div>
       </div>
-      <nav className="mt-12 divide-y divide-[var(--color-text)]/15 border-y border-[var(--color-text)]/15" aria-label="Learn more">
-        <a href="https://dor.tools" className={link}>
-          Learn more about Dor Tools <span className={arrow}>→</span>
-        </a>
-        <a href={sitePath("/")} className={link}>
-          Learn more about Dormouse, the Human Attention Interface they run in <span className={arrow}>→</span>
-        </a>
-      </nav>
+      <LearnMore className="mt-12" />
     </section>
   );
 }
@@ -211,7 +218,7 @@ function Gallery() {
   return (
     <section className="mx-auto max-w-6xl space-y-10 px-6 pb-24 pt-20">
       <div className="max-w-3xl space-y-5">
-        <h2 className={H2_CLASS}>Wish one into being</h2>
+        <h2 className={H2_CLASS}>Want. Get. Use. Want. Get. Use.</h2>
         <p className={BODY_CLASS}>
           Every one of these starts as a sentence you say to an agent, and keeps improving every time you wish it were different. Turn one round to
           see what it became.
@@ -221,6 +228,7 @@ function Gallery() {
         {GALLERY.map((tool) => <ToolCard key={tool.name} tool={tool} />)}
         <Innerdogfood />
       </div>
+      <LearnMore />
     </section>
   );
 }
