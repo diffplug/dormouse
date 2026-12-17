@@ -16,7 +16,7 @@ export const NAV_LINKS: readonly SiteNavLink[] = [
     label: "Docs",
     covers: DOCS_PAGES.map((page) => page.path),
   },
-  { href: "https://github.com/diffplug/dormouse", label: "GitHub", external: true },
+  { href: "https://github.com/diffplug/dormouse", label: "GitHub", external: true, hideOnMobile: true },
 ];
 
 /** The links from the playground, which needs none to itself: the marketing
