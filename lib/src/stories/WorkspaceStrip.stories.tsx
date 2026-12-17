@@ -112,7 +112,7 @@ export const Indicators: Story = {
 
 /** The union's program status after each name: blocked over working. While any
  *  member is blocked the blocked mark has the TODO pill's place, so `Review`,
- *  blocked with a TODO on another member, shows only the octagon; working
+ *  blocked with a TODO on another member, shows only the warning triangle; working
  *  leaves the pill beside the spinner (`Docs`; `docs/specs/alert.md` → UI
  *  Contract). The blocked mark is its own button, on the active tab too: hover
  *  it to see it dim and the blocked member its click enters, press it to see it

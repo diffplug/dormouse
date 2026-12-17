@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
-import { ArrowSquareOutIcon, FileIcon, ProhibitIcon, WarningIcon, WarningOctagonIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, FileIcon, ProhibitIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
@@ -238,7 +238,7 @@ function OtherAppTitle({ scheme, displayText }: { scheme: string; displayText: s
 
 function DeceptiveTitle({ displayText }: { displayText: string }) {
   return (
-    <IconTitle icon={<WarningOctagonIcon size={14} weight="fill" className={TITLE_ICON} aria-hidden />}>
+    <IconTitle icon={<WarningIcon size={14} weight="fill" className={TITLE_ICON} aria-hidden />}>
       Deceptive link text was{' '}
       <span className="font-semibold">{printableExact(displayText.trim())}</span>, URL was:
     </IconTitle>

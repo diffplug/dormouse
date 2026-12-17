@@ -81,7 +81,7 @@ export const BrowserTabs: Story = { args: { title: 'example.com', browserDisplay
 export const Working: Story = { args: { title: 'claude', phase: 'working' } };
 export const Blocked: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission' } };
 /** A TODO from an earlier turn stands while the program waits on the user, but
- *  only the octagon shows: the pill returns once the block ends
+ *  only the warning triangle shows: the pill returns once the block ends
  *  (`docs/specs/alert.md` → UI Contract). */
 export const BlockedOverTodo: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission', todo: true } };
 export const LongTitleBlockedRinging: Story = {
