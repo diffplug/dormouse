@@ -69,12 +69,17 @@ function Progress({ barRef, onPick }: { barRef: RefObject<HTMLDivElement | null>
           {readerTurn ? null : <Chevron />}
         </span>
       </div>
-      <div className="flex min-h-[3.5rem] items-end font-display lg:items-start max-lg:order-first max-lg:mb-3 lg:mt-3">
+      <div className="flex min-h-[3.5rem] items-center font-display lg:items-start max-lg:order-first max-lg:mb-3 lg:mt-3">
         <button type="button" aria-label="Previous chapter" disabled={index === 0} onClick={() => onPick(CHAPTERS[index - 1].id)} className={arrow}>
           <span className="block rotate-90"><Chevron /></span>
         </button>
-        <p aria-live="polite" className="flex-1 text-balance text-center text-lg leading-snug">
-          {readerTurn ? "Your turn: click a file in folderview, or edit the one it opens." : <span className="lg:hidden">{CHAPTERS[index]?.line}</span>}
+        {/* Every line is laid out in one cell, so the box is as tall as the
+            longest wraps to and the window under it never moves. */}
+        <p aria-live="polite" className="grid flex-1 items-end text-balance text-center text-lg leading-snug">
+          {CHAPTERS.map((chapter, i) => (
+            <span key={chapter.id} className={`[grid-area:1/1] lg:hidden ${!readerTurn && i === index ? "" : "invisible"}`}>{chapter.line}</span>
+          ))}
+          <span className={`[grid-area:1/1] ${readerTurn ? "" : "invisible"}`}>Your turn: click a file in folderview, or edit the one it opens.</span>
         </p>
         <button type="button" aria-label="Next chapter" disabled={!current} onClick={() => onPick(CHAPTERS[index + 1]?.id ?? null)} className={arrow}>
           <span className="block -rotate-90"><Chevron /></span>
