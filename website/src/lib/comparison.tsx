@@ -441,25 +441,14 @@ export const VERSUS: readonly Versus[] = [
       },
       {
         lead: "Some reasons you might prefer T3 Code:",
-        points: [
-          "Each thread can work in its own Git worktree, change models midway or hand a task from Claude to Codex, and end in a reviewed diff, a commit, and a pull request with one button. Dormouse runs each agent's own CLI in a terminal and leaves the conversation to it.",
-          "One server reaches any machine: its background service keeps agents running with the app closed, and T3 Connect, LAN, Tailscale, or SSH connect the rest. Dormouse has not built remote machines yet; it assumes most of your work happens on one or two.",
-          "Native iOS and Android apps with push notifications, Live Activities, and widgets, plus a browser at app.t3.codes.",
-          "Beside each thread: a browser its agents drive, with an element picker and screen recordings, and live iOS Simulators and Android Emulators.",
-          "It is MIT-licensed, and T3 Connect is free for up to three machines.",
-        ],
+        points: ["you prefer the stock ChatGPT single-conversation interface"],
       },
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "Agents run as their own unmodified CLIs in real terminals, so any agent with a TUI works, including the features T3 Code has not wrapped yet. T3 Code drives agents through their SDKs, app servers, or ACP.",
-          <>
-            Project-specific Tools in <Code>dormouse.yml</Code> become panes in your layout — dor-ttt is one. T3 Code's{" "}
-            <Code>t3.json</Code> declares scripts and previews, and MCP Apps render inside the thread.
-          </>,
-          "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview panes (macOS 14+ and Windows standalone) and local iframe panes. T3 Code's agents use its own preview tools.",
-          "It runs natively inside VS Code (and forks).",
-          "Attention-aware alerts track presence, focus, and interaction per pane, and speak aloud when you step away. T3 Code mutes its alerts only while its phone app is in front.",
+          "you like tiling layouts",
+          "you want to change the sidebar without needing to fork",
+          "you want to build with your own bespoke project-specific tools",
         ],
       },
     ],
