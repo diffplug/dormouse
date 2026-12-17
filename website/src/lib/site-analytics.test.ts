@@ -35,6 +35,7 @@ function setSignals(signals: { globalPrivacyControl?: boolean; doNotTrack?: stri
 }
 
 afterEach(() => {
+  history.replaceState(null, "", "/hosted/");
   setSignals({ globalPrivacyControl: undefined, doNotTrack: null });
   vi.doUnmock(POSTHOG);
   vi.unstubAllGlobals();
@@ -75,20 +76,44 @@ describe("the loader", () => {
     await settle();
     expect(ph.loaded).toHaveBeenCalledTimes(1);
     expect(ph.capture.mock.calls).toEqual([
-      ["$pageview", undefined],
+      ["$pageview", { $current_url: "https://dormouse.sh/hosted/", $pathname: "/hosted/" }],
       ["hosted plan clicked", { plan: "yearly" }],
     ]);
   });
 });
 
+/** Stands in for the network, returning every event the real client posts. */
+function captureRequests() {
+  const requests: { url: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const raw = init?.body instanceof ArrayBuffer ? Buffer.from(init.body) : Buffer.from(String(init?.body ?? ""));
+    requests.push({ url: String(url), body: JSON.parse((raw[0] === 0x1f ? gunzipSync(raw) : raw).toString()) });
+    return new Response("{}", { status: 200 });
+  }));
+  return requests;
+}
+
+const eventsOf = (requests: { body: unknown }[]) =>
+  requests.flatMap(({ body }) => (body as { batch: { event: string; properties: Record<string, unknown> }[] }).batch);
+
 describe("what the real client sends and stores", () => {
+  it("records each pageview at the address it was tracked on, even before posthog-js loads", { timeout: 10_000 }, async () => {
+    const requests = captureRequests();
+    history.replaceState(null, "", "/");
+    const { trackPageview } = await fresh();
+    trackPageview();
+    history.pushState(null, "", "/hosted/");
+    trackPageview("readme");
+    // posthog-js batches, flushing every few seconds; its timers are its own.
+    await vi.waitFor(() => expect(eventsOf(requests).length).toBe(2), { timeout: 8000, interval: 100 });
+    expect(eventsOf(requests).map(({ properties: p }) => [p.$current_url, p.$pathname, p.ref])).toEqual([
+      ["https://dormouse.sh/", "/", undefined],
+      ["https://dormouse.sh/hosted/", "/hosted/", "readme"],
+    ]);
+  });
+
   it("posts the ref to /ingest, cookieless, and leaves nothing on the device", { timeout: 10_000 }, async () => {
-    const requests: { url: string; body: unknown }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      const raw = init?.body instanceof ArrayBuffer ? Buffer.from(init.body) : Buffer.from(String(init?.body ?? ""));
-      requests.push({ url: String(url), body: JSON.parse((raw[0] === 0x1f ? gunzipSync(raw) : raw).toString()) });
-      return new Response("{}", { status: 200 });
-    }));
+    const requests = captureRequests();
     const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
     const cookieWrites = vi.fn();
     Object.defineProperty(document, "cookie", {
@@ -108,7 +133,7 @@ describe("what the real client sends and stores", () => {
     delete (document as { cookie?: string }).cookie;
 
     for (const { url } of requests) expect(url.startsWith("/ingest/")).toBe(true);
-    const events = requests.flatMap(({ body }) => (body as { batch: { event: string; properties: Record<string, unknown> }[] }).batch);
+    const events = eventsOf(requests);
     expect(events.map((e) => e.event)).toEqual(["$pageview"]);
     expect(events[0].properties).toMatchObject({
       ref: "readme",

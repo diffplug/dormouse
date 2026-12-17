@@ -120,6 +120,26 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
   return shapedHost === actualHost ? 'plain' : 'deceptive';
 }
 
+// `owner/repo#12`, or GitLab's `group/sub/project#12` and `!12` merge request.
+const FORGE_REFERENCE_RE = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
+
+/** Whether `displayText` is a forge reference naming the web link `uri`, on
+ *  any host: `#N` an issue, pull request, or discussion, `!N` a merge request. */
+export function namesForgeReference(uri: string, displayText: string): boolean {
+  const reference = FORGE_REFERENCE_RE.exec(displayText.trim());
+  if (!reference) return false;
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  const [, repo, sigil, number] = reference;
+  const kind = sigil === '!' ? 'merge_requests' : 'issues|pulls?|discussions';
+  return new RegExp(`^/${repo.replace(/\./g, '\\.')}/(?:-/)?(?:${kind})/${number}/?$`, 'i').test(url.pathname);
+}
+
 // A host the URL parser left as a plain DNS-style name: no IP literal brackets,
 // no port. Whether it names this machine is the host's decision.
 const DNS_LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';

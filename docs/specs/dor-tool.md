@@ -53,7 +53,7 @@ Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `readUserToolF
 
 ## Identity and dedupe
 
-**Must dedupe only when an explicit key exists and `--fresh` is absent.** Neither a command nor its CWD implicitly creates identity; anonymous `dor tool -- <command>` invocations create fresh Surfaces (rationale).
+**Must dedupe only when an explicit key exists and `--fresh` is absent**, apart from a launch a preview slot already shows ([Preview slot](#preview-slot)). Neither a command nor its CWD implicitly creates identity; anonymous `dor tool -- <command>` invocations create fresh Surfaces (rationale).
 
 - **Must namespace keys by the host-resolved Tool name**, and never take one from the Tool's output.
 - **Must dedupe within the answering Workspace**; `--workspace` uses the routing in `docs/specs/dor-cli.md` → Handle Model.
