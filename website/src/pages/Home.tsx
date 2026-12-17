@@ -880,7 +880,7 @@ export default function Home() {
         {/* 1. Distribution + layout — one terminal, two homes */}
         <section id="features" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY}`}>
           <div>
-            <h2 className="font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] mb-6">Tmux with browsers, for VS Code and Standalone</h2>
+            <h2 className="font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] mb-6">Tmux with browsers, for Standalone and VS Code</h2>
             <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
               <p className="text-lg leading-relaxed opacity-70">
                 Soft as a mouse, sharp as a tmux. A real tiling layout for
@@ -889,16 +889,16 @@ export default function Home() {
                 tmux keybinds.
               </p>
               <p className="text-lg leading-relaxed opacity-70">
-                Inside VS Code it follows your theme exactly - hard to tell it isn't built in.
-                Standalone, it's a Tauri app that starts in a blink. Same features in both places.
+                Standalone, it's a Tauri app that starts in a blink.
+                Inside VS Code it follows your theme exactly - hard to tell it isn't built in. Same features in both places.
               </p>
             </div>
           </div>
           <WindowCarousel
             className="mt-8"
             slides={[
-              { label: "VS Code", content: <VsCodeDemoWindow tab="video" panel="agent" playable aspect={0.66} /> },
               { label: "Standalone", content: <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} /> },
+              { label: "VS Code", content: <VsCodeDemoWindow tab="video" panel="agent" playable aspect={0.66} /> },
             ]}
           />
         </section>
