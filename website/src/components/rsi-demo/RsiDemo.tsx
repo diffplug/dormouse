@@ -14,6 +14,9 @@ const ASPECT = 0.62;
 /** The most scroll units a second the tour plays, however fast the reader
  *  scrolls: slow enough to see each click land. */
 const MAX_SPEED = 1.5;
+/** The most scroll units the page may run ahead of the tour while the window
+ *  is pinned, so the tour stops soon after the reader does. */
+const MAX_LEAD = 0.5;
 
 /** The chapter list beside the window: where the tour is, and a way to jump. */
 function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
@@ -104,10 +107,23 @@ function PinnedDemo() {
   useOnScroll(() => {
     const section = sectionRef.current;
     if (!section) return;
+    let raw = -section.getBoundingClientRect().top / unit();
+    const pinned = raw >= 0 && raw <= TOUR_LENGTH + TAIL;
+    const { x } = store.get();
+    if (played.current && pinned) {
+      // Scrolled further than the tour can follow: the rest is wound back,
+      // out of sight while the window is pinned. Once the tour is over, the
+      // page scrolls on.
+      const lead = Math.max(x - MAX_LEAD, x < TOUR_LENGTH ? Math.min(x + MAX_LEAD, raw) : raw);
+      if (lead !== raw) {
+        scrollTo({ top: scrollY + (lead - raw) * unit(), behavior: "instant" });
+        raw = lead;
+      }
+    }
     // Past the tour, every place is the same place: the store stays quiet.
-    target.current = Math.min(TOUR_LENGTH, Math.max(0, -section.getBoundingClientRect().top / unit()));
-    // The page's first frame is wherever it opened.
-    if (!played.current) {
+    target.current = Math.min(TOUR_LENGTH, Math.max(0, raw));
+    // The page's first frame is wherever it opened; off the window, it jumps.
+    if (!played.current || !pinned) {
       played.current = true;
       show(target.current);
     } else if (!frame.current) {
