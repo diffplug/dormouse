@@ -7,7 +7,7 @@ import { urlTargets } from '../components/wall/TerminalContextView';
 
 // A terminal link's dialog has number keys, and a click that meant the link
 // puts Enter on Open; a document link, which a Tool's page can raise, has neither.
-function ExternalLinkModalStory({ uri, displayText, documentLink = false, plainClick = false, ...dialog }: { uri: string; displayText: string; documentLink?: boolean; plainClick?: boolean } & Pick<ComponentProps<typeof ExternalLinkModal>, 'handlers' | 'error' | 'busy'>) {
+function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dialog }: { uri: string; displayText: string; documentLink?: boolean } & Pick<ComponentProps<typeof ExternalLinkModal>, 'handlers' | 'error' | 'busy'>) {
   return (
     <div className="relative h-[360px] w-[680px] overflow-hidden rounded bg-app-bg font-mono text-terminal-fg">
       <div className="p-4 text-sm">
@@ -16,7 +16,7 @@ function ExternalLinkModalStory({ uri, displayText, documentLink = false, plainC
       </div>
       <ExternalLinkModal
         {...dialog}
-        deliberate={!documentLink && !plainClick}
+        deliberate={!documentLink}
         numbered={!documentLink}
         request={documentLink ? linkOpenRequest(uri, 'document') : {
           uri,
@@ -69,12 +69,6 @@ export const PlainLabel: Story = {
     uri: 'https://ci.example.com/builds/dormouse/jobs/test/report.html',
     displayText: 'see the test report',
   },
-};
-
-// The same label hit by a plain click, which may have meant only to focus the
-// pane: Enter stays on Cancel, the numbers still answer.
-export const PlainLabelPlainClick: Story = {
-  args: { ...PlainLabel.args, plainClick: true },
 };
 
 // Deceptive: the label is a full URL pretending to be the target.
