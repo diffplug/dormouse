@@ -543,7 +543,15 @@ export const VERSUS: readonly Versus[] = [
     label: "vs Rex",
     sections: [
       {
-        lead: "Rex and Dormouse are both terminals for running several coding agents at once, and they start from different places. Rex makes a terminal on any machine feel local. Dormouse stays on the machine in front of you and focuses on attention, browsers, and project-specific tools.",
+        lead: (
+          <>
+            Rex and Dormouse are both terminals with agent-friendly APIs. Rex is terminal-only; Dormouse adds browsers
+            and Dor Tools into the mix. Rex is better than Dormouse at SSH integration and remote fleet management.
+            Though if you have a remote fleet, we think{" "}
+            <a href={`${sitePath("/comparison")}#vs-t3code`} className={LINK_CLASS}>T3 Code</a> has a better agent
+            model for that.
+          </>
+        ),
         points: [],
       },
       {
