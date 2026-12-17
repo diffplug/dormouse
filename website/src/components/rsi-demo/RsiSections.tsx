@@ -13,11 +13,11 @@ function SomewhereNew() {
   return (
     <section className="mx-auto max-w-5xl space-y-8 px-6 py-24">
       <p className="max-w-3xl text-balance font-display text-[clamp(1.25rem,1.5vw+0.75rem,1.75rem)] leading-snug">
-        Everyone is chatting with the same couple of LLMs, and that leads us all to the same place. Build your own strange tools in an
+        Everyone is chatting with the same couple of LLMs, and that leads everyone to the same place. Build your own strange tools in an
         environment that helps them compound, and get to somewhere new.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <a href={DOR_TOOLS_URL} className={link}>Learn more about Dor Tools →</a>
+        <a href="https://dor.tools" className={link}>Learn more about Dor Tools →</a>
         <a href={sitePath("/")} className={link}>Learn more about Dormouse, the Human Attention Interface they run in →</a>
       </div>
     </section>
