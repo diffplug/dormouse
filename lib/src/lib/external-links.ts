@@ -122,7 +122,7 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
 
 // `owner/repo#12`, or GitLab's `group/sub/project#12` and `!12` merge request,
 // the repository optional (`#12`).
-const FORGE_REFERENCE_RE = /^(?:([\w.-]+(?:\/[\w.-]+)+))?([#!])(\d+)$/;
+const FORGE_REFERENCE_RE = /^([\w.-]+(?:\/[\w.-]+)+)?([#!])(\d+)$/;
 
 /** Whether `displayText` is a forge reference naming the web link `uri`, on
  *  any host: `#N` an issue, pull request, or discussion, `!N` a merge request.

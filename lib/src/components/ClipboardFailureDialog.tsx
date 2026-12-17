@@ -86,7 +86,7 @@ export function ClipboardFailureDialog({ failure, onClose }: { failure: Clipboar
             {copyState === 'copied' ? 'Copied' : 'Copy details'}
           </ModalChoiceButton>
         )}
-        <ModalChoiceButton ref={failure.insecure ? focusRef : undefined} choiceKey="Esc" onClick={onClose} className="min-w-[5rem]">
+        <ModalChoiceButton ref={failure.insecure ? focusRef : undefined} choiceKey="Esc" tone={failure.insecure ? 'primary' : 'secondary'} onClick={onClose} className="min-w-[5rem]">
           Close
         </ModalChoiceButton>
       </div>
