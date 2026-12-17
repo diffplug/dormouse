@@ -10,7 +10,7 @@ import {
   tabWallJoinBackground,
 } from "dormouse-lib/components/design";
 import { ProgramStatusSlot } from "dormouse-lib/components/ProgramStatusSlot";
-import { APP_TYPE_SCALE } from "../homepage-demos";
+import { APP_TYPE_SCALE, DEMO_WINDOW_SHADOW } from "../homepage-demos";
 import { DemoWall, useDemoSlot } from "./VsCodeDemoWindow";
 import type { SceneName } from "./scenes";
 
@@ -152,7 +152,7 @@ export function StandaloneDemoWindow({
       <div
         data-demo-window
         {...(playable ? {} : { "aria-hidden": true, inert: true })}
-        className="flex flex-col overflow-hidden rounded-[10px] bg-app-bg shadow-[0_0_0_1px_rgba(0,0,0,0.5),0_18px_50px_rgba(0,0,0,0.45)] select-none"
+        className={`flex flex-col overflow-hidden rounded-[10px] bg-app-bg ${DEMO_WINDOW_SHADOW} select-none`}
         style={{ ...windowStyle, ...APP_TYPE_SCALE }}
       >
         <AppBar tabs={tabs} sidebar={sidebar} />

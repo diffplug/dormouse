@@ -47,14 +47,13 @@ export function RsiHero() {
           </div>
         ))}
       </div>
-      <p className="max-w-2xl text-balance text-xl leading-relaxed text-[var(--color-text)]/80">
+      <h3 className="max-w-2xl text-balance text-xl leading-relaxed text-[var(--color-text)]/80">
         A mux for terminals and browsers where creating and improving tools is as easy as using them.
-      </p>
+      </h3>
+      <h2 className="font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] leading-tight text-[var(--color-text)]">
+        Make your own sidebar.
+      </h2>
     </section>
   );
 }
 
-/** A small down arrow: scroll on. */
-export function Chevron() {
-  return <svg width="14" height="8" viewBox="0 0 14 8" aria-hidden="true"><path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>;
-}

@@ -23,7 +23,9 @@ function Converge() {
   const k = 4;
   const rise = Array.from({ length: 33 }, (_, i) => {
     const t = i / 32;
-    return `${meet.x + t * 130} ${meet.y - (98 * (Math.exp(k * t) - 1)) / (Math.exp(k) - 1)}`;
+    // Rounded: Node's Math.exp and a browser's can differ in the last digits,
+    // which would fail hydration.
+    return `${(meet.x + t * 130).toFixed(2)} ${(meet.y - (98 * (Math.exp(k * t) - 1)) / (Math.exp(k) - 1)).toFixed(2)}`;
   }).join(" L ");
   const drawn = (by: string) => ({ strokeDasharray: 1, strokeDashoffset: `calc(1 - var(${by}, 1))` });
   return (

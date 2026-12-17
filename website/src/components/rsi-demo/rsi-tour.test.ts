@@ -17,7 +17,7 @@ describe("the /rsi tour", () => {
     }
   });
 
-  it("shows the same frame at a scroll position however the reader got there", () => {
+  it("shows the same frame at a position however the tour got there", () => {
     const shown = (x: number) => JSON.stringify(frameAt(x));
     const first = STEPS.map(shown);
     const backward = [...STEPS].reverse().map(shown).reverse();

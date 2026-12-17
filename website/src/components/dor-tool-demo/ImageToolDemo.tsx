@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
+import { DEMO_WINDOW_SHADOW } from "../homepage-demos";
 import { loadVsCodeDemoWall } from "../vscode-demo/VsCodeDemoWindow";
 
 /** The demo's module, which the homepage also fetches ahead, once it has loaded. */
@@ -132,7 +133,7 @@ const Layer = memo(function Layer({ face, callout, children }: { face: "page" | 
   const page = face === "page";
   return (
     <div data-layer={face} className="dor-tool-layer absolute inset-0">
-      <div className="absolute inset-0 overflow-hidden rounded-[10px] bg-app-bg shadow-[0_0_0_1px_rgba(0,0,0,0.5),0_18px_50px_rgba(0,0,0,0.45)]">
+      <div className={`absolute inset-0 overflow-hidden rounded-[10px] bg-app-bg ${DEMO_WINDOW_SHADOW}`}>
         <div className="absolute inset-x-0 top-0 flex" style={{ height: CARD_HEIGHT + BASEBOARD_HEIGHT }}>
           <Suspense fallback={null}>{children}</Suspense>
         </div>

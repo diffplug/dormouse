@@ -97,6 +97,8 @@ export class Stage {
   private async work(): Promise<void> {
     if (this.working) return;
     this.working = true;
+    // Marked for the stills' bake, which waits for the Wall to settle.
+    this.root.toggleAttribute("data-rsi-busy", true);
     try {
       for (;;) {
         const f = this.frame!;
@@ -113,6 +115,7 @@ export class Stage {
       if (!this.signal.aborted) console.error(error);
     } finally {
       this.working = false;
+      this.root.toggleAttribute("data-rsi-busy", false);
     }
   }
 

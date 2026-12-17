@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 
-/** /rsi's scroll plumbing: every motion on the page is a function of where
- *  the reader has scrolled to, never of how long they have been there. The
- *  one exception is the demo's tour, which follows the scroll at a capped speed
- *  and holds the page back from running far ahead of it. */
+/** /tools' scroll plumbing and easing: every motion on the page follows
+ *  where the reader has scrolled to, and nothing on it moves their scroll.
+ *  The one lag is the demo's, which plays toward the scroll at a capped
+ *  speed. */
 
 export const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 

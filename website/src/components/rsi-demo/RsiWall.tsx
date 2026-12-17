@@ -61,8 +61,8 @@ const LAYOUT: LathPersistedLayout = {
 };
 
 /** The tour's effects on the Wall's own elements, each set by how far the
- *  reader has scrolled through it (`--rsi-fold`, `--rsi-door`): the fold,
- *  and the pages lifted off their terminals. */
+ *  tour is through it (`--rsi-fold`, `--rsi-door`): the fold, and the pages
+ *  lifted off their terminals. */
 const STAGE_CSS = `
 [data-rsi-wall] :is([data-door-id], [data-overflow-arrow]) { visibility: hidden; }
 [data-rsi-folding] .lath-host { perspective: 2400px; }
@@ -101,7 +101,7 @@ const STAGE_CSS = `
 /**
  * The /rsi demo's Wall: the real Wall on the fake PTY, with every Surface the
  * tour shows (`./rsi-tour.ts`) there from the start, and a stage
- * (`./rsi-stage.ts`) showing the frame for wherever the reader has scrolled.
+ * (`./rsi-stage.ts`) showing the frame for wherever the tour is.
  * Inactive, as the homepage's demos are, so it never takes the page's
  * keyboard. Past the tour's end the window is the reader's; once they have
  * used it, scrolling back starts it over.
@@ -114,7 +114,6 @@ export default function RsiWall() {
   const cursorRef = useRef<HTMLDivElement>(null);
   const [generation, setGeneration] = useState(0);
   const [host, setHost] = useState<RsiHost | null>(null);
-  const [staged, setStaged] = useState(false);
   const [modalBox, setModalBox] = useState<HTMLDivElement | null>(null);
   const [improving, setImproving] = useState(false);
   const [modalScale, setModalScale] = useState(1);
@@ -123,8 +122,8 @@ export default function RsiWall() {
   useEffect(() => {
     const fake = initPlatform("fake");
     initAlertStateReceiver();
-    // The tour's panes change in one frame, or as the reader scrolls: only
-    // the reader's own turn moves them in time.
+    // The tour's panes change in one frame, or as the tour plays: only the
+    // reader's own turn animates them.
     const animate = cfg.layout.animate;
     cfg.layout.animate = false;
     const rsi = new RsiHost(fake, Object.keys(TOOLS));
@@ -136,7 +135,6 @@ export default function RsiWall() {
     return () => {
       rsi.dispose();
       cfg.layout.animate = animate;
-      setStaged(false);
     };
   }, [generation]);
 
@@ -151,7 +149,8 @@ export default function RsiWall() {
     const onPointer = () => { used ||= store.get().readerTurn; };
     root.addEventListener("pointerdown", onPointer, true);
     void stage.loaded().then(() => {
-      setStaged(true);
+      // The frames show the window from here on.
+      store.update({ ready: true });
       const show = () => {
         const { x, readerTurn: wasTheirs } = store.get();
         const ended = x >= TOUR_LENGTH;
@@ -178,7 +177,7 @@ export default function RsiWall() {
       controller.abort();
       unsubscribe();
       root.removeEventListener("pointerdown", onPointer, true);
-      store.update({ readerTurn: false });
+      store.update({ readerTurn: false, ready: false });
       setImproving(false);
     };
   }, [host, store]);
@@ -202,7 +201,7 @@ export default function RsiWall() {
     >
       <style>{STAGE_CSS}</style>
       {host ? (
-        <div className={`flex min-h-0 w-full ${staged ? "" : "opacity-0"}`}>
+        <div className="flex min-h-0 w-full">
           <WorkspaceVisibleContext.Provider value={true}>
             <Wall key={generation} workspaceId={WORKSPACE_ID} restoredLathLayout={LAYOUT} initialMode="passthrough" active={false} />
           </WorkspaceVisibleContext.Provider>

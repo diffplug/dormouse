@@ -7,11 +7,11 @@ import { CWD, FOLDERVIEW_JS, FOLDERVIEW_RUN, FOLDERVIEW_TOOL, LISTENING, PROMPT 
 import { between, easeInOut, lerp } from "./scroll";
 
 /**
- * The /rsi demo's tour, as a pure function of how far down the page the
- * reader has scrolled: `frameAt(x)` is everything the window shows there.
- * Beats are laid end to end down the page, and each says what it adds to the
- * frame, `t` of the way through it. Nothing plays in time, so any scroll
- * position, forward or back, is one frame away (`./rsi-stage.ts` shows it).
+ * The /tools demo's tour, as a pure function of how far along it is:
+ * `frameAt(x)` is everything the window shows there. Beats are laid end to
+ * end, and each says what it adds to the frame, `t` of the way through it.
+ * Any position, forward or back, is one frame away (`./rsi-stage.ts` shows
+ * it), so a chapter plays, rewinds, or jumps alike.
  */
 
 /** The demo's Surfaces, every one of them there from the start. */
@@ -77,7 +77,7 @@ export interface Frame {
 
 interface Beat {
   chapter: ChapterId;
-  /** Its share of its chapter's length down the page. */
+  /** Its share of its chapter's length. */
   weight: number;
   apply(f: Frame, t: number): void;
 }
@@ -107,7 +107,7 @@ const press = (chapter: ChapterId, weight: number, then?: (f: Frame, t: number) 
     then?.(f, t);
   });
 
-/** Types `text` into one of the tour's terminals as far as the reader has scrolled. */
+/** Types `text` into one of the tour's terminals as far as the tour has played. */
 const typing = (chapter: ChapterId, screen: "terminal" | "agent", text: string, weight: number): Beat =>
   beat(chapter, weight, (f, t) => {
     f.cursor.shown = false;
@@ -115,7 +115,7 @@ const typing = (chapter: ChapterId, screen: "terminal" | "agent", text: string, 
   });
 
 /** `left` beside `right`, `right`'s share `t` of the way from `from` to `to`
- *  percent: a split opening or closing as the reader scrolls. */
+ *  percent: a split opening or closing as the tour plays. */
 function share(f: Frame, t: number, left: string, right: string, from: number, to: number): void {
   const k = Math.round(lerp(from, to, easeInOut(t)));
   f.layout = k >= 100 ? right : k <= 0 ? left : `${left} ${100 - k}% | ${right} ${k}%`;
@@ -174,7 +174,8 @@ const BEATS: Beat[] = [
     f.doors = t;
   }),
 
-  // 7. Want a change: close the preview, and improve the Tool from its context.
+  // 7. Want a change: close the preview, improve the Tool from its context,
+  // and copy the prompt, the dialog left open.
   glide("wish", "previewClose"),
   press("wish", 0.8, (f, t) => share(f, between(t, 0, 0.6), IDS.tool, IDS.markdown, 50, 0)),
   glide("wish", "toolHeader"),
@@ -186,14 +187,15 @@ const BEATS: Beat[] = [
   }),
   glide("wish", "copyPrompt", 0.5),
   press("wish", 0.5),
-  glide("wish", "openTerminal", 0.5),
-  press("wish", 1, (f, t) => {
+
+  // 8. A terminal at the Tool's source, and an agent in it: paste the
+  // prompt, say what you want.
+  glide("agent", "openTerminal", 0.5),
+  press("agent", 1, (f, t) => {
     f.improve = false;
     f.agent = prompt();
     share(f, between(t, 0, 0.6), IDS.tool, IDS.agent, 0, 50);
   }),
-
-  // 8. An agent at the Tool's source: paste the prompt, say what you want.
   typing("agent", "agent", "claude", 0.2),
   beat("agent", 0.5, (f) => { f.agent = ran("claude") + agent.banner() + agent.prompt(); }),
   says(`${DIM}[Pasted text #1 +${PASTED} lines]${RESET} `, 0.5),
@@ -222,7 +224,7 @@ const BEATS: Beat[] = [
   press("improved", 1.6, (f) => { f.srcOpen = true; }),
 ];
 
-/** Where each beat starts and how long it is, in scroll units: each chapter's
+/** Where each beat starts and how long it is, in tour units: each chapter's
  *  length shared among its beats by their weights. */
 const WEIGHTS = new Map<ChapterId, number>();
 for (const { chapter, weight } of BEATS) WEIGHTS.set(chapter, (WEIGHTS.get(chapter) ?? 0) + weight);
@@ -234,8 +236,8 @@ for (let i = 0, x = 0; i < BEATS.length; x += SPANS[i++]) {
   SPANS.push((weight / WEIGHTS.get(chapter)!) * CHAPTERS.find((c) => c.id === chapter)!.span);
 }
 
-/** The window `x` scroll units down the tour: every beat before `x` done,
- *  the one at `x` as far through as the reader is. */
+/** The window `x` tour units along: every beat before `x` done, the one at
+ *  `x` as far through as the tour is. */
 export function frameAt(x: number): Frame {
   const f: Frame = {
     layout: IDS.terminal,

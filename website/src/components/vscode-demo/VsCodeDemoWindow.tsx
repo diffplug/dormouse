@@ -23,6 +23,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import tinyIconUrl from "dormouse-lib/site/icon-tiny-dark.png";
+import { DEMO_WINDOW_SHADOW } from "../homepage-demos";
 import agentStill from "../../assets/demo-stills/agent.webp";
 import videoStill from "../../assets/demo-stills/video.webp";
 import type { SceneName, VsCodeSceneName } from "./scenes";
@@ -368,7 +369,7 @@ export function VsCodeDemoWindow({
         data-demo-window
         // A window with a playable page leaves its inerting to that page's Wall.
         {...(playable ? {} : { "aria-hidden": true, inert: true })}
-        className="flex flex-col overflow-hidden rounded-[10px] shadow-[0_0_0_1px_rgba(0,0,0,0.5),0_18px_50px_rgba(0,0,0,0.45)] select-none"
+        className={`flex flex-col overflow-hidden rounded-[10px] ${DEMO_WINDOW_SHADOW} select-none`}
         style={windowStyle}
       >
         {/* Title bar: traffic lights, history, command center, layout toggles. */}

@@ -98,7 +98,8 @@ function stats(fs: VirtualFs): Record<string, Stat> {
 const V2_STYLE = `
 .rsi-stat{margin-left:auto;display:flex;gap:8px;padding-left:12px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:.85;animation:rsi-in .5s cubic-bezier(.22,1,.36,1) both}
 .rsi-add{color:#3fb950}.rsi-del{color:#f85149}.rsi-lines{opacity:.55;min-width:4ch;text-align:right}
-.rsi-M>.name{color:#e2c08d}.rsi-A>.name{color:#73c991}
+.rsi-M>.name{color:#f0b13c;font-weight:600}.rsi-A>.name{color:#73c991;font-weight:600}
+.rsi-same{opacity:.45}
 .rsi-badge{font-weight:700;width:1ch}
 @keyframes rsi-in{from{opacity:0;transform:translateX(8px)}}
 @media (prefers-reduced-motion:reduce){.rsi-stat{animation:none}}
@@ -118,8 +119,9 @@ const V2_SCRIPT = `(function () {
   function decorate() {
     document.querySelectorAll('li[role=treeitem] > .row').forEach(function (row) {
       if (row.querySelector('.rsi-stat')) return;
-      var s = stats[pathOf(row.parentElement)];
-      if (!s) return;
+      // Changed rows stand out; the rest, folders included, step back.
+      var s = stats[pathOf(row.parentElement)] || {};
+      if (!s.status) row.classList.add('rsi-same');
       var box = span('rsi-stat', '');
       if (s.add) box.appendChild(span('rsi-add', '+' + s.add));
       if (s.del) box.appendChild(span('rsi-del', '-' + s.del));
