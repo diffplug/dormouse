@@ -95,6 +95,55 @@ function windowPage(info: unknown): { targetId: string; url: string; title?: unk
 /** One of a headed window's pages, as its browser's CDP reports it. */
 type WindowPage = { url: string; title: string | null };
 
+/** A headed window's tabs: the daemon's strip order and ids first — Chrome's
+ *  own target list follows no strip order — then the pages it does not track,
+ *  as they were seen. The page shown is the active one, else the daemon's. */
+function windowTabs(pages: ReadonlyMap<string, WindowPage>, listed: readonly ListedTab[], shown: string | undefined): AgentBrowserTab[] {
+  const remaining = new Map(pages);
+  const active = shown ?? listed.find((tab) => tab.active)?.targetId;
+  const tabs: AgentBrowserTab[] = [];
+  for (const { targetId, tabId } of listed) {
+    if (targetId === undefined) continue;
+    const page = remaining.get(targetId);
+    if (!page) continue;
+    tabs.push({ tabId, ...page, active: targetId === active });
+    remaining.delete(targetId);
+  }
+  for (const [tabId, page] of remaining) tabs.push({ tabId, ...page, active: tabId === active });
+  return tabs;
+}
+
+type FrameMetadata = { deviceWidth?: unknown; deviceHeight?: unknown };
+
+/** A JPEG's pixel width, from its frame header; undefined for anything else. */
+function jpegWidth(jpeg: Buffer): number | undefined {
+  if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return undefined;
+  for (let i = 2; i + 9 <= jpeg.length && jpeg[i] === 0xff; i += 2 + jpeg.readUInt16BE(i + 2)) {
+    const marker = jpeg[i + 1];
+    // SOF0–SOF15, excluding DHT, JPG and DAC, which share the range.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return jpeg.readUInt16BE(i + 7);
+  }
+  return undefined;
+}
+
+/** The viewport's CSS size a stream frame shows, when its metadata is whole
+ *  and trustworthy. A screenshot's frame can name the viewport in device
+ *  pixels, so metadata wider than the image holds only where the stream's
+ *  last `status` confirms a capped or narrow viewport (rationale). */
+function frameSize(metadata: FrameMetadata | undefined, jpeg: Buffer, reported: { viewportWidth?: number; viewportHeight?: number } | undefined): { width: number; height: number } | undefined {
+  const width = metadata?.deviceWidth;
+  const height = metadata?.deviceHeight;
+  if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return undefined;
+  const imageWidth = jpegWidth(jpeg);
+  if (imageWidth === undefined || width <= imageWidth + 1) return { width, height };
+  const { viewportWidth, viewportHeight } = reported ?? {};
+  // Chrome names one window for every narrow viewport: only the image tells them apart.
+  const ofReported = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(height - viewportHeight) <= 1
+    && (Math.abs(width - viewportWidth) <= 1
+      || (Math.abs(width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1));
+  return ofReported ? { width: viewportWidth, height: viewportHeight } : undefined;
+}
+
 /** Calls over a CDP `socket`: each answers its result, or undefined for an
  *  error or a closed socket; every event goes to `event`. */
 function cdpCalls(socket: WebSocket, event: (method: string, params: Record<string, unknown> | undefined) => void = () => {}) {
@@ -490,8 +539,11 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       return { gone: `agent-browser session '${b.session}' is not running`, named: pid !== undefined };
     },
 
-    // A mode switch needs a fresh daemon. Only signal a proven daemon,
-    // but return even a stale pid so probe can distinguish its replacement.
+    // The daemon's headed/headless mode is fixed at its launch, `close` closes
+    // only the browser, and no CLI verb stops the daemon: a relaunch in the
+    // other mode against a live one is ignored. So a mode switch ends it. Only
+    // signal a proven daemon, but return even a stale pid so probe can
+    // distinguish its replacement.
     async stop(b, timeoutMs) {
       const pid = await readStateNumber(b, 'pid');
       const proven = await liveDaemon(b);
@@ -707,7 +759,6 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     // The last frame passed on: its base64 image and metadata size.
     let lastImage: { data: string; width: unknown; height: unknown } | undefined;
     // The last frame, while its size is untrustworthy: its `status` may follow it.
-    type FrameMetadata = { deviceWidth?: unknown; deviceHeight?: unknown };
     let unsized: { metadata: FrameMetadata | undefined; jpeg: Buffer } | undefined;
     // The active tab this stream last reported, from the browser's last known.
     let streamActive = screencasts.get(b.session)?.active;
@@ -751,45 +802,12 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         else sink.state({ type: 'tabs', tabs });
         return;
       }
-      // Daemon strip order and ids first, then untracked pages in discovery order.
-      const remaining = new Map(windowPages);
-      const active = shownPage ?? listed.find((tab) => tab.active)?.targetId;
-      const tabs: AgentBrowserTab[] = [];
-      for (const { targetId, tabId } of listed) {
-        if (targetId === undefined) continue;
-        const page = remaining.get(targetId);
-        if (!page) continue;
-        tabs.push({ tabId, ...page, active: targetId === active });
-        remaining.delete(targetId);
-      }
-      for (const [tabId, page] of remaining) tabs.push({ tabId, ...page, active: tabId === active });
-      send({ type: 'tabs', tabs });
+      send({ type: 'tabs', tabs: windowTabs(windowPages, listed, shownPage) });
     };
     // A narrow viewport's frame can arrive before the status that explains
     // its window width. Recheck the last such frame on the next status.
     const judge = (metadata: FrameMetadata | undefined, jpeg: Buffer) => {
-      const width = metadata?.deviceWidth;
-      const height = metadata?.deviceHeight;
-      let imageWidth: number | undefined;
-      if (jpeg[0] === 0xff && jpeg[1] === 0xd8) {
-        for (let i = 2; i + 9 <= jpeg.length && jpeg[i] === 0xff; i += 2 + jpeg.readUInt16BE(i + 2)) {
-          const marker = jpeg[i + 1];
-          // SOF0–SOF15, excluding DHT, JPG and DAC.
-          if (marker < 0xc0 || marker > 0xcf || marker === 0xc4 || marker === 0xc8 || marker === 0xcc) continue;
-          imageWidth = jpeg.readUInt16BE(i + 7);
-          break;
-        }
-      }
-      let size = typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0 ? { width, height } : undefined;
-      if (size && imageWidth !== undefined && size.width > imageWidth + 1) {
-        // Screenshots can report device pixels. Only trust a wider window
-        // when status confirms a capped or narrow viewport.
-        const { viewportWidth, viewportHeight } = status ?? {};
-        size = viewportWidth !== undefined && viewportHeight !== undefined && Math.abs(size.height - viewportHeight) <= 1
-          && (Math.abs(size.width - viewportWidth) <= 1
-            || (Math.abs(size.width - windowWidth(viewportWidth)) <= 1 && Math.abs(imageWidth - viewportWidth) <= 1))
-          ? { width: viewportWidth, height: viewportHeight } : undefined;
-      }
+      const size = frameSize(metadata, jpeg, status);
       unsized = size ? undefined : { metadata, jpeg };
       if (size) sink.viewport(size, performance.now());
       return size;

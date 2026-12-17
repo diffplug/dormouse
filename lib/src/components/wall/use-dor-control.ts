@@ -1097,7 +1097,7 @@ export function useDorControl({
     const refreshedParams = {
       nativeIdentity,
       // The host reports headedness a native launch changed; the controller
-      // follows it (`followParamsHeadedness`).
+      // follows it (`updateParams`).
       ...(headed !== undefined ? { renderMode: headedRenderMode(provider, headed) } : {}),
       ...(binaryPath !== undefined ? { binaryPath } : {}),
     };

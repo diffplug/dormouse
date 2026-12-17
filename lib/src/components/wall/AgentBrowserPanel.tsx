@@ -120,7 +120,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
 
   // Feed later param changes into the controller (diffed internally). The
   // renderMode it gets back is mostly its own popOut/popIn write; it follows
-  // one the host reported for a native launch (`followParamsHeadedness`).
+  // one the host reported for a native launch (`updateParams`).
   useEffect(() => {
     if (controller.released) setGeneration((current) => current + 1);
     else controller.updateParams({ session, launchSession, binaryPath, url, key, cwd, renderMode: seededMode });

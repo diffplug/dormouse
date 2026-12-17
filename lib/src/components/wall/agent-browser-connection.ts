@@ -255,59 +255,7 @@ export class AgentBrowserConnection {
         this.patch({ status });
         return this.emit({ type: 'status', status });
       }
-      if (msg.type !== 'tabs' || !Array.isArray(msg.tabs)) return;
-      const next = parseAgentBrowserTabs(msg.tabs);
-      const previousTabs = this.snap.tabs;
-      // A transient empty report keeps the last nonempty list; the first list is
-      // the baseline no tab in it counts as new against.
-      if (next.length === 0 && previousTabs.length > 0) {
-        this.deps.log?.(`[ab-panel] empty tabs snapshot ignored ${JSON.stringify({ stream: this.deps.stream, previous: previousTabs.length })}`);
-        this.debug('tabs-empty-ignored', { previous: previousTabs.length });
-        return;
-      }
-      const canSelect = this.deps.canSelectTabs?.() ?? true;
-      const maybeSelectTab = (tab: AgentBrowserTab, reason: string) => {
-        if (!canSelect) return;
-        this.deps.log?.(`[ab-panel] selecting tab ${JSON.stringify({ tabId: tab.tabId, url: tab.url, reason })}`);
-        this.debug('select-tab', { tabId: tab.tabId, url: tab.url, reason });
-        this.deps.selectTab?.(tab.tabId).then((result) => {
-          if (!result.ok) this.deps.log?.(`[agent-browser] tab ${tab.tabId} failed: ${result.error ?? 'no reason given'}`);
-        }).catch((err) => this.deps.log?.(`[agent-browser] tab ${tab.tabId} failed: ${messageOf(err)}`));
-      };
-
-      const pending = this.pendingNewTab;
-      if (pending) {
-        const tab = next.find((t) => t.tabId === pending.tabId);
-        if (!tab) {
-          this.pendingNewTab = null;
-        } else if (tab.url !== pending.initialUrl) {
-          if (!tab.active) maybeSelectTab(tab, 'new-tab-destination');
-          else this.deps.log?.(`[ab-panel] new tab destination observed ${JSON.stringify({ tabId: tab.tabId, url: tab.url, elapsedMs: Math.round(performance.now() - pending.seenAtMs) })}`);
-          this.pendingNewTab = null;
-        }
-      }
-
-      // Follow only the last new tab, and only after a press in this viewer.
-      let newest: AgentBrowserTab | undefined;
-      if (this.knownTabIds.size) {
-        for (const tab of next) if (!this.knownTabIds.has(tab.tabId)) newest = tab;
-      }
-      if (newest) {
-        if (Date.now() - this.pressedAt > FOLLOW_NEW_TAB_MS) this.debug('new-tab-unfollowed', { tabId: newest.tabId });
-        else if (!newest.active) maybeSelectTab(newest, 'new-tab-inactive');
-        else if (newest.url && previousTabs.some((tab) => tab.url === newest.url)) {
-          this.pendingNewTab = { tabId: newest.tabId, initialUrl: newest.url, seenAtMs: performance.now() };
-          this.deps.log?.(`[ab-panel] new tab provisional ${JSON.stringify({ tabId: newest.tabId, url: newest.url })}`);
-          this.debug('new-tab-provisional', { tabId: newest.tabId, url: newest.url });
-        }
-      }
-      this.knownTabIds.clear();
-      for (const tab of next) this.knownTabIds.add(tab.tabId);
-      this.deps.log?.(`[ab-panel] tabs msg ${JSON.stringify({ stream: this.deps.stream, t: next.map((t) => `${t.tabId}:${t.active ? 'A' : '-'}:${t.url}`) })}`);
-      const active = next.find((t) => t.active);
-      this.debug('tabs', { count: next.length, active: active?.tabId ?? null, url: active?.url ?? null });
-      this.patch({ tabs: next });
-      this.emit({ type: 'tabs', tabs: next });
+      if (msg.type === 'tabs' && Array.isArray(msg.tabs)) this.handleTabs(parseAgentBrowserTabs(msg.tabs));
     };
     socket.onerror = () => {
       if (this.socket !== socket) return;
@@ -320,6 +268,62 @@ export class AgentBrowserConnection {
       this.socket = null;
       this.closed(ev);
     };
+  }
+
+  /** A tab list from the stream: follow a tab this viewer just opened, then
+   *  pass the list on. */
+  private handleTabs(next: AgentBrowserTab[]): void {
+    const previousTabs = this.snap.tabs;
+    // A transient empty report keeps the last nonempty list; the first list is
+    // the baseline no tab in it counts as new against.
+    if (next.length === 0 && previousTabs.length > 0) {
+      this.deps.log?.(`[ab-panel] empty tabs snapshot ignored ${JSON.stringify({ stream: this.deps.stream, previous: previousTabs.length })}`);
+      this.debug('tabs-empty-ignored', { previous: previousTabs.length });
+      return;
+    }
+    const canSelect = this.deps.canSelectTabs?.() ?? true;
+    const maybeSelectTab = (tab: AgentBrowserTab, reason: string) => {
+      if (!canSelect) return;
+      this.deps.log?.(`[ab-panel] selecting tab ${JSON.stringify({ tabId: tab.tabId, url: tab.url, reason })}`);
+      this.debug('select-tab', { tabId: tab.tabId, url: tab.url, reason });
+      this.deps.selectTab?.(tab.tabId).then((result) => {
+        if (!result.ok) this.deps.log?.(`[agent-browser] tab ${tab.tabId} failed: ${result.error ?? 'no reason given'}`);
+      }).catch((err) => this.deps.log?.(`[agent-browser] tab ${tab.tabId} failed: ${messageOf(err)}`));
+    };
+
+    const pending = this.pendingNewTab;
+    if (pending) {
+      const tab = next.find((t) => t.tabId === pending.tabId);
+      if (!tab) {
+        this.pendingNewTab = null;
+      } else if (tab.url !== pending.initialUrl) {
+        if (!tab.active) maybeSelectTab(tab, 'new-tab-destination');
+        else this.deps.log?.(`[ab-panel] new tab destination observed ${JSON.stringify({ tabId: tab.tabId, url: tab.url, elapsedMs: Math.round(performance.now() - pending.seenAtMs) })}`);
+        this.pendingNewTab = null;
+      }
+    }
+
+    // Follow only the last new tab, and only after a press in this viewer.
+    let newest: AgentBrowserTab | undefined;
+    if (this.knownTabIds.size) {
+      for (const tab of next) if (!this.knownTabIds.has(tab.tabId)) newest = tab;
+    }
+    if (newest) {
+      if (Date.now() - this.pressedAt > FOLLOW_NEW_TAB_MS) this.debug('new-tab-unfollowed', { tabId: newest.tabId });
+      else if (!newest.active) maybeSelectTab(newest, 'new-tab-inactive');
+      else if (newest.url && previousTabs.some((tab) => tab.url === newest.url)) {
+        this.pendingNewTab = { tabId: newest.tabId, initialUrl: newest.url, seenAtMs: performance.now() };
+        this.deps.log?.(`[ab-panel] new tab provisional ${JSON.stringify({ tabId: newest.tabId, url: newest.url })}`);
+        this.debug('new-tab-provisional', { tabId: newest.tabId, url: newest.url });
+      }
+    }
+    this.knownTabIds.clear();
+    for (const tab of next) this.knownTabIds.add(tab.tabId);
+    this.deps.log?.(`[ab-panel] tabs msg ${JSON.stringify({ stream: this.deps.stream, t: next.map((t) => `${t.tabId}:${t.active ? 'A' : '-'}:${t.url}`) })}`);
+    const active = next.find((t) => t.active);
+    this.debug('tabs', { count: next.length, active: active?.tabId ?? null, url: active?.url ?? null });
+    this.patch({ tabs: next });
+    this.emit({ type: 'tabs', tabs: next });
   }
 
   private abandon(attempt: number, reason: string): void {
