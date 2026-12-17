@@ -1,12 +1,12 @@
 /**
- * Stand-ins for the optional platform ports Settings → Network reads — the
- * updater's and managed voice's — for its stories and tests. Imports no test
+ * Stand-ins for optional platform ports Settings reads — the updater's,
+ * managed voice's, and agent skills' — for its stories and tests. Imports no test
  * framework, since the Storybook preview loads it
  * (`lib/src/host/remote/test-burrow-link.ts` keeps the same rule).
  */
 
 import { DEFAULT_MANAGED_VOICE_ID, type ManagedVoicePort, type ManagedVoiceStatus } from './managed-voice-types';
-import type { UpdatesPort, UpdatesSnapshot } from './types';
+import type { AgentSkillStatus, PlatformAdapter, UpdatesPort, UpdatesSnapshot } from './types';
 
 /** An updater whose last successful check was `checkedAt`; Check now succeeds at once. */
 export function makeStubUpdatesPort(checkedAt: number | null): UpdatesPort {
@@ -51,5 +51,17 @@ export function makeStubManagedVoicePort(configured: boolean, notEntitled = fals
       return { ok: true, ...status };
     },
     speak: async () => ({ ok: false, reason: 'a stub speaks nothing' }),
+  };
+}
+
+/** Agent skills starting at `agents`; Install and Update install, Remove removes, and nothing touches a disk. */
+export function makeStubAgentSkills(agents: AgentSkillStatus[]): NonNullable<PlatformAdapter['agentSkills']> {
+  let states = agents;
+  return async (request) => {
+    if (request.op !== 'status') {
+      const state = request.op === 'install' ? 'installed' : 'missing';
+      states = states.map((agent) => (agent.id === request.agent ? { ...agent, state } : agent));
+    }
+    return states;
   };
 }

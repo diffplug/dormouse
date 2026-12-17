@@ -34,7 +34,9 @@ import {
   makeStubBurrowLink,
   type PrimedBurrow,
 } from '../src/host/remote/test-burrow-link';
-import { makeStubManagedVoicePort, makeStubUpdatesPort } from '../src/lib/platform/test-ports';
+import { makeStubAgentSkills, makeStubManagedVoicePort, makeStubUpdatesPort } from '../src/lib/platform/test-ports';
+import type { AgentSkillStatus } from '../src/lib/platform/types';
+import { resetAgentSkills } from '../src/lib/agent-skills-store';
 import { cfg } from '../src/cfg';
 import type { DormouseTheme } from '../src/lib/themes';
 import { clearPersistedShellSelection, seedShellStore } from '../src/lib/shell-store';
@@ -240,6 +242,9 @@ function primeActivity(id: string, state: Partial<ActivityState>): void {
   setTerminalActivity(id, { ...next, episode });
 }
 
+/** The agents the last story primed, so a re-render keeps the stub and its installs. */
+let lastPrimedAgentSkills: AgentSkillStatus[] | undefined;
+
 const preview: Preview = {
   parameters: {
     layout: 'fullscreen',
@@ -365,6 +370,17 @@ const preview: Preview = {
       platform.burrow = primedBurrow
         ? makeStubBurrowLink(primedBurrow)
         : undefined;
+
+      // Agent skills, which only a desktop host reads: absent is a host
+      // without them. The store keeps the last answer, so a story that primes
+      // other agents than the one before forgets it here, during render, before
+      // the Baseboard or Settings subscribes.
+      const primedAgentSkills = context.parameters?.primedAgentSkills as AgentSkillStatus[] | undefined;
+      if (primedAgentSkills !== lastPrimedAgentSkills) {
+        lastPrimedAgentSkills = primedAgentSkills;
+        platform.agentSkills = primedAgentSkills ? makeStubAgentSkills(primedAgentSkills) : undefined;
+        resetAgentSkills();
+      }
 
       // A picker story's selection must not change later stories' theme restore.
       window.localStorage.removeItem('dormouse:active-theme');

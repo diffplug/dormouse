@@ -12,6 +12,7 @@ import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import { enrolledStatus, SELF_HOST_UNENROLLED_STATUS, UNENROLLED_STATUS } from '../host/remote/test-burrow-link';
 import { waitForPrimedState } from './settle-terminals';
+import type { AgentSkillStatus } from '../lib/platform/types';
 
 const BASE_TIME = 1_700_000_000_000;
 
@@ -389,3 +390,55 @@ export const AlarmUpsellOpensNotifications = opensTopic(AlarmUpsellTurnOnVoice, 
 
 /** Setting up a phone happens in Remote control. */
 export const AlarmUpsellOpensRemoteControl = opensTopic(AlarmUpsellSetUpPhone, 'Remote control');
+
+const skillAgent = (id: AgentSkillStatus['id'], state: AgentSkillStatus['state']): AgentSkillStatus => ({
+  id,
+  label: id === 'claude' ? 'Claude Code' : 'Codex',
+  state,
+  skillFile: id === 'claude' ? '~/.claude/skills/dormouse/SKILL.md' : '~/.agents/skills/dormouse/SKILL.md',
+  instructionsFile: id === 'claude' ? '~/.claude/CLAUDE.md' : '~/.codex/AGENTS.md',
+});
+
+/** A desktop host whose agents have no Dormouse skill: the nudge joins the right cluster. */
+export const AgentSkillsMissing: Story = {
+  args: { items: mixedDoorStateItems },
+  parameters: {
+    ...withState(mixedDoorStateItems, {}),
+    primedAgentSkills: [skillAgent('claude', 'missing'), skillAgent('codex', 'not-found')],
+  },
+  decorators: [(Story) => <div style={{ width: 640 }}><Story /></div>],
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'No agent skills' });
+  },
+};
+
+/** One install older than this build's. */
+export const AgentSkillsOutdated: Story = {
+  ...AgentSkillsMissing,
+  parameters: {
+    ...AgentSkillsMissing.parameters,
+    primedAgentSkills: [skillAgent('claude', 'outdated'), skillAgent('codex', 'installed')],
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Agent skills out of date' });
+  },
+};
+
+/** The nudge opens Settings at Agent skills, where Install clears it. */
+export const AgentSkillsOpensSettings: Story = {
+  ...AgentSkillsMissing,
+  parameters: {
+    ...AgentSkillsMissing.parameters,
+    primedAgentSkills: [skillAgent('claude', 'missing'), skillAgent('codex', 'missing')],
+    docs: { story: { inline: false, height: '520px' } },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'No agent skills' }));
+    const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog', { name: 'Settings' });
+    const section = within(dialog).getByRole('region', { name: 'Agent skills' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Install the Dormouse skill for Claude Code' }));
+    await within(section).findByRole('button', { name: 'Remove the Dormouse skill for Claude Code' });
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'No agent skills' })).toBeNull());
+  },
+};

@@ -63,7 +63,8 @@ export function agentSkillsNudge(current: AgentSkillsSnapshot): 'missing' | 'out
   return found.length > 0 && found.every((agent) => agent.state === 'missing') ? 'missing' : null;
 }
 
-export function resetAgentSkillsForTests(): void {
+/** Forget the last answer, for a test or story that changes the host; a reader still mounted gets the new host's. */
+export function resetAgentSkills(): void {
   snapshot = { kind: 'idle' };
-  listeners.clear();
+  if (listeners.size > 0) void refreshAgentSkills();
 }

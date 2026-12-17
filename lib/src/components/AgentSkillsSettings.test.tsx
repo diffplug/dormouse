@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentSkillsRequest, AgentSkillStatus, PlatformAdapter } from '../lib/platform/types';
 import { setPlatform } from '../lib/platform/current';
-import { agentSkillsNudge, resetAgentSkillsForTests } from '../lib/agent-skills-store';
+import { agentSkillsNudge, resetAgentSkills } from '../lib/agent-skills-store';
 import { AgentSkillsIndicator, AgentSkillsSettings } from './AgentSkillsSettings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,7 +25,7 @@ function host(agentSkills?: PlatformAdapter['agentSkills']) {
 }
 
 beforeEach(() => {
-  resetAgentSkillsForTests();
+  resetAgentSkills();
   requests.length = 0;
   states = [agent('claude', 'missing'), agent('codex', 'not-found')];
   host(async (request) => {
