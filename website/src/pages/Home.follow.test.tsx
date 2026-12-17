@@ -10,7 +10,7 @@ import Home from "./Home";
 // The live demos need layout and canvas APIs jsdom lacks, and nothing here reads them.
 vi.mock("../components/vscode-demo/VsCodeDemoWindow", () => ({ VsCodeDemoWindow: () => null, loadVsCodeDemoWall: () => new Promise(() => {}) }));
 vi.mock("../components/pocket-demo/PocketDemoPhone", () => ({ PocketDemoPhone: () => null, loadPocketDemo: () => new Promise(() => {}) }));
-vi.mock("../components/vscode-demo/StandaloneDemoWindow", () => ({ StandaloneDemoWindow: () => null }));
+vi.mock("../components/vscode-demo/StandaloneDemoWindow", () => ({ StandaloneDemoWindow: () => null, AcornStandaloneWindow: () => null }));
 vi.mock("../components/dor-tool-demo/ImageToolDemo", () => ({ ImageToolDemo: () => null, loadImageToolWall: () => new Promise(() => {}) }));
 vi.mock("../components/copy-paste-demo/CopyPasteDemo", () => ({ CopyPasteDemo: () => null, loadCopyPasteWall: () => new Promise(() => {}) }));
 

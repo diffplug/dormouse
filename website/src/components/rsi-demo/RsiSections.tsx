@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { SITE_CODE_CLASS } from "../site-tokens";
+import { AcornStandaloneWindow } from "../vscode-demo/StandaloneDemoWindow";
 import { between, clamp01, useOnScroll } from "./scroll";
 
-const BLOG_URL = "https://nedshed.dev/p/2ef23d17-a4f5-4200-8a99-425d04128220";
 const H2_CLASS = "font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] leading-tight";
 const BODY_CLASS = "text-lg leading-relaxed text-[var(--color-text)]/70";
 
@@ -261,28 +261,16 @@ function Droste() {
   );
 }
 
-function TryIt() {
-  const link = "rounded-lg border border-[var(--color-text)]/20 px-5 py-4 transition-colors hover:border-[var(--color-caramel)] hover:text-[var(--color-caramel)]";
-  return (
-    <section className="mx-auto max-w-5xl space-y-8 px-6 pb-32 pt-24">
-      <h2 className={`${H2_CLASS} text-[var(--color-caramel)]`}>Improve your tools.</h2>
-      <div className="grid gap-3 font-display sm:grid-cols-2">
-        <a href={sitePath("/") + "#download"} className={link}>Download Dormouse →</a>
-        <a href={sitePath("/playground")} className={link}>Try the playground in your browser →</a>
-        <a href={sitePath("/dor") + "#tool"} className={link}>Read <code>dor tool</code> →</a>
-        <a href={BLOG_URL} className={link}>Snakefood and inner dogfood →</a>
-      </div>
-    </section>
-  );
-}
 
-/** Everything on /rsi after its demo. */
+/** Everything on /tools after its demo. */
 export function RsiSections() {
   return (
     <>
       <SomewhereNew />
       <Gallery />
-      <TryIt />
+      <section className="mx-auto max-w-5xl px-6 pb-32 pt-8">
+        <AcornStandaloneWindow />
+      </section>
     </>
   );
 }

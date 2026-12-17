@@ -160,3 +160,14 @@ export function StandaloneDemoWindow({
     </div>
   );
 }
+
+/** The standalone demo's Workspaces: the one shown, and two beside it, one
+ *  still working. */
+const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name: "api", working: true }, { name: "docs" }];
+/** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
+const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 310 };
+
+/** The acorn project in the standalone app, as the homepage and /tools show it. */
+export function AcornStandaloneWindow() {
+  return <StandaloneDemoWindow scene="standalone" tabs={STANDALONE_TABS} sidebar={STANDALONE_SIDEBAR} playable aspect={0.66} />;
+}
