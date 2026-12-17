@@ -48,7 +48,7 @@ export function RsiHero() {
         ))}
       </div>
       <p className="max-w-2xl text-balance text-xl leading-relaxed text-[var(--color-text)]/80">
-        An environment where creating and improving tools is as easy as using them.
+        A mux for terminals and browsers where creating and improving tools is as easy as using them.
       </p>
     </section>
   );
