@@ -987,7 +987,8 @@ export default function Home() {
               agent ready to improve the tool you were in the middle of using.
             </p>
             <p className="text-lg leading-relaxed opacity-70">
-              or anything in-between.{" "}
+              Commit the tools to your project repo, keep them as global personal
+              tools, or anything in-between.{" "}
               <a href={sitePath("/tools")} className={SITE_LINK_CLASS}>Your personal RSI has arrived.</a>
             </p>
           </div>
