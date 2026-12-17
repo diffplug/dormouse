@@ -7,8 +7,9 @@ rules:
     config:
       policies:
         # The one documented tag pin: tend's generated workflows reference
-        # its actions by version (docs/specs/security-ci.md -> "Upstream
-        # compromise"); `scripts/workflow-lint.mjs` keeps them to `tend-*.yaml`.
+        # its actions by version (docs/specs/security-ci.md -> "Automated
+        # Maintainer (tend)", its "Upstream compromise" paragraph);
+        # `scripts/workflow-lint.mjs` keeps them to `tend-*.yaml`.
         "max-sixty/tend/*": ref-pin
         "*": hash-pin
   dangerous-triggers:

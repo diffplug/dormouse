@@ -333,6 +333,20 @@ function cmdInit(opts) {
   const tar = path.join(L, 'snapshot.tar');
   mustSh('git', ['archive', '--output', tar, base], repo);
   mustSh('tar', ['-x', '-f', tar, '-C', path.join(L, 'snapshot')]);
+  // `git archive` leaves a submodule's directory empty (`dor-tools/`), so its
+  // units come up empty: archive each at the commit `base` pins.
+  for (const line of mustSh('git', ['ls-tree', '-r', base], repo).split('\n')) {
+    const m = /^160000 commit ([0-9a-f]+)\t(.+)$/.exec(line);
+    if (!m) continue;
+    const [, sha, sub] = m;
+    if (!sh('git', ['cat-file', '-e', `${sha}^{commit}`], path.join(repo, sub)).ok) {
+      die(`submodule ${sub} lacks ${sha}; run \`git submodule update --init\` first`);
+    }
+    const dest = path.join(L, 'snapshot', sub);
+    fs.mkdirSync(dest, { recursive: true });
+    mustSh('git', ['archive', '--output', tar, sha], path.join(repo, sub));
+    mustSh('tar', ['-x', '-f', tar, '-C', dest]);
+  }
   fs.rmSync(tar);
   const pass = { base, created: new Date().toISOString(), ledger: L, worktrees: path.resolve(opts.worktrees), repo, previous: opts.previous ? path.resolve(opts.previous) : null };
   fs.writeFileSync(path.join(L, 'pass.json'), JSON.stringify(pass, null, 2) + '\n');
