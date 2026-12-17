@@ -27,7 +27,7 @@ import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, type Brows
 import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import {
   MODAL_OVERLAY_INSET,
-  ModalChoiceButton,
+  modalActionButton,
   ModalCloseButton,
   ModalFrame,
   NumericInput,
@@ -300,12 +300,22 @@ export function AgentBrowserScreenModal({
         <p className="mr-auto min-w-0 leading-5 text-muted">
           Protip: press <Shortcut>?</Shortcut> in command mode
         </p>
-        <ModalChoiceButton choiceKey="1" onClick={apply} disabled={applyDisabled} className="min-w-[5rem]">
-          Apply
-        </ModalChoiceButton>
-        <ModalChoiceButton ref={cancelRef} choiceKey="Esc" tone="primary" onClick={onClose} className="min-w-[5rem]">
+        <button
+          ref={cancelRef}
+          type="button"
+          onClick={onClose}
+          className={`${modalActionButton({ tone: 'secondary' })} min-w-[5rem]`}
+        >
           Cancel
-        </ModalChoiceButton>
+        </button>
+        <button
+          type="button"
+          onClick={apply}
+          disabled={applyDisabled}
+          className={`${modalActionButton({ tone: 'primary' })} min-w-[5rem]`}
+        >
+          Apply
+        </button>
       </div>
     </ModalFrame>
   );

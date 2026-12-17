@@ -41,7 +41,7 @@ describe('AgentBrowserScreenModal', () => {
     const controller = getAgentBrowserScreenController('preset')!;
     act(() => root.render(<AgentBrowserScreenModal controller={controller} label="surface:3" onClose={() => {}} />));
     act(() => sizeButton('phone').click());
-    act(() => [...document.body.querySelectorAll('button')].find((button) => button.textContent?.endsWith('Apply'))!.click());
+    act(() => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'Apply')!.click());
     expect(vi.mocked(controller.actions.applyViewportSetting)).toHaveBeenCalledWith({ mode: 'fixed', width: 390, height: 844 });
     registration.dispose();
   });
@@ -58,7 +58,7 @@ describe('AgentBrowserScreenModal', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(name), value);
       field(name).dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const apply = () => act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent?.endsWith('Apply'))!.click());
+    const apply = () => act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent === 'Apply')!.click());
     act(() => sizeButton('phone').click());
     expect(field('W').value).toBe('390');
     expect(field('H').value).toBe('844');
@@ -161,7 +161,7 @@ describe('AgentBrowserScreenModal', () => {
     expect(document.body.textContent).not.toContain('Galaxy S25');
     const popout = [...document.body.querySelectorAll('label')].find(label => label.textContent === 'pop-out in its own window')!;
     act(() => popout.querySelector<HTMLInputElement>('input')!.click());
-    act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent?.endsWith('Apply'))!.click());
+    act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent === 'Apply')!.click());
     expect(controller.actions.setRenderMode).toHaveBeenCalledWith('playwright-popout');
     registration.dispose();
   });
@@ -179,7 +179,7 @@ describe('AgentBrowserScreenModal', () => {
     expect(document.body.querySelectorAll('input[name="render-mode"]')).toHaveLength(3);
     act(() => document.body.querySelector<HTMLButtonElement>('button[aria-label="switch to playwright"]')!.click());
     expect(controller.actions.setRenderMode).not.toHaveBeenCalled();
-    act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent?.endsWith('Apply'))!.click());
+    act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent === 'Apply')!.click());
     expect(controller.actions.setRenderMode).toHaveBeenCalledWith('playwright-popout');
     expect(preferredBrowserProvider(['agent-browser', 'playwright'])).toBe('playwright');
     expect(close).toHaveBeenCalledOnce();
@@ -235,7 +235,7 @@ describe('AgentBrowserScreenModal', () => {
     expect(iframeRow().querySelector('input')!.disabled).toBe(false);
     // The page can move to https after iframe was picked: Apply then stands down.
     act(() => iframeRow().querySelector<HTMLInputElement>('input')!.click());
-    const apply = () => [...document.body.querySelectorAll('button')].find((button) => button.textContent?.endsWith('Apply'))!;
+    const apply = () => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'Apply')!;
     expect(apply().disabled).toBe(false);
     act(() => local.updateChrome({ url: 'https://example.com/', displayUrl: 'example.com/', title: null, key: null }));
     expect(apply().disabled).toBe(true);
@@ -255,7 +255,7 @@ describe('AgentBrowserScreenModal', () => {
     act(() => screencast.querySelector<HTMLInputElement>('input')!.click());
     expect(document.body.querySelector('input[name="screen-target"]:checked')?.closest('label')?.textContent).toContain('Resize with pane');
     expect(document.body.querySelector<HTMLInputElement>('input[aria-label="W"]')!.value).toBe('1440');
-    const apply = [...document.body.querySelectorAll('button')].find(button => button.textContent?.endsWith('Apply'))!;
+    const apply = [...document.body.querySelectorAll('button')].find(button => button.textContent === 'Apply')!;
     expect(apply.disabled).toBe(false);
     act(() => apply.click());
     expect(controller.actions.setRenderMode).toHaveBeenCalledWith('agent-browser-screencast', { viewport: { mode: 'pane-sync' } });
@@ -286,7 +286,7 @@ describe('AgentBrowserScreenModal', () => {
     expect(optionInput('Fixed size')?.checked).toBe(false);
 
     const apply = [...document.body.querySelectorAll('button')]
-      .find((button) => button.textContent?.endsWith('Apply'));
+      .find((button) => button.textContent === 'Apply');
     act(() => apply?.click());
     expect(controller!.actions.engageSync).toHaveBeenCalledOnce();
     expect(controller!.actions.applyViewportSetting).not.toHaveBeenCalled();
