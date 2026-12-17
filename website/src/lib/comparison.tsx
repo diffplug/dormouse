@@ -458,17 +458,12 @@ export const VERSUS: readonly Versus[] = [
     label: "vs cmux",
     sections: [
       {
-        lead: "We think you should be using either Dormouse or cmux, because:",
-        points: [
-          {
-            point: "Running coding agents from a terminal beats running them from a GUI:",
-            because: [
-              "you have more power to coordinate multi-agent flows, and",
-              "you are less exposed to vendor lock-in.",
-            ],
-          },
-          "Browsers multiplexed next to your terminals are a huge unlock for watching agents and giving them feedback.",
-        ],
+        lead: "We think muxing terminals and browsers together is a huge unlock for continuously prototyping new workflows, and cmux invented this category. We think it's great!",
+        points: [],
+      },
+      {
+        lead: "The deepest difference is how Dormouse and cmux treat tabs. cmux lets every split have tabs. Dormouse thinks that because agents can help you manage your layout within a Workspace, it's better to use that space for Tool UI.",
+        points: [],
       },
       {
         lead: "Some reasons you might prefer cmux:",
