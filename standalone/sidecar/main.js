@@ -27,6 +27,7 @@ const { createIframeProxyUrl, isUpstreamOnThisMachine, releaseIframeProxyLease, 
 const { createToolHost } = require('./tool-host.cjs');
 const { requestToolSave } = require('./tool-save.cjs');
 const { gitInfo, canonicalLocalDirectory, resolveBinaryPath } = require('./git-info.cjs');
+const { agentSkills } = require('./agent-skills.cjs');
 // Same pattern: lib/src/host/browser-host.ts is the single source of truth for
 // browser automation, run here exactly as the VS Code extension host runs it,
 // over the providers in lib/src/host/agent-browser-host.ts and
@@ -267,6 +268,10 @@ function handleLine(line) {
         respondAsync('git:infoResult', data.requestId, async () => ({
           result: await gitInfo(data.paths),
         }));
+        break;
+      // Settings → Agent skills (docs/specs/dor-cli.md -> "Agent Skill").
+      case 'skills:request':
+        respondAsync('skills:result', data.requestId, async () => ({ result: agentSkills(data.request) }));
         break;
       case 'iframe:createProxyUrl':
         // Log to stderr — stdout is the JSON-lines protocol channel.

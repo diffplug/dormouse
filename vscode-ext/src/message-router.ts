@@ -21,6 +21,7 @@ import { dorWorkspaceRefusal } from './dor-workspace-guard';
 import { runBrowserRequest } from './agent-browser-host';
 import { createIframeProxyUrl, releaseIframeProxyLease } from './iframe-proxy-host';
 import { toolControl } from './tool-host';
+import { agentSkills } from '../../lib/src/host/agent-skills';
 import { requestToolSave } from '../../lib/src/host/tool-save';
 import { issueHostToken } from '../../lib/src/host/program-resume';
 import { reserveSurfaceIds } from './surface-ids';
@@ -755,6 +756,17 @@ export function attachRouter(
           } satisfies ExtensionMessage),
         );
         break;
+      case 'skills:request': {
+        // Settings → Agent skills (docs/specs/dor-cli.md -> "Agent Skill").
+        let reply: ExtensionMessage;
+        try {
+          reply = { type: 'skills:result', requestId: msg.requestId, result: agentSkills(msg.request) };
+        } catch (err) {
+          reply = { type: 'skills:result', requestId: msg.requestId, error: err instanceof Error ? err.message : String(err) };
+        }
+        post(reply);
+        break;
+      }
       case 'tool:save':
         // `requestToolSave` never rejects.
         requestToolSave(msg.request, {

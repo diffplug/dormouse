@@ -317,6 +317,8 @@ const invokeMap = {
   },
   git_info: ({ paths }) =>
     requestSidecar('git:info', { paths }, 'git:infoResult', (data) => data.result),
+  agent_skills: ({ request }) =>
+    requestSidecar('skills:request', { request }, 'skills:result', (data) => data.result),
   // Agent recovery (docs/specs/standalone.md -> "Agent recovery"). The harness
   // mirrors the persistence answer, so it claims exactly as Rust does, over the
   // identical sidecar half. There is no `capture_agent_recovery` here: capture

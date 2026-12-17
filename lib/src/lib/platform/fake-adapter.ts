@@ -109,10 +109,11 @@ export class FakePtyAdapter implements PlatformAdapter {
   // stub link for the stories that are *about* that topic.
   burrow?: BurrowLink;
 
-  // The updater's and managed voice's ports, likewise absent unless a story
-  // about Settings → Network or managed voice installs one.
+  // The updater's, managed voice's, and agent skills' ports, likewise absent
+  // unless a story about one installs it.
   updates?: UpdatesPort;
   managedVoice?: ManagedVoicePort;
+  agentSkills?: PlatformAdapter['agentSkills'];
 
   // Absent unless a page installs them: the website playground answers them
   // from its in-memory filesystem (docs/specs/tutorial.md -> Playground filesystem).

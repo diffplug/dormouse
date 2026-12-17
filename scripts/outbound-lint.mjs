@@ -219,9 +219,9 @@ const OUTBOUND_SITES = {
     class: 'user:printed-link',
     reason: 'Prints the agent-browser install page in an error; dor never requests it.',
   },
-  'dor/src/commands/skill.ts': {
+  'dor-lib-common/src/agent-skills.ts': {
     class: 'user:printed-link',
-    reason: 'The skill text names dormouse.sh for the agent reading it; dor never requests it.',
+    reason: 'The bootstrap stub names dormouse.sh for the agent reading it; nothing requests it.',
   },
   'dor/src/commands/split.ts': {
     class: 'user:printed-link',
@@ -377,9 +377,9 @@ const REMOTE_LITERALS = {
     hosts: ['agent-browser.dev'],
     reason: 'Printed install link.',
   },
-  'dor/src/commands/skill.ts': {
+  'dor-lib-common/src/agent-skills.ts': {
     hosts: ['dormouse.sh'],
-    reason: 'Printed skill text.',
+    reason: 'Bootstrap stub text.',
   },
   'dor/src/commands/split.ts': {
     hosts: ['example.com'],

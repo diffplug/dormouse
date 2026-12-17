@@ -7,6 +7,7 @@ import { SettingsDialog, SETTINGS_SCROLL_MS, TOPIC_GAP_PX, type TopicId } from '
 import { WorkspaceIdContext } from '../components/wall/wall-context';
 import { enrolledStatus, SELF_HOST_UNENROLLED_STATUS, UNENROLLED_STATUS } from '../host/remote/test-burrow-link';
 import type { BuildStamp } from '../lib/build-info';
+import type { AgentSkillStatus } from '../lib/platform/types';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
 import { _resetCommandModeGestureForTesting, getLeaderGesture, setCommandModeGestureSetting } from '../lib/command-mode-gesture';
@@ -759,5 +760,43 @@ export const AboutVsCode: Story = {
     const body = dialog(canvasElement);
     await body.findByText(/installs Dormouse updates from the Marketplace/);
     await expect(body.queryByRole('switch', { name: /^Check automatically/ })).toBeNull();
+  },
+};
+
+const skillAgent = (id: AgentSkillStatus['id'], label: string, state: AgentSkillStatus['state'], home: string, instructions: string): AgentSkillStatus => ({
+  id, label, state, skillFile: `~/${home}/skills/dormouse/SKILL.md`, instructionsFile: `~/${instructions}`,
+});
+
+/** Agent skills with one agent on an older install and one current: Update and Remove. */
+export const AgentSkills: Story = {
+  args: { initialTopic: 'skills' },
+  parameters: {
+    primedAlertSettings: {},
+    primedAgentSkills: [
+      skillAgent('claude', 'Claude Code', 'outdated', '.claude', '.claude/CLAUDE.md'),
+      skillAgent('codex', 'Codex', 'installed', '.agents', '.codex/AGENTS.md'),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByRole('button', { name: 'Update the Dormouse skill for Claude Code' });
+    await expect(body.getByRole('button', { name: 'Remove the Dormouse skill for Codex' })).toBeVisible();
+  },
+};
+
+/** A fresh computer with only Claude Code: Install for it, and Codex not found. */
+export const AgentSkillsFresh: Story = {
+  args: { initialTopic: 'skills' },
+  parameters: {
+    primedAlertSettings: {},
+    primedAgentSkills: [
+      skillAgent('claude', 'Claude Code', 'missing', '.claude', '.claude/CLAUDE.md'),
+      skillAgent('codex', 'Codex', 'not-found', '.agents', '.codex/AGENTS.md'),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await body.findByRole('button', { name: 'Install the Dormouse skill for Claude Code' });
+    await expect(body.getByText(/Not found on this computer/)).toBeVisible();
   },
 };

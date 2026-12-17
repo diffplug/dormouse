@@ -38,8 +38,13 @@ function playgroundHost(fs: VirtualFs): CliHost {
       onFiles(fs.files(cwd));
       return { truncated: false };
     },
-    readTextFile: () => unsupported("dor skill --install"),
-    writeTextFile: () => unsupported("dor skill --install"),
+    files: {
+      read: () => unsupported("dor skill --install"),
+      write: () => unsupported("dor skill --install"),
+      remove: () => unsupported("dor skill --remove"),
+      isDirectory: () => unsupported("dor skill --install"),
+      resolve: () => unsupported("dor skill --install"),
+    },
     runBrowserCli: async (provider) => fail(`dor ${provider} is ${UNSUPPORTED}`),
     // The playground serves `dor __view-*` itself (`dor.ts`).
     loadBuiltinViewers: () => unsupported("the built-in Tools' runtime"),

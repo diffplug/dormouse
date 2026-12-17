@@ -22,6 +22,7 @@ import type { AlertSink } from '../lib/alert-delivery-model';
 import { SettingsPreview } from './SettingsPreview';
 import { Door } from './Door';
 import { OneTimeIndicator } from './OneTimeIndicator';
+import { AgentSkillsIndicator } from './AgentSkillsSettings';
 import { ImproveDormouseModalHost } from './wall/ImproveDormouseModal';
 import { getPlatform } from '../lib/platform';
 import { RetainedPagesIndicator } from './RetainedPagesIndicator';
@@ -427,6 +428,8 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
             <RetainedPagesIndicator count={items.filter((item) => item.livePage).length} />
 
             {notice}
+
+            <AgentSkillsIndicator onOpen={() => showSettingsAt('skills')} />
 
             <OneTimeIndicator />
 
