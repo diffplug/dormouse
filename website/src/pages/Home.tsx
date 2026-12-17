@@ -27,10 +27,9 @@ import { WindowCarousel } from "../components/WindowCarousel";
 import { CopyPasteDemo, loadCopyPasteWall } from "../components/copy-paste-demo/CopyPasteDemo";
 import { loadPortsWall, PortsDemo } from "../components/ports-demo/PortsDemo";
 import { sitePath } from "dormouse-lib/site/site-paths";
-import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
-import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
 import { HOSTED_REFS } from "dormouse-lib/lib/hosted-links";
-import SiteFooter, { DORMOUSE_X_URL, NEDSHED_URL } from "../components/SiteFooter";
+import SiteFooter from "../components/SiteFooter";
+import { DOWNLOAD_ACCENT_STYLE, FollowCard } from "../components/FollowCard";
 
 /** Multiplier on scroll required to drive the hero animation.
  *  1 = baseline, 2 = half as sensitive, 0.5 = twice as sensitive. */
@@ -117,15 +116,6 @@ const HERO_GATE_SCRIPT = `(() => {
   setTimeout(() => root.setAttribute('${HERO_GATE_ATTR}', 'open'), 3000);
 })();`;
 
-const downloadAccentStyle = {
-  "--download-accent": "oklch(72% 0.15 72)",
-  "--download-accent-strong": "oklch(77% 0.16 72)",
-  "--download-border": "color-mix(in oklch, var(--download-accent) 58%, transparent)",
-  "--download-primary": "color-mix(in oklch, var(--download-accent) 72%, var(--color-bg))",
-  "--download-primary-hover": "color-mix(in oklch, var(--download-accent-strong) 82%, var(--color-bg))",
-  "--download-panel": "color-mix(in oklch, var(--color-surface) 82%, var(--color-bg))",
-  "--download-panel-hover": "color-mix(in oklch, var(--download-accent) 12%, var(--download-panel))",
-} as CSSProperties;
 
 const DOWNLOAD_BUTTON_BASE =
   "relative z-10 inline-flex min-w-0 items-center justify-start rounded-md border font-display leading-none transition-[rotate,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0";
@@ -268,60 +258,6 @@ function DownloadButton({
         <span className="min-w-0 truncate">{children}</span>
       </span>
     </a>
-  );
-}
-
-/**
- * The button tokens `siteButton` reads, pinned to the download section's
- * accent. `body` carries the picked terminal theme's `--vscode-*` for the live
- * demos, so left alone `--docs-accent` would follow that theme's link colour
- * on a page whose own colours a reader cannot retheme.
- */
-const FOLLOW_CARD_ACCENT = {
-  "--docs-accent": "var(--download-accent)",
-  "--docs-button-text": "var(--download-accent)",
-} as CSSProperties;
-
-/** The card's lead button: the solid fill of the section's own lead, "Try it in the Playground". */
-const FOLLOW_BUTTON_SOLID =
-  "flex min-h-12 w-full items-center justify-center rounded-md border px-4 py-3 text-center font-display text-base transition-[background-color,border-color] "
-  + "border-[var(--download-accent)] bg-[var(--download-primary)] text-[var(--color-text)] "
-  + "hover:border-[var(--download-accent-strong)] hover:bg-[var(--download-primary-hover)]";
-
-/**
- * The card that closes "Get Dormouse": where to follow the project. It wears
- * the Hosted page's founding card (`founding-glow` in lib/src/site/site.css,
- * the one filled button the dormice dance for), so it reads as
- * an action and not as a footnote.
- */
-function FollowCard() {
-  return (
-    <div
-      className={`mt-10 flex flex-wrap items-center gap-x-4 gap-y-5 ${CARD_BASE_CLASS} founding-glow`}
-      style={FOLLOW_CARD_ACCENT}
-    >
-      <h3 className="grow font-display text-2xl leading-none text-[var(--color-text)]">Follow along</h3>
-      <div className="flex min-w-0 flex-auto flex-wrap gap-3">
-        <a href={DORMOUSE_X_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
-          <Peek peek="dance" button={FOLLOW_BUTTON_SOLID}>
-            <span>
-              protips on <svg viewBox="0 0 24 24" aria-hidden="true" className="inline-block size-[1em] align-[-0.1em] fill-current">
-                <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932zM17.61 20.644h2.039L6.487 3.24H4.299z" />
-              </svg><span className="sr-only">X</span> @dormouse_sh
-            </span>
-          </Peek>
-        </a>
-        <a href={NEDSHED_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
-          <Peek peek="right" button={ACTION_CLASS}>
-            <span>
-              dev log on <svg viewBox="0 0 24 24" aria-hidden="true" className="inline-block size-[1em] align-[-0.1em]" fill="#ff6719">
-                <path d="M22.54 8.242H1.46V5.406h21.08zM1.46 10.812V24L12 18.11 22.54 24V10.812zM22.54 0H1.46v2.836h21.08z" />
-              </svg><span className="sr-only">Substack</span> nedshed.dev
-            </span>
-          </Peek>
-        </a>
-      </div>
-    </div>
   );
 }
 
@@ -1005,7 +941,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="download" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY}`} style={downloadAccentStyle}>
+        <section id="download" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY}`} style={DOWNLOAD_ACCENT_STYLE}>
           <h2 className="font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] text-[var(--color-text)]">Get Dormouse</h2>
           <p className="mb-4 text-lg leading-relaxed opacity-70">A dormouse knows when to wake up. Multitasking terminal for mice and thumbs.</p>
           <div className={DOWNLOAD_GRID_CLASS}>
@@ -1112,7 +1048,7 @@ export default function Home() {
               Open VSX Registry
             </DownloadButton>
           </div>
-          <FollowCard />
+          <FollowCard className="mt-10" />
         </section>
 
         <SiteFooter hostedRef={HOSTED_REFS.home} />

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { SITE_CODE_CLASS } from "../site-tokens";
+import { FollowCard } from "../FollowCard";
 import { AcornStandaloneWindow } from "../vscode-demo/StandaloneDemoWindow";
 import { between, clamp01, useOnScroll } from "./scroll";
 
@@ -271,8 +272,11 @@ export function RsiSections() {
     <>
       <SomewhereNew />
       <Gallery />
-      <section className="mx-auto max-w-5xl px-6 pb-32 pt-8">
+      <section className="mx-auto max-w-5xl px-6 pb-16 pt-8">
         <AcornStandaloneWindow />
+      </section>
+      <section className="mx-auto max-w-5xl px-6 pb-32">
+        <FollowCard />
       </section>
     </>
   );
