@@ -30,7 +30,8 @@ const OG_IMAGE_ALT = "Dormouse — multitasking terminal for mice";
  * carries the homepage's `canonical` and `og:url`, and React Router's client
  * `<Meta />` **appends** its own rather than replacing them — so emitting a
  * second, correct canonical leaves two conflicting ones, which search engines
- * discard together. These routes make no index claim at all and say so.
+ * discard together. These routes make no index claim at all and say so, as
+ * does a prerendered page search should never list (`/subscribed`).
  */
 export function siteMeta(
   pathname: string,
