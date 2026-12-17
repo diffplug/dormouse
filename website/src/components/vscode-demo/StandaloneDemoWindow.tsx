@@ -22,6 +22,8 @@ export interface StandaloneTab {
   shown?: boolean;
   /** A member is working: the spinner after its name. */
   working?: boolean;
+  /** A member is blocked: the octagon after its name. */
+  blocked?: boolean;
 }
 
 /** A pinned Workspace in the left column, expanded. */
@@ -48,16 +50,23 @@ function TrafficLights() {
   );
 }
 
-function Tab({ name, shown = false, working = false, end }: StandaloneTab & { end?: ReactNode }) {
+function Tab({ name, shown = false, working = false, blocked = false, end }: StandaloneTab & { end?: ReactNode }) {
   return (
     <div
+      data-demo-tab={name}
       className={`${DOOR_TAB_CLASS} w-max shrink-0 ${HEADER_PALETTE[shown ? "active" : "inactive"]}`}
       style={shown ? undefined : TAB_INACTIVE_FADE_STYLE}
     >
-      <span className={`flex h-full items-center pl-2.5 ${end ? "pr-1" : "pr-2.5"}`}>
+      <span className={`flex h-full items-center pl-2.5 ${end || blocked ? "pr-1" : "pr-2.5"}`}>
         <span className="truncate">{name}</span>
         {working ? <ProgramStatusSlot phase="working" className="ml-1" /> : null}
       </span>
+      {/* As `WorkspaceStrip` seats it: past the name, in its own 20px slot. */}
+      {blocked ? (
+        <span className={`flex size-5 shrink-0 items-center justify-center ${end ? "mr-1" : "mr-2.5"}`}>
+          <ProgramStatusSlot phase="blocked" />
+        </span>
+      ) : null}
       {end ? <span className={END_SLOT_CLASS}>{end}</span> : null}
     </div>
   );
@@ -161,42 +170,45 @@ export function StandaloneDemoWindow({
   );
 }
 
-/** The standalone demo's Workspaces: the one shown, and two beside it, one
- *  still working. */
-const STANDALONE_TABS: StandaloneTab[] = [{ name: "acorn", shown: true }, { name: "api", working: true }, { name: "docs" }];
+/** The standalone demo's Workspaces: the one shown, and one agent at work
+ *  on a TODO.md item beside it and another blocked on one. */
+const STANDALONE_TABS: StandaloneTab[] = [
+  { name: "acorn", shown: true },
+  { name: "dst-streaks", working: true },
+  { name: "empty-state", blocked: true },
+];
 /** Pinned beside them: the project's TODO.md, in the product's Markdown editor. */
 const STANDALONE_SIDEBAR: StandaloneSidebar = { name: "notes", scene: "notes", width: 310 };
+/** The Workspace on each of TODO.md's items, by its place in "This week" (`TODO_TEXT`). */
+const TODO_WORKSPACES: Record<number, string> = { 2: "dst-streaks", 3: "empty-state" };
 
 /**
- * Agents at work on TODO.md's open items, which the editor has no notion of:
- * a mockup drawn into its frame, outside the document, so nothing is saved
- * and checking an item clears its mark. Keyed to `TODO_TEXT`'s order: this
- * week's second and fourth items are at work, its third is blocked. The
- * item's `::before` is its box and `::after` its checkmark.
+ * A chit after each TODO.md item a Workspace is on: its tab in small, the same
+ * name, colours, and status glyph, spinning as the tab's does. The editor has
+ * no such feature; this is a mockup drawn into its frame, outside its
+ * document, so nothing is saved, and checking the item clears its chit. The
+ * glyphs are the tabs' own icons, cut from the title bar.
  */
-const AGENT_MARKS_CSS = `
-ul:first-of-type > li[aria-checked="false"]:is([value="2"], [value="3"], [value="4"]) > span:last-child::after {
-  margin-left: 0.6em; font-size: 0.85em; font-style: italic; opacity: 0.6;
+function todoChitCss(root: HTMLElement): string {
+  return Object.entries(TODO_WORKSPACES).map(([item, name]) => {
+    const tab = root.querySelector<HTMLElement>(`[data-demo-tab="${name}"]`)!;
+    const { color, backgroundColor, fontFamily } = getComputedStyle(tab);
+    const glyph = tab.querySelector("svg[role=img]")!.cloneNode(true) as SVGSVGElement;
+    glyph.removeAttribute("class");
+    glyph.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    glyph.setAttribute("fill", color);
+    // The tab's spinner turns by CSS, which an image's SVG never sees: a
+    // second, the same as Tailwind's `animate-spin`.
+    if (glyph.getAttribute("aria-label") === "working") {
+      glyph.innerHTML = `<g>${glyph.innerHTML}<animateTransform attributeName="transform" type="rotate" from="0 128 128" to="360 128 128" dur="1s" repeatCount="indefinite"/></g>`;
+    }
+    return `ul:first-of-type > li[aria-checked="false"][value="${item}"] > span:last-child::after {
+  content: "${name}"; margin-left: 0.5em; padding: 1px 21px 1px 6px; border-radius: 4px; white-space: nowrap;
+  font: 500 11px ${fontFamily}; color: ${color};
+  background: ${backgroundColor} url("data:image/svg+xml,${encodeURIComponent(glyph.outerHTML)}") no-repeat right 5px center / 12px;
+}`;
+  }).join("\n");
 }
-ul:first-of-type > li[aria-checked="false"]:is([value="2"], [value="4"])::before {
-  box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-top-color: currentColor; border-radius: 50%; background: none;
-  animation: agent-at-work 0.9s linear infinite;
-}
-ul:first-of-type > li[aria-checked="false"]:is([value="2"], [value="4"]) > span:last-child::after { content: "agent at work"; }
-ul:first-of-type > li[aria-checked="false"][value="3"]::before {
-  border-color: var(--blocked); background: color-mix(in srgb, var(--blocked) 20%, transparent);
-}
-ul:first-of-type > li[aria-checked="false"][value="3"]::after {
-  content: "!"; position: absolute; left: 0; top: 0; width: 16px; height: 16px;
-  line-height: 16px; text-align: center; font-weight: 700; color: var(--blocked);
-}
-ul:first-of-type > li[aria-checked="false"][value="3"] > span:last-child::after {
-  content: "agent is blocked!"; color: var(--blocked); opacity: 1; font-style: normal; font-weight: 600;
-}
-:root { --blocked: var(--vscode-editorWarning-foreground, #f0883e); }
-@keyframes agent-at-work { to { transform: rotate(360deg); } }
-`;
 
 /** The acorn project in the standalone app, as the homepage and /tools show it. */
 export function AcornStandaloneWindow() {
@@ -207,10 +219,10 @@ export function AcornStandaloneWindow() {
     const el = root.current!;
     const mark = (event: Event) => {
       const doc = event.target instanceof HTMLIFrameElement ? event.target.contentDocument : null;
-      if (!doc?.head || doc.getElementById("agent-marks")) return;
+      if (!doc?.head || doc.getElementById("todo-chits")) return;
       const style = doc.createElement("style");
-      style.id = "agent-marks";
-      style.textContent = AGENT_MARKS_CSS;
+      style.id = "todo-chits";
+      style.textContent = todoChitCss(el);
       doc.head.append(style);
     };
     el.addEventListener("load", mark, true);
