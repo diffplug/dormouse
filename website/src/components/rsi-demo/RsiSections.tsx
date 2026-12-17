@@ -19,6 +19,12 @@ function Converge() {
     svg.style.setProperty("--same", String(between(t, 0, 0.6)));
     svg.style.setProperty("--new", String(between(t, 0.55, 1)));
   });
+  // y falls off as e^(kt): flat out of the meeting point, then ever steeper.
+  const k = 4;
+  const rise = Array.from({ length: 33 }, (_, i) => {
+    const t = i / 32;
+    return `${meet.x + t * 130} ${meet.y - (98 * (Math.exp(k * t) - 1)) / (Math.exp(k) - 1)}`;
+  }).join(" L ");
   const drawn = (by: string) => ({ strokeDasharray: 1, strokeDashoffset: `calc(1 - var(${by}, 1))` });
   return (
     <svg ref={ref} viewBox="0 0 300 220" className="w-full max-w-[300px]" aria-hidden="true">
@@ -27,8 +33,8 @@ function Converge() {
       ))}
       <path d={`M${meet.x} ${meet.y} L 210 ${meet.y}`} pathLength={1} style={drawn("--same")} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="1.5" />
       <circle cx="210" cy={meet.y} r="5" fill="currentColor" fillOpacity="0.4" style={{ opacity: "var(--same, 1)" }} />
-      <path d={`M${meet.x} ${meet.y} C 190 ${meet.y}, 200 40, 280 30`} pathLength={1} style={drawn("--new")} fill="none" stroke="var(--color-caramel)" strokeWidth="2.5" />
-      <circle cx="280" cy="30" r="6" fill="var(--color-caramel)" style={{ opacity: "calc((var(--new, 1) - 0.95) * 20)" }} />
+      <path d={`M${rise}`} pathLength={1} style={drawn("--new")} fill="none" stroke="var(--color-caramel)" strokeWidth="2.5" />
+      <circle cx="280" cy="12" r="6" fill="var(--color-caramel)" style={{ opacity: "calc((var(--new, 1) - 0.95) * 20)" }} />
     </svg>
   );
 }
