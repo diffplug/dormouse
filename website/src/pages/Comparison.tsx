@@ -51,7 +51,7 @@ export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {
     title: "Comparison — Dormouse",
     description:
-      "Dormouse beside cmux, Claude Desktop, the Codex app, Rex, herdr, T3 Code, and tmux/zellij: where each runs, how it handles agents, browsers, and custom tools, and what it costs.",
+      "Dormouse beside T3 Code, cmux, Claude Desktop, the Codex app, Rex, herdr, and tmux/zellij: where each runs, how it handles agents, browsers, and custom tools, and what it costs.",
   });
 }
 

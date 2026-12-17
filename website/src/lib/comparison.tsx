@@ -36,6 +36,7 @@ export const COMPARISON_SOURCE_PATH = "website/src/lib/comparison.tsx";
 /** Columns, left to right. Dormouse first; the page highlights it. */
 export const TOOLS: readonly Tool[] = [
   { id: "dormouse", name: "Dormouse", blurb: "Terminal, browsers, and Tools for VS Code and desktop" },
+  { id: "t3code", name: "T3 Code", href: "https://t3.codes", blurb: "Agent threads on desktop, web, and phone" },
   { id: "cmux", name: "cmux", href: "https://github.com/manaflow-ai/cmux", blurb: "Native macOS app, plus a TUI" },
   {
     id: "claude-desktop",
@@ -51,7 +52,6 @@ export const TOOLS: readonly Tool[] = [
   },
   { id: "rex", name: "Rex", href: "https://www.superlogical.com/rex", blurb: "Native terminal on a multiplexer server" },
   { id: "herdr", name: "herdr", href: "https://herdr.dev", blurb: "Agent multiplexer, as a TUI or its own app" },
-  { id: "t3code", name: "T3 Code", href: "https://t3.codes", blurb: "Agent threads on desktop, web, and phone" },
 ];
 
 export const COMPARISON: readonly ComparisonGroup[] = [
@@ -424,6 +424,47 @@ export const COMPARISON_THESIS: readonly ReactNode[] = [
 /** Tabs, left to right, ahead of the table. The first opens by default. */
 export const VERSUS: readonly Versus[] = [
   {
+    id: "vs-t3code",
+    label: "vs T3 Code",
+    sections: [
+      {
+        lead: (
+          <>
+            T3 Code has the best agent-thread model on the market: one fast GUI over Claude Code, Codex, and many other
+            agents, with the same threads on desktop, web, and phone. You don't have to choose between them: with the
+            unofficial <Ext href="https://github.com/diffplug/dor-ttt">dor-ttt</Ext> (beta), the T3 Code sidebar and
+            your fleet of T3 Connect agents become Dor Tools, with the thread list pinned as Dormouse's sidebar and each
+            thread a pane beside the terminals and browsers that work in its project.
+          </>
+        ),
+        points: [],
+      },
+      {
+        lead: "Some reasons you might prefer T3 Code:",
+        points: [
+          "Each thread can work in its own Git worktree, change models midway or hand a task from Claude to Codex, and end in a reviewed diff, a commit, and a pull request with one button. Dormouse runs each agent's own CLI in a terminal and leaves the conversation to it.",
+          "One server reaches any machine: its background service keeps agents running with the app closed, and T3 Connect, LAN, Tailscale, or SSH connect the rest. Dormouse has not built remote machines yet; it assumes most of your work happens on one or two.",
+          "Native iOS and Android apps with push notifications, Live Activities, and widgets, plus a browser at app.t3.codes.",
+          "Beside each thread: a browser its agents drive, with an element picker and screen recordings, and live iOS Simulators and Android Emulators.",
+          "It is MIT-licensed, and T3 Connect is free for up to three machines.",
+        ],
+      },
+      {
+        lead: "Some reasons you might prefer Dormouse:",
+        points: [
+          "Agents run as their own unmodified CLIs in real terminals, so any agent with a TUI works, including the features T3 Code has not wrapped yet. T3 Code drives agents through their SDKs, app servers, or ACP.",
+          <>
+            Project-specific Tools in <Code>dormouse.yml</Code> become panes in your layout — dor-ttt is one. T3 Code's{" "}
+            <Code>t3.json</Code> declares scripts and previews, and MCP Apps render inside the thread.
+          </>,
+          "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview panes (macOS 14+ and Windows standalone) and local iframe panes. T3 Code's agents use its own preview tools.",
+          "It runs natively inside VS Code (and forks).",
+          "Attention-aware alerts track presence, focus, and interaction per pane, and speak aloud when you step away. T3 Code mutes its alerts only while its phone app is in front.",
+        ],
+      },
+    ],
+  },
+  {
     id: "vs-cmux",
     label: "vs cmux",
     sections: [
@@ -589,47 +630,6 @@ export const VERSUS: readonly Versus[] = [
           "Mouse-first selection and copy: scrollback drags work even in mouse-aware TUIs, one click in the header overrides mouse capture, and the Copy Editor rejoins wrapped lines.",
           "It runs natively inside VS Code (and forks) with its agent-driven browser, local iframe, and Tool panes intact (native webview panes are macOS 14+ and Windows standalone only), not only inside the integrated terminal.",
           "Attention-aware alerts, built-in spoken alerts, and E2E-encrypted Web Push to Pocket even when closed. herdr's official phone app shows an in-app banner over SSH; background push takes third-party plugins.",
-        ],
-      },
-    ],
-  },
-  {
-    id: "vs-t3code",
-    label: "vs T3 Code",
-    sections: [
-      {
-        lead: (
-          <>
-            T3 Code has the best agent-thread model on the market: one fast GUI over Claude Code, Codex, and many other
-            agents, with the same threads on desktop, web, and phone. You don't have to choose between them: with the
-            unofficial <Ext href="https://github.com/diffplug/dor-ttt">dor-ttt</Ext> (beta), the T3 Code sidebar and
-            your fleet of T3 Connect agents become Dor Tools, with the thread list pinned as Dormouse's sidebar and each
-            thread a pane beside the terminals and browsers that work in its project.
-          </>
-        ),
-        points: [],
-      },
-      {
-        lead: "Some reasons you might prefer T3 Code:",
-        points: [
-          "Each thread can work in its own Git worktree, change models midway or hand a task from Claude to Codex, and end in a reviewed diff, a commit, and a pull request with one button. Dormouse runs each agent's own CLI in a terminal and leaves the conversation to it.",
-          "One server reaches any machine: its background service keeps agents running with the app closed, and T3 Connect, LAN, Tailscale, or SSH connect the rest. Dormouse has not built remote machines yet; it assumes most of your work happens on one or two.",
-          "Native iOS and Android apps with push notifications, Live Activities, and widgets, plus a browser at app.t3.codes.",
-          "Beside each thread: a browser its agents drive, with an element picker and screen recordings, and live iOS Simulators and Android Emulators.",
-          "It is MIT-licensed, and T3 Connect is free for up to three machines.",
-        ],
-      },
-      {
-        lead: "Some reasons you might prefer Dormouse:",
-        points: [
-          "Agents run as their own unmodified CLIs in real terminals, so any agent with a TUI works, including the features T3 Code has not wrapped yet. T3 Code drives agents through their SDKs, app servers, or ACP.",
-          <>
-            Project-specific Tools in <Code>dormouse.yml</Code> become panes in your layout — dor-ttt is one. T3 Code's{" "}
-            <Code>t3.json</Code> declares scripts and previews, and MCP Apps render inside the thread.
-          </>,
-          "A browser pane any CLI agent can drive with unmodified Playwright or agent-browser, alongside zero-lag native webview panes (macOS 14+ and Windows standalone) and local iframe panes. T3 Code's agents use its own preview tools.",
-          "It runs natively inside VS Code (and forks).",
-          "Attention-aware alerts track presence, focus, and interaction per pane, and speak aloud when you step away. T3 Code mutes its alerts only while its phone app is in front.",
         ],
       },
     ],
