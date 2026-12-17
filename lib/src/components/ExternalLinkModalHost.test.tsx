@@ -6,7 +6,7 @@ import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import type { DorControlResult } from 'dor/protocol';
 import { clearExternalLinkConfirmation, confirmLinkOpen, getExternalLinkConfirmationSnapshot, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), openPane: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined, browsers: false }));
+const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), openPane: vi.fn(), showOpenPage: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined, browsers: false }));
 vi.mock('../lib/platform', async (original) => {
   const platform = () => ({ openExternal: mocks.open, toolControl: mocks.toolControl, opensOtherApps: mocks.opensOtherApps, paneWebview: mocks.paneWebview,
     // VS Code's renderers: an iframe through its proxy, and both providers' browsers.
@@ -15,7 +15,7 @@ vi.mock('../lib/platform', async (original) => {
 });
 vi.mock('./wall/wall-context', async (original) => {
   const { createContext } = await import('react');
-  return { ...await original<object>(), WallActionsContext: createContext({ onOpenBrowserPane: mocks.openPane }) };
+  return { ...await original<object>(), WallActionsContext: createContext({ onOpenBrowserPane: mocks.openPane, onShowOpenPage: mocks.showOpenPage }) };
 });
 vi.mock('./wall/wall-handles', () => ({ wallHandleOwning: (id: string) => id === 'aux' ? null : {} }));
 vi.mock('../lib/aux-terminal', () => ({ auxParentOf: (id: string) => id === 'aux' ? 'pane-a' : undefined }));
@@ -40,6 +40,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   mocks.open.mockReset();
   mocks.openPane.mockReset();
+  mocks.showOpenPage.mockReset().mockReturnValue(false);
   mocks.opensOtherApps = undefined;
   mocks.paneWebview = undefined;
   mocks.browsers = false;
@@ -63,6 +64,16 @@ it('offers no open action for deceptive text, focuses copy, and rejects even a s
   expect(label(document.activeElement)).toBe('Copy deceptive URL to clipboard');
   act(() => mocks.confirm());
   expect(mocks.open).not.toHaveBeenCalled();
+});
+
+it('brings forward a page a browser pane already shows, deceptive text or not, without asking', () => {
+  mocks.showOpenPage.mockImplementation((url: string) => url === 'https://evil.example/');
+  act(() => clickLink('https://evil.example/', 'https://trusted.example/'));
+  expect(mocks.showOpenPage).toHaveBeenCalledWith('https://evil.example/');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  act(() => clickLink('https://other.example/'));
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 });
 
 it('opens an ordinary URL only after the user confirms', () => {

@@ -332,7 +332,7 @@ Neither `params` nor the URI is parsed at the PTY boundary.
 
 **Never report a primary link press to the program (§6.1).** Resolve the pressed cell regardless of hover and activate only on release over the same link.
 
-**Activation never opens directly**: xterm.js's `linkHandler` reads the link's rendered display text from the buffer range xterm supplies. A local `file:` link whose display text names its target previews (`docs/specs/dor-tool.md` -> "Terminal links"); every other click, and any preview that fails, opens the confirmation dialog carrying the URI *and* the display text. The dialog shows the parsed target in one of these states:
+**Activation never opens directly**: xterm.js's `linkHandler` reads the link's rendered display text from the buffer range xterm supplies. A local `file:` link whose display text names its target previews (`docs/specs/dor-tool.md` -> "Terminal links"); a link to a page a browser Surface already shows brings that Surface forward on its tab, whatever its text; every other click, and any preview that fails, opens the confirmation dialog carrying the URI *and* the display text. The dialog shows the parsed target in one of these states:
 
 | State | Target | Dialog |
 |---|---|---|
