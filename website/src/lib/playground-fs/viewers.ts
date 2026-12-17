@@ -147,7 +147,7 @@ export class PlaygroundViewers {
    * over HTTP: the path's token names the viewer, which must be that run's. */
   async hostRequest({ id, path }: ToolSaveRequest): Promise<ToolSaveResult> {
     // Only the exact path announced matches.
-    const token = path.slice(VIEWER_SCOPE.length).split("/", 1)[0];
+    const token = tokenOf(path);
     const viewer = this.viewers.get(token);
     if (viewer?.kind !== "editor" || viewer.terminalId !== id || path !== `${VIEWER_SCOPE}${token}/${HOST_SAVE_ROUTE}`) {
       return { saved: false, error: "The Tool no longer offers this save endpoint." };
@@ -174,12 +174,12 @@ export class PlaygroundViewers {
     return { token, path: `${prefix}${page}`, ...viewer.kind === "editor" && { save: `${prefix}${HOST_SAVE_ROUTE}` }, target };
   }
 
-  /** The answer for one request to `token`'s viewer, or null when this window has none. */
   /** Whether `token` names one of this host's open viewers. */
   owns(token: string): boolean {
     return this.viewers.has(token);
   }
 
+  /** The answer for one request to `token`'s viewer, or null when this window has none. */
   async handle(token: string, request: ViewerRequest): Promise<ViewerResponse | null> {
     const viewer = this.viewers.get(token);
     if (!viewer) return null;
@@ -321,4 +321,9 @@ export class PlaygroundViewers {
     if (!this.fs.kind(path)) throw new HttpError(404, "no such entry");
     return path;
   }
+}
+
+/** The viewer token a path under `VIEWER_SCOPE` names. */
+export function tokenOf(path: string): string {
+  return path.slice(VIEWER_SCOPE.length).split("/", 1)[0];
 }

@@ -7,7 +7,6 @@ import { toolAnnouncement } from "@dor-tools/scaffold/shared";
 import { dehydrateSequence } from "@dor-tools/api/osc";
 import { captureIframeTheme } from "dormouse-lib/lib/themes/iframe-theme";
 import { installViewerHost } from "../../lib/playground-fs/host";
-import { playgroundIframeUrl } from "../../lib/playground-fs/tool-control";
 import { VIEWER_SCOPE, type ViewerRequest, type ViewerResponse } from "../../lib/playground-fs/viewers";
 import { VirtualFs } from "../../lib/playground-fs/vfs";
 import { TutorialShell, type InteractiveProgram } from "../../lib/tutorial-shell";
@@ -53,7 +52,17 @@ export class RsiHost {
   readonly ready: Promise<unknown>;
 
   constructor(private readonly fake: FakePtyAdapter, tools: readonly string[]) {
-    this.own = installViewerHost(fake, this.fs, CWD, (id, request, status) => this.log(id, request, status));
+    this.own = installViewerHost(fake, this.fs, CWD, {
+      onRequest: (id, request, status) => this.log(id, request, status),
+      toolControl: (request, base) => this.toolControl(request, base),
+      // The plain run's port frames its page.
+      iframeUrl: (target) => {
+        const url = new URL(target);
+        return isLoopbackHostname(url.hostname) && Number(url.port) === FOLDERVIEW_PORT && !url.pathname.startsWith(VIEWER_SCOPE)
+          ? { ok: true, url: `${location.origin}${this.plain.path}` }
+          : undefined;
+      },
+    });
     const { viewers } = this.own;
     const plain = viewers.open(PLAIN_LOG, FOLDER_ARGV, [CWD], CWD, undefined);
     if (plain instanceof Error) throw plain;
@@ -66,21 +75,13 @@ export class RsiHost {
       if (token === this.plain.token) return { ...response, body: wearTheme(response.body) };
       return this.improved.has(token) ? { ...response, body: folderviewUpgrade(response.body, this.fs) } : response;
     };
-    const toolControl = fake.toolControl!;
-    fake.toolControl = (request) => this.toolControl(request, toolControl);
-    fake.createIframeProxyUrl = async (target) => {
-      const url = new URL(target);
-      if (isLoopbackHostname(url.hostname) && Number(url.port) === FOLDERVIEW_PORT && !url.pathname.startsWith(VIEWER_SCOPE)) {
-        return { ok: true, url: `${location.origin}${this.plain.path}` };
-      }
-      return playgroundIframeUrl(target);
-    };
     // A Tool's run is typed under a launch key in the pane's shell's syntax;
-    // the fake spawns with no shell named, so name a POSIX one.
+    // the fake spawns with no shell named, so name a POSIX one for this
+    // host's own Tools, until `dispose` takes the adapter's own back.
     const mint = fake.mintToolLaunch.bind(fake);
     fake.mintToolLaunch = async (id, command) => {
       const minted = await mint(id, command);
-      return minted && { ...minted, shell: minted.shell ?? "/bin/zsh" };
+      return minted && tools.includes(id) ? { ...minted, shell: minted.shell ?? "/bin/zsh" } : minted;
     };
     this.ready = this.own.connect();
     this.stopSpawn = fake.onPtySpawn(({ id, aux }) => {
@@ -121,6 +122,7 @@ export class RsiHost {
     this.shells.clear();
     this.own.viewers.close(this.plain.token);
     this.own.dispose();
+    delete (this.fake as Partial<FakePtyAdapter>).mintToolLaunch;
     disposeDemoSessions(this.fake, [...this.spawned]);
   }
 
