@@ -110,6 +110,11 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
     const tail = name.replace(LINE_SUFFIX_RE, '');
     return tail !== '' && path.endsWith(tail);
   })) return 'plain';
+  // `tasks.md` over `https://github.com/tasksmd/tasks.md` names the page's
+  // file, not a host: a web link's last path component, never more of it,
+  // so `paypal.com/login` stays a host claim.
+  const webPath = decodedWebPath(uri);
+  if (webPath !== undefined && [shown, text, firstWord(shown), firstWord(text)].some((name) => !name.includes('/') && namesPath(webPath, name))) return 'plain';
 
   const shapedHost = extractUrlShapedHost(shown, normalizeDisplayText(text, false));
   if (shapedHost === null) return 'plain';
@@ -120,11 +125,13 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
   return shapedHost === actualHost ? 'plain' : 'deceptive';
 }
 
-// `owner/repo#12`, or GitLab's `group/sub/project#12` and `!12` merge request.
-const FORGE_REFERENCE_RE = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
+// `owner/repo#12`, or GitLab's `group/sub/project#12` and `!12` merge request,
+// the repository optional (`#12`).
+const FORGE_REFERENCE_RE = /^([\w.-]+(?:\/[\w.-]+)+)?([#!])(\d+)$/;
 
 /** Whether `displayText` is a forge reference naming the web link `uri`, on
- *  any host: `#N` an issue, pull request, or discussion, `!N` a merge request. */
+ *  any host: `#N` an issue, pull request, or discussion, `!N` a merge request.
+ *  A bare `#N` names that number in any repository. */
 export function namesForgeReference(uri: string, displayText: string): boolean {
   const reference = FORGE_REFERENCE_RE.exec(displayText.trim());
   if (!reference) return false;
@@ -137,7 +144,8 @@ export function namesForgeReference(uri: string, displayText: string): boolean {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   const [, repo, sigil, number] = reference;
   const kind = sigil === '!' ? 'merge_requests' : 'issues|pulls?|discussions';
-  return new RegExp(`^/${repo.replace(/\./g, '\\.')}/(?:-/)?(?:${kind})/${number}/?$`, 'i').test(url.pathname);
+  const repoPath = repo ? repo.replace(/\./g, '\\.') : '[^/]+(?:/[^/]+)+';
+  return new RegExp(`^/${repoPath}/(?:-/)?(?:${kind})/${number}/?$`, 'i').test(url.pathname);
 }
 
 // A host the URL parser left as a plain DNS-style name: no IP literal brackets,
@@ -197,6 +205,16 @@ function normalizeForMatch(value: string): string {
   // Drop a trailing slash so `https://x.com` and `https://x.com/` match.
   if (v.endsWith('/')) v = v.slice(0, -1);
   return v;
+}
+
+/** The decoded path of an `http(s)` link, or undefined for any other. */
+function decodedWebPath(uri: string): string | undefined {
+  try {
+    const url = new URL(uri);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? decodeURIComponent(url.pathname) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function safeHost(uri: string): string | null {

@@ -781,6 +781,10 @@ export function useDorControl({
   findSurfaceByParams: (isMatch: (params: unknown) => boolean) => { id: string; minimized: boolean } | null;
   /** Shared with an iframe page's new-tab request in Wall.tsx. */
   openBrowserPage: OpenBrowserPage;
+  /** Bring forward a browser Surface already showing `url`, taking the focus
+   *  only with `focus`; false when none does. Shared with a terminal link's
+   *  click in Wall.tsx. */
+  showOpenPage: (url: string, focus: boolean) => boolean;
   /** Run one `dor` request against this Wall. `dor-control-router.ts` owns the
    *  window listener that chooses which Wall's handler runs. */
   handleDorControl: (detail: DorControlRequest) => void | Promise<void>;
@@ -950,27 +954,48 @@ export function useDorControl({
     return identity !== null && identity === match.nativeIdentity;
   }), [findSurfaceByParams]);
 
+  /** Every live browser Surface, panes and Doors, in id order. */
+  const browserSurfaceIds = useCallback(() => [...lath.listPanes().map((pane) => pane.id), ...doorsRef.current.map((door) => door.id)]
+    .filter((id) => isTargetable(id) && surfaceKindFromParams(lath.getMeta(id)?.params) === 'browser')
+    .sort(compareSurfaceIds), [doorsRef, isTargetable, lath]);
+  const showsPage = useCallback((id: string, url: string) => {
+    const params = lath.getMeta(id)?.params;
+    return (browserTabsFromParams(params)?.urls ?? [browserUrlFromParams(params) ?? '']).some((page) => samePage(page, url));
+  }, [lath]);
+  /** Shows `url` in browser Surface `id`, a webview on its tab, flashing it; whether it is on screen. */
+  const showPageIn = useCallback((id: string, url: string, { minimized = false, focus }: { minimized?: boolean; focus?: boolean } = {}) => {
+    const params = lath.getMeta(id)?.params;
+    if (resolveRenderMode(params) === 'webview') lath.store.updateParams(id, showInWebviewTab(id, params, url));
+    const shown = minimized ? nav.hasPane(id) : revealSurface(id, { focusNeutral: focus === false });
+    if (shown) flashSurface(id);
+    return shown;
+  }, [lath, nav, revealSurface]);
+
+  const showOpenPage = useCallback((url: string, focus: boolean): boolean => {
+    // Only a webview switches tabs here, so any other shows `url` only when it is the page on screen.
+    const id = browserSurfaceIds().find((candidate) => {
+      const params = lath.getMeta(candidate)?.params;
+      return resolveRenderMode(params) === 'webview' ? showsPage(candidate, url) : samePage(browserUrlFromParams(params) ?? '', url);
+    });
+    if (id === undefined) return false;
+    showPageIn(id, url, { focus });
+    return true;
+  }, [browserSurfaceIds, lath, showPageIn, showsPage]);
+
   const openBrowserPage = useCallback<OpenBrowserPage>((params, { minimized, focus, fresh, place, preserveSource }) => {
     const { renderMode, url } = params;
-    const paramsOf = (id: string) => lath.getMeta(id)?.params;
-    const shows = (id: string) => (browserTabsFromParams(paramsOf(id))?.urls ?? [browserUrlFromParams(paramsOf(id)) ?? ''])
-      .some((page) => samePage(page, url));
-    const open = fresh ? [] : [...lath.listPanes().map((pane) => pane.id), ...doorsRef.current.map((door) => door.id)]
-      .filter((id) => isTargetable(id) && surfaceKindFromParams(paramsOf(id)) === 'browser' && resolveRenderMode(paramsOf(id)) === renderMode)
-      .sort(compareSurfaceIds);
-    const reused = open.find(shows) ?? (renderModeHasTabs(renderMode)
+    const open = fresh ? [] : browserSurfaceIds().filter((id) => resolveRenderMode(lath.getMeta(id)?.params) === renderMode);
+    const reused = open.find((id) => showsPage(id, url)) ?? (renderModeHasTabs(renderMode)
       ? open.find((id) => id === buildDorSurfaces().find((s) => s.focused)?.id) ?? open[0] : undefined);
     if (reused) {
-      if (renderMode === 'webview') lath.store.updateParams(reused, showInWebviewTab(reused, paramsOf(reused), url));
-      const shown = minimized ? nav.hasPane(reused) : revealSurface(reused, { focusNeutral: focus === false });
-      if (shown) flashSurface(reused);
+      const shown = showPageIn(reused, url, { minimized, focus });
       return { ok: true, value: { status: 'existing', id: reused, minimized: !shown } };
     }
     const target = place();
     if (!target.ok) return target;
     const created = createContentSurface({ minimized, params, reference: target.value, preserveSource, title: hostPathDisplay(url, true), focusNeutral: !focus });
     return created.ok ? { ok: true, value: { ...created.value, minimized } } : created;
-  }, [buildDorSurfaces, createContentSurface, doorsRef, isTargetable, lath, nav, revealSurface]);
+  }, [browserSurfaceIds, buildDorSurfaces, createContentSurface, lath, showPageIn, showsPage]);
 
   // A bare Wall has no Workspace id, but its managed keys must not share names
   // with another bare Wall's (every VS Code webview is one): it mints a scope
@@ -2869,5 +2894,5 @@ export function useDorControl({
     detail.respond({ ok: false, error: unsupportedControlMethodMessage(detail.method) });
   }, [arrangeSurfaces, beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, openBrowserPage, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, minimizePane, renameSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
 
-  return { findSurfaceByParams, openBrowserPage, handleDorControl };
+  return { findSurfaceByParams, openBrowserPage, showOpenPage, handleDorControl };
 }

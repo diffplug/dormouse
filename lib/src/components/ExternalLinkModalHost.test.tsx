@@ -6,7 +6,7 @@ import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import type { DorControlResult } from 'dor/protocol';
 import { clearExternalLinkConfirmation, confirmLinkOpen, getExternalLinkConfirmationSnapshot, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), openPane: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined, browsers: false }));
+const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), openPane: vi.fn(), showOpenPage: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined, browsers: false }));
 vi.mock('../lib/platform', async (original) => {
   const platform = () => ({ openExternal: mocks.open, toolControl: mocks.toolControl, opensOtherApps: mocks.opensOtherApps, paneWebview: mocks.paneWebview,
     // VS Code's renderers: an iframe through its proxy, and both providers' browsers.
@@ -15,7 +15,7 @@ vi.mock('../lib/platform', async (original) => {
 });
 vi.mock('./wall/wall-context', async (original) => {
   const { createContext } = await import('react');
-  return { ...await original<object>(), WallActionsContext: createContext({ onOpenBrowserPane: mocks.openPane }) };
+  return { ...await original<object>(), WallActionsContext: createContext({ onOpenBrowserPane: mocks.openPane, onShowOpenPage: mocks.showOpenPage }) };
 });
 vi.mock('./wall/wall-handles', () => ({ wallHandleOwning: (id: string) => id === 'aux' ? null : {} }));
 vi.mock('../lib/aux-terminal', () => ({ auxParentOf: (id: string) => id === 'aux' ? 'pane-a' : undefined }));
@@ -40,6 +40,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   mocks.open.mockReset();
   mocks.openPane.mockReset();
+  mocks.showOpenPage.mockReset().mockReturnValue(false);
   mocks.opensOtherApps = undefined;
   mocks.paneWebview = undefined;
   mocks.browsers = false;
@@ -65,6 +66,20 @@ it('offers no open action for deceptive text, focuses copy, and rejects even a s
   expect(mocks.open).not.toHaveBeenCalled();
 });
 
+it('brings forward a page a browser pane already shows, deceptive text or not, without asking', () => {
+  mocks.showOpenPage.mockImplementation((url: string) => url === 'https://evil.example/');
+  act(() => clickLink('https://evil.example/', 'https://trusted.example/'));
+  expect(mocks.showOpenPage).toHaveBeenCalledWith('https://evil.example/', true);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  act(() => clickLink('https://other.example/'));
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  // A click that may have meant only to focus its pane leaves the focus where it is.
+  act(() => clearExternalLinkConfirmation());
+  act(() => requestExternalLinkConfirmation('https://evil.example/', 'see here'));
+  expect(mocks.showOpenPage).toHaveBeenLastCalledWith('https://evil.example/', false);
+});
+
 it('opens an ordinary URL only after the user confirms', () => {
   act(() => clickLink('https://trusted.example/'));
   expect(mocks.open).not.toHaveBeenCalled();
@@ -73,13 +88,12 @@ it('opens an ordinary URL only after the user confirms', () => {
 });
 
 // A host refusing the click's open raises it later, when the user may be typing elsewhere.
-it('starts on Cancel with no numbers when raised after the click rather than by it', () => {
+it('starts on a filled Cancel when raised after the click rather than by it, its choices still numbered', () => {
   act(() => requestExternalLinkConfirmation('https://trusted.example/'));
   expect(label(document.activeElement)).toBe('Cancel');
-  expect(document.querySelector('[data-modal-key]')).toBeNull();
-  expect(document.querySelector('[role="dialog"] button.bg-header-active-bg')).toBeNull();
+  expect(label(document.querySelector('[role="dialog"] button.bg-header-active-bg'))).toBe('Cancel');
   press('1');
-  expect(mocks.open).not.toHaveBeenCalled();
+  expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
 });
 
 it('names the scheme of a link that opens another app, starts on Cancel, and opens only on an explicit confirm', () => {
@@ -89,7 +103,7 @@ it('names the scheme of a link that opens another app, starts on Cancel, and ope
   expect(document.body.textContent).toContain('registered for vscode: links');
   expect(label(document.activeElement)).toBe('Cancel');
   // Only the button Enter presses is filled.
-  expect(document.querySelector('[role="dialog"] button.bg-header-active-bg')).toBeNull();
+  expect([...document.querySelectorAll('[role="dialog"] button.bg-header-active-bg')].map(label)).toEqual(['Cancel']);
   act(() => (document.activeElement as HTMLButtonElement).click());
   expect(mocks.open).not.toHaveBeenCalled();
   act(() => clickLink('vscode://file/repo/src/App.tsx:4', 'open in editor'));
@@ -354,10 +368,8 @@ describe('a document link\'s confirmation', () => {
     const answer = ask();
     expect(document.body.textContent).toContain(path);
     expect(label(document.activeElement)).toBe('Cancel');
-    // A Tool can raise this one unasked: no number key answers it.
+    // A Tool can raise this one unasked: it starts on Cancel, but its number still answers.
     press('1');
-    expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
-    act(() => button('Open file').click());
     expect(await answer).toBe(true);
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
     expect(mocks.open).not.toHaveBeenCalled();

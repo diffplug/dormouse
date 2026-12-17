@@ -1782,7 +1782,7 @@ export function Wall({
     if (result.accepted) lath.store.setTitle(id, title.trim());
     return result;
   }, [lath]);
-  const { findSurfaceByParams, openBrowserPage, handleDorControl } = useDorControl({
+  const { findSurfaceByParams, openBrowserPage, showOpenPage, handleDorControl } = useDorControl({
     lath,
     nav,
     doorsRef,
@@ -2394,6 +2394,7 @@ export function Wall({
         { minimized: false, focus: mode ? undefined : true, fresh: renderMode !== 'webview', preserveSource: true, place: () => ({ ok: true, value: reference }) });
       if (!opened.ok) throw new Error(opened.message);
     },
+    onShowOpenPage: showOpenPage,
     onBreakTool: (id: string) => {
       if (transferRefusal(id)) return;
       // As Kill does: the confirm keystroke must reach the Wall, not the pane's
@@ -2432,7 +2433,7 @@ export function Wall({
       void resolveToolApproval(id, choice);
     },
     onPinPreview: previewSlot.pin,
-  }), [previewSlot, openBrowserPage, renameSurface, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
+  }), [previewSlot, openBrowserPage, showOpenPage, renameSurface, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
   const openContextPort = useCallback(async (id: string, entry: PortUrlEntry, mode: PortMode): Promise<void> => {
     const opening = terminalContextRef.current;
     // Success dismisses only the context that asked; a failed or cancelled
