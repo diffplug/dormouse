@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { sitePath } from "dormouse-lib/site/site-paths";
-import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../site-tokens";
+import { SITE_CODE_CLASS } from "../site-tokens";
 
 const BLOG_URL = "https://nedshed.dev/p/2ef23d17-a4f5-4200-8a99-425d04128220";
-const DOR_TOOLS_URL = "https://github.com/diffplug/dor-tools";
 const H2_CLASS = "font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] leading-tight";
 const BODY_CLASS = "text-lg leading-relaxed text-[var(--color-text)]/70";
 
@@ -24,190 +23,123 @@ function SomewhereNew() {
   );
 }
 
-const DEV_YML = `tools:
-  dev:
-    run: npm run dev
-    port: auto`;
-
-const FOLDERVIEW_YML = `tools:
-  folderview:
-    run: node folderview.js
-    port: announced`;
-
-const SERVE = `import { tellHost } from "@dor-tools/scaffold/server";
-import { serveSequence } from "@dor-tools/api/osc";
-
-// Port 0: the first one free. Then say which.
-server.listen(0, () => {
-  const { port } = server.address();
-  tellHost((key) => serveSequence({ port }, key));
-});`;
-
-function CodeCard({ label, children }: { label: string; children: string }) {
-  return (
-    <figure className="min-w-0 overflow-hidden rounded-lg border border-[var(--color-text)]/15 bg-[var(--color-text)]/[0.04]">
-      <figcaption className="border-b border-[var(--color-text)]/10 px-4 py-2 font-display text-sm text-[var(--color-text)]/50">{label}</figcaption>
-      <pre className="overflow-x-auto px-4 py-3 text-sm leading-relaxed text-[var(--color-text)]/85"><code>{children}</code></pre>
-    </figure>
-  );
-}
-
-function ToolIsSmall() {
-  return (
-    <section className="mx-auto max-w-5xl space-y-8 px-6 py-24">
-      <div className="max-w-3xl space-y-5">
-        <h2 className={H2_CLASS}>A Tool asks for its browser</h2>
-        <p className={BODY_CLASS}>
-          A Dor Tool is a terminal which asks to be covered with a browser. Declare one in <code className={SITE_CODE_CLASS}>dormouse.yml</code>,
-          and <code className={SITE_CODE_CLASS}>dor tool &lt;name&gt;</code> runs it in one pane, which shows the terminal until it asks.
-        </p>
-      </div>
-      <div className="grid gap-4 md:grid-cols-[2fr_3fr] md:items-center">
-        <CodeCard label="dormouse.yml">{DEV_YML}</CodeCard>
-        <p className={BODY_CLASS}>
-          The dev server you already run asks by opening a port. With <code className={SITE_CODE_CLASS}>port: auto</code>, the browser covers the
-          terminal at the one port its command opens. Nothing in the project changes.
-        </p>
-      </div>
-      <p className={`${BODY_CLASS} max-w-3xl`}>
-        A script of your own can ask in words. folderview listens on the first port free, then writes it in the serve sequence. With{" "}
-        <code className={SITE_CODE_CLASS}>port: announced</code>, Dormouse covers the terminal only once it hears that.
-      </p>
-      <div className="grid gap-4 md:grid-cols-[2fr_3fr]">
-        <CodeCard label="dormouse.yml">{FOLDERVIEW_YML}</CodeCard>
-        <CodeCard label="folderview.js">{SERVE}</CodeCard>
-      </div>
-      <p className={`${BODY_CLASS} max-w-3xl`}>
-        Commit <code className={SITE_CODE_CLASS}>dormouse.yml</code> and everyone who clones the repo gets the Tool, and the right-click that improves
-        it. The protocol is a few escape sequences, MIT licensed in{" "}
-        <a href={DOR_TOOLS_URL} className={SITE_LINK_CLASS}>dor-tools</a>; the{" "}
-        <a href={sitePath("/agent-skill") + "#dor-tools"} className={SITE_LINK_CLASS}>agent skill</a> teaches it to your agent, so you can just
-        ask for one.
-      </p>
-    </section>
-  );
-}
-
+/** One wish, and what it became: a Tool in the dor.tools showcase, or the
+ *  terminal behind a page. */
 interface GalleryTool {
   name: string;
   wish: string;
-  command: string;
-  log: string[];
   face: ReactNode;
+  back: { showcase: string; shot: string } | { command: string; log: string[] };
 }
 
+const SHOWCASE = "https://dor.tools/showcase/";
 const row = "h-2 rounded-sm bg-[var(--color-text)]/25";
 
 const GALLERY: GalleryTool[] = [
   {
-    name: "testview",
-    wish: "I wish failing tests were a list I could click.",
-    command: "node testview.js",
-    log: ["vitest run --reporter=json", "212 passed, 2 failed", "GET / 200", "POST /open streaks.test.ts:41 200"],
+    name: "dor-ttt",
+    wish: "I wish I could use my T3 Code's agent fleet.",
+    back: { showcase: "#dor-ttt", shot: "dor-ttt/2-thread.webp" },
     face: (
-      <div className="space-y-1.5">
-        {[1, 1, 0, 1, 0, 1, 1].map((pass, i) => (
+      <div className="space-y-2.5">
+        {[70, 50, 85, 60].map((width, i) => (
           <div key={i} className="flex items-center gap-2">
-            <span className={`text-[10px] ${pass ? "text-green-500" : "text-red-400"}`}>{pass ? "✓" : "✗"}</span>
-            <div className={row} style={{ width: `${45 + ((i * 37) % 40)}%` }} />
+            <span className={`size-2 shrink-0 rounded-full ${i === 1 ? "bg-[var(--color-caramel)]" : "bg-green-500/70"}`} />
+            <div className={row} style={{ width: `${width}%` }} />
           </div>
         ))}
       </div>
     ),
   },
   {
-    name: "logview",
-    wish: "I wish I could filter these logs without grep.",
-    command: "tail -f app.log | node logview.js",
-    log: ["logview on http://localhost:4180/", "1,204 lines, 3 levels", "GET /lines?level=warn 200"],
+    name: "priδm",
+    wish: "I wish I could look at Markdown diffs inline with the WYSIWYG.",
+    back: { showcase: "#pri%CE%B4m", shot: "pridm/3-markdown.webp" },
     face: (
       <div className="space-y-1.5">
-        <div className="mb-2 flex gap-1">
-          {["info", "warn", "error"].map((level, i) => (
-            <span key={level} className={`rounded px-1.5 text-[9px] ${i === 1 ? "bg-[var(--color-caramel)] text-black" : "bg-[var(--color-text)]/15"}`}>{level}</span>
-          ))}
-        </div>
-        {[60, 85, 40, 70, 55].map((width, i) => <div key={i} className={row} style={{ width: `${width}%` }} />)}
-      </div>
-    ),
-  },
-  {
-    name: "tableview",
-    wish: "I wish I could just see that table.",
-    command: "node tableview.js habits.db",
-    log: ["opened habits.db (4 tables)", "GET /table/habits 200", "GET /table/checkins?page=2 200"],
-    face: (
-      <div className="grid grid-cols-3 gap-1">
-        {Array.from({ length: 15 }, (_, i) => (
-          <div key={i} className={`h-3 rounded-sm ${i < 3 ? "bg-[var(--color-caramel)]/60" : "bg-[var(--color-text)]/15"}`} />
+        <div className="h-3 w-1/3 rounded-sm bg-[var(--color-text)]/40" />
+        {[["", 80], ["del", 65], ["del", 40], ["add", 75], ["", 55]].map(([kind, width], i) => (
+          <div
+            key={i}
+            className={`h-2 rounded-sm ${kind === "del" ? "bg-red-400/60" : kind === "add" ? "bg-green-500/60" : "bg-[var(--color-text)]/25"}`}
+            style={{ width: `${width}%` }}
+          />
         ))}
       </div>
     ),
   },
   {
-    name: "branchview",
-    wish: "I wish I could see every branch and worktree at once.",
-    command: "node branchview.js",
-    log: ["git log --all --graph", "6 branches, 4 worktrees", "POST /checkout rsi 200"],
+    name: "whoknows",
+    wish: "I wish I had a script editor with a model of who knows what when.",
+    back: { command: "node whoknows.js heist.fountain", log: ["42 scenes, 7 characters", "GET /knows?scene=12 200", "POST /reveal scene=31 MARA 200"] },
     face: (
-      <svg viewBox="0 0 120 70" className="h-[70px] w-full" aria-hidden="true">
-        <path d="M10 60 L110 60 M30 60 C40 60 40 35 55 35 L95 35 M65 35 C75 35 75 12 90 12 L110 12" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
-        {[[10, 60], [50, 60], [90, 60], [55, 35], [80, 35], [95, 35], [90, 12], [110, 12]].map(([x, y], i) => (
-          <circle key={i} cx={x} cy={y} r="4" fill={i === 7 ? "var(--color-caramel)" : "currentColor"} fillOpacity={i === 7 ? 1 : 0.6} />
+      <div className="grid grid-cols-6 gap-1.5">
+        {Array.from({ length: 24 }, (_, i) => (
+          <span key={i} className={`size-2.5 rounded-full ${i % 6 >= Math.floor(i / 6) + 2 ? "bg-[var(--color-text)]/15" : i === 9 ? "bg-[var(--color-caramel)]" : "bg-[var(--color-text)]/50"}`} />
         ))}
-      </svg>
+      </div>
     ),
   },
   {
-    name: "transcript",
-    wish: "I wish I could see what my agent actually did.",
-    command: "node transcript.js",
-    log: ["watching 3 sessions", "GET /session/2 200", "POST /open src/streaks.ts 200"],
+    name: "leveledit",
+    wish: "I wish my game had a better level editor.",
+    back: { command: "node leveledit.js levels/", log: ["12 levels, tiles.png 16×16", "GET /level/3 200", "POST /save level-03.json 200"] },
     face: (
-      <div className="space-y-2">
-        {[["you", 50], ["agent", 80], ["agent", 65], ["you", 35]].map(([who, width], i) => (
-          <div key={i} className={`flex ${who === "you" ? "justify-end" : ""}`}>
-            <div className={`h-3 rounded ${who === "you" ? "bg-[var(--color-caramel)]/60" : "bg-[var(--color-text)]/20"}`} style={{ width: `${width}%` }} />
-          </div>
+      <div className="grid grid-cols-8 gap-0.5">
+        {Array.from({ length: 32 }, (_, i) => (
+          <span key={i} className={`h-4 rounded-[2px] ${i >= 24 || i === 19 || i === 20 ? "bg-[var(--color-text)]/45" : i === 13 ? "bg-[var(--color-caramel)]" : "bg-[var(--color-text)]/10"}`} />
         ))}
       </div>
     ),
   },
 ];
 
-/** A card that is an iframe in front of a terminal: hover, focus, or tap turns it round. */
+/** A card that turns round on hover, focus, or tap, to the Tool in the
+ *  showcase or to the terminal behind its page. */
 function ToolCard({ tool }: { tool: GalleryTool }) {
   const [turned, setTurned] = useState(false);
+  const face = "absolute inset-0 flex flex-col overflow-hidden rounded-lg [backface-visibility:hidden]";
+  const header = "flex items-center gap-2 border-b border-black/30 bg-[#5c4a36] px-3 py-1.5 font-display text-xs text-[var(--color-text)]/80";
+  const { back } = tool;
   return (
-    <button
-      type="button"
-      aria-pressed={turned}
-      aria-label={`${tool.name}: ${tool.wish} Show the terminal behind it.`}
-      onClick={() => setTurned((was) => !was)}
-      className="group h-56 text-left [perspective:1200px] focus-visible:outline-none"
-    >
+    <div className="group h-56 [perspective:1200px]">
       <div
-        className={`relative size-full transition-transform duration-700 ease-[cubic-bezier(0.65,0,0.35,1)] [transform-style:preserve-3d] motion-reduce:transition-none group-hover:[transform:rotateY(180deg)] group-focus-visible:[transform:rotateY(180deg)] ${turned ? "[transform:rotateY(180deg)]" : ""}`}
+        className={`relative size-full transition-transform duration-700 ease-[cubic-bezier(0.65,0,0.35,1)] [transform-style:preserve-3d] motion-reduce:transition-none group-hover:[transform:rotateY(180deg)] group-focus-within:[transform:rotateY(180deg)] ${turned ? "[transform:rotateY(180deg)]" : ""}`}
       >
-        <div className="absolute inset-0 flex flex-col overflow-hidden rounded-lg border border-[var(--color-text)]/15 bg-[#2a1f12] [backface-visibility:hidden]">
-          <div className="flex items-center gap-2 border-b border-black/30 bg-[#5c4a36] px-3 py-1.5 font-display text-xs text-[var(--color-text)]/80">
-            <span className="opacity-60">{">_"}</span>{tool.name}
-          </div>
-          <div className="flex-1 p-4 text-[var(--color-text)]">{tool.face}</div>
+        <button
+          type="button"
+          aria-label={`${tool.name}: ${tool.wish} Turn it round.`}
+          onClick={() => setTurned(true)}
+          className={`${face} border border-[var(--color-text)]/15 bg-[#2a1f12] text-left focus-visible:outline-none`}
+        >
+          <div className={`${header} w-full`}><span className="opacity-60">{">_"}</span>{tool.name}</div>
+          <div className="w-full flex-1 p-4 text-[var(--color-text)]">{tool.face}</div>
           <p className="px-4 pb-3 text-sm leading-snug text-[var(--color-text)]/70">{tool.wish}</p>
-        </div>
-        <div className="absolute inset-0 flex flex-col overflow-hidden rounded-lg border border-[var(--color-caramel)]/60 bg-[#1e1810] [backface-visibility:hidden] [transform:rotateY(180deg)]">
-          <div className="flex items-center gap-2 border-b border-black/30 bg-[#5c4a36] px-3 py-1.5 font-display text-xs text-[var(--color-text)]/80">
-            <span className="opacity-60">{">_"}</span>{tool.name}
-            <span className="ml-auto rounded bg-[var(--color-caramel)] px-1.5 text-[10px] text-black">terminal</span>
-          </div>
-          <pre className="flex-1 overflow-hidden whitespace-pre-wrap p-3 font-display text-xs leading-relaxed text-[var(--color-text)]/80">
-            <span className="text-green-500">~/acorn$</span> {tool.command}
-            {tool.log.map((line) => "\n" + line)}
-          </pre>
-        </div>
+        </button>
+        {"showcase" in back ? (
+          <a href={SHOWCASE + back.showcase} className={`${face} border border-[var(--color-caramel)]/60 bg-white [transform:rotateY(180deg)]`}>
+            <img src={SHOWCASE + back.shot} alt={`${tool.name} in Dormouse`} loading="lazy" className="min-h-0 w-full flex-1 object-cover object-left-top" />
+            <span className="bg-[#1e1810] px-3 py-2 font-display text-sm text-[var(--color-caramel)]">{tool.name} in the dor.tools showcase →</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            aria-label={`${tool.name}: turn it back.`}
+            onClick={() => setTurned(false)}
+            className={`${face} border border-[var(--color-caramel)]/60 bg-[#1e1810] text-left [transform:rotateY(180deg)] focus-visible:outline-none`}
+          >
+            <div className={`${header} w-full`}>
+              <span className="opacity-60">{">_"}</span>{tool.name}
+              <span className="ml-auto rounded bg-[var(--color-caramel)] px-1.5 text-[10px] text-black">terminal</span>
+            </div>
+            <pre className="w-full flex-1 overflow-hidden whitespace-pre-wrap p-3 font-display text-xs leading-relaxed text-[var(--color-text)]/80">
+              <span className="text-green-500">~/acorn$</span> {back.command}
+              {back.log.map((line) => "\n" + line)}
+            </pre>
+          </button>
+        )}
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -218,7 +150,7 @@ function Gallery() {
         <h2 className={H2_CLASS}>Wish one into being</h2>
         <p className={BODY_CLASS}>
           Every one of these starts as a sentence you say to an agent, and keeps improving every time you wish it were different. Turn one round to
-          see the terminal behind it.
+          see what it became.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -277,7 +209,6 @@ export function RsiSections() {
   return (
     <>
       <SomewhereNew />
-      <ToolIsSmall />
       <Gallery />
       <TryIt />
     </>
