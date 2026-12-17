@@ -114,7 +114,6 @@ export function StandaloneDemoWindow({
   aspect,
   minWidth,
   minHeight,
-  zoom,
   className = "",
 }: {
   scene?: SceneName;
@@ -128,11 +127,9 @@ export function StandaloneDemoWindow({
   aspect: number;
   minWidth?: number;
   minHeight?: number;
-  /** How much larger than the app its type and chrome are drawn. */
-  zoom?: number;
   className?: string;
 }) {
-  const { slotRef, near, height, scale, windowStyle } = useDemoSlot(aspect, minWidth, minHeight, zoom);
+  const { slotRef, near, height, scale, windowStyle } = useDemoSlot(aspect, minWidth, minHeight);
   const Own = wall;
   const main = Own ? (
     <div className="relative flex min-h-0 min-w-0 flex-1">
