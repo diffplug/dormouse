@@ -22,7 +22,7 @@ export interface StandaloneTab {
   shown?: boolean;
   /** A member is working: the spinner after its name. */
   working?: boolean;
-  /** A member is blocked: the octagon after its name. */
+  /** A member is blocked: the warning triangle after its name. */
   blocked?: boolean;
 }
 

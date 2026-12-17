@@ -523,7 +523,7 @@ export const BlockedWithoutMessage: Story = {
   parameters: primedPane({ status: 'IDLE', ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'question' })] }),
 };
 
-/** Blocked over a standing TODO, ringing: only the octagon shows, the pill
+/** Blocked over a standing TODO, ringing: only the warning triangle shows, the pill
  *  returning once the block ends (`docs/specs/alert.md` → UI Contract). The long
  *  blocked message truncates as the label it replaces does, before any control moves. */
 export const BlockedOverTodoLongMessageNarrow: Story = {

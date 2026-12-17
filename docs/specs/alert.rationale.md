@@ -36,7 +36,7 @@
 
 **Why a completion inside the echo window neither rings nor holds.** It answers the keystroke: a bell on a failed Tab completion, the exit `Ctrl-C` just caused, a `q` quitting a pager. Held, it would ring the pane the user is looking at the moment they sat back for the inactivity timeout.
 
-**Why `status` ignores the echo window.** A program's report names its own state, not a reaction to the key: approving a permission gives `working`, and the next tool's `blocked` can follow at once (recorded agents, 2026-11). The record stands either way, so dropping its completion would show an octagon nobody was summoned for and leave an await parked behind it.
+**Why `status` ignores the echo window.** A program's report names its own state, not a reaction to the key: approving a permission gives `working`, and the next tool's `blocked` can follow at once (recorded agents, 2026-11). The record stands either way, so dropping its completion would show a warning triangle nobody was summoned for and leave an await parked behind it.
 
 ## Completion events
 
