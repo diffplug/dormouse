@@ -1,4 +1,4 @@
-import { lazy, useRef, type RefObject } from "react";
+import { lazy, useEffect, useRef, type RefObject } from "react";
 import { StandaloneDemoWindow } from "../vscode-demo/StandaloneDemoWindow";
 import { CHAPTER_STARTS, CHAPTERS, DemoStoreProvider, TOUR_LENGTH, chapterAt, useDemoStore, useDemoView, type ChapterId } from "./chapters";
 import { clamp01, useOnScroll } from "./scroll";
@@ -11,6 +11,9 @@ const UNIT_SVH = 12;
 /** Scroll units the window stays pinned after the tour, for the reader's turn. */
 const TAIL = 3;
 const ASPECT = 0.62;
+/** The most scroll units a second the tour plays, however fast the reader
+ *  scrolls: slow enough to see each click land. */
+const MAX_SPEED = 1.5;
 
 /** The chapter list beside the window: where the tour is, and a way to jump. */
 function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
@@ -79,21 +82,48 @@ function PinnedDemo() {
   const barRef = useRef<HTMLDivElement>(null);
   const unit = () => (innerHeight * UNIT_SVH) / 100;
 
+  // Where the reader has scrolled to; the tour plays toward it.
+  const target = useRef(0);
+  const frame = useRef(0);
+  const played = useRef(false);
+  const show = (x: number) => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    store.update({ x });
+    if (barRef.current) barRef.current.style.transform = `scaleX(${clamp01(x / TOUR_LENGTH)})`;
+  };
+  const play = (last: number) => (now: number) => {
+    const step = (MAX_SPEED * Math.min(100, now - last)) / 1000;
+    const { x } = store.get();
+    const to = target.current;
+    show(Math.abs(to - x) <= step ? to : x + Math.sign(to - x) * step);
+    if (store.get().x !== to) frame.current = requestAnimationFrame(play(now));
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
   useOnScroll(() => {
     const section = sectionRef.current;
     if (!section) return;
     // Past the tour, every place is the same place: the store stays quiet.
-    const x = Math.min(TOUR_LENGTH, Math.max(0, -section.getBoundingClientRect().top / unit()));
-    store.update({ x });
-    if (barRef.current) barRef.current.style.transform = `scaleX(${clamp01(x / TOUR_LENGTH)})`;
+    target.current = Math.min(TOUR_LENGTH, Math.max(0, -section.getBoundingClientRect().top / unit()));
+    // The page's first frame is wherever it opened.
+    if (!played.current) {
+      played.current = true;
+      show(target.current);
+    } else if (!frame.current) {
+      frame.current = requestAnimationFrame(play(performance.now()));
+    }
   });
 
+  // A chapter is a jump, not a replay of everything before it.
   const pick = (id: ChapterId) => {
     const section = sectionRef.current;
     if (!section) return;
     // A little into the chapter, so its first beat is on screen.
-    const top = section.getBoundingClientRect().top + scrollY + (CHAPTER_STARTS[id] + 0.05) * unit();
-    scrollTo({ top, behavior: "smooth" });
+    const x = CHAPTER_STARTS[id] + 0.05;
+    target.current = x;
+    show(x);
+    scrollTo({ top: section.getBoundingClientRect().top + scrollY + x * unit(), behavior: "instant" });
   };
 
   return (

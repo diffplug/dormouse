@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 
 /** /rsi's scroll plumbing: every motion on the page is a function of where
- *  the reader has scrolled to, never of how long they have been there. */
+ *  the reader has scrolled to, never of how long they have been there. The
+ *  one exception is the demo's tour, which follows the scroll at a capped speed. */
 
 export const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
