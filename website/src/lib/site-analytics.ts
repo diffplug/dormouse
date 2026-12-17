@@ -88,9 +88,15 @@ function posthog(): Promise<PostHog | null> {
   return client;
 }
 
-/** One pageview of the current address, with the Hosted page's `ref` when it has one. */
+/**
+ * One pageview of the current address, with the Hosted page's `ref` when it
+ * has one. The address is read now: posthog-js reads `location` only when
+ * `capture` runs, which for pageviews queued behind its first load is after
+ * any navigation made meanwhile.
+ */
 export function trackPageview(ref?: HostedRef | "other" | null): void {
-  void posthog().then((ph) => ph?.capture("$pageview", ref ? { ref } : undefined));
+  const page = { $current_url: location.href, $pathname: location.pathname };
+  void posthog().then((ph) => ph?.capture("$pageview", ref ? { ...page, ref } : page));
 }
 
 export function trackEvent({ name, ...properties }: SiteEvent): void {
