@@ -69,7 +69,7 @@ function Progress({ barRef, onPick }: { barRef: RefObject<HTMLDivElement | null>
           {readerTurn ? null : <Chevron />}
         </span>
       </div>
-      <div className="flex min-h-[3.5rem] items-center font-display lg:items-start max-lg:order-first max-lg:mb-3 lg:mt-3">
+      <div className="flex min-h-[3.5rem] items-end font-display lg:items-start max-lg:order-first max-lg:mb-3 lg:mt-3">
         <button type="button" aria-label="Previous chapter" disabled={index === 0} onClick={() => onPick(CHAPTERS[index - 1].id)} className={arrow}>
           <span className="block rotate-90"><Chevron /></span>
         </button>
