@@ -118,6 +118,21 @@ const GALLERY: GalleryTool[] = [
     ),
   },
   {
+    name: "Selfie",
+    wish: "I wish I could see what my agent changed in the UI, and mark it up.",
+    back: { showcase: "#selfie", shot: "selfie/1-review.webp" },
+    face: (
+      <div className="grid grid-cols-2 gap-3">
+        {["golden", "current"].map((side) => (
+          <div key={side} className="space-y-1.5 rounded border border-[var(--color-text)]/15 p-2">
+            <div className={`h-3 rounded-sm ${side === "current" ? "bg-pink-400/70 outline-dashed outline-1 outline-offset-2 outline-pink-400" : "bg-[var(--color-text)]/30"}`} />
+            {[80, 55, 70].map((width, i) => <div key={i} className={row} style={{ width: `${width}%` }} />)}
+          </div>
+        ))}
+      </div>
+    ),
+  },
+  {
     name: "whoknows",
     wish: "I wish I had a script editor with a model of who knows what when.",
     back: { command: "node whoknows.js heist.fountain", log: ["42 scenes, 7 characters", "GET /knows?scene=12 200", "POST /reveal scene=31 MARA 200"] },
