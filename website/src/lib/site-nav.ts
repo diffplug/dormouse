@@ -5,8 +5,8 @@ import type { SiteNavLink } from "dormouse-lib/site/SiteHeader";
 /** The site's top-level links. */
 export const NAV_LINKS: readonly SiteNavLink[] = [
   { href: sitePath("/playground"), label: "Playground" },
-  { href: sitePath("/tools"), label: "Tools" },
-  { href: "/#download", label: "Download", hideOnMobile: true },
+  { href: sitePath("/tools"), label: "Tools", hideBelow: "lg" },
+  { href: "/#download", label: "Download", hideBelow: "md" },
   // `/docs` only ever redirects, so it can never equal the current path — it
   // highlights for the pages it leads to instead. Left bare for that reason:
   // it is an entrypoint `website/public/_redirects` owns, not a served page,
@@ -16,7 +16,7 @@ export const NAV_LINKS: readonly SiteNavLink[] = [
     label: "Docs",
     covers: DOCS_PAGES.map((page) => page.path),
   },
-  { href: "https://github.com/diffplug/dormouse", label: "GitHub", external: true, hideOnMobile: true },
+  { href: "https://github.com/diffplug/dormouse", label: "GitHub", external: true },
 ];
 
 /** The links from the playground, which needs none to itself: the marketing
