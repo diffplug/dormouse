@@ -4,6 +4,7 @@ import {
   finalizePendingKill, getPendingKills, holdPendingKill, PENDING_KILL_MS, pendingKillKey, pendingKillProgress,
   restorePendingKill, subscribeToPendingKills, type PendingKill,
 } from '../lib/pending-kills';
+import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 import { subscribeWindowFocus } from '../lib/window-focus';
 import { modalIconButton, PENDING_KILL_Z_INDEX, POPUP_SURFACE_CLASS } from './design';
 import { useWindowShown } from './wall/use-surface-visibility';
@@ -39,6 +40,8 @@ export function PendingKillOverlay() {
       for (const key of keys) holdPendingKill(key, false);
     };
   }, [held]);
+  // Its Restore and Kill now draw over the Wall, so pane webviews hide while any shows.
+  useOccludePaneWebviews(kills.length > 0);
   if (kills.length === 0) {
     // The last entry can leave under the pointer, with no pointerleave to thaw it.
     if (held) setFrozenHeight(null);

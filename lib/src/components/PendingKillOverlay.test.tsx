@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { _resetPendingKillsForTesting, addPendingKill, getPendingKills } from '../lib/pending-kills';
+import { paneWebviewsOccluded } from '../lib/pane-webview-occlusion';
 import { PendingKillOverlay } from './PendingKillOverlay';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,6 +35,15 @@ function pend(id: string) {
 const entries = () => [...container.querySelectorAll<HTMLElement>('[data-pending-kill]')];
 
 describe('PendingKillOverlay', () => {
+  it('hides pane webviews while any kill is pending', () => {
+    expect(paneWebviewsOccluded()).toBe(false);
+    const a = pend('a');
+    expect(paneWebviewsOccluded()).toBe(true);
+    act(() => entries()[0].querySelector<HTMLButtonElement>('button[title="Restore"]')!.click());
+    expect(a.restore).toHaveBeenCalled();
+    expect(paneWebviewsOccluded()).toBe(false);
+  });
+
   it('shows the newest three on top and collapses the rest to a +N row', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

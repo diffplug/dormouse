@@ -10,13 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Release 
 
 ## [Unreleased]
 
-## [2.5.0] - 2026-12-16
+## [2.5.0] - 2026-12-17
 
 ### Added
 
 - `dor open --preview --slot <key>` keeps one preview pane per key, and `dor tool --preview` previews a Tool ([#2426](https://github.com/diffplug/dormouse/pull/2426)).
 - A Tool's context menu lists the files it has open ([#2367](https://github.com/diffplug/dormouse/pull/2367)).
-- Terminal links offer every way to open them, with icons ([#2417](https://github.com/diffplug/dormouse/pull/2417), [#2418](https://github.com/diffplug/dormouse/pull/2418)).
+- Terminal links offer every way to open them, with icons, and Enter opens an `owner/repo#N` link like Claude Code prints ([#2417](https://github.com/diffplug/dormouse/pull/2417), [#2418](https://github.com/diffplug/dormouse/pull/2418), [#2437](https://github.com/diffplug/dormouse/pull/2437)).
 - 🖥️ Workspace tabs that don't fit go behind "N more…" ([#2429](https://github.com/diffplug/dormouse/pull/2429)).
 
 ### Fixed
