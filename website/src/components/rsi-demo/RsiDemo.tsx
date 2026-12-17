@@ -13,7 +13,7 @@ const TAIL = 3;
 const ASPECT = 0.62;
 /** The most scroll units a second the tour plays, however fast the reader
  *  scrolls: slow enough to see each click land. */
-const MAX_SPEED = 1.5;
+const MAX_SPEED = 3;
 /** The most scroll units the page may run ahead of the tour while the window
  *  is pinned, so the tour stops soon after the reader does. */
 const MAX_LEAD = 0.5;
