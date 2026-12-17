@@ -10,6 +10,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Release 
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-17
+
+### Added
+
+- `dor open --preview --slot <key>` keeps one preview pane per key, and `dor tool --preview` previews a Tool ([#2426](https://github.com/diffplug/dormouse/pull/2426)).
+- A Tool's context menu lists the files it has open ([#2367](https://github.com/diffplug/dormouse/pull/2367)).
+- Terminal links offer every way to open them, with icons, and Enter opens an `owner/repo#N` link like Claude Code prints ([#2417](https://github.com/diffplug/dormouse/pull/2417), [#2418](https://github.com/diffplug/dormouse/pull/2418), [#2437](https://github.com/diffplug/dormouse/pull/2437)).
+- 🖥️ Workspace tabs that don't fit go behind "N more…" ([#2429](https://github.com/diffplug/dormouse/pull/2429)).
+
+### Fixed
+
+- New and restored terminals fill their pane's width ([#2378](https://github.com/diffplug/dormouse/pull/2378)).
+- Shift+Enter keeps working in Codex after a reload ([#2381](https://github.com/diffplug/dormouse/pull/2381)).
+- Agent-browser screencasts: copy and paste, narrow sizes, and headless browsers left running after quit ([#2407](https://github.com/diffplug/dormouse/pull/2407), [#2374](https://github.com/diffplug/dormouse/pull/2374), [#2382](https://github.com/diffplug/dormouse/pull/2382)).
+- 🖥️ On macOS, ⌘B and other menu shortcuts work while Claude Code has the keyboard ([#2369](https://github.com/diffplug/dormouse/pull/2369)).
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

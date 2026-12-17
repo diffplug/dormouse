@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import { ChangelogRunner } from "./changelog-runner";
 
-function createHarness() {
+function createHarness(rows = 24) {
   const adapter = new FakePtyAdapter();
   const onExit = vi.fn();
-  adapter.spawnPty("changelog", { cols: 80, rows: 24 });
+  adapter.spawnPty("changelog", { cols: 80, rows });
   const runner = new ChangelogRunner({ adapter, terminalId: "changelog", onExit });
   runner.start();
   return { onExit, runner };
@@ -27,7 +27,8 @@ describe("ChangelogRunner", () => {
   });
 
   it("pages the detail on a modified Page Down", () => {
-    const { onExit, runner } = createHarness();
+    // Short enough that any release's notes overflow it.
+    const { onExit, runner } = createHarness(8);
     runner.handleInput("\x1b[6;2~"); // Shift+PageDown
     expect(onExit).not.toHaveBeenCalled();
     expect((runner as unknown as { detailOffset: number }).detailOffset).toBeGreaterThan(0);

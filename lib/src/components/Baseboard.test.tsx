@@ -39,6 +39,7 @@ import type { ManagedVoicePort } from '../lib/platform/managed-voice-types';
 import { makeStubManagedVoicePort } from '../lib/platform/test-ports';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
 import { FLIP_AFTER_MS } from './SettingsPreview';
+import { paneWebviewsOccluded } from '../lib/pane-webview-occlusion';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -338,6 +339,18 @@ describe('Baseboard settings controls', () => {
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('true');
     act(() => vi.advanceTimersByTime(FLIP_AFTER_MS));
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('hides pane webviews while a preview with no live line shows', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    expect(paneWebviewsOccluded()).toBe(false);
+    act(() => container.querySelector<HTMLButtonElement>('[data-alarm-setting="speech"]')!.click());
+    expect(document.querySelector('[data-alarm-upsell]')).toBeNull();
+    expect(paneWebviewsOccluded()).toBe(true);
+    act(() => vi.advanceTimersByTime(2000 + 250));
+    expect(document.querySelector('[role="status"]')).toBeNull();
+    expect(paneWebviewsOccluded()).toBe(false);
   });
 
   it('flips at once on a toggle while open, from its button or its own switch', () => {

@@ -331,7 +331,7 @@ Source of truth: `resolveRelayOrigin` and `assertRelayOriginBaked` in `scripts/r
 | `WS_CLOSE_BURROW_NOT_ENTITLED` (4002, Hosted only); probe 403 `NOT_ENTITLED_ERROR` | `not-entitled` |
 
 - **A socket that never opened is probed before its next backoff** with one Burrow `GET /api/push/devices`. **Only a 2xx, 401, or 403 spends the failure streak's one probe** (rationale).
-- **A latched `removed` or `not-entitled` Burrow (`relayRefuses`) asks its Relay nothing more**: no push, device list, setup code, or removed passkey; a `not-entitled` one only re-probes, after 1 minute doubling to 30, reconnecting when entitled (rationale).
+- **A latched `removed` or `not-entitled` Burrow (`relayRefuses`) asks its Relay nothing more**: no push, device list, setup code, or removed passkey, until a Reconnect or restart (rationale).
 
 **Security**: `BurrowAcl`, `ChallengeIssuer`, `verifyPresenceProof`, and the Noise responder for both ceremonies run in the service's process. **Must keep authorization in the Burrow process**; the expected two-digit code never leaves it (`docs/specs/remote-security-model.md` -> "Pairing").
 

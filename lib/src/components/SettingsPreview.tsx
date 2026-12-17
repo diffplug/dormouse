@@ -9,6 +9,7 @@ import type { AlarmUpsell } from '../lib/alarm-upsell';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 import { motionIsInstant, OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
 import { useWindowShown } from './wall/use-surface-visibility';
+import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 
 /** How long the preview shows before it fades; also the grace once the line is let go. */
 const SHOW_MS = 2000;
@@ -70,6 +71,8 @@ export function SettingsPreview({
   // A hidden window holds it too, for the full time once shown again.
   const shown = useWindowShown();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  // Its switch is a choice that draws over the Wall, so pane webviews hide while it shows.
+  useOccludePaneWebviews(true);
   const { setTriggerEl, setMenuEl, menuStyle } = useAnchoredMenu(true, 416, {
     side: 'above',
     align: 'end',
