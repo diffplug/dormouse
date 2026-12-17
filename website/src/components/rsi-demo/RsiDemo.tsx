@@ -53,7 +53,7 @@ function ChapterRail({ onPick }: { onPick(id: ChapterId): void }) {
  *  plays it; and the chapter's line, above the window between arrows to the
  *  chapters either side while the chapter list is not beside it, or, once the
  *  tour is theirs, what they can do with it. */
-function Progress({ barRef, onPick }: { barRef: RefObject<HTMLDivElement | null>; onPick(id: ChapterId | null): void }) {
+function Progress({ barRef, onPick, onSkip }: { barRef: RefObject<HTMLDivElement | null>; onPick(id: ChapterId | null): void; onSkip(): void }) {
   const current = useDemoView((view) => chapterAt(view.x));
   const readerTurn = useDemoView((view) => view.readerTurn);
   const index = current ? CHAPTERS.findIndex((c) => c.id === current) : CHAPTERS.length;
@@ -69,6 +69,13 @@ function Progress({ barRef, onPick }: { barRef: RefObject<HTMLDivElement | null>
           {readerTurn ? null : <Chevron />}
         </span>
       </div>
+      <button
+        type="button"
+        onClick={onSkip}
+        className={`mt-2 self-end font-display text-sm text-[var(--color-text)]/60 underline-offset-4 hover:text-[var(--color-caramel)] hover:underline ${readerTurn ? "invisible" : ""}`}
+      >
+        Skip walkthrough
+      </button>
       <div className="flex min-h-[3.5rem] items-end font-display lg:items-start max-lg:order-first max-lg:mb-3 lg:mt-3">
         <button type="button" aria-label="Previous chapter" disabled={index === 0} onClick={() => onPick(CHAPTERS[index - 1].id)} className={arrow}>
           <span className="block rotate-90"><Chevron /></span>
@@ -159,6 +166,12 @@ function PinnedDemo() {
     scrollTo({ top: section.getBoundingClientRect().top + scrollY + x * unit(), behavior: "instant" });
   };
 
+  // Straight past the window, which a jump off it is never held back from.
+  const skip = () => {
+    const section = sectionRef.current;
+    if (section) scrollTo({ top: section.getBoundingClientRect().bottom + scrollY, behavior: "instant" });
+  };
+
   return (
     <section ref={sectionRef} id="demo" className="relative" style={{ height: `${(TOUR_LENGTH + TAIL) * UNIT_SVH + 100}svh` }}>
       <div className="sticky top-0 flex h-[100svh] items-center pt-16 md:pt-20">
@@ -169,7 +182,7 @@ function PinnedDemo() {
           {/* As wide as fits the window and what is under it on one screen. */}
           <div className="mx-auto flex w-full flex-col" style={{ maxWidth: `calc((100svh - 14rem) / ${ASPECT})` }}>
             <DemoWindow />
-            <Progress barRef={barRef} onPick={pick} />
+            <Progress barRef={barRef} onPick={pick} onSkip={skip} />
           </div>
         </div>
       </div>
