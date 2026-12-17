@@ -14,13 +14,6 @@ export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export { easeInOut } from "../pocket-demo/finger";
 
-/** How far `element` has travelled through the viewport: 0 as its top enters
- *  at the bottom, 1 as its bottom leaves at the top. */
-export function throughProgress(element: HTMLElement): number {
-  const box = element.getBoundingClientRect();
-  return clamp01((innerHeight - box.top) / (innerHeight + box.height));
-}
-
 /** Calls `onScroll` once per frame in which the page scrolled or resized, and
  *  once at mount. */
 export function useOnScroll(onScroll: () => void): void {

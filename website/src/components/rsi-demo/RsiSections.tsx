@@ -1,80 +1,25 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { sitePath } from "dormouse-lib/site/site-paths";
 import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../site-tokens";
-import { between, throughProgress, useOnScroll } from "./scroll";
 
 const BLOG_URL = "https://nedshed.dev/p/2ef23d17-a4f5-4200-8a99-425d04128220";
 const DOR_TOOLS_URL = "https://github.com/diffplug/dor-tools";
 const H2_CLASS = "font-display text-[clamp(1.5rem,2.5vw+0.5rem,2.25rem)] leading-tight";
 const BODY_CLASS = "text-lg leading-relaxed text-[var(--color-text)]/70";
 
-const LOOP_STEPS = ["use", "want", "get"] as const;
-
-/** use → want → get → use, with a mark that runs the ring as the reader
- *  scrolls past it. */
-function LoopRing() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [turn, setTurn] = useState(0);
-  useOnScroll(() => ref.current && setTurn(between(throughProgress(ref.current), 0.2, 0.8) * LOOP_STEPS.length));
-  const step = Math.round(turn) % LOOP_STEPS.length;
-  const radius = 120;
-  const at = (index: number) => {
-    // "want" at the top, "use" before it and "get" after, clockwise.
-    const angle = ((index - 1) / LOOP_STEPS.length) * 2 * Math.PI - Math.PI / 2;
-    return { x: 160 + radius * Math.cos(angle), y: 160 + radius * Math.sin(angle) };
-  };
+/** Why to build your own, and where to go next. */
+function SomewhereNew() {
+  const link = "rounded-lg border border-[var(--color-text)]/20 px-5 py-4 font-display transition-colors hover:border-[var(--color-caramel)] hover:text-[var(--color-caramel)]";
   return (
-    <div ref={ref} className="relative mx-auto aspect-square w-full max-w-[320px] font-display">
-      <svg viewBox="0 0 320 320" className="absolute inset-0 size-full" aria-hidden="true">
-        <circle cx="160" cy="160" r={radius} fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="2" />
-        <circle
-          cx="160" cy="160" r={radius} fill="none" stroke="var(--color-caramel)" strokeWidth="3" strokeLinecap="round"
-          pathLength={LOOP_STEPS.length * 100} strokeDasharray={`70 ${LOOP_STEPS.length * 100 - 70}`}
-          strokeDashoffset={-turn * 100 - 15}
-          transform={`rotate(${-90 - 360 / LOOP_STEPS.length} 160 160)`}
-        />
-      </svg>
-      {LOOP_STEPS.map((label, index) => {
-        const { x, y } = at(index);
-        const current = step === index;
-        return (
-          <span
-            key={label}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded bg-[var(--color-bg)] px-2 text-xl ${current ? "text-[var(--color-caramel)]" : "text-[var(--color-text)]/50"}`}
-            style={{ left: `${(x / 320) * 100}%`, top: `${(y / 320) * 100}%` }}
-          >
-            {label}
-          </span>
-        );
-      })}
-      <span className="absolute inset-0 flex items-center justify-center text-center text-sm uppercase tracking-[0.2em] text-[var(--color-text)]/40">
-        one pane
-      </span>
-    </div>
-  );
-}
-
-function TheLoop() {
-  return (
-    <section className="mx-auto grid max-w-5xl items-center gap-12 px-6 py-24 md:grid-cols-[3fr_2fr]">
-      <div className="space-y-5">
-        <h2 className={H2_CLASS}>The loop is one pane wide</h2>
-        <p className={BODY_CLASS}>
-          Dogfooding is using what you make. Inner dogfooding is making it from inside the thing you are using.
-        </p>
-        <p className={BODY_CLASS}>
-          A Dor Tool is a terminal which asks to be covered with a browser. The page you click, the process behind it, and the agent who
-          can change both are all in the pane you are already looking at. So the distance from "I wish it did" to "it does" is one right-click.
-        </p>
-        <p className={BODY_CLASS}>
-          Each turn of the loop makes the next one cheaper. That is recursive self-improvement: not of a model, of your tools.
-        </p>
-        <p className={BODY_CLASS}>
-          More on where this came from in{" "}
-          <a href={BLOG_URL} className={SITE_LINK_CLASS}>Snakefood and inner dogfood</a>.
-        </p>
+    <section className="mx-auto max-w-5xl space-y-8 px-6 py-24">
+      <p className="max-w-3xl text-balance font-display text-[clamp(1.25rem,1.5vw+0.75rem,1.75rem)] leading-snug">
+        Everyone is chatting with the same couple of LLMs, and that leads us all to the same place. Build your own strange tools in an
+        environment that helps them compound, and get to somewhere new.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <a href={DOR_TOOLS_URL} className={link}>Learn more about Dor Tools →</a>
+        <a href={sitePath("/")} className={link}>Learn more about Dormouse, the Human Attention Interface they run in →</a>
       </div>
-      <LoopRing />
     </section>
   );
 }
@@ -331,7 +276,7 @@ function TryIt() {
 export function RsiSections() {
   return (
     <>
-      <TheLoop />
+      <SomewhereNew />
       <ToolIsSmall />
       <Gallery />
       <TryIt />
