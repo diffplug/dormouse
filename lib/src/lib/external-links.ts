@@ -120,11 +120,13 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
   return shapedHost === actualHost ? 'plain' : 'deceptive';
 }
 
-// `owner/repo#12`, or GitLab's `group/sub/project#12` and `!12` merge request.
-const FORGE_REFERENCE_RE = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
+// `owner/repo#12`, or GitLab's `group/sub/project#12` and `!12` merge request,
+// the repository optional (`#12`).
+const FORGE_REFERENCE_RE = /^(?:([\w.-]+(?:\/[\w.-]+)+))?([#!])(\d+)$/;
 
 /** Whether `displayText` is a forge reference naming the web link `uri`, on
- *  any host: `#N` an issue, pull request, or discussion, `!N` a merge request. */
+ *  any host: `#N` an issue, pull request, or discussion, `!N` a merge request.
+ *  A bare `#N` names that number in any repository. */
 export function namesForgeReference(uri: string, displayText: string): boolean {
   const reference = FORGE_REFERENCE_RE.exec(displayText.trim());
   if (!reference) return false;
@@ -137,7 +139,8 @@ export function namesForgeReference(uri: string, displayText: string): boolean {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   const [, repo, sigil, number] = reference;
   const kind = sigil === '!' ? 'merge_requests' : 'issues|pulls?|discussions';
-  return new RegExp(`^/${repo.replace(/\./g, '\\.')}/(?:-/)?(?:${kind})/${number}/?$`, 'i').test(url.pathname);
+  const repoPath = repo ? repo.replace(/\./g, '\\.') : '[^/]+(?:/[^/]+)+';
+  return new RegExp(`^/${repoPath}/(?:-/)?(?:${kind})/${number}/?$`, 'i').test(url.pathname);
 }
 
 // A host the URL parser left as a plain DNS-style name: no IP literal brackets,

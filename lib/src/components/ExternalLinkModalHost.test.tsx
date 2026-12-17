@@ -73,13 +73,12 @@ it('opens an ordinary URL only after the user confirms', () => {
 });
 
 // A host refusing the click's open raises it later, when the user may be typing elsewhere.
-it('starts on Cancel with no numbers when raised after the click rather than by it', () => {
+it('starts on a filled Cancel when raised after the click rather than by it, its choices still numbered', () => {
   act(() => requestExternalLinkConfirmation('https://trusted.example/'));
   expect(label(document.activeElement)).toBe('Cancel');
-  expect(document.querySelector('[data-modal-key]')).toBeNull();
-  expect(document.querySelector('[role="dialog"] button.bg-header-active-bg')).toBeNull();
+  expect(label(document.querySelector('[role="dialog"] button.bg-header-active-bg'))).toBe('Cancel');
   press('1');
-  expect(mocks.open).not.toHaveBeenCalled();
+  expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
 });
 
 it('names the scheme of a link that opens another app, starts on Cancel, and opens only on an explicit confirm', () => {
@@ -89,7 +88,7 @@ it('names the scheme of a link that opens another app, starts on Cancel, and ope
   expect(document.body.textContent).toContain('registered for vscode: links');
   expect(label(document.activeElement)).toBe('Cancel');
   // Only the button Enter presses is filled.
-  expect(document.querySelector('[role="dialog"] button.bg-header-active-bg')).toBeNull();
+  expect([...document.querySelectorAll('[role="dialog"] button.bg-header-active-bg')].map(label)).toEqual(['Cancel']);
   act(() => (document.activeElement as HTMLButtonElement).click());
   expect(mocks.open).not.toHaveBeenCalled();
   act(() => clickLink('vscode://file/repo/src/App.tsx:4', 'open in editor'));

@@ -290,12 +290,20 @@ describe('namesForgeReference', () => {
     expect(namesForgeReference('https://gitlab.com/g/p/-/issues/5', 'g/p!5')).toBe(false);
   });
 
+  it('matches a bare #N or !N in any repository', () => {
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/pull/2443', '#2443')).toBe(true);
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/issues/7/', ' #7 ')).toBe(true);
+    expect(namesForgeReference('https://gitlab.com/g/sub/p/-/merge_requests/5', '!5')).toBe(true);
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/pull/2443', '#244')).toBe(false);
+    expect(namesForgeReference('https://github.com/dormouse/pull/2443', '#2443')).toBe(false);
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/blob/2443', '#2443')).toBe(false);
+  });
+
   it('rejects a reference to another repo, number, or kind of page', () => {
     expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#2')).toBe(false);
     expect(namesForgeReference('https://github.com/diffplug/other/issues/23', 'diffplug/dor-tools#23')).toBe(false);
     expect(namesForgeReference('https://github.com/x/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23')).toBe(false);
     expect(namesForgeReference('https://github.com/diffplug/dor-tools/blob/23', 'diffplug/dor-tools#23')).toBe(false);
-    expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23', '#23')).toBe(false);
     expect(namesForgeReference('vscode://x/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23')).toBe(false);
   });
 });

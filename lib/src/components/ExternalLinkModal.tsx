@@ -51,6 +51,7 @@ export function ExternalLinkModal({
   onConfirm,
   handlers = [],
   deliberate = false,
+  numbered = true,
   busy = false,
   error,
 }: {
@@ -60,11 +61,13 @@ export function ExternalLinkModal({
   onConfirm: (index?: number) => void;
   /** A web link's renderers bring their icons; a Tool brings none, so its rows, and their Cancel, go without. */
   handlers?: (Pick<OpenHandler, 'tool'> & Partial<OpenHandler> & { icon?: ReactNode })[];
-  /** Raised by a click that meant this link: its choices answer their number
-   *  keys, and the default takes the focus, so Enter opens. Any other dialog,
-   *  a program's or a plain click's on text hiding its target, leaves both off
-   *  and starts on Cancel. */
+  /** Raised by a click that meant this link: the default takes the focus, so
+   *  Enter opens. Any other dialog, a program's or a plain click's on text
+   *  hiding its target, starts on Cancel. */
   deliberate?: boolean;
+  /** Off for a question a Tool can raise unasked, before a page runs its
+   *  script: a digit typed for something else must not answer it. */
+  numbered?: boolean;
   busy?: boolean;
   error?: string;
 }) {
@@ -86,7 +89,7 @@ export function ExternalLinkModal({
   const [startedBusy] = useState(busy);
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
   const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
-  const numberKey = (index: number) => deliberate ? digitKey(index) : undefined;
+  const numberKey = (index: number) => numbered ? digitKey(index) : undefined;
   // A file link's viewers load as Tool rows, which have no icon, so the wait shows none either.
   const rowIcons = !(busy && !handlers.length) && handlers.every(handler => handler.icon);
   // A file link opens inside Dormouse through `dor open`; any other hands off to another app.
@@ -171,10 +174,10 @@ export function ExternalLinkModal({
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
             </ModalChoiceButton>
           ))}
-          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={CHOICE_KEY_SLOT_CLASS} onClick={onCancel} className={ROW}>
+          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={CHOICE_KEY_SLOT_CLASS} tone={opensOnEnter ? 'secondary' : 'primary'} onClick={onCancel} className={ROW}>
             {rowIcons && <RowIcon><XIcon size={14} /></RowIcon>}
             <span className="flex-1">Cancel</span>
-            {!opensOnEnter && <Shortcut>Enter</Shortcut>}
+            {!opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
           </ModalChoiceButton>
         </div>
       ) : (

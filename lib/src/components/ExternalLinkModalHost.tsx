@@ -37,7 +37,7 @@ function PendingAnswerDialog({ request }: { request: PendingExternalLink }) {
     request.answer!(true);
     clearExternalLinkConfirmation();
   };
-  return <ExternalLinkModal request={request} onCancel={clearExternalLinkConfirmation} onConfirm={confirm} />;
+  return <ExternalLinkModal request={request} onCancel={clearExternalLinkConfirmation} onConfirm={confirm} numbered={false} />;
 }
 
 /** The request as this host can act on it: a host that cannot hand a link to
