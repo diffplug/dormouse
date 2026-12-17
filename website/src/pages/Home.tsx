@@ -971,22 +971,25 @@ export default function Home() {
               A browser and a terminal in one pane. How was it ever so hard?
             </p>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
-              5 seconds of integration work and your dev servers are now Tools,
+              <a href="https://dor.tools/#1-wrap-a-command-you-already-run" target="_blank" rel="noopener" className={SITE_LINK_CLASS}>
+                5 seconds of integration work
+              </a>{" "}
+              and your dev servers are now Tools,
               with folder-based deduplication so you never look at a server
               from the wrong worktree again.
             </p>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
-              5 minutes of integration work and you can make your own tools with
+              <a href="https://dor.tools/#3-write-your-own" target="_blank" rel="noopener" className={SITE_LINK_CLASS}>
+                5 minutes of integration work
+              </a>{" "}
+              and you can make your own tools with
               navigation, save, dehydration, etc. One click and you have a coding
               agent ready to improve the tool you were in the middle of using.
             </p>
             <p className="text-lg leading-relaxed opacity-70">
-              Commit the tools to your project repo, keep them as global personal
-              tools, or anything in-between.
+              or anything in-between.{" "}
+              <a href={sitePath("/tools")} className={SITE_LINK_CLASS}>Your personal RSI has arrived.</a>
             </p>
-            <a href={sitePath("/tools")} className="mt-6 inline-block font-display text-lg text-[var(--color-caramel)] hover:underline">
-              See it happen: Your RSI is here →
-            </a>
           </div>
         </section>
 
