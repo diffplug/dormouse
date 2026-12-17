@@ -24,7 +24,7 @@ export default function Tools() {
       <RsiDemo />
 
       <RsiSections />
-      <SiteFooter hostedRef={HOSTED_REFS.tools} />
+      <SiteFooter hostedRef={HOSTED_REFS.home} />
     </div>
   );
 }

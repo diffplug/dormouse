@@ -11,7 +11,6 @@ export const HOSTED_REFS = {
   settingsRemote: 'settings-remote',
   tutorial: 'tutorial',
   home: 'home',
-  tools: 'tools',
   pocketPlayground: 'pocket-playground',
   selfHost: 'self-host',
   readme: 'readme',
