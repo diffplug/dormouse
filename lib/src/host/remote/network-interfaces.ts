@@ -131,7 +131,6 @@ const TAILNET_RANGES = ['100.64.0.0/10', 'fd7a:115c:a1e0::/48'].map((range) => (
   range,
   contains: allowedAddressTest([range]),
 }));
-const tailnetRangeOf = (address: string) => TAILNET_RANGES.find(({ contains }) => contains(address));
 /**
  * Tailscale's own IPv6 range, which marks its interface whatever the OS named
  * it. Its IPv4 range is CGNAT's, which a carrier or another VPN draws from too.
@@ -163,18 +162,6 @@ export function isOfferedAddress(entry: OsAddress): boolean {
   return !entry.internal && !isLinkLocal(entry.address);
 }
 
-/**
- * The network one address offers: its own prefix, or — for an address of a
- * Tailscale interface reported as a host route, which admits no other device —
- * the tailnet range it is drawn from (`docs/specs/remote-network.md` -> "Policy").
- */
-function offeredPrefix(entry: OsAddress, tailnet: boolean): string | null {
-  const canonical = entry.cidr === null ? null : canonicalCidr(entry.cidr);
-  // By the address, never `family`, which Node 18.0–18.3 reported as a number.
-  const hostRoute = canonical?.endsWith(isIP(entry.address) === 4 ? '/32' : '/128');
-  return (tailnet && hostRoute && tailnetRangeOf(entry.address)?.range) || canonical;
-}
-
 const LABELS: Record<NetworkInterfaceInfo['kind'], string> = {
   lan: 'Local network',
   vpn: 'VPN',
@@ -184,7 +171,7 @@ const LABELS: Record<NetworkInterfaceInfo['kind'], string> = {
 /**
  * `os.networkInterfaces()` as the Allowed networks list offers it: loopback and
  * other internal interfaces left out, each address's own netmask as a canonical
- * prefix ({@link offeredPrefix}), link-local left out, and an interface with
+ * prefix (including the Tailscale host-route expansion), link-local left out, and an interface with
  * no prefix left dropped.
  */
 export function classifyNetworkInterfaces(
@@ -194,8 +181,15 @@ export function classifyNetworkInterfaces(
   for (const { id, offered, tailscale, kind, label } of offeredInterfaces(raw)) {
     const prefixes = new Set<string>();
     for (const entry of offered) {
-      const prefix = offeredPrefix(entry, tailscale);
-      if (prefix) prefixes.add(prefix);
+      if (entry.cidr === null) continue;
+      const prefix = canonicalCidr(entry.cidr);
+      if (!prefix) continue;
+      // Tailscale host routes alone would admit no other device.
+      if (tailscale && prefix.endsWith(isIP(entry.address) === 4 ? '/32' : '/128')) {
+        prefixes.add(TAILNET_RANGES.find(({ contains }) => contains(entry.address))?.range ?? prefix);
+      } else {
+        prefixes.add(prefix);
+      }
     }
     if (prefixes.size === 0) continue;
     interfaces.push({ id, label, kind, prefixes: [...prefixes] });
