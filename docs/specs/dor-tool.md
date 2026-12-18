@@ -222,9 +222,9 @@ Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `listTools` in `li
 
 **Must reject declared Tool names beginning with `builtin:` in either configuration scope**, so built-in handler names cannot be shadowed.
 
-**Must fail without fallback on an explicit unknown handler or malformed user configuration**; a built-in named for a format it cannot open reports that limitation and suggests a user Tool. Built-in identity is the canonical file path in its own scope, separate from user and project Tools.
+**Must fail without fallback on an explicit unknown handler or malformed user configuration**; a built-in named for a format it cannot open reports that limitation and its remedy. Built-in identity is the canonical file path in its own scope, separate from user and project Tools.
 
-**Must open a file no rule matches with the first built-in that supports it** (`docs/specs/dor-tools-suite.md` → File handlers).
+**Must open an unmatched file with the first built-in supporting it** (`docs/specs/dor-tools-suite.md` → File handlers).
 
 Source of truth: `openCommand` in `dor/src/commands/open.ts`; `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 
