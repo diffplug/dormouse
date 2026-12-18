@@ -17,21 +17,6 @@ const CRON_PERIOD_MS = 10 * 60 * 1000;
 const MAX_LINE_CHARS = 500;
 
 /**
- * A failure's text with what must never reach a mailbox masked: Stripe and
- * webhook keys, which Stripe's own auth errors quote in part, connection URLs,
- * which carry a password, and any whole token shaped like a card number.
- * Stripe and invoice ids, UUIDs, and amounts stay: they are what the operator
- * acts on.
- */
-function scrubbed(text: string): string {
-  return text
-    .replace(/\b(?:sk|rk|whsec)_[\w*]+/g, "[secret]")
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s/]*:[^\s/]*@\S*/gi, "[connection url]")
-    .replace(/(?<![\w-])(?:\d[ -]?){12,18}\d(?![\w-])/g, "[number]")
-    .slice(0, MAX_LINE_CHARS);
-}
-
-/**
  * The distinct lines `failure` carries, overdue ones first, each from a
  * message alone, never a stack or a cause. An `AggregateError` is its errors.
  */
@@ -39,7 +24,12 @@ export function alertLines(failure: unknown): AlertLine[] {
   const leaves = (error: unknown): unknown[] => (error instanceof AggregateError ? error.errors.flatMap(leaves) : [error]);
   const lines = new Map<string, AlertLine>();
   for (const leaf of leaves(failure)) {
-    const text = scrubbed(leaf instanceof Error ? leaf.message : String(leaf));
+    // Mask keys, connection credentials and card-like numbers but keep invoice IDs and amounts.
+    const text = (leaf instanceof Error ? leaf.message : String(leaf))
+      .replace(/\b(?:sk|rk|whsec)_[\w*]+/g, "[secret]")
+      .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s/]*:[^\s/]*@\S*/gi, "[connection url]")
+      .replace(/(?<![\w-])(?:\d[ -]?){12,18}\d(?![\w-])/g, "[number]")
+      .slice(0, MAX_LINE_CHARS);
     if (!lines.has(text)) lines.set(text, { text, overdue: leaf instanceof BillingOverdue });
   }
   return [...lines.values()].sort((a, b) => Number(b.overdue) - Number(a.overdue));
