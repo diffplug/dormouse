@@ -604,7 +604,7 @@ const LinedPreview = memo(function LinedPreview({ rendering, onFlip }: {
   const lines: Piece[][] = [[]];
   for (const piece of rendering.pieces) {
     lines[lines.length - 1].push(piece);
-    if (piece.t === 'break' && piece.kind === 'keep') lines.push([]);
+    if (endsLine(piece)) lines.push([]);
   }
   const gutterCh = String(lines.length).length;
   return (
@@ -616,6 +616,7 @@ const LinedPreview = memo(function LinedPreview({ rendering, onFlip }: {
 
 /** A line's rough width in cells, for ranking: a mark takes about two. */
 const pieceWeight = (p: Piece) => (p.t === 'text' ? p.text.length : 2);
+const endsLine = (p: Piece) => p.t === 'break' && p.kind === 'keep';
 
 /** Rank line ranges before allocating any slices. A kept break belongs to
  *  the line it ends, even when a trailing break leaves an empty final line. */
@@ -625,7 +626,7 @@ function probeLines({ pieces }: Rendering, cells: number) {
   for (let i = 0; i <= pieces.length; i++) {
     const piece = pieces[i];
     if (piece) weight += pieceWeight(piece);
-    if (piece && (piece.t !== 'break' || piece.kind !== 'keep')) continue;
+    if (piece && !endsLine(piece)) continue;
     if (top.length < PROBE_LINES || weight > top[PROBE_LINES - 1].weight) {
       const at = top.findIndex(line => weight > line.weight);
       top.splice(at < 0 ? top.length : at, 0, { start, end: Math.min(i + 1, pieces.length), n, weight });
