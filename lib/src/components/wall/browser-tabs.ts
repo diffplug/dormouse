@@ -52,9 +52,10 @@ export function runTabCommand(surfaceId: string, command: TabCommand): boolean {
     return true;
   }
   const all = tabs.snapshot();
-  const active = all.findIndex((tab) => tab.active);
+  if (!all.length) return true;
+  const active = all.findIndex(tab => tab.active);
   if (command === 'close') {
-    if (active >= 0) closeTab(surfaceId, all[active].tabId);
+    if (active >= 0 && all.length > 1) closeKnownTab(surfaceId, tabs, all[active]);
     return true;
   }
   const index = typeof command === 'number' ? command - 1
@@ -72,11 +73,15 @@ export function runTabCommand(surfaceId: string, command: TabCommand): boolean {
  */
 export function closeTab(surfaceId: string, tabId: string): void {
   const tabs = getAgentBrowserScreenController(surfaceId)?.tabs;
-  const all = tabs?.snapshot() ?? [];
-  const tab = all.find((candidate) => candidate.tabId === tabId);
-  if (!tabs || !tab || all.length < 2) return;
+  const all = tabs?.snapshot();
+  if (!tabs || !all || all.length < 2) return;
+  const tab = all.find(candidate => candidate.tabId === tabId);
+  if (tab) closeKnownTab(surfaceId, tabs, tab);
+}
+
+function closeKnownTab(surfaceId: string, tabs: BrowserTabs, tab: AgentBrowserTab): void {
   if (tabs.open && isBrowsableUrl(tab.url)) pushReopenRecord({ kind: 'tab', closedAt: Date.now(), surfaceId, url: tab.url });
-  tabs.close(tabId);
+  tabs.close(tab.tabId);
 }
 
 /** Whether the tab chords are the Surface's: only where its tabs can open
@@ -118,12 +123,6 @@ export const NAV_CHORD_HINTS = IS_MAC
   ? { back: `[${PRIMARY_MODIFIER_LABEL}[]`, forward: `[${PRIMARY_MODIFIER_LABEL}]]`, reload: `[${RELOAD_CHORD}]` }
   : { back: '[Alt+←]', forward: '[Alt+→]', reload: `[${RELOAD_CHORD}] or [F5]` };
 
-/** The digit a key's position names, on any layout. */
-function digitOf(code: string): number | null {
-  const match = /^(?:Digit|Numpad)([1-9])$/.exec(code);
-  return match ? Number(match[1]) : null;
-}
-
 /**
  * The tab command Chrome binds to `e` on this platform, or null. macOS takes
  * ⌘ (and ⌃Tab); Windows and Linux take Ctrl, Alt+←/→, and F5. Shift+T is
@@ -142,8 +141,8 @@ export function tabChord(e: KeyLike, mac: boolean): TabCommand | null {
   if (mac && e.code === 'BracketLeft') return e.shiftKey ? 'prev' : 'back';
   if (mac && e.code === 'BracketRight') return e.shiftKey ? 'next' : 'forward';
   if (e.shiftKey) return null;
-  const digit = digitOf(e.code);
-  if (digit !== null) return digit === 9 ? 'last' : digit;
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
+  if (digit) return digit === '9' ? 'last' : Number(digit);
   const letter = letterOf(e);
   if (letter === 't') return 'open';
   if (letter === 'r') return 'reload';

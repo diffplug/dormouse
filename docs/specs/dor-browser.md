@@ -62,10 +62,10 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 ## Tabs
 
-The screencasts and `webview` are tabbed, `webview` with a pane webview per tab (`docs/specs/webview-pane.md` -> "Lifetime"); `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names. A `webview` tab drags to a new place, which its params keep.
+Screencasts and `webview` support tabs (`docs/specs/webview-pane.md` -> "Lifetime"). An `iframe` shows one page ([Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs in params. **Must persist `webview` tab order after a drag.**
 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
-- **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
+- **Never close the last tab from the pane.** Next and previous wrap. A position past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
 - **Must offer on a tab's right-click Reload, Duplicate, Close, Close other tabs, and Close tabs to the right**, a row that does not apply disabled with its reason (`docs/specs/layout.md` -> "Menus"). Reload keeps the selection, but a screencast's CLI reloads only the active tab. Duplicate opens the page in a new active tab, after the original where tabs move. Every close is the strip's, run right to left so Reopen restores strip order.
 - **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, its header included, so none reaches the page; a pane webview's host reports them instead (`docs/specs/webview-pane.md` -> "Keyboard and pointer").

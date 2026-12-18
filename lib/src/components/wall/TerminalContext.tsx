@@ -57,8 +57,9 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   // A serving Tool's browser, which the context can swap among the renders this host offers, or Break. Its panel registers a screen before there is a page.
   const controller = useAgentBrowserScreenController(id);
   const screen = toolFace(params) === 'browser' ? controller : null;
-  const showing = useAgentBrowserScreenSnapshot(screen)?.renderMode;
-  const size = useScreencastSize(screen, showing, context.close);
+  const snapshot = useAgentBrowserScreenSnapshot(screen);
+  const showing = snapshot?.renderMode;
+  const size = useScreencastSize(screen, showing, !!snapshot?.syncEngaged, context.close);
   const display = (location: CwdState) => cwdDisplay(location, { style: 'full', homePath: home });
   const auxMode = contextMode === 'aux';
   // Each focus request focuses the terminal once it shows; the aux terminal may still be starting.

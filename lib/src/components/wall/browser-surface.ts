@@ -378,8 +378,11 @@ export function tabsToParams(pages: BrowserTabPages | null): { tabs: string[] | 
  *  one, and the active one's index among them — a blank active tab's left
  *  neighbour; null below two such pages. */
 export function tabPages(tabs: readonly { url: string; active: boolean }[]): BrowserTabPages | null {
-  const urls = tabs.map((tab) => tab.url).filter(isBrowsableUrl);
-  if (urls.length < 2) return null;
-  const through = tabs.slice(0, tabs.findIndex((tab) => tab.active) + 1);
-  return { urls, active: Math.max(0, through.filter((tab) => isBrowsableUrl(tab.url)).length - 1) };
+  const urls: string[] = [];
+  let active: number | undefined;
+  for (const tab of tabs) {
+    if (isBrowsableUrl(tab.url)) urls.push(tab.url);
+    if (tab.active) active ??= Math.max(0, urls.length - 1);
+  }
+  return urls.length < 2 ? null : { urls, active: active ?? 0 };
 }
