@@ -108,6 +108,9 @@ describe('TerminalProtocolParser', () => {
     expect(parser.process('\x1b]9;4\x07').events).toEqual([
       { kind: 'progress', progress: { state: 'clear', percent: null } },
     ]);
+    for (const state of ['constructor', 'toString', '__proto__']) {
+      expect(parser.process(`\x1b]9;4;${state};20\x07`).events).toEqual([]);
+    }
   });
 
   // ConEmu's numbered subcommands (docs/specs/alert.md -> Terminal reports).

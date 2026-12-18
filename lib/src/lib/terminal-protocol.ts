@@ -414,8 +414,15 @@ export class TerminalProtocolParser {
     }
     switch (subcommand[1]) {
       case '4': {
-        const progress = parseOsc94(content);
-        return progress ? [{ kind: 'progress', progress }] : [];
+        const [, , code = '', raw] = content.split(';', 4);
+        if (!code || code === '0') return [{ kind: 'progress', progress: { state: 'clear', percent: null } }];
+        if (code === '3') return [{ kind: 'progress', progress: { state: 'indeterminate', percent: null } }];
+        if (code !== '1' && code !== '2' && code !== '4') return [];
+        const value = raw ? Number(raw) : NaN;
+        const percent = value >= 0 && value <= 100 ? value : null;
+        if (code === '2') return [{ kind: 'progress', progress: { state: 'error', percent } }];
+        if (percent === null) return [];
+        return [{ kind: 'progress', progress: { state: code === '1' ? 'normal' : 'warning', percent } }];
       }
       case '9': {
         // `9;9;<cwd>`; a bare `9;9` carries none.
@@ -1103,36 +1110,6 @@ function decodeOsc633Value(value: string): string {
     if (match === '\\\\') return '\\';
     return String.fromCharCode(Number.parseInt(hex ?? '00', 16));
   });
-}
-
-// OSC 9;4 state code → progress shape. Codes 1 and 4 require a percent
-// (drop the update if missing); 2 accepts a missing/invalid percent as null.
-const OSC94_STATE_TABLE: Record<string, (raw: string | null) => ProtocolProgressUpdate | null> = {
-  '': () => ({ state: 'clear', percent: null }),
-  '0': () => ({ state: 'clear', percent: null }),
-  '1': (raw) => {
-    const percent = parsePercent(raw);
-    return percent === null ? null : { state: 'normal', percent };
-  },
-  '2': (raw) => ({ state: 'error', percent: parsePercent(raw) }),
-  '3': () => ({ state: 'indeterminate', percent: null }),
-  '4': (raw) => {
-    const percent = parsePercent(raw);
-    return percent === null ? null : { state: 'warning', percent };
-  },
-};
-
-function parseOsc94(content: string): ProtocolProgressUpdate | null {
-  const fields = content.split(';');
-  const handler = OSC94_STATE_TABLE[fields[2] ?? ''];
-  return handler ? handler(fields[3] ?? null) : null;
-}
-
-function parsePercent(raw: string | null): number | null {
-  if (raw === null || raw === '') return null;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0 || value > 100) return null;
-  return value;
 }
 
 function parseOsc99Metadata(rawMetadata: string): Map<string, string> {
