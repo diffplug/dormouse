@@ -198,7 +198,7 @@ Implemented commands call private `surface.*` control methods, **enumerated once
 
 **A command that operates on existing Surfaces takes them as required positional handles** (`read` / `send` / `await` / `kill`, one each; `set`, one or more); **a command that creates or places a Surface keeps `--from` as an optional *reference* Surface** (`split`, `ensure`, `iframe`, `webview`, browser creation). `--from` controls placement; `--surface` selects the browser operated on by [`dor agent-browser` and `dor playwright`](#browser-surface-addressing), whose positional space belongs to the provider's CLI. **Must reject browser `--from` with `--surface`**, and resolve a managed key in the Workspace selected by its placement reference before invoking the provider.
 
-Where `stricli` cannot express a shape, a command may declare narrow, snapshot-tested help patches, never a general docs renderer. **Must rewrite a leading `o` to `open` before parsing**; the takeover gate resolves the same alias through `canonicalDorVerb` in `dor/src/protocol.ts`. **Must accept only the full browser command names**, with no `ab` or `pw` compatibility aliases. Behavior help does not carry:
+Where `stricli` cannot express a shape, a command may declare narrow, snapshot-tested help patches, never a general docs renderer. **Must resolve `o` to `open` before parsing both `dor o` and `dor help o`**; the takeover gate resolves the same alias through `canonicalDorVerb` in `dor/src/protocol.ts`. **Must accept only the full browser command names**, with no `ab` or `pw` compatibility aliases. Behavior help does not carry:
 
 - `read` returns clean, ANSI-free rendered lines; line limits count rendered lines.
 - `kill` accepts browser Surfaces.

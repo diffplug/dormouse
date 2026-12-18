@@ -2,8 +2,8 @@
 
 import { buildCommand } from '@stricli/core';
 import type { Command, DorCommandContext } from './types.js';
-import { writeStdout } from './shared.js';
-import { renderVersion, renderVersionJson } from './terminal-text.js';
+import { renderJson, writeStdout } from './shared.js';
+import { buildTag } from './terminal-text.js';
 
 interface VersionFlags {
   readonly json?: boolean;
@@ -32,11 +32,13 @@ JSON output:
         json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
       },
     },
-    func: runVersionCommand,
+    func({ json }) {
+      const metadata = this.options.versionMetadata ?? this.options.host.versionMetadata;
+      const { version, commit, commitsSinceVersion } = metadata;
+      const build = buildTag(metadata);
+      writeStdout(this, json
+        ? renderJson({ version, commit, commits_since_version: commitsSinceVersion, build })
+        : `dor ${version} [${commit}]${build === version ? '' : ` (${build})`}\n`);
+    },
   }),
 };
-
-function runVersionCommand(this: DorCommandContext, flags: VersionFlags): void {
-  const metadata = this.options.versionMetadata ?? this.options.host.versionMetadata;
-  writeStdout(this, flags.json === true ? renderVersionJson(metadata) : renderVersion(metadata));
-}
