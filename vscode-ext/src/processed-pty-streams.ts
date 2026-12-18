@@ -65,29 +65,20 @@ export function createProcessedPtyStreams(
     uninstallIfIdle();
   };
 
-  const install = (): void => {
-    if (stopExitListener) return;
-    stopExitListener = onProcessedPtyExit(endSinks);
-  };
-
   return {
     endGeneration(ptyId) {
       endSinks(ptyId, 0);
     },
 
     streamPty(ptyId, sink) {
-      let sinks = streams.get(ptyId);
-      if (!sinks) {
-        sinks = new Map();
-        streams.set(ptyId, sinks);
-      }
-      const subscribed = sinks;
+      const subscribed = streams.get(ptyId) ?? new Map<PtySink, () => void>();
+      streams.set(ptyId, subscribed);
       // One subscription per sink rather than one per PTY: a sink that attaches
       // while a string control is streaming has to be held to the next ground
       // byte on its own account (`docs/specs/terminal-escapes.md` → "Parsing
       // location"), which a shared subscription could not do.
       subscribed.set(sink, subscribeProcessedPty(ptyId, (chunk) => sink.onData(chunk)));
-      install();
+      stopExitListener ??= onProcessedPtyExit(endSinks);
 
       const unsubscribe = () => {
         // Only if the map still holds the very set this subscription joined: an
@@ -109,13 +100,7 @@ export function createProcessedPtyStreams(
       // synchronous steps cannot interleave on the extension-host event loop.
       // Missing means the manager has no live generation under this id, which
       // is also dead from a resolved pane's point of view.
-      let status: PtyStatus | undefined;
-      try {
-        status = getPtyStatus(ptyId);
-      } catch (error) {
-        unsubscribe();
-        throw error;
-      }
+      const status = getPtyStatus(ptyId);
       if (status?.alive !== true) {
         unsubscribe();
         sink.onExit(status?.exitCode ?? 0);

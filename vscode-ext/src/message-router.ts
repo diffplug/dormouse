@@ -458,12 +458,6 @@ export function attachRouter(
     notifyUnion();
   }
 
-  function release(id: string): void {
-    ownedPtyIds.delete(id);
-    globalOwnedPtyIds.delete(id);
-    notifyUnion();
-  }
-
   // Project this webview's Workspace union over its owned PTYs and hand it to
   // the host so it can update native chrome. Reuses the shared projection so the
   // rule (only terminals ring; any surface may TODO; count owing attention)
@@ -481,12 +475,6 @@ export function attachRouter(
     pendingFlushRequests.delete(requestId);
     clearTimeout(pending.timeout);
     pending.resolve();
-  }
-
-  function resolveAllFlushRequests(): void {
-    for (const requestId of [...pendingFlushRequests.keys()]) {
-      resolveFlushRequest(requestId);
-    }
   }
 
   function flushSessionSave(timeoutMs = 1000): Promise<void> {
@@ -656,7 +644,9 @@ export function attachRouter(
         if (ownedPtyIds.has(msg.id)) ptyManager.acknowledgeOutput(msg.id, msg.chars);
         break;
       case 'pty:kill':
-        release(msg.id);
+        ownedPtyIds.delete(msg.id);
+        globalOwnedPtyIds.delete(msg.id);
+        notifyUnion();
         // The Session is over: its alert state goes, as a closing panel's does.
         alertManager.remove(msg.id);
         programResume.forget(msg.id);
@@ -962,23 +952,25 @@ export function attachRouter(
       releaseIframeProxyLease(routerId);
       shownDisposable?.dispose();
       removeAlertSettingsListener();
-      resolveAllFlushRequests();
+      for (const requestId of pendingFlushRequests.keys()) resolveFlushRequest(requestId);
       disconnectWebview?.();
       disconnectWebview = null;
-      const toKill = killOnDispose ? [...ownedPtyIds] : [];
-      // The PTYs a view leaves running are owed nothing by anyone now.
-      if (!killOnDispose) ptyManager.resetOutputFlow([...ownedPtyIds]);
-      for (const id of ownedPtyIds) {
-        if (!killOnDispose) globalOwnedPtyIds.delete(id);
-        if (killOnDispose) {
+      const owned = [...ownedPtyIds];
+      if (killOnDispose) {
+        for (const id of owned) {
           ownerPtyStreams.delete(id);
           shellNonces.delete(id);
           exitedSignedNonces.delete(id);
         }
+      } else {
+        // The PTYs a view leaves running are owed nothing by anyone now.
+        ptyManager.resetOutputFlow(owned);
+        for (const id of owned) globalOwnedPtyIds.delete(id);
       }
       ownedPtyIds.clear();
       messageDisposable.dispose();
-      for (const id of toKill) {
+      if (!killOnDispose) return;
+      for (const id of owned) {
         try { ptyManager.kill(id); }
         finally {
           globalOwnedPtyIds.delete(id);
