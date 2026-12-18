@@ -133,7 +133,7 @@ The Relay does not reject every request carrying a foreign `Origin` (rationale).
 
 | Guarantee | Feature | Pinned by |
 | --- | --- | --- |
-| **Under a self-host installer, the HTTPS origin may be public; its plaintext backend may not.** Terminal access still needs local Burrow approval. A Relay started by hand with no bind host listens on every interface and warns that it does. | Self-hosted Relay | `relay/test/config.test.mjs`, `relay/test/bind-host.test.mjs`, `scripts/deploy-lint.mjs` |
+| **Under a self-host installer, the HTTPS origin may be public; its plaintext backend may not.** Terminal access still needs local Burrow approval. A Relay started by hand with no bind host listens on every interface and, when its origin is `https:`, warns that it does. | Self-hosted Relay | `relay/test/config.test.mjs`, `relay/test/bind-host.test.mjs`, `scripts/deploy-lint.mjs` |
 
 `scripts/deploy-lint.mjs` checks that every installer still holds the controls this section and "Credentials at rest" name (`AGENTS.md` lint table); whether each is *correct* is this audit's (rationale).
 

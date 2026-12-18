@@ -362,7 +362,7 @@ Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/progra
 
 Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here, outside reporting (Program status):
 
-- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
+- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_EVENT` (`lib/src/lib/terminal-protocol.ts`). **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
 - `OSC 9` — the message becomes the body, title null. Empty sanitized messages are ignored. A number, alone or before `;`, is a ConEmu subcommand (`9;12`, a bare `9;9`) yielding neither notification nor title — except `9;4` below and `9;9;<cwd>` (`docs/specs/terminal-state.md`).
 - `OSC 777` — only the `notify` subcommand is supported; unsupported subcommands and empty sanitized notifications are ignored.
 - `OSC 99` (kitty) — chunked notifications keyed by `i`; completion rings once if the sanitized title or body is nonempty. Management payloads (`p=?`, `p=close`, `p=alive`) contribute no content.

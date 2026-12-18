@@ -7,7 +7,7 @@
 
 **Must make `dor tool` and `dor open` available without a feature flag or Settings opt-in.** Project execution follows [Trust](#trust).
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`.
 
 ## The tool capability set
 
@@ -62,7 +62,7 @@ Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `readUserToolF
 - **Must reuse and reveal a matching pending approval Surface unless `--fresh` is set**, matching Tool name, project root, CWD, arguments, and fresh intent; preserve its approval state and report `pending`.
 - A marked preview slot never matches ([Preview slot](#preview-slot)).
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `namespacedToolKey` in `lib/src/components/wall/browser-surface.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`; `namespacedToolKey` in `lib/src/components/wall/browser-surface.ts`.
 
 ## Trust
 
@@ -268,7 +268,7 @@ Source of truth: `runToolPicker` in `dor/src/commands/tool-picker.ts`; `toolComm
 - **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last `dehydrate` it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
 - **Must hold for the run a navigation starts** the destination entry's state on Back/Forward ([Serving](#serving)), never in durable saves. A heading in the document shown is its page's own to scroll (`docs/specs/dor-tools-suite.md` → "Markdown editor").
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`.
 
 ## Preview slot
 
@@ -308,7 +308,7 @@ flowchart TD
 - **Must pin at once when the slot's Tool reports unsaved changes** ([Unsaved changes](#unsaved-changes)); clean and unreported state never pin. A double-click on its Pane header, Keep open in its terminal context, or `dor set --preview off` pins too (`docs/specs/layout.md` → Pane header). **Never pin on keyboard input or focus** (rationale).
 - **Must pin without restarting when a launch without `--preview` resolves the slot's running Tool and target.**
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `decidePreviewSlot` in `lib/src/components/wall/preview-slot.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`; `decidePreviewSlot` in `lib/src/components/wall/preview-slot.ts`.
 
 ### Keyed preview slots
 

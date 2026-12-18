@@ -4,7 +4,7 @@ import { frameAt, IDS } from "./rsi-tour";
 
 const STEPS = Array.from({ length: Math.ceil(TOUR_LENGTH * 40) + 1 }, (_, i) => i / 40);
 
-describe("the /rsi tour", () => {
+describe("the /tools tour", () => {
   it("lays out only its own Surfaces, in shares `dor arrange` takes", () => {
     const ids: string[] = Object.values(IDS);
     for (const x of STEPS) {

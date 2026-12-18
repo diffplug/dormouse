@@ -4,7 +4,7 @@
 
 The mobile terminal composition: `MobileTerminalUi` (the wrapper owning touch modes, the Type composer, the Sessions screen, and the keyboard pan) around `MobileWall` (one visible terminal Session at a time, with session switching). **Mobile exposes no split-pane layout and no multiple Workspaces.**
 
-Four consumers compose them: the website Pocket playground (`website/src/components/PocketTerminalExperience.tsx` on `FakePtyAdapter`; `docs/specs/tutorial.md`), the scripted Pocket demo on the homepage and desktop `/pocket` (`website/src/components/pocket-demo/PocketDemo.tsx` on `FakePtyAdapter`), the Pocket app (`lib/src/remote/pocket-app/PocketWall.tsx` on `RemotePtyAdapter`; `docs/specs/pocket-app.md`), and Storybook.
+Five consumers compose them: the website Pocket playground (`website/src/components/PocketTerminalExperience.tsx` on `FakePtyAdapter`; `docs/specs/tutorial.md`), the scripted Pocket demo on the homepage and desktop `/pocket` (`website/src/components/pocket-demo/PocketDemo.tsx` on `FakePtyAdapter`), the Pocket app (`lib/src/remote/pocket-app/PocketWall.tsx` on `RemotePtyAdapter`; `docs/specs/pocket-app.md`), the one-time phone page (`lib/src/remote/one-time-app/OneTimeApp.tsx` on `PocketWall`; `docs/specs/one-time.md`), and Storybook.
 
 ## Core layout
 

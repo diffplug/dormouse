@@ -3,7 +3,7 @@
 
 /**
  * Fail the build if esbuild inlined a package the bundle must `require` at
- * runtime (`requireNative` in `lib/src/host/remote/native-direct-peer.ts` says
+ * runtime (`createNativeDirectPeerFactory` in `lib/src/host/remote/native-direct-peer.ts` says
  * why). An external specifier stays a `require` edge out of the bundle; an
  * inlined one shows up among the metafile's inputs. Each caller builds one
  * entry point per metafile, so every input belongs to the bundle checked.
