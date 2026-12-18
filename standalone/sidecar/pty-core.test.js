@@ -25,6 +25,7 @@ const {
   WINDOWS_PORT_SCAN_SCRIPT,
   getListeningPortsForPids,
   shellHasWork,
+  findAgentProcess,
   getOpenPortsForPids,
   openPortScanTimeoutMs,
   OPEN_PORT_TIMEOUT_MS,
@@ -3288,4 +3289,31 @@ test('a write still in the pool when a POSIX terminal closes never reaches the f
     for (const fd of opened) fs.closeSync(fd);
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('findAgentProcess finds the outermost agent beneath a shell, by executable name', async () => {
+  // zsh 100 -> claude 200 -> codex 300 (Claude's Codex plugin); zsh 101 -> node 201.
+  const ps = [
+    '  100     1 -zsh',
+    '  200   100 /Users/me/.local/bin/claude',
+    '  300   200 codex',
+    '  101     1 /bin/zsh',
+    '  201   101 /Program Files/node',
+  ].join('\n');
+  const darwin = { platform: 'darwin', execFile: async () => ps };
+  assert.deepEqual(await findAgentProcess(100, ['claude'], darwin), { pid: 200, command: 'claude' });
+  assert.deepEqual(await findAgentProcess(100, ['codex'], darwin), { pid: 300, command: 'codex' });
+  assert.equal(await findAgentProcess(101, ['claude'], darwin), null);
+
+  const stat = { 100: '100 (zsh) S 1', 200: '200 (claude) S 100', 300: '300 (codex) S 200' };
+  const fsModule = {
+    readdirSync: () => Object.keys(stat),
+    readFileSync(p) {
+      const m = /^\/proc\/(\d+)\/(stat|comm)$/.exec(p);
+      if (!m || !stat[m[1]]) throw new Error('ENOENT');
+      return m[2] === 'stat' ? stat[m[1]] : `${/\((.*)\)/.exec(stat[m[1]])[1]}\n`;
+    },
+  };
+  assert.deepEqual(await findAgentProcess(100, ['codex', 'claude'], { platform: 'linux', fsModule }), { pid: 200, command: 'claude' });
+  await assert.rejects(findAgentProcess(100, ['claude'], { platform: 'darwin', execFile: async () => { throw new Error('ps failed'); } }));
 });

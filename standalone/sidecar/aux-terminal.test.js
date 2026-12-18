@@ -325,3 +325,33 @@ test('runsIn compares the shell process directory canonically, so a directory re
   assert.equal(await runsIn(other), false);
   assert.equal(await runsIn(path.join(root, 'missing')), false);
 });
+
+test('the agent lookup reads the process table once per command run that finds none, and keeps a found agent while it lives', async () => {
+  const scans = [];
+  let found = null;
+  let alive = true;
+  const events = [];
+  const manager = create((event, data) => events.push({ event, data }), {
+    spawn: () => ({ pid: 100, write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }),
+  }, {
+    findAgent: async (root, commands) => { scans.push([root, commands]); return found; },
+    processAlive: () => alive,
+  });
+  manager.spawn('shell');
+  const agent = async (run) => {
+    await manager.context({ op: 'agent', id: 'shell', commands: ['claude'], run }, 'agent');
+    return events.findLast(e => e.event === 'context').data.agent;
+  };
+  assert.equal(await agent(1), null);
+  assert.equal(await agent(1), null);
+  assert.equal(scans.length, 1);
+  found = { pid: 200, command: 'claude' };
+  assert.deepEqual(await agent(2), found);
+  assert.deepEqual(await agent(3), found);
+  assert.equal(scans.length, 2);
+  alive = false;
+  found = null;
+  assert.equal(await agent(3), null);
+  assert.equal(scans.length, 3);
+  manager.killAll();
+});

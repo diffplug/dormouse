@@ -233,6 +233,9 @@ export class FakePtyAdapter implements PlatformAdapter {
         const actual = await this.getCwd(request.id);
         return { runsIn: actual === null ? null : cwdPathsEqual(actual, request.path) };
       }
+      case 'agent':
+        // Playground commands are scripted, never a real agent process.
+        return { agent: null };
       case 'openDirectory':
       case 'revealFile':
         // Refused, so the context shows why its button did nothing.

@@ -27,7 +27,8 @@ stdout:
         "state": "working",
         "kind": null,
         "progress": 75
-      }
+      },
+      "chat": null
     },
     {
       "id": "surface:2",
@@ -51,7 +52,8 @@ stdout:
       "ringing": false,
       "todo": true,
       "awaited": true,
-      "program": null
+      "program": null,
+      "chat": null
     },
     {
       "id": "surface:3",
@@ -74,7 +76,8 @@ stdout:
       "ringing": false,
       "todo": false,
       "awaited": false,
-      "program": null
+      "program": null,
+      "chat": null
     },
     {
       "id": "surface:4",
@@ -97,7 +100,8 @@ stdout:
         "state": "blocked",
         "kind": "permission",
         "progress": null
-      }
+      },
+      "chat": null
     }
   ],
   "caller_surface_id": null,
