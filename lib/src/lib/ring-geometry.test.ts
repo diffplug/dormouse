@@ -78,14 +78,13 @@ describe('ring-geometry', () => {
      *  catches a wrong constant rather than restating it. */
     function measure(d: string, steps = 20_000): number {
       const tokens = d.trim().split(/(?=[MLQZ])/).map((t) => t.trim()).filter(Boolean);
-      const nums = (t: string) => [...t.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
       let cur: readonly [number, number] = [0, 0];
       let start: readonly [number, number] = [0, 0];
       let total = 0;
       const hyp = (a: readonly [number, number], b: readonly [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
       for (const token of tokens) {
         const op = token[0];
-        const pts = nums(token);
+        const pts = [...token.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
         if (op === 'M') { cur = pts[0]; start = pts[0]; continue; }
         if (op === 'L') { total += hyp(cur, pts[0]); cur = pts[0]; continue; }
         if (op === 'Z') { total += hyp(cur, start); cur = start; continue; }

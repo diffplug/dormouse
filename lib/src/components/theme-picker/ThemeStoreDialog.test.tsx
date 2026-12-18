@@ -65,10 +65,6 @@ function render() {
   });
 }
 
-function unmount() {
-  act(() => { root.render(null); });
-}
-
 async function search(query: string) {
   typeQuery(query);
   await act(async () => { vi.advanceTimersByTime(300); });
@@ -97,7 +93,7 @@ describe('ThemeStoreDialog', () => {
       render();
       typeQuery('dracula'); // schedules doSearch in 300ms
 
-      unmount(); // close within the debounce window
+      act(() => { root.render(null); }); // close within the debounce window
       act(() => {
         vi.advanceTimersByTime(300); // the cancelled timer must not fire
       });

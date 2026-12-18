@@ -188,7 +188,7 @@ async function pollUntil(
 ): Promise<void> {
   const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline && !predicate()) {
-    await delay(16);
+    await new Promise<void>((resolve) => setTimeout(resolve, 16));
   }
   await paintFrame();
   await paintFrame();
@@ -205,10 +205,6 @@ export function terminalHasContent(term: Terminal): boolean {
   if (buf.cursorX > 0 || buf.cursorY > 0) return true;
   const line = buf.getLine(buf.cursorY);
   return !!line && line.translateToString(true).trim().length > 0;
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** One animation frame, or a short timer if rAF is paused — whichever comes first. */
