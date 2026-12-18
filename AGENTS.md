@@ -23,6 +23,17 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 | `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as `standalone/src-tauri/binaries/node-*` once a build has staged it |
 | `innerdogfood`, `pnpm dev:standalone` | restart to re-stage sidecar, `dor`, or host edits |
 
+## Refactoring
+
+**Simplify the code you touch.** Reduce source length without golfing. Preserve behavior, determinism and performance. File and function length alone never justify a split.
+
+- Inline single-use helpers and tighten the caller unless there’s a concrete reason to keep them, such as isolating early returns. Check evaluation order and captured state.
+- Remove unreachable defenses. Assert internal invariants. Keep input validation and observable error recovery.
+- Merge or invert conditions to flatten control flow.
+- Optimize shared helpers with their callers. Look for redundant passes, copies and allocations.
+
+**Separate bug fixes from refactors.** Show a regression test failing before the fix and passing after it.
+
 ## Worktrees
 
 - **Must stack with `wt switch --create <branch> --base @`**, never `git switch -c` in an existing worktree; other sessions need its branch and path intact. Set the GitHub PR base separately.
