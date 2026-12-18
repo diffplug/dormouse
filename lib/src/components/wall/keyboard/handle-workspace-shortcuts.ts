@@ -10,39 +10,24 @@ export function handleWorkspaceShortcuts(e: KeyboardEvent, ctx: WallKeyboardCtx)
   // Bare keys only: a modified key is a clipboard or host chord.
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
   const key = commandKey(e);
-  if ((key === 'x' || key === 'k') && ctx.selectedTypeRef.current === 'workspace') {
-    e.preventDefault();
-    e.stopPropagation();
-    const id = ctx.selectedIdRef.current;
-    if (id) requestWorkspaceClose(id);
-    return true;
-  }
-  if (e.key === ',' && ctx.selectedTypeRef.current === 'workspace') {
-    e.preventDefault();
-    e.stopPropagation();
-    const id = ctx.selectedIdRef.current;
-    if (id) requestWorkspaceRename(id);
-    return true;
-  }
-  if (e.key === 'Enter') {
-    const kind = ctx.selectedTypeRef.current;
-    if (isWorkspaceSelection(kind)) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (kind === 'workspace-more') openOverflowMenu();
-      else if (kind === 'workspace-new') void enterWorkspace(createWorkspace().id);
-      else {
-        const id = ctx.selectedIdRef.current;
-        if (id === getActiveWorkspaceId()) void enterWorkspace(id);
-        else if (id) void activateWorkspaceTab(id);
-      }
-      return true;
-    }
-  }
-  if (!/^[1-9]$/.test(e.key)) return false;
+  const kind = ctx.selectedTypeRef.current;
+  const onTab = kind === 'workspace' && (key === 'x' || key === 'k' || e.key === ',');
+  if (!onTab && !(e.key === 'Enter' && isWorkspaceSelection(kind)) && !/^[1-9]$/.test(e.key)) return false;
 
   e.preventDefault();
   e.stopPropagation();
+  if (onTab || e.key === 'Enter') {
+    if (kind === 'workspace-more') openOverflowMenu();
+    else if (kind === 'workspace-new') void enterWorkspace(createWorkspace().id);
+    else {
+      const id = ctx.selectedIdRef.current;
+      if (onTab) {
+        if (id) (e.key === ',' ? requestWorkspaceRename : requestWorkspaceClose)(id);
+      } else if (id === getActiveWorkspaceId()) void enterWorkspace(id);
+      else if (id) void activateWorkspaceTab(id);
+    }
+    return true;
+  }
   // The nth tab on screen, the sidebar's first, with its tab selected; a tab
   // in the "N more…" dropdown has no number, and out of range does nothing.
   const hidden = new Set(getWorkspaceUiSnapshot().overflowIds);

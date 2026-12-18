@@ -44,10 +44,14 @@ export function handlePaneShortcuts(
   if ((e.altKey && !printedSymbol) || ((e.metaKey || (e.ctrlKey && !printedSymbol)) && !isArrowKey(e.key))) return false;
   const sid = ctx.selectedIdRef.current;
   const key = commandKey(e);
-  // Reopen acts on the Window, so it answers whatever is selected.
-  if (key === 'u') {
+  const consume = () => {
     e.preventDefault();
     e.stopPropagation();
+  };
+
+  // Reopen acts on the Window, so it answers whatever is selected.
+  if (key === 'u') {
+    consume();
     ctx.reopenClosed();
     return true;
   }
@@ -55,8 +59,7 @@ export function handlePaneShortcuts(
   // it opens a pane's context, focus staying where command mode has it.
   if (isWorkspaceSelection(ctx.selectedTypeRef.current)) {
     if (!PANE_VERB_KEYS.has(key) && !(isArrowKey(key) && (e.metaKey || e.ctrlKey))) return false;
-    e.preventDefault();
-    e.stopPropagation();
+    consume();
     if (key === '?' && sid && ctx.selectedTypeRef.current === 'workspace') requestWorkspaceMenu(sid, false);
     else if (key === '?' && ctx.selectedTypeRef.current === 'workspace-more') openOverflowMenu();
     return true;
@@ -65,8 +68,7 @@ export function handlePaneShortcuts(
   // Entering passthrough, from a pane or through its Door, is a human gesture
   // that acknowledges the Session (`docs/specs/alert.md` -> Engagement).
   if (key === 'Enter' && sid) {
-    e.preventDefault();
-    e.stopPropagation();
+    consume();
     if (ctx.selectedTypeRef.current === 'door') {
       const item = ctx.doorsRef.current.find((d) => d.id === sid);
       if (!item) return true;
@@ -78,33 +80,22 @@ export function handlePaneShortcuts(
     return true;
   }
 
-  if (key === '|' || key === '%') {
-    e.preventDefault();
-    e.stopPropagation();
-    ctx.wallActionsRef.current.onSplitH(sid, 'keyboard');
-    return true;
-  }
-
-  if (key === '-' || key === '"') {
-    e.preventDefault();
-    e.stopPropagation();
-    ctx.wallActionsRef.current.onSplitV(sid, 'keyboard');
+  if (key === '|' || key === '%' || key === '-' || key === '"') {
+    consume();
+    const actions = ctx.wallActionsRef.current;
+    if (key === '|' || key === '%') actions.onSplitH(sid, 'keyboard');
+    else actions.onSplitV(sid, 'keyboard');
     return true;
   }
 
   if (isArrowKey(key) && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    e.stopPropagation();
+    consume();
     if (!sid || ctx.selectedTypeRef.current !== 'pane') return true;
 
     const dir = key;
     const hist = navHistory.current;
-    let targetId: string | null = null;
-    if (hist && hist.at === sid && ARROW_OPPOSITES[dir] === hist.direction && ctx.nav.hasPane(hist.fromId)) {
-      targetId = hist.fromId;
-    } else {
-      targetId = ctx.nav.findInDirection(sid, dir);
-    }
+    const targetId = hist?.at === sid && ARROW_OPPOSITES[dir] === hist.direction && ctx.nav.hasPane(hist.fromId)
+      ? hist.fromId : ctx.nav.findInDirection(sid, dir);
     if (!targetId) return true;
 
     // Swap leaf identities (meta follows ids), so the two panes trade places.
@@ -120,74 +111,30 @@ export function handlePaneShortcuts(
     return true;
   }
 
-  if ((key === 'k' || key === 'x') && sid) {
-    e.preventDefault();
-    e.stopPropagation();
-    ctx.requestKill(sid);
-    return true;
-  }
+  if (!sid || !PANE_VERB_KEYS.has(key)) return false;
+  const type = ctx.selectedTypeRef.current;
+  const contextMode = CONTEXT_OPEN_KEYS[key];
+  if (type !== 'pane' && (key === 't' || key === 'a' || contextMode)) return false;
 
-  if (key === ',' && sid) {
-    e.preventDefault();
-    e.stopPropagation();
-    // Only a visible terminal or Tool header mounts the rename editor. Setting the
-    // global rename gate for a Door/browser would strand keyboard dispatch.
-    if (ctx.selectedTypeRef.current !== 'pane' || !hasTerminal(surfaceKindFromParams(ctx.nav.paneParams(sid)))) return true;
-    ctx.setRenamingPaneId(sid);
-    return true;
-  }
-
-  if ((key === 'm' || key === 'd') && sid) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (ctx.selectedTypeRef.current === 'door') {
-      const item = ctx.doorsRef.current.find((d) => d.id === sid);
+  consume();
+  if (key === 'k' || key === 'x') ctx.requestKill(sid);
+  else if (key === ',') {
+    // Only a visible terminal or Tool header mounts the editor. Otherwise the
+    // global rename gate would strand keyboard dispatch.
+    if (type === 'pane' && hasTerminal(surfaceKindFromParams(ctx.nav.paneParams(sid)))) ctx.setRenamingPaneId(sid);
+  } else if (key === 'm' || key === 'd') {
+    if (type === 'door') {
+      const item = ctx.doorsRef.current.find(d => d.id === sid);
       if (item) ctx.handleReattachRef.current(item, { enterPassthrough: false });
-    } else {
-      ctx.minimizePane(sid);
-    }
-    return true;
-  }
-
-  if (key === 't' && sid && ctx.selectedTypeRef.current === 'pane') {
-    e.preventDefault();
-    e.stopPropagation();
-    toggleSessionTodo(sid);
-    return true;
-  }
-
-  if (key === 'a' && sid && ctx.selectedTypeRef.current === 'pane') {
-    e.preventDefault();
-    e.stopPropagation();
+    } else ctx.minimizePane(sid);
+  } else if (key === 't') toggleSessionTodo(sid);
+  else if (key === 'a') {
     dismissSessionAlert(sid);
     // A browser Surface has no alert to explain.
     if (hasTerminal(surfaceKindFromParams(ctx.nav.paneParams(sid)))) openHeaderContext(ctx, sid, 'properties');
-    return true;
-  }
-
-  if (key === 'z' && sid) {
-    e.preventDefault();
-    e.stopPropagation();
-    ctx.wallActionsRef.current.onZoom(sid);
-    return true;
-  }
-
-  const tabCommand = TAB_KEYS[key];
-  if (tabCommand && sid) {
-    e.preventDefault();
-    e.stopPropagation();
-    // A Door, or a pane without tabs (a terminal, an iframe), consumes it.
-    if (ctx.selectedTypeRef.current === 'pane') runTabCommand(sid, tabCommand);
-    return true;
-  }
-
-  const contextMode = CONTEXT_OPEN_KEYS[key];
-  if (contextMode && sid && ctx.selectedTypeRef.current === 'pane') {
-    e.preventDefault();
-    e.stopPropagation();
-    openHeaderContext(ctx, sid, contextMode);
-    return true;
-  }
-
-  return false;
+  } else if (key === 'z') ctx.wallActionsRef.current.onZoom(sid);
+  else if (contextMode) openHeaderContext(ctx, sid, contextMode);
+  // A Door or a pane without tabs still consumes a tab command.
+  else if (type === 'pane') runTabCommand(sid, TAB_KEYS[key]);
+  return true;
 }

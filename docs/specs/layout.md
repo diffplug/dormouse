@@ -242,8 +242,8 @@ One capture-phase `keydown` listener on `window` delegates in a fixed order; a h
 ```mermaid
 flowchart TD
   K["window keydown, capture phase"] --> A{"Wall active, key unanswered?"}
-  A -- yes --> X{"target inside data-terminal-context?"}
-  X -- yes --> X1["diagnostic copy → field clipboard → selection keys (context terminal)"]
+  A -- yes --> S["sidebar chord"] --> X{"target inside data-terminal-context?"}
+  X -- yes --> X1["gesture completion → diagnostic copy → field clipboard → selection keys (context terminal)"]
   X -- no --> D["dual-tap → editable-field clipboard → mouse-selection keys"]
   D --> P{"passthrough?"}
   P -- no --> R{"pane rename or chrome lease?"}

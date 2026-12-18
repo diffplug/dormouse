@@ -22,26 +22,16 @@ export function vscodeWorkbenchCommandForKeydown(
   event: KeyboardEventLike,
   options: { isMac: boolean },
 ): VSCodeWorkbenchCommand | null {
-  if (event.type !== 'keydown') return null;
-  if (event.isComposing) return null;
-
+  if (event.type !== 'keydown' || event.isComposing) return null;
   if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === 'F1') {
     return 'workbench.action.showCommands';
   }
-
-  const platformMod = options.isMac ? event.metaKey : event.ctrlKey;
-  if (!platformMod || event.altKey) return null;
+  if (!(options.isMac ? event.metaKey : event.ctrlKey) || event.altKey) return null;
 
   const key = event.key.toLowerCase();
-  const isP = key === 'p' || event.code === 'KeyP';
-  if (isP) {
-    return event.shiftKey
-      ? 'workbench.action.showCommands'
-      : 'workbench.action.quickOpen';
+  if (key === 'p' || event.code === 'KeyP') {
+    return event.shiftKey ? 'workbench.action.showCommands' : 'workbench.action.quickOpen';
   }
-
-  const isB = key === 'b' || event.code === 'KeyB';
-  if (isB && !event.shiftKey) return 'workbench.action.toggleSidebarVisibility';
-
+  if ((key === 'b' || event.code === 'KeyB') && !event.shiftKey) return 'workbench.action.toggleSidebarVisibility';
   return null;
 }
