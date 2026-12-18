@@ -38,23 +38,16 @@ const read = (rel) => readFileSync(join(ROOT, rel), 'utf-8');
 
 // --- Inputs ------------------------------------------------------------------
 
-/** Workspace dirs, from pnpm-workspace.yaml's `packages:` list. */
-function workspaceDirs() {
-  const out = [];
-  let inPackages = false;
-  for (const line of read('pnpm-workspace.yaml').split('\n')) {
-    if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
-    if (inPackages && /^\S/.test(line)) break;
-    const m = inPackages && /^\s+-\s+(\S+)\s*$/.exec(line);
-    if (m) out.push(m[1]);
-  }
-  return out;
-}
-
-/** `@xterm/*` specifiers declared by a workspace. */
-function xtermPins(dir) {
+const workspaces = [];
+let inPackages = false;
+for (const line of read('pnpm-workspace.yaml').split('\n')) {
+  if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
+  if (!inPackages) continue;
+  if (/^\S/.test(line)) break;
+  const dir = /^\s+-\s+(\S+)\s*$/.exec(line)?.[1];
+  if (!dir) continue;
   const rel = `${dir}/package.json`;
-  if (!existsSync(join(ROOT, rel))) return null;
+  if (!existsSync(join(ROOT, rel))) continue;
   const pkg = JSON.parse(read(rel));
   const pins = {};
   for (const field of ['dependencies', 'devDependencies']) {
@@ -62,7 +55,7 @@ function xtermPins(dir) {
       if (name.startsWith('@xterm/')) pins[name] = spec;
     }
   }
-  return Object.keys(pins).length > 0 ? { rel, pins } : null;
+  if (Object.keys(pins).length) workspaces.push({ dir, rel, pins });
 }
 
 /**
@@ -73,29 +66,21 @@ function xtermPins(dir) {
  * pnpm 12 prepends a `---` document pinning pnpm itself, with its own
  * `packages:` block, so every document's block is scanned rather than the first.
  */
-function peerRanges() {
-  const out = new Map();
-  let inPackages = false;
-  let key = null;
-  let inPeers = false;
-  for (const line of read('pnpm-lock.yaml').split('\n')) {
-    if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
-    if (/^\S/.test(line)) { inPackages = false; key = null; continue; } // any other top-level key ends the block
-    if (!inPackages) continue;
-    const entry = /^ {2}'?(@xterm\/[a-z0-9-]+)@(.+?)'?:\s*$/.exec(line);
-    if (entry) { key = `${entry[1]}@${entry[2]}`; inPeers = false; continue; }
-    if (!key) continue;
-    if (/^ {4}\S/.test(line)) inPeers = /^ {4}peerDependencies:\s*$/.test(line);
-    const peer = inPeers && /^ {6}'@xterm\/xterm':\s*(\S+)\s*$/.exec(line);
-    if (peer) out.set(key, peer[1]);
-  }
-  return out;
+const peers = new Map();
+inPackages = false;
+let key = null;
+let inPeers = false;
+for (const line of read('pnpm-lock.yaml').split('\n')) {
+  if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
+  if (/^\S/.test(line)) { inPackages = false; key = null; continue; } // any other top-level key ends the block
+  if (!inPackages) continue;
+  const entry = /^ {2}'?(@xterm\/[a-z0-9-]+)@(.+?)'?:\s*$/.exec(line);
+  if (entry) { key = `${entry[1]}@${entry[2]}`; inPeers = false; continue; }
+  if (!key) continue;
+  if (/^ {4}\S/.test(line)) inPeers = /^ {4}peerDependencies:\s*$/.test(line);
+  const peer = inPeers && /^ {6}'@xterm\/xterm':\s*(\S+)\s*$/.exec(line);
+  if (peer) peers.set(key, peer[1]);
 }
-
-const peers = peerRanges();
-const workspaces = workspaceDirs()
-  .map((dir) => ({ dir, ...(xtermPins(dir) ?? {}) }))
-  .filter((w) => w.pins);
 
 // --- Check 4: format sanity (first — everything else rests on it) ------------
 if (peers.size === 0) {
@@ -122,9 +107,9 @@ for (const { dir, rel, pins } of workspaces) {
   const addons = Object.keys(pins).filter((n) => n.startsWith('@xterm/addon-'));
   if (addons.length > 0 && !core) {
     problems.push(`${rel}: declares ${addons.join(', ')} but no @xterm/xterm pin to check them against`);
+    continue;
   }
   for (const name of addons) {
-    if (!core) break;
     const shown = `${name}@${pins[name]}`;
     const range = peers.get(shown);
     if (range === undefined) {

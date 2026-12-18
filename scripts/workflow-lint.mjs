@@ -34,7 +34,6 @@ const TEND_TAGGED = [TEND_ACTION, 'max-sixty/tend/setup-runtime', 'max-sixty/ten
 /** A job-level `env:` value a tend job may set: one matrix value, never a secret. */
 const MATRIX_VALUE = /^\$\{\{\s*matrix\.[\w-]+\s*\}\}$/;
 const TEND_MINIMUM = [0, 1, 19];
-const AGENT_MANAGED = (file) => /^tend-.*\.ya?ml$/.test(file) || file === 'workflow-audit.yaml' || file === 'security-audit.yaml';
 // No `id-token`: with it, claude-code-action mints the Claude App's
 // installation token for its agent, past every permission declared here.
 const AGENT_WRITES = ['contents', 'pull-requests', 'issues'];
@@ -50,14 +49,11 @@ export function loadInputs() {
   return { workflows, tendConfig: readRepoFile('.config/tend.yaml'), renovate: readRepoFile('.github/renovate.json') };
 }
 
-/** `{ scope: 'read'|'write'|'none' }` for a `permissions:` value, or `*` for `write-all`. */
-function scopes(permissions) {
-  if (permissions === 'write-all') return { '*': 'write' };
-  if (permissions === 'read-all' || permissions === null) return {};
-  if (typeof permissions === 'string') return { '*': permissions };
-  return { ...permissions };
+function writes(permissions) {
+  if (permissions === 'write-all' || permissions === 'write') return ['*'];
+  if (!permissions || typeof permissions !== 'object') return [];
+  return Object.keys(permissions).filter((scope) => permissions[scope] === 'write');
 }
-const writes = (permissions) => Object.entries(scopes(permissions)).filter(([, level]) => level === 'write').map(([scope]) => scope);
 
 /** Every `uses:` in a workflow, job-level and step-level, with where it sits. */
 function usesOf(doc) {
@@ -104,7 +100,7 @@ export function check(inputs) {
   }
 
   for (const [file, doc] of Object.entries(docs)) {
-    const agent = AGENT_MANAGED(file);
+    const agent = /^tend-.*\.ya?ml$/.test(file) || file === 'workflow-audit.yaml' || file === 'security-audit.yaml';
     const tend = /^tend-/.test(file);
 
     for (const { jobId, uses } of usesOf(doc)) {
@@ -127,8 +123,7 @@ export function check(inputs) {
     if (triggers(doc).includes('pull_request_target') && !tend) fail(POLICIES, `${file} triggers on \`pull_request_target\``);
 
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
-      const declared = job?.permissions !== undefined ? job.permissions : doc.permissions;
-      const held = declared === undefined ? [] : writes(declared);
+      const held = writes(job?.permissions !== undefined ? job.permissions : doc.permissions);
       if (agent) {
         const extra = held.filter((s) => !AGENT_WRITES.includes(s));
         if (extra.length) fail(TEND, `${file} job \`${jobId}\` holds write on ${extra.join(', ')}`);
@@ -139,8 +134,8 @@ export function check(inputs) {
         const extra = held.filter((s) => !allowed.includes(s));
         if (extra.length) fail(POLICIES, `${file} job \`${jobId}\` holds write on ${extra.join(', ')}`);
       }
-      const matrixOnly = (env) => typeof env === 'object' && env !== null && Object.values(env).every((v) => MATRIX_VALUE.test(String(v)));
-      if (tend && job?.env !== undefined && !matrixOnly(job.env)) {
+      const env = job?.env;
+      if (tend && env !== undefined && (!env || typeof env !== 'object' || Object.values(env).some((v) => !MATRIX_VALUE.test(String(v))))) {
         fail(TEND, `${file} job \`${jobId}\` sets a job-level \`env:\` beyond matrix values, which the harness forwards to the agent`);
       }
       for (const step of job?.steps ?? []) {
