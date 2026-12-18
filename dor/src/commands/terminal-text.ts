@@ -88,18 +88,3 @@ export function buildTag(metadata: VersionMetadata): string {
     ? `${metadata.version}+${metadata.commitsSinceVersion}`
     : metadata.version;
 }
-
-export function renderVersion(metadata: VersionMetadata): string {
-  const tag = buildTag(metadata);
-  const suffix = tag === metadata.version ? '' : ` (${tag})`;
-  return `dor ${metadata.version} [${metadata.commit}]${suffix}\n`;
-}
-
-export function renderVersionJson(metadata: VersionMetadata): string {
-  return renderJson({
-    version: metadata.version,
-    commit: metadata.commit,
-    commits_since_version: metadata.commitsSinceVersion,
-    build: buildTag(metadata),
-  });
-}
