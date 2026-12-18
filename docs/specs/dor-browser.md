@@ -225,7 +225,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 ### Viewer Socket
 
-**Must reach a browser from the webview only through its host's viewer socket**, never a daemon's stream or CDP: one loopback listener in the host serves a socket per Surface onto the browser at the stream `view` names. Its upgrade gate and upstream dials are `docs/specs/security-local.md` → "Loopback Listeners".
+**Must reach a browser from the webview only through the host's viewer socket**. One loopback listener serves a socket per Surface for the requested stream (`docs/specs/security-local.md` → "Loopback Listeners").
 
 - **Must send state only on change, and current state to a connecting socket**, except `sync`, which answers each size sent, and agent-browser's `url`, a commit edge sent even when unchanged, since a reload commits the same URL (rationale).
 - **Must report a browser that goes on its own as `status { connected: false }` before its socket closes**, ending a headless pane and auto-reverting a headed one seen connected; a headed browser left with no page is gone after a grace (rationale). A launch or close of the browser ends every socket on it.
