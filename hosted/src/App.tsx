@@ -76,18 +76,6 @@ function noteContinued() {
   }
 }
 /** Records a pending acceptance; a failure leaves it for the next refresh. */
-async function recordContinued() {
-  let version: string | null = null;
-  try {
-    version = sessionStorage.getItem(CONTINUED_KEY);
-  } catch {
-    return;
-  }
-  if (!version) return;
-  await acceptTerms(version);
-  sessionStorage.removeItem(CONTINUED_KEY);
-}
-
 /** The address bar's path for each page past enrollment. */
 const VIEW_PATHS: Record<View, string> = { account: "/account", checkout: "/checkout", billing: "/billing", closed: "/closed" };
 
@@ -211,7 +199,17 @@ export function App({
           readBilling(),
         ])
       : [[], null, null, null, undefined, null];
-    if (current) await recordContinued().catch(() => {});
+    if (current) {
+      try {
+        const version = sessionStorage.getItem(CONTINUED_KEY);
+        if (version) {
+          await acceptTerms(version);
+          sessionStorage.removeItem(CONTINUED_KEY);
+        }
+      } catch {
+        // Storage may be blocked. Keep a failed request's marker for the next refresh.
+      }
+    }
     if (generation !== refreshGeneration.current) return;
     setError(confirmFailed ? pageError(confirmFailed) : afterRead);
     setSession(current);
@@ -423,23 +421,16 @@ export function App({
       const later =
         "Keep Dormouse open on your computer; this page updates when you come back to it.";
       const mismatch = `The digits you typed for ${code} were not the ones Dormouse showed on your computer, so nothing was approved. Start again from Dormouse on your computer.`;
-      return voice
-        ? {
-            userCode: code,
-            shows,
-            waiting: `Approved ${code}. Waiting for Dormouse on your computer to turn on Natural Voice…`,
-            done: "Natural Voice is on.",
-            late: `Approved ${code}, but Dormouse on your computer has not turned on Natural Voice yet. ${later}`,
-            mismatch,
-          }
-        : {
-            userCode: code,
-            shows,
-            waiting: `Approved ${code}. Waiting for Dormouse on your computer to finish enrolling…`,
-            done: "Your computer is enrolled.",
-            late: `Approved ${code}, but Dormouse on your computer has not finished enrolling yet. ${later}`,
-            mismatch,
-          };
+      const action = voice ? "turn on Natural Voice" : "finish enrolling";
+      const result = voice ? "turned on Natural Voice" : "finished enrolling";
+      return {
+        userCode: code,
+        shows,
+        waiting: `Approved ${code}. Waiting for Dormouse on your computer to ${action}…`,
+        done: voice ? "Natural Voice is on." : "Your computer is enrolled.",
+        late: `Approved ${code}, but Dormouse on your computer has not ${result} yet. ${later}`,
+        mismatch,
+      };
     });
   const clearEnrollment = () => {
     forgetEnrollment();

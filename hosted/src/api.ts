@@ -35,13 +35,16 @@ async function request(
   return response;
 }
 /** A 429: trying again before its window passes is refused again. */
+const SIGN_IN_UNAVAILABLE = "Sign-in is temporarily unavailable. Please try again.";
+const sendJson = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
 export class RateLimitedError extends Error {}
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await request(
-    path,
-    init,
-    "Sign-in is temporarily unavailable. Please try again.",
-  );
+  const response = await request(path, init, SIGN_IN_UNAVAILABLE);
   if (!response.ok) {
     if (response.status === 429)
       throw new RateLimitedError("Too many attempts. Wait a minute before trying again.");
@@ -73,7 +76,7 @@ export async function social(provider: Provider, linking: boolean) {
     linking ? "link-social" : "sign-in/social",
     { provider },
   );
-  leaveFor(result.url, "Sign-in is temporarily unavailable. Please try again.");
+  leaveFor(result.url, SIGN_IN_UNAVAILABLE);
 }
 /**
  * Sends this tab to `href`, an https page the server named (a provider's,
@@ -104,15 +107,7 @@ async function voice(method: string): Promise<Response> {
  * `version`. False when the server no longer accepts that version.
  */
 export async function acceptTerms(version: string): Promise<boolean> {
-  const response = await request(
-    "/api/terms/acceptance",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ version }),
-    },
-    "Sign-in is temporarily unavailable. Please try again.",
-  );
+  const response = await request("/api/terms/acceptance", sendJson("POST", { version }), SIGN_IN_UNAVAILABLE);
   if (response.status === 409) return false;
   if (!response.ok) throw failed();
   return true;
@@ -151,18 +146,23 @@ async function refused(response: Response): Promise<Error> {
   return typeof body?.message === "string" ? new Error(body.message) : failed();
 }
 /** Null when the server refuses this page the read: no login. */
-export async function getComputers(): Promise<Computer[] | null> {
-  const response = await relay("/burrows");
+type DeviceLists = { burrows: Computer[]; passkeys: Passkey[] };
+async function listDevices<K extends keyof DeviceLists>(kind: K) {
+  const response = await relay(`/${kind}`);
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw await refused(response);
-  return ((await response.json()) as { burrows: Computer[] }).burrows;
+  const body = (await response.json()) as Pick<DeviceLists, K>;
+  return body[kind];
 }
-export async function removeComputer(burrowId: string) {
-  const response = await relay(`/burrows/${encodeURIComponent(burrowId)}`, {
-    method: "DELETE",
-  });
+
+async function removeDevice(kind: keyof DeviceLists, id: string) {
+  const response = await relay(`/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!response.ok) throw await refused(response);
 }
+
+export const getComputers = () => listDevices("burrows");
+export const removeComputer = (burrowId: string) => removeDevice("burrows", burrowId);
+
 export interface Passkey {
   credentialId: string;
   /** Chosen by the phone that registered it. */
@@ -172,18 +172,8 @@ export interface Passkey {
   burrowId: string | null;
 }
 /** Null when the server refuses this page the read: no login. */
-export async function getPasskeys(): Promise<Passkey[] | null> {
-  const response = await relay("/passkeys");
-  if (response.status === 401 || response.status === 403) return null;
-  if (!response.ok) throw await refused(response);
-  return ((await response.json()) as { passkeys: Passkey[] }).passkeys;
-}
-export async function removePasskey(credentialId: string) {
-  const response = await relay(`/passkeys/${encodeURIComponent(credentialId)}`, {
-    method: "DELETE",
-  });
-  if (!response.ok) throw await refused(response);
-}
+export const getPasskeys = () => listDevices("passkeys");
+export const removePasskey = (credentialId: string) => removeDevice("passkeys", credentialId);
 /** An approval the server refused because this account has no plan. */
 export class NoPlanError extends Error {}
 export async function approveEnrollment(
@@ -191,11 +181,10 @@ export async function approveEnrollment(
   purpose: "remote" | "voice" | undefined,
   confirmDigits: string,
 ) {
-  const response = await relay("/enrollments/approve", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ userCode, purpose: purpose ?? "remote", confirmDigits }),
-  });
+  const response = await relay(
+    "/enrollments/approve",
+    sendJson("POST", { userCode, purpose: purpose ?? "remote", confirmDigits }),
+  );
   if (response.ok) return;
   const error = await refused(response);
   throw response.status === 403 && error.message === NOT_ENTITLED_ERROR
@@ -232,11 +221,6 @@ const BILLING_UNAVAILABLE = "Billing is temporarily unavailable. Try again.";
 async function billing(path: string, init?: RequestInit): Promise<Response> {
   return request(`/api/billing${path}`, init, BILLING_UNAVAILABLE);
 }
-const sendJson = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
 /** This account's plan; `closed` until checkout opens. */
 export async function getBilling(): Promise<BillingSummary | "closed"> {
   const response = await billing("");

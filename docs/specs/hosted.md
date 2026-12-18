@@ -63,7 +63,7 @@ Continuing past the sign-in notice is how an account agrees to the Hosted terms 
 - **`TERMS_VERSION` is the policy pages' revision date** and changes with every revision of the terms or the privacy policy.
 - **Must keep each published version of both policies as a static file, `website/public/terms/<version>/index.html` and `website/public/privacy/<version>/index.html`, served at `https://dormouse.sh/terms/<version>/` and `https://dormouse.sh/privacy/<version>/`; never change or remove one.** The current version's file holds what its live page renders (`website/src/pages/policy-archive.test.tsx`).
 - **Must link the agreed version's archive, never the live page,** from the purchase agreement and what confirms it: checkout, the `/billing` confirmation, and the purchase email.
-- **Must record each account's first acceptance of each version**, after a sign-in that continued past the notice, current version only.
+- **Must record each account’s first acceptance of the current version** after sign-in only if the user continued past that version’s notice.
 
 Source of truth: `termsRoutes` in `hosted/server/terms.ts`; `TERMS_VERSION` and `termsArchiveUrl` in `hosted/server/policy-constants.ts`.
 
