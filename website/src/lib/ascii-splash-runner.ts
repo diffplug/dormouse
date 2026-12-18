@@ -177,16 +177,11 @@ function parseArgs(args: string[]): ParsedOptions {
   return parsed;
 }
 
-function setCell(buffer: Cell[][], x: number, y: number, char: string, colorValue: Color): void {
-  if (y >= 0 && y < buffer.length && x >= 0 && x < buffer[y].length) {
-    buffer[y][x] = { char, color: colorValue };
-  }
-}
-
 function drawText(buffer: Cell[][], x: number, y: number, text: string, colorValue: Color): void {
-  for (let i = 0; i < text.length; i++) {
-    setCell(buffer, x + i, y, text[i], colorValue);
-  }
+  const row = buffer[y];
+  if (!row) return;
+  const end = Math.min(text.length, row.length - x);
+  for (let i = Math.max(0, -x); i < end; i++) row[x + i] = { char: text[i], color: colorValue };
 }
 
 function clearRow(buffer: Cell[][], y: number, bg = color(20)): void {
@@ -218,14 +213,10 @@ class BrowserTerminalRenderer implements Pick<TerminalRenderer, keyof TerminalRe
     if (this.mouseEnabled) this.write(MOUSE_ENABLE);
     this.unsubscribeResize = this.adapter.onPtyResize((detail) => {
       if (detail.id !== this.terminalId) return;
-      this.handleResize(detail.cols, detail.rows);
+      this.size = normalizeSize({ width: detail.cols, height: detail.rows });
+      this.buffer.resize(this.size);
+      this.write("\x1b[2J\x1b[H");
     });
-  }
-
-  handleResize(width: number, height: number): void {
-    this.size = normalizeSize({ width, height });
-    this.buffer.resize(this.size);
-    this.write("\x1b[2J\x1b[H");
   }
 
   getSize(): Size {
@@ -538,7 +529,9 @@ export class AsciiSplashRunner implements InteractiveProgram {
     } else if (input.name === "b") {
       this.switchPattern(this.wrapPatternIndex(-1));
     } else if (input.name === "p") {
-      this.activatePatternBuffer();
+      this.patternBuffer = "";
+      this.patternBufferActive = true;
+      this.resetPatternBufferTimeout();
     } else if (input.name === ".") {
       this.cyclePreset(1);
     } else if (input.name === ",") {
@@ -627,12 +620,6 @@ export class AsciiSplashRunner implements InteractiveProgram {
     const result = this.runtime?.cycleTheme();
     if (!result) return;
     this.toastManager.info(`Theme: ${result.snapshot.themeDisplayName}`, 1500);
-  }
-
-  private activatePatternBuffer(): void {
-    this.patternBuffer = "";
-    this.patternBufferActive = true;
-    this.resetPatternBufferTimeout();
   }
 
   private cancelPatternBuffer(): void {

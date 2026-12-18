@@ -45,10 +45,6 @@ interface Release {
 
 const RELEASES = (changelogData as { releases: Release[] }).releases;
 
-function stripLinks(text: string): string {
-  return text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
-}
-
 /** `text` cut to `cols` visible columns, its escape sequences kept, then
  *  reset: a row wider than the terminal wraps, and the extra row scrolls the
  *  title off the alt screen and puts every list row one below where
@@ -135,7 +131,13 @@ export class ChangelogRunner implements InteractiveProgram {
         // only the first parameter selects the key.
         const csi = tail.match(/^\x1b\[(\d*)(?:;\d*)*([A-Z~])/);
         if (csi) {
-          this.handleCsi(csi[1], csi[2]);
+          const [, num, code] = csi;
+          if (code === "A") this.moveSelection(-1);
+          else if (code === "B") this.moveSelection(1);
+          else if (code === "H") this.jumpFirst();
+          else if (code === "F") this.jumpLast();
+          else if (code === "~" && num === "5") this.scrollDetail(-Math.max(1, this.bodyHeight() - 1));
+          else if (code === "~" && num === "6") this.scrollDetail(Math.max(1, this.bodyHeight() - 1));
           i += csi[0].length;
           continue;
         }
@@ -167,15 +169,6 @@ export class ChangelogRunner implements InteractiveProgram {
     if (this.disposed) return;
     this.dispose();
     this.onExit();
-  }
-
-  private handleCsi(num: string, code: string): void {
-    if (code === "A") this.moveSelection(-1);
-    else if (code === "B") this.moveSelection(1);
-    else if (code === "H") this.jumpFirst();
-    else if (code === "F") this.jumpLast();
-    else if (code === "~" && num === "5") this.scrollDetail(-Math.max(1, this.bodyHeight() - 1));
-    else if (code === "~" && num === "6") this.scrollDetail(Math.max(1, this.bodyHeight() - 1));
   }
 
   private handleMouse(button: number, col: number, row: number, finalByte: string): void {
@@ -275,37 +268,26 @@ export class ChangelogRunner implements InteractiveProgram {
     return Math.max(1, this.size.rows - HEADER_ROWS - FOOTER_ROWS);
   }
 
-  private detailWidth(): number {
-    return Math.max(10, this.size.cols - LIST_WIDTH - SEPARATOR.length);
-  }
-
   private getDetailLines(): string[] {
-    const w = this.detailWidth();
+    const w = Math.max(10, this.size.cols - LIST_WIDTH - SEPARATOR.length);
     const cached = this.detailCache;
-    if (cached && cached.index === this.selectedIndex && cached.width === w) {
-      return cached.lines;
-    }
+    if (cached?.index === this.selectedIndex && cached.width === w) return cached.lines;
     const release = RELEASES[this.selectedIndex];
-    const lines = release ? this.buildDetailLines(release, w) : ["No releases."];
-    this.detailCache = { index: this.selectedIndex, width: w, lines };
-    return lines;
-  }
-
-  private buildDetailLines(release: Release, w: number): string[] {
-    const out: string[] = [];
-    out.push(`${BOLD}${release.version}${RESET} ${DIM}— ${release.date}${RESET}`);
-    out.push("");
-    for (const section of release.sections) {
-      out.push(`${fg(33)}${section.title}${FG_DEFAULT}`);
+    const lines = release ? [`${BOLD}${release.version}${RESET} ${DIM}— ${release.date}${RESET}`, ""] : ["No releases."];
+    const width = Math.max(10, w - 4);
+    for (const section of release?.sections ?? []) {
+      lines.push(`${fg(33)}${section.title}${FG_DEFAULT}`);
       for (const item of section.items) {
-        const wrapped = wrap(stripLinks(item.text), Math.max(10, w - 4));
+        const text = item.text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+        const wrapped = wrap(text, width);
         wrapped.forEach((line, idx) => {
-          out.push(`${idx === 0 ? "  • " : "    "}${line}`);
+          lines.push(`${idx === 0 ? "  • " : "    "}${line}`);
         });
       }
-      out.push("");
+      lines.push("");
     }
-    return out;
+    this.detailCache = { index: this.selectedIndex, width: w, lines };
+    return lines;
   }
 
   // --- render ---
