@@ -25,31 +25,19 @@ const MOUSE_REPORT_SGR = /\x1b\[<\d+;\d+;\d+[mM]/;
 const MOUSE_REPORT_URXVT = /\x1b\[\d+;\d+;\d+M/;
 const MOUSE_REPORT_TOKENS = new RegExp(`${MOUSE_REPORT_X10.source}|${MOUSE_REPORT_SGR.source}|${MOUSE_REPORT_URXVT.source}`, 'g');
 
+// Empty input tokenizes to no match, which is never a report.
 export function inputIsSyntheticTerminalReport(data: string): boolean {
-  if (data.length === 0) return false;
-  const chunks = data.match(REPORT_TOKENS) ?? [];
-  if (chunks.length === 0) return false;
-  return chunks.every((chunk) => REPORT_VALIDATE.test(chunk) && !WIN32_KEY_RECORD.test(chunk));
+  const chunks = data.match(REPORT_TOKENS);
+  return chunks !== null && chunks.every((chunk) => REPORT_VALIDATE.test(chunk) && !WIN32_KEY_RECORD.test(chunk));
 }
 
 export function inputIsReplayTerminalReport(data: string): boolean {
-  if (data.length === 0) return false;
-  const chunks = data.match(REPLAY_REPORT_TOKENS) ?? [];
-  if (chunks.length === 0) return false;
-  return chunks.every((chunk) => REPLAY_REPORT_VALIDATE.test(chunk));
+  const chunks = data.match(REPLAY_REPORT_TOKENS);
+  return chunks !== null && chunks.every((chunk) => REPLAY_REPORT_VALIDATE.test(chunk));
 }
 
 export function stripMouseReportsFromInput(data: string): string {
   return data.replace(MOUSE_REPORT_TOKENS, '');
-}
-
-/** A wheel tick: button 64–67 with any modifiers, never motion. X10 and URXVT
- *  carry the button offset by 32; SGR carries it bare. */
-function isWheelReport(report: string): boolean {
-  const button = report[2] === 'M' ? report.charCodeAt(3) - 32
-    : report[2] === '<' ? parseInt(report.slice(3), 10)
-    : parseInt(report.slice(2), 10) - 32;
-  return (button & 0b1110_0000) === 64;
 }
 
 /**
@@ -59,7 +47,13 @@ function isWheelReport(report: string): boolean {
  * xterm sends for the wheel on an alternate screen without mouse reporting are.
  */
 export function stripPassiveMouseReportsFromInput(data: string): string {
-  return data.replace(MOUSE_REPORT_TOKENS, (report) => (isWheelReport(report) ? report : ''));
+  return data.replace(MOUSE_REPORT_TOKENS, (report) => {
+    // Wheel buttons 64–67 with any modifiers, never motion. Only SGR omits the offset.
+    const button = report[2] === 'M' ? report.charCodeAt(3) - 32
+      : report[2] === '<' ? parseInt(report.slice(3), 10)
+      : parseInt(report.slice(2), 10) - 32;
+    return (button & 0b1110_0000) === 64 ? report : '';
+  });
 }
 
 // Baseline for a dead Session's terminal only; a live process still owns its modes. The

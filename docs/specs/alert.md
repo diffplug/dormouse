@@ -371,8 +371,8 @@ Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here,
   | Input | Behavior |
   |---|---|
   | active normal / warning / indeterminate | starts or updates the cycle |
-  | `state=1, progress=100`, `state=2`, or clear | ends the cycle |
-  | invalid state, missing percent for `1`/`4`, out-of-range percent | ignored |
+  | `state=1, progress=100`, `state=2`, or clear (`0` or empty) | ends the cycle |
+  | unknown nonempty state, missing or invalid percent for `1`/`4` | ignored |
 
 Source of truth: grammars, parsing, sanitization limits, and `applyTerminalEvents` in `lib/src/lib/terminal-protocol.ts`; `createOwnerPtyStream` in `lib/src/host/owner-pty.ts`; `updateProtocolProgress` in `lib/src/lib/alert-manager.ts`.
 
