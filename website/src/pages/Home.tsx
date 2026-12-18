@@ -67,31 +67,6 @@ const HERO_SCROLL_SETTLE_PX = 0.5;
 /** Vertical padding applied to all content sections after the hero. */
 const SECTION_PY = "py-8";
 
-/** Runs each loader once the page has loaded and the browser is idle, unless
- *  the reader asked to save data or is on a 2G connection. Returns a cancel. */
-function preloadWhenIdle(loaders: readonly (() => Promise<unknown>)[]): () => void {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  if (connection?.saveData || connection?.effectiveType?.includes("2g")) return () => {};
-  const preload = () => loaders.forEach((load) => void load().catch(() => {}));
-  let cancelIdle = () => {};
-  const run = () => {
-    // Safari has no requestIdleCallback.
-    if ("requestIdleCallback" in window) {
-      const handle = requestIdleCallback(preload, { timeout: 3000 });
-      cancelIdle = () => cancelIdleCallback(handle);
-    } else {
-      const handle = setTimeout(preload, 500);
-      cancelIdle = () => clearTimeout(handle);
-    }
-  };
-  if (document.readyState === "complete") run();
-  else addEventListener("load", run, { once: true });
-  return () => {
-    removeEventListener("load", run);
-    cancelIdle();
-  };
-}
-
 /** Clamp a value to 0–1. */
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 /** Snap a 0..1 progress to crisp 0/1 endpoints when within `eps`. The scroll
@@ -324,7 +299,29 @@ export default function Home() {
   // The demos' modules are most of the page's weight. Fetch them once the page
   // has loaded and the browser is idle, rather than when a demo nears the
   // viewport, so a reader who scrolls finds them ready.
-  useEffect(() => preloadWhenIdle([loadVsCodeDemoWall, loadPocketDemo, loadCopyPasteWall, loadImageToolWall, loadPortsWall]), []);
+  useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (connection?.saveData || connection?.effectiveType?.includes("2g")) return;
+    const loaders = [loadVsCodeDemoWall, loadPocketDemo, loadCopyPasteWall, loadImageToolWall, loadPortsWall];
+    const preload = () => loaders.forEach((load) => void load().catch(() => {}));
+    let cancelIdle = () => {};
+    const run = () => {
+      // Safari has no requestIdleCallback.
+      if ("requestIdleCallback" in window) {
+        const handle = requestIdleCallback(preload, { timeout: 3000 });
+        cancelIdle = () => cancelIdleCallback(handle);
+      } else {
+        const handle = setTimeout(preload, 500);
+        cancelIdle = () => clearTimeout(handle);
+      }
+    };
+    if (document.readyState === "complete") run();
+    else addEventListener("load", run, { once: true });
+    return () => {
+      removeEventListener("load", run);
+      cancelIdle();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
