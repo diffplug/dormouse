@@ -2384,6 +2384,34 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     expect(getWallHandle(replacement)?.surfaceIds()).toEqual(members);
   });
 
+  it('keeps a replacement that owns a pending kill, which stays undoable', async () => {
+    const only = getActiveWorkspaceId();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { requestWorkspaceClose(only); });
+    await flush();
+    const replacement = getActiveWorkspaceId();
+    const handle = getWallHandle(replacement)!;
+    const [shell] = handle.surfaceIds();
+    // Only the replacement's first shell is untouched; the split's has been typed into.
+    vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation(id => id === shell);
+    await act(async () => {
+      await handle.handleDorControl({ requestId: 'split', method: SURFACE_CONTROL_METHODS.split, surfaceId: shell, params: {}, respond: vi.fn() });
+    });
+    await flush();
+    const typed = handle.surfaceIds().find(id => id !== shell)!;
+    await act(async () => {
+      wallFor(replacement).querySelector<HTMLButtonElement>(`[data-lath-leaf="${typed}"] button[aria-label="Kill"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await flush();
+    expect(getPendingKills().map(kill => kill.id)).toContain(typed);
+    const dispose = vi.spyOn(terminalRegistry, 'disposeSession');
+    await act(async () => { restorePendingKill(pendingKillKey('workspace', only)); });
+    await flush();
+    expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only, replacement]);
+    expect(getPendingKills().map(kill => kill.id)).toEqual([typed]);
+    expect(dispose).not.toHaveBeenCalledWith(typed);
+  });
+
   it('takes back the unused replacement for a pended last Workspace beside the sidebar', async () => {
     const only = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', activate: false });
