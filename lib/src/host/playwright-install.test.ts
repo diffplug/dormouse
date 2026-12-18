@@ -12,7 +12,7 @@ let root: string;
 const loaded = globalThis as { plantedLoaded?: string[] };
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'dor-pw-install-')));
+  root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'dor-pw-install-')));
   loaded.plantedLoaded = [];
 });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
