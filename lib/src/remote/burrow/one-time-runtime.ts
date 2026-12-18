@@ -52,7 +52,6 @@ import {
   type OneTimeDeviceLabel,
   type OneTimeLink,
   type OneTimeOutcomeV1,
-  type OneTimeRoomFrame,
   type TransportReceipt,
 } from 'remote-lib-common';
 
@@ -432,7 +431,14 @@ export class OneTimeRuntime {
       this.#end('unreachable');
       return;
     }
-    const link = linkFor(room, keyPair, this.#now());
+    const expiresAt = Math.min(this.#now() + ONE_TIME_LINK_TTL_MS, room.expiresAt);
+    const link: OneTimeLink = {
+      version: ONE_TIME_LINK_VERSION,
+      roomId: room.roomId,
+      expiry: Math.floor(expiresAt / 1000),
+      ephPub: keyPair.publicKey,
+      ephPubBase64Url: toBase64Url(keyPair.publicKey),
+    };
     let url: string;
     try {
       url = formatOneTimeLinkUrl(this.#linkOrigin, link);
@@ -460,9 +466,17 @@ export class OneTimeRuntime {
       while (this.#work.length > 0) {
         const work = this.#work.shift()!;
         try {
-          if (work.kind === 'closed') this.#onRendezvousClosed(work.code);
-          else if (work.frame.step === 'init') await this.#onInit(work.frame.ct);
-          else this.#onTransport(work.frame.ct);
+          if (work.kind === 'closed') {
+            // After the switch only the direct channel can end the session.
+            const status = this.#state.status;
+            if (status !== 'ended' && status !== 'connected') {
+              this.#end(this.#link ? endReasonForClose(work.code) : 'unreachable');
+            }
+          } else if (work.frame.step === 'init') {
+            await this.#onInit(work.frame.ct);
+          } else {
+            this.#onTransport(work.frame.ct);
+          }
         } catch (error) {
           // Rejections must not escape into Node or stall the next item.
           console.warn('[one-time] rendezvous work failed', error);
@@ -471,17 +485,6 @@ export class OneTimeRuntime {
     } finally {
       this.#draining = false;
     }
-  }
-
-  /**
-   * The room closed this socket. **Before the switch that ends the connection,
-   * with the reason the room's code names; after it, nothing**: the direct
-   * channel is the lifecycle authority from the switch on.
-   */
-  #onRendezvousClosed(code: number | undefined): void {
-    const status = this.#state.status;
-    if (status === 'ended' || status === 'connected') return;
-    this.#end(this.#link ? endReasonForClose(code) : 'unreachable');
   }
 
   // --- The ceremony ----------------------------------------------------------
@@ -563,7 +566,11 @@ export class OneTimeRuntime {
       label: request.label,
       requestedAt: this.#now(),
       approve: (code) => this.#approve(reserved, code),
-      deny: () => this.#denyLocally(reserved),
+      deny: () => {
+        if (this.#reserved !== reserved || reserved.attempted) return;
+        reserved.attempted = true;
+        this.#deny(reserved, 'user-denied');
+      },
     });
   }
 
@@ -583,12 +590,6 @@ export class OneTimeRuntime {
       return;
     }
     this.#promote(reserved, reserved.request.label);
-  }
-
-  #denyLocally(reserved: ReservedPhone): void {
-    if (this.#reserved !== reserved || reserved.attempted) return;
-    reserved.attempted = true;
-    this.#deny(reserved, 'user-denied');
   }
 
   /** Send one denial on the reserved session, then end; every denial runs through here. */
@@ -633,7 +634,11 @@ export class OneTimeRuntime {
           }),
         directPeering: this.#directPeering,
         sendRelay: (relayed) => this.#sendFrame('transport', relayed),
-        onFatal: (reason) => this.#onSessionFatal(e2e, reason),
+        onFatal: (reason) => {
+          if (this.#established !== e2e) return;
+          console.warn(`[one-time] the session ended: ${reason}`);
+          this.#end(this.#state.status === 'connected' ? 'phone-left' : 'direct-failed');
+        },
         directOnly: true,
         onDirectOnlyBroken: (reason) => this.#onDirectOnlyBroken(e2e, reason),
         onTransportChanged: (path) => this.#onTransportChanged(e2e, path),
@@ -690,13 +695,6 @@ export class OneTimeRuntime {
     }
     this.#onPathRefused(refusal);
     this.#end('network-not-allowed', refusal);
-  }
-
-  /** The session is over: before the switch no direct path formed, and after it the phone went. */
-  #onSessionFatal(e2e: EstablishedE2eSession, reason: string): void {
-    if (this.#established !== e2e) return;
-    console.warn(`[one-time] the session ended: ${reason}`);
-    this.#end(this.#state.status === 'connected' ? 'phone-left' : 'direct-failed');
   }
 
   // --- Deadlines -------------------------------------------------------------
@@ -832,21 +830,6 @@ export class OneTimeRuntime {
     }
     this.#onChange(state);
   }
-}
-
-/**
- * The link for one room: its id, the earlier of the two expiries floored to
- * the link's whole seconds, and the one-use key's public half.
- */
-function linkFor(room: OneTimeRoomFrame, keyPair: NoiseKeyPair, now: number): OneTimeLink {
-  const expiresAt = Math.min(now + ONE_TIME_LINK_TTL_MS, room.expiresAt);
-  return {
-    version: ONE_TIME_LINK_VERSION,
-    roomId: room.roomId,
-    expiry: Math.floor(expiresAt / 1000),
-    ephPub: keyPair.publicKey,
-    ephPubBase64Url: toBase64Url(keyPair.publicKey),
-  };
 }
 
 /** What a close from the room, before the switch, ends the connection as. */

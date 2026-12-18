@@ -90,7 +90,7 @@ Source of truth: `remote-lib-common/src/remote/one-time-wire.ts`; `parseOneTimeF
 **`OneTimeRuntime` is single-use: one rendezvous socket, one one-use keypair, one phone, one guess, and at most one session.** It opens once and ends once, and nothing resumes. Its states are `OneTimeState`, its endings `OneTimeEndReason`.
 
 - **Must open the socket through the host's factory with no `Origin` header**, on the relay origin's Burrow route.
-- **The first message must be one `OneTimeRoomFrame`, the keypair minted and the frame read within `ONE_TIME_OPEN_TIMEOUT_MS`**, else `unreachable`. The link's expiry is the earlier of the runtime's own `now + ONE_TIME_LINK_TTL_MS` and the room's `expiresAt`, floored to whole seconds.
+- **The first message must be one `OneTimeRoomFrame`, the keypair minted and the frame read within `ONE_TIME_OPEN_TIMEOUT_MS`**, else `unreachable`. **Floor the earlier expiry to whole seconds** using the room’s `expiresAt` and the runtime’s `now + ONE_TIME_LINK_TTL_MS`.
 - **Must discard `RELAY_PONG` keepalive replies and guard and count every other later message** after the [length check](#wire-contract): past `MAX_ONE_TIME_FORWARDED` the runtime stops reading the room.
 - Reserving the link: `docs/specs/remote-security-model.md` -> "One-time connection".
 - **Must spend an `E2E_INIT_BURST` `TokenBucket` token before an `init`'s WebCrypto.** The first non-keepalive transport message must be `OneTimeRequestV1`, else `burrow-error`. **Its label passes `knownOneTimeDeviceLabel` before the approval request or any state carries it**, so anything not exactly a member of `ONE_TIME_DEVICE_LABELS` is `Phone browser` (the rule: `docs/specs/remote-security-model.md` -> "One-time connection").
