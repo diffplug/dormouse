@@ -32,8 +32,6 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 - Merge or invert conditions to flatten control flow.
 - Optimize shared helpers with their callers. Look for redundant passes, copies and allocations.
 
-**Separate bug fixes from refactors.** Show a regression test failing before the fix and passing after it.
-
 ## Worktrees
 
 - **Must stack with `wt switch --create <branch> --base @`**, never `git switch -c` in an existing worktree; other sessions need its branch and path intact. Set the GitHub PR base separately.
