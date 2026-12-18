@@ -147,47 +147,32 @@ test('readClipboardFilePaths on windows parses FileDropList lines', async () => 
   assert.deepEqual(paths, ['C:\\a.png', 'C:\\b.jpg']);
 });
 
-test('readClipboardFilePaths on linux prefers xclip in X11 and parses file URIs', async () => {
-  const calls = [];
-  const paths = await readClipboardFilePaths({
-    platform: 'linux',
-    env: {},
-    exec: async (cmd, args) => {
-      calls.push([cmd, args]);
-      if (cmd === 'xclip') return { stdout: 'file:///tmp/one.png\nfile:///tmp/two.png\n' };
-      throw new Error('should not reach');
-    },
-  });
-  assert.deepEqual(paths, ['/tmp/one.png', '/tmp/two.png']);
-  assert.equal(calls[0][0], 'xclip');
-});
-
-test('readClipboardFilePaths on linux prefers wl-paste under Wayland', async () => {
-  const calls = [];
-  const paths = await readClipboardFilePaths({
-    platform: 'linux',
-    env: { WAYLAND_DISPLAY: 'wayland-0' },
-    exec: async (cmd, args) => {
-      calls.push([cmd, args]);
-      if (cmd === 'wl-paste') return { stdout: 'file:///tmp/w.png\n' };
-      throw new Error('should not reach');
-    },
-  });
-  assert.deepEqual(paths, ['/tmp/w.png']);
-  assert.equal(calls[0][0], 'wl-paste');
-});
-
-test('readClipboardFilePaths on linux falls back when first tool fails', async () => {
-  const paths = await readClipboardFilePaths({
-    platform: 'linux',
-    env: {},
-    exec: async (cmd) => {
-      if (cmd === 'xclip') throw new Error('no xclip');
-      return { stdout: 'file:///tmp/fb.png\n' };
-    },
-  });
-  assert.deepEqual(paths, ['/tmp/fb.png']);
-});
+for (const [display, env, preferred, fallback] of [
+  ['X11', {}, 'xclip', 'wl-paste'],
+  ['Wayland', { WAYLAND_DISPLAY: 'wayland-0' }, 'wl-paste', 'xclip'],
+]) {
+  for (const [format, read, stdout, expected, unusable] of [
+    ['files', readClipboardFilePaths, 'file:///tmp/one.png\nfile:///tmp/two.png\n', ['/tmp/one.png', '/tmp/two.png'], 'file:///bad%zz'],
+    ['text', readClipboardText, 'clipboard text', 'clipboard text', ''],
+  ]) {
+    for (const first of ['success', 'error', 'empty']) {
+      test(`${display} ${format} read via ${preferred} on ${first}`, async () => {
+        const calls = [];
+        const result = await read({
+          platform: 'linux',
+          env,
+          exec: async (cmd) => {
+            calls.push(cmd);
+            if (cmd === preferred && first === 'error') throw new Error('unavailable');
+            return { stdout: cmd === preferred && first === 'empty' ? unusable : stdout };
+          },
+        });
+        assert.deepEqual(calls, first === 'success' ? [preferred] : [preferred, fallback]);
+        assert.deepEqual(result, expected);
+      });
+    }
+  }
+}
 
 test('readClipboardImageAsFilePath on mac returns temp path on success', async () => {
   const fs = fakeFs();
@@ -296,48 +281,6 @@ test('readClipboardText on windows strips Get-Clipboard trailing newline', async
   assert.equal(text, 'line1\r\nline2');
 });
 
-test('readClipboardText on linux prefers xclip in X11', async () => {
-  const calls = [];
-  const text = await readClipboardText({
-    platform: 'linux',
-    env: {},
-    exec: async (cmd, args) => {
-      calls.push([cmd, args]);
-      if (cmd === 'xclip') return { stdout: 'x11 text' };
-      throw new Error('should not reach');
-    },
-  });
-  assert.equal(text, 'x11 text');
-  assert.equal(calls[0][0], 'xclip');
-});
-
-test('readClipboardText on linux prefers wl-paste under Wayland', async () => {
-  const calls = [];
-  const text = await readClipboardText({
-    platform: 'linux',
-    env: { WAYLAND_DISPLAY: 'wayland-0' },
-    exec: async (cmd, args) => {
-      calls.push([cmd, args]);
-      if (cmd === 'wl-paste') return { stdout: 'wayland text' };
-      throw new Error('should not reach');
-    },
-  });
-  assert.equal(text, 'wayland text');
-  assert.equal(calls[0][0], 'wl-paste');
-});
-
-test('readClipboardText on linux falls back when first tool fails', async () => {
-  const text = await readClipboardText({
-    platform: 'linux',
-    env: {},
-    exec: async (cmd) => {
-      if (cmd === 'xclip') throw new Error('no xclip');
-      return { stdout: 'fallback text' };
-    },
-  });
-  assert.equal(text, 'fallback text');
-});
-
 test('readClipboardImageAsFilePath on linux writes buffer from exec stdout', async () => {
   const fs = fakeFs();
   const result = await readClipboardImageAsFilePath({
@@ -385,12 +328,13 @@ test('writeClipboardText on windows sends UTF-8 with no byte-order mark', async 
 // OEM code page ('h�llo ??'): only the real clipboard shows these.
 test('clipboard text on windows round-trips through the real clipboard', { skip: process.platform !== 'win32' }, async () => {
   const { execFileSync } = require('node:child_process');
-  const codes = () => execFileSync('powershell', ['-NoProfile', '-Command', '[int[]][char[]](Get-Clipboard -Raw) -join ","'], { encoding: 'utf8' }).trim();
   const saved = await readClipboardText();
   try {
     for (const text of ['é', '世', 'héllo 世界', 'café ✓\r\nline 2', 'plain']) {
       await writeClipboardText(text);
-      assert.equal(codes(), text.split('').map((c) => c.charCodeAt(0)).join(','));
+      const codes = execFileSync(require('./windows-system').windowsPowerShellPath(process.env),
+        ['-NoProfile', '-Command', '[int[]][char[]](Get-Clipboard -Raw) -join ","'], { encoding: 'utf8', windowsHide: true });
+      assert.equal(codes.trim(), text.split('').map((c) => c.charCodeAt(0)).join(','));
       assert.equal(await readClipboardText(), text);
     }
   } finally {
@@ -421,6 +365,11 @@ test('writeClipboardText on linux falls back when the first tool fails', async (
   const f = fakeSpawn((cmd) => (cmd === 'xclip' ? { code: 1 } : { code: 0 }));
   await writeClipboardText('hi', { platform: 'linux', env: {}, spawn: f.spawn });
   assert.deepEqual(f.calls.map((c) => c[0]), ['xclip', 'wl-copy']);
+});
+
+test('writeClipboardText rejects a synchronous spawn failure', async () => {
+  const error = new Error('spawn failed');
+  await assert.rejects(writeClipboardText('hi', { platform: 'darwin', spawn() { throw error; } }), error);
 });
 
 test('writeClipboardText rejects when the tool exits nonzero', async () => {
