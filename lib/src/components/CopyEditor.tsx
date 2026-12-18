@@ -11,7 +11,7 @@ import {
   type Selection,
 } from '../lib/mouse-selection';
 import { spanOfSelection, type BreakKind, type EditorFormat, type Piece, type Rendering, type Span } from '../lib/copy-text';
-import { duplicateFormats, editorFormats, editorRendering, flipCopyBreak, formatRenderings, isEdited, setCopyFormat, setCopyScope, type FormatRenderings } from '../lib/copy-editor';
+import { editorFormats, editorRendering, flipCopyBreak, formatRenderings, isEdited, setCopyFormat, setCopyScope, type FormatRenderings } from '../lib/copy-editor';
 import { placeCopyEditor, selectionBand, type CopyEditorSide } from '../lib/copy-editor-placement';
 import { copySelection } from '../lib/copy-selection';
 import { setPortalAnchor } from '../lib/dom';
@@ -182,22 +182,30 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
   // Each scope's formats are rendered once and cached on it (`copy-editor.ts`),
   // so `f`, the duplicate check, the width probe, and the copy all reuse them.
   // They read only the scope's buffer and span, so a flipped mark keeps them.
-  const rendering = useMemo(() => editorRendering(editor, programCopy), [editor, programCopy]);
-  const renderings = useMemo(() => formatRenderings(editor, programCopy), [editor.buffer, scope, programCopy]);
-  const sameAs = useMemo(() => duplicateFormats(renderings), [renderings]);
-  const onFlip = useCallback((index: number, kind: BreakKind) => flipCopyBreak(terminalId, index, kind), [terminalId]);
-  // The most lines and characters any format's text has.
-  const most = useMemo(() => {
-    const texts = Object.values(renderings).map((r) => r.text);
-    return { lines: Math.max(...texts.map(lineCount)), ch: Math.max(...texts.map((t) => t.length)) };
-  }, [renderings]);
-
+  const { renderings, formats, sameAs, most } = useMemo(() => {
+    const renderings = formatRenderings(editor, programCopy);
+    const formats = editorFormats(programCopy);
+    const seen = new Map<string, EditorFormat>();
+    const sameAs: Partial<Record<EditorFormat, EditorFormat>> = {};
+    const most = { lines: 0, ch: 0 };
+    for (const format of formats) {
+      const { text } = renderings[format]!;
+      const prior = seen.get(text);
+      if (prior) sameAs[format] = prior;
+      else seen.set(text, format);
+      most.lines = Math.max(most.lines, lineCount(text));
+      most.ch = Math.max(most.ch, text.length);
+    }
+    return { renderings, formats, sameAs, most };
+  }, [editor.buffer, scope, programCopy]);
   const edited = isEdited(editor);
+  const rendering = useMemo(() => edited ? editorRendering(editor, programCopy) : renderings[editor.format]!,
+    [edited, editor, programCopy, renderings]);
+  const onFlip = useCallback((index: number, kind: BreakKind) => flipCopyBreak(terminalId, index, kind), [terminalId]);
   const lines = lineCount(rendering.text);
   const fromProgram = editor.format === 'program';
   const expanded = editor.scope > 0;
   const nudgeable = selection.shape !== 'block';
-  const formats = editorFormats(programCopy);
   const program = programCopy === null ? null : getRunningCommandWatchKey(terminalId) ?? 'program';
   const formatName = (f: EditorFormat) => (f === 'program' ? `From ${program}` : FORMAT_NAMES[f]);
   // The widest count any format, or a flipped mark past them, gives.
@@ -559,7 +567,11 @@ function Mark({ index, kind, auto, onFlip }: { index: number; kind: BreakKind; a
 }
 
 /** The clipboard lines in `text`, as the footer counts them. */
-const lineCount = (text: string) => (text ? text.split('\n').length : 0);
+function lineCount(text: string): number {
+  let count = text ? 1 : 0;
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) count++;
+  return count;
+}
 
 /** One run of pieces per clipboard line, a kept break ending its line, and
  *  the gutter's width in digits. */
