@@ -62,6 +62,7 @@ export class WebviewTabs implements BrowserTabs {
   private readonly opened = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly handlers = new Map<string, (event: PaneWebviewEvent) => void>();
+  private pendingStill?: { tabId: string; url: string };
 
   /** The tabs `params` name, each on the view `views` gives it: a move to
    *  another window adopts each as it is first shown there. */
@@ -161,11 +162,13 @@ export class WebviewTabs implements BrowserTabs {
   /** Keep a still of the active tab's page, unless the page moved on, or
    *  another tab became active, before it came. */
   takeStill(tabId: string): void {
-    const at = this.tabs.find((tab) => tab.tabId === tabId)?.url;
+    const tab = this.tabs.find(tab => tab.tabId === tabId);
+    if (!tab?.active) return;
+    const pending = this.pendingStill = { tabId, url: tab.url };
     void this.host.snapshot(tabId).then(decodeStill).then((still) => {
-      if (!still) return;
-      if (this.tabs.some((tab) => tab.tabId === tabId && tab.active && tab.url === at)) this.update(tabId, (tab) => ({ ...tab, still }));
-      else still.close();
+      if (pending !== this.pendingStill) return still?.close();
+      this.pendingStill = undefined;
+      if (still) this.update(tabId, tab => ({ ...tab, still }));
     });
   }
 
@@ -194,6 +197,7 @@ export class WebviewTabs implements BrowserTabs {
   }
 
   private ended(tabId: string): void {
+    if (this.pendingStill?.tabId === tabId) this.pendingStill = undefined;
     this.opened.delete(tabId);
     this.update(tabId, (tab) => ({ ...tab, still: null }));
   }
@@ -208,6 +212,8 @@ export class WebviewTabs implements BrowserTabs {
   /** A still that is no longer kept — replaced, or its tab inactive or
    *  closed — is released. */
   private set(tabs: WebviewTab[]): void {
+    const pending = this.pendingStill;
+    if (pending && !tabs.some(tab => tab.active && tab.tabId === pending.tabId && tab.url === pending.url)) this.pendingStill = undefined;
     const next = tabs.map((tab) => tab.active || !tab.still ? tab : { ...tab, still: null });
     const kept = new Set(next.map((tab) => tab.still));
     for (const tab of this.tabs) if (tab.still && !kept.has(tab.still)) tab.still.close();
