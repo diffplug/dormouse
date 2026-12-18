@@ -54,7 +54,7 @@ Source of truth: `TutRunner` and `Starfield` in `website/src/lib/tut-runner.ts`;
 
 **Must consume unsupported CSI/SS3 key sequences without treating their prefix as Esc**; arrows accept CSI and application-mode SS3. Pinned by `website/src/lib/tut-runner.test.ts`.
 
-Extras: `Starred on GitHub` (persisted separately), FlappyTerm, `Reset progress` — **none of the three ever counts toward a section's progress**.
+**Never count `Starred on GitHub`, FlappyTerm or `Reset progress` toward section progress.** Store the star prompt separately.
 
 ### Runner-local intercepts
 
