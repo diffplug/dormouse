@@ -313,10 +313,11 @@ async function acquireLeased(
 ): Promise<IframeProxyResult> {
   const released = () => leases.get(key) !== lease;
   if (released()) return CLOSED_VIEW;
-  if (lease.grant && lease.grant.upstream.origin === upstream.origin && sameChain(lease.grant.embedderOrigins, embedderOrigins)
-    && await offMachineRefusal(offThisMachine(lease.grant.pinned, access.interfaces()), access) === null) {
+  const grant = lease.grant;
+  if (grant && grant.upstream.origin === upstream.origin && sameChain(grant.embedderOrigins, embedderOrigins)) {
+    const refusal = await offMachineRefusal(offThisMachine(grant.pinned, access.interfaces()), access);
     if (released()) return CLOSED_VIEW;
-    return framedUrl(lease.grant, upstream);
+    if (!refusal) return framedUrl(grant, upstream);
   }
   if (lease.grant) {
     closeGrant(lease.grant);
