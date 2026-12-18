@@ -93,7 +93,6 @@ Source of truth: `getTerminalTheme()` in `lib/src/lib/terminal-theme.ts`; `forma
 
 Source of truth: `useConptyDll` in `standalone/sidecar/pty-core.js`.
 
-
 ## Terminal font
 
 A terminal's font resolves per field, first set wins; chrome keeps the host's font. No theme sets a font: the host's is VS Code's own, elsewhere a fixed default.
@@ -107,6 +106,7 @@ A terminal's font resolves per field, first set wins; chrome keeps the host's fo
 **Choosing the host's own family or size stores none**, following the host. **A chosen family keeps the host's behind it as a fallback**, so a missing font still renders monospace. **The setting is app-wide**: every window shares its origin's `localStorage` and follows a change. **Every change, the host's own editor font included, reaches live terminals at once**; a mounted one refits, resizing its PTY.
 
 Source of truth: `resolveTerminalFont` in `lib/src/lib/terminal-lifecycle.ts`; `lib/src/lib/terminal-font-settings.ts`.
+
 ## Theme data
 
 Bundled and installed themes are `DormouseTheme` objects in `lib/src/lib/themes/`. A theme's `vars` map holds only consumed `--vscode-*` variables plus resolver dependencies, and **may omit any key VSCode itself would omit** — `completeThemeVars()` fills those from registry defaults and the inheritance rules above.
@@ -138,7 +138,7 @@ Source of truth: `ThemePicker` in `lib/src/components/ThemePicker.tsx`; `setDefa
 
 ## Theme debugger
 
-The Theme Debugger serves VSCode, standalone, and the website playground. **Must capture DOM-visible state through `ThemeDiagnosticSnapshot` without mutating theme storage or terminal colors.** Terminal colors are the visible CSS variables, including missing values, rather than an initialized xterm instance's palette. The copied report uses the same snapshot. **A real VSCode webview shows only the inferred theme kind**, since the host supplies CSS variables. In VS Code it traces only host-exposed `--vscode-*` variables and materialized fallbacks, **never raw built-in VS Code theme files**.
+The Theme Debugger serves VSCode, standalone, and the website playground. **Must capture DOM-visible state through `ThemeDiagnosticSnapshot` without mutating theme storage or terminal colors.** **Must read terminal colors from visible CSS variables**, preserving missing values. **Must derive the copied report and resolver trace from the same snapshot.** **A real VSCode webview shows only the inferred theme kind**, since the host supplies CSS variables. In VS Code it traces only host-exposed `--vscode-*` variables and materialized fallbacks, **never raw built-in VS Code theme files**.
 
 VSCode has no picker and opens it through the `dormouse.debugTheme` command and the `dormouse:openThemeDebugger` extension-to-webview message.
 

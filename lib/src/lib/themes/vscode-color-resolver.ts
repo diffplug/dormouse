@@ -3,7 +3,6 @@ import {
   RESOLUTION_RULES,
   RESOLVABLE_VSCODE_VAR_NAMES,
   registryDefaultValue,
-  type NullFallbackRule,
   type VscodeThemeKind,
 } from './vscode-color-registry.ts';
 
@@ -39,28 +38,6 @@ function read(vars: Record<string, string>, name: string): string {
   return normalized(vars[name]);
 }
 
-function fallbackPath(fallback?: NullFallbackRule): readonly string[] {
-  if (!fallback) return [];
-  return fallback.kind === 'literal' ? [fallback.value] : fallback.names;
-}
-
-function resolveNullFallback(
-  vars: Record<string, string>,
-  fallback?: NullFallbackRule,
-): { source: string | null; value: string | null } {
-  if (!fallback) return { source: null, value: null };
-
-  if (fallback.kind === 'literal') {
-    return { source: fallback.value, value: fallback.value };
-  }
-
-  for (const name of fallback.names) {
-    const value = read(vars, name);
-    if (value) return { source: name, value };
-  }
-  return { source: null, value: null };
-}
-
 export function inferVscodeThemeKind(): VscodeThemeKind {
   if (typeof document === 'undefined') return 'dark';
 
@@ -73,64 +50,56 @@ export function inferVscodeThemeKind(): VscodeThemeKind {
   return has('vscode-light') ? 'light' : 'dark';
 }
 
-function resolveInRegistryOrder(vars: Record<string, string>, themeKind: VscodeThemeKind): VscodeThemeResolverTrace {
+function resolveInRegistryOrder(
+  vars: Record<string, string>,
+  themeKind: VscodeThemeKind,
+  traces?: VscodeThemeVarTrace[],
+): Record<string, string> {
   const complete = { ...vars };
-  const traces: VscodeThemeVarTrace[] = [];
-
-  for (const rule of RESOLUTION_RULES) {
-    const providedValue = read(vars, rule.name) || null;
-    const registryDefaultForKind = registryDefaultValue(rule.name, themeKind);
+  for (const { name, nullFallback } of RESOLUTION_RULES) {
+    const providedValue = read(vars, name) || null;
+    const registryDefault = registryDefaultValue(name, themeKind);
     let fallbackSource: string | null = null;
     let fallbackValue: string | null = null;
-    let resolvedValue: string | null = null;
-    let origin: VscodeThemeVarTraceOrigin = 'unresolved';
-
-    if (providedValue) {
-      resolvedValue = providedValue;
-      origin = 'provided';
-      complete[rule.name] = providedValue;
-    } else if (registryDefaultForKind) {
-      resolvedValue = registryDefaultForKind;
-      origin = 'registry-default';
-      complete[rule.name] = registryDefaultForKind;
-    } else {
-      const fallback = resolveNullFallback(complete, rule.nullFallback);
-      fallbackSource = fallback.source;
-      fallbackValue = fallback.value;
-      if (fallbackValue) {
-        resolvedValue = fallbackValue;
-        origin = 'fallback';
-        complete[rule.name] = fallbackValue;
+    if (!providedValue && !registryDefault && nullFallback) {
+      if (nullFallback.kind === 'literal') {
+        fallbackSource = fallbackValue = nullFallback.value;
+      } else {
+        for (const source of nullFallback.names) {
+          const value = read(complete, source);
+          if (!value) continue;
+          fallbackSource = source;
+          fallbackValue = value;
+          break;
+        }
       }
     }
-
-    traces.push({
-      name: rule.name,
-      providedValue,
-      registryDefault: registryDefaultForKind,
-      fallbackPath: fallbackPath(rule.nullFallback),
-      fallbackSource,
-      fallbackValue,
-      resolvedValue,
-      origin,
+    const resolvedValue = providedValue ?? registryDefault ?? fallbackValue;
+    if (resolvedValue) complete[name] = resolvedValue;
+    traces?.push({
+      name, providedValue, registryDefault,
+      fallbackPath: nullFallback?.kind === 'literal' ? [nullFallback.value] : nullFallback?.names ?? [],
+      fallbackSource, fallbackValue, resolvedValue,
+      origin: providedValue ? 'provided' : registryDefault ? 'registry-default' : fallbackValue ? 'fallback' : 'unresolved',
     });
   }
-
-  return { themeKind, vars: complete, traces };
+  return complete;
 }
 
 export function completeThemeVars(
   vars: Record<string, string>,
   themeKind: VscodeThemeKind | 'dark' | 'light',
 ): Record<string, string> {
-  return resolveInRegistryOrder(vars, coerceThemeKind(themeKind)).vars;
+  return resolveInRegistryOrder(vars, coerceThemeKind(themeKind));
 }
 
 export function traceThemeVars(
   vars: Record<string, string>,
   themeKind: VscodeThemeKind | 'dark' | 'light',
 ): VscodeThemeResolverTrace {
-  return resolveInRegistryOrder(vars, coerceThemeKind(themeKind));
+  const kind = coerceThemeKind(themeKind);
+  const traces: VscodeThemeVarTrace[] = [];
+  return { themeKind: kind, vars: resolveInRegistryOrder(vars, kind, traces), traces };
 }
 
 export function resolveMissingVscodeThemeVars(

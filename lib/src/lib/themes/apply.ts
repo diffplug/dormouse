@@ -31,16 +31,12 @@ const HOST_TYPOGRAPHY_VARS: Record<string, string> = {
     "'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
 };
 
-function withHostTypography(vars: Record<string, string>): Record<string, string> {
-  return { ...HOST_TYPOGRAPHY_VARS, ...vars };
-}
-
 /** The values `applyTheme` would paint for a theme, resolved without touching
  *  the document: imported theme JSON usually omits VSCode registry defaults, and
  *  Dormouse uses VSCode's overlay selection colors as solid fills. The picker
  *  previews a candidate through this so a preview cannot drift from the app. */
 export function resolveThemeVars(theme: DormouseTheme): Record<string, string> {
-  const vars = completeThemeVars(withHostTypography(theme.vars), theme.type);
+  const vars = completeThemeVars({ ...HOST_TYPOGRAPHY_VARS, ...theme.vars }, theme.type);
   flattenSelectionAlpha(vars);
   return vars;
 }
