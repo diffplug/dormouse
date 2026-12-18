@@ -53,7 +53,7 @@ The renderer acknowledges the live output it parsed; the host pauses a PTY its r
 - **Never leave parsing to timers while the page is hidden or they starve**: each arrival parses a slice (rationale).
 - **Standalone's Rust acknowledges each `pty:data` it drops** (mid-transfer or ownerless).
 - **Must pause a PTY whose unacknowledged output passes the high watermark, and resume it at or below the low one**.
-- **Must let a PTY paused a watchdog period unacknowledged one high watermark further**, every bound alike, its debt kept; acknowledgements pay the allowance off (rationale).
+- **Must raise all bounds by one high watermark after a paused PTY goes unacknowledged one watchdog period.** Retain the debt. Acknowledgements reduce the allowance (rationale).
 - **Must forgive what a renderer owes, and resume, when it can no longer pay or need not**: a `requestInit` (its ids; every one when it names none), a transfer mark, a spawn over the id, a VS Code view leaving its PTYs running, the recovery capture's interrupt. A kill drops the count. **Must clamp it at zero**, so a stale acknowledgement owes nothing.
 - **Must resume a paused PTY once its process is gone, and before stopping it**, so node-pty reads its tail (rationale). **On macOS, must read a paused PTY once a peek, below twice the high watermark**: an exit over 1 KB unread keeps 1 KB. **Must deliver input to a paused PTY**: POSIX's line discipline reaches the blocked program; ConPTY reads none while output is blocked, so on Windows input resumes it for a grace, below the same ceiling (rationale).
 - **Only the local owning renderer exerts backpressure**: Pocket's and the fake adapter's `acknowledgePtyData` are no-ops. Its pauses slow every viewer, Clients too.
