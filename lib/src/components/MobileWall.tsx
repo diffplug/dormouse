@@ -60,36 +60,33 @@ export interface MobileWallProps {
   className?: string;
 }
 
-
 export function useMobileWallSessionItems(
   sessions: MobileWallSession[],
   activeSessionId: string | null,
 ): MobileTerminalSessionItem[] {
   const activityStates = useSyncExternalStore(subscribeToActivity, getActivitySnapshot, getActivitySnapshot);
   const terminalStates = useSyncExternalStore(subscribeToTerminalPaneState, getTerminalPaneStateSnapshot, getTerminalPaneStateSnapshot);
-  const allSessionStates = useMemo(
-    () => sessions.map((session) => terminalStates.get(session.id) ?? createTerminalPaneState()),
-    [sessions, terminalStates],
-  );
-  const visiblePaneStates = allSessionStates.length > 0 ? allSessionStates : [createTerminalPaneState()];
 
-  return useMemo(() => sessions.map((session) => {
-    const paneState = terminalStates.get(session.id) ?? createTerminalPaneState();
-    const activity = activityStates.get(session.id) ?? DEFAULT_ACTIVITY_STATE;
-    const derivedHeader = deriveHeader(paneState, visiblePaneStates);
-    const primary = resolveDisplayPrimary(derivedHeader.primary, session.title);
-    return {
-      id: session.id,
-      kind: session.kind,
-      browserDisplay: session.browserDisplay,
-      title: primary === DEFAULT_IDLE_TITLE && session.title ? session.title : primary,
-      secondary: derivedHeader.secondary,
-      active: session.id === activeSessionId,
-      status: activity.status,
-      episode: activity.episode ?? null,
-      todo: activity.todo,
-    };
-  }), [activeSessionId, activityStates, sessions, terminalStates, visiblePaneStates]);
+  return useMemo(() => {
+    // Every Session's state, so a shared title takes its path as the secondary.
+    const paneStates = sessions.map((session) => terminalStates.get(session.id) ?? createTerminalPaneState());
+    return sessions.map((session, index) => {
+      const activity = activityStates.get(session.id) ?? DEFAULT_ACTIVITY_STATE;
+      const derivedHeader = deriveHeader(paneStates[index], paneStates);
+      const primary = resolveDisplayPrimary(derivedHeader.primary, session.title);
+      return {
+        id: session.id,
+        kind: session.kind,
+        browserDisplay: session.browserDisplay,
+        title: primary === DEFAULT_IDLE_TITLE && session.title ? session.title : primary,
+        secondary: derivedHeader.secondary,
+        active: session.id === activeSessionId,
+        status: activity.status,
+        episode: activity.episode ?? null,
+        todo: activity.todo,
+      };
+    });
+  }, [activeSessionId, activityStates, sessions, terminalStates]);
 }
 
 export function MobileWall({
@@ -132,12 +129,9 @@ export function MobileWall({
     }
   }, [sessions]);
 
+  // No active Session, or one that is gone, falls back to the first.
   useEffect(() => {
-    if (!resolvedActiveSessionId && firstSessionId) {
-      selectSession(firstSessionId);
-      return;
-    }
-    if (resolvedActiveSessionId && !sessions.some((session) => session.id === resolvedActiveSessionId) && firstSessionId) {
+    if (firstSessionId && !sessions.some((session) => session.id === resolvedActiveSessionId)) {
       selectSession(firstSessionId);
     }
   }, [firstSessionId, resolvedActiveSessionId, selectSession, sessions]);
