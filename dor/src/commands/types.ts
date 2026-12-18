@@ -87,6 +87,9 @@ export interface Surface {
   /** The running command's line as the shell reported it, which
    *  `dor list --command` matches; omitted when there is none. */
   commandLine?: string;
+  /** When the running command started, in ms since the epoch: which run of it
+   *  this is. Not printed by `dor list`. */
+  commandStartedAt?: number;
   /** Target URL of a browser Surface; `null` for terminal Surfaces. */
   url: string | null;
   /** An alert is ringing. Browser Surfaces never ring. */

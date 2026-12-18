@@ -1713,7 +1713,7 @@ function isProcessAlive(pid) {
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {}, findAgent = findAgentProcess } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -2231,12 +2231,16 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
 
   // id -> { p, pid, command }: the agent process a PTY last ran, kept while it
   // lives so a listing reads no process table for it again.
+  // A found agent is kept while it lives; a miss is kept for the command run
+  // (`run`, its start), so a terminal whose agent is never found, such as one
+  // installed as a Node script, costs one process-table read per run.
   const agents = new Map();
-  async function agentFor(id, p, commands) {
+  async function agentFor(id, p, commands, run) {
     const known = agents.get(id);
-    if (known?.p === p && commands.includes(known.command) && processAlive(known.pid)) return { pid: known.pid, command: known.command };
-    const found = await findAgentProcess(p.pid, commands, { platform });
-    if (found) agents.set(id, { p, ...found }); else agents.delete(id);
+    if (known?.p === p && known.pid !== undefined && commands.includes(known.command) && processAlive(known.pid)) return { pid: known.pid, command: known.command };
+    if (known?.p === p && known.pid === undefined && known.run === run) return null;
+    const found = await findAgent(p.pid, commands, { platform });
+    agents.set(id, found ? { p, ...found } : { p, run });
     return found;
   }
 
@@ -2258,7 +2262,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
             || (platform !== 'win32' && !!p.process && shellBasename(p.process) !== shellBasename(ptyShells.get(request.id)));
       } else if (request.op === 'agent') {
         const commands = Array.isArray(request.commands) ? request.commands.filter((command) => typeof command === 'string') : [];
-        result.agent = p && commands.length > 0 ? await agentFor(request.id, p, commands) : null;
+        result.agent = p && commands.length > 0 ? await agentFor(request.id, p, commands, request.run) : null;
       } else if (request.op === 'runsIn') {
         // The process directory is physical and `path` may pass through a
         // link, so both are compared canonical. Null where none is readable.

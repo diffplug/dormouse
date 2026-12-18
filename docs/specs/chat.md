@@ -31,7 +31,7 @@ Source of truth: `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `nodeChats` 
 ## Which chat a Surface shows
 
 - **A terminal Surface shows the chat of its outermost agent process**: the shallowest descendant of its PTY, breadth first, whose executable the `CODING_AGENTS` entry its running command matches names. An agent another agent runs, such as Codex under Claude's Codex plugin, is its own chat, not the Surface's.
-- **Must ask the host only about a terminal whose running command is an agent with chats**, and the host keeps the process it found while that process lives, so a listing reads no process table for an agent it already found; `dor` reads the process's live chat at listing time, since one process can move between chats (rationale).
+- **Must ask the host only about a terminal whose running command is an agent with chats**, and **the host reads its process table at most once per command run**: it keeps a process it found while that process lives, and a miss for the rest of the run; `dor` reads the process's live chat at listing time, since one process can move between chats (rationale).
 - Other Surfaces show none.
 - Several Surfaces may show one chat, such as two terminals resuming one session.
 

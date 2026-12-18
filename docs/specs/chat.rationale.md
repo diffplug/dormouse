@@ -21,7 +21,7 @@ Unknown entries are skipped rather than rendered into a stable format because th
 
 A lookup needing no host was tried first: every process in a Dormouse terminal inherits `DORMOUSE_SURFACE_ID`, and macOS `ps -E` shows a same-user process's environment. It placed 8 of 10 running agents on 2026-12-17. The host already walks each PTY's process tree for listening ports (`getOpenPortsForPids` in `standalone/sidecar/pty-core.js`), which needs no environment read.
 
-A plain `dor list` runs the scan, unlike `dor list --ports`, because it reads the process table only for a terminal whose command is an agent with chats, and once per agent process: the host keeps the pid while it lives. The pid is stable for an agent's life, but its chat is not: Claude's `/clear` and `/resume` change the session inside one process, and the per-process record follows it, so the chat is read at listing time from the pid.
+A plain `dor list` runs the scan, unlike `dor list --ports`, because it reads the process table only for a terminal whose command is an agent with chats, and at most once per run of that command, found or not. A miss has to be kept too: Claude installed with npm runs as `node` (`node.exe` on Windows), so its lookup never succeeds, and an uncached miss would cost a `ps`, or on Windows a PowerShell start of about 0.3 s, on every listing. The pid is stable for an agent's life, but its chat is not: Claude's `/clear` and `/resume` change the session inside one process, and the per-process record follows it, so the chat is read at listing time from the pid.
 
 ## Verbs
 

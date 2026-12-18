@@ -9,7 +9,7 @@ afterEach(() => setPlatform(new FakePtyAdapter()));
 const terminal = (id: string, commandLine?: string): Surface => ({
   id, kind: 'terminal', renderMode: null, title: id, focused: false, view: 'paned', cwd: '/repo',
   activity: commandLine ? 'running' : 'finished', command: commandLine ?? null, url: null,
-  ringing: false, todo: false, awaited: false, program: null, ...(commandLine ? { commandLine } : {}),
+  ringing: false, todo: false, awaited: false, program: null, ...(commandLine ? { commandLine, commandStartedAt: 7 } : {}),
 });
 
 it('asks the host only about Surfaces running an agent with chats, by its owner', async () => {
@@ -29,8 +29,8 @@ it('asks the host only about Surfaces running an agent with chats, by its owner'
     terminal('surface:5', 'pi'),
   ]);
   expect(asked).toEqual([
-    { op: 'agent', id: 'surface:1', commands: ['claude'] },
-    { op: 'agent', id: 'surface:4', commands: ['codex'] },
+    { op: 'agent', id: 'surface:1', commands: ['claude'], run: 7 },
+    { op: 'agent', id: 'surface:4', commands: ['codex'], run: 7 },
   ]);
   expect(surfaces.map((surface) => surface.agent ?? null)).toEqual([{ owner: 'claude', pid: 42 }, null, null, null, null]);
 });
