@@ -37,14 +37,6 @@ function RowIcon({ children }: { children: ReactNode }) {
 // the user sees what they're committing to. Another app's scheme is shown as is.
 const STANDARD_NOUNS: Record<string, string> = { http: 'URL in system browser', https: 'URL in system browser', file: 'file', mailto: 'email' };
 
-function pickOpenButtonNoun({ scheme, uri, otherApp }: { scheme: string; uri: string; otherApp: boolean }): React.ReactNode {
-  return otherApp ? <code className="font-mono">{schemePrefix(scheme, uri)}</code> : STANDARD_NOUNS[scheme];
-}
-
-function schemePrefix(scheme: string, uri: string): string {
-  return uri.slice(scheme.length + 1).startsWith('//') ? `${scheme}://` : `${scheme}:`;
-}
-
 export function ExternalLinkModal({
   request,
   onCancel,
@@ -79,7 +71,13 @@ export function ExternalLinkModal({
   const displayUri = printableExact(openableDecision?.uri || request.decision.displayUri || request.uri);
   const verdict = request.verdict;
   const isDeceptive = verdict === 'deceptive';
-  const buttonNoun = openableDecision ? pickOpenButtonNoun(openableDecision) : 'URL';
+  let buttonNoun: ReactNode = 'URL';
+  if (openableDecision) {
+    const { scheme, uri, otherApp } = openableDecision;
+    buttonNoun = otherApp
+      ? <code className="font-mono">{scheme}{uri.startsWith('//', scheme.length + 1) ? '://' : ':'}</code>
+      : STANDARD_NOUNS[scheme];
+  }
   // Enter never changes meaning under the user's finger: a dialog that opens
   // while its viewers load keeps it on Cancel once they arrive.
   const [startedBusy] = useState(busy);
@@ -89,11 +87,6 @@ export function ExternalLinkModal({
   const rowIcons = !(busy && !handlers.length) && handlers.every(handler => handler.icon);
   // A file link opens inside Dormouse through `dor open`; any other hands off to another app.
   const PlainIcon = openableDecision?.scheme === 'file' ? FileIcon : ArrowSquareOutIcon;
-
-  const handleCopy = () => {
-    void writeTextToClipboard(request.uri);
-    onCancel();
-  };
 
   return (
     <ModalFrame
@@ -178,7 +171,15 @@ export function ExternalLinkModal({
       ) : (
         <div className="mt-4 flex justify-end gap-2 text-xs">
           {isDeceptive && (
-            <ModalChoiceButton ref={copyRef} choiceKey={digitKey(0)} tone="primary" onClick={handleCopy}>
+            <ModalChoiceButton
+              ref={copyRef}
+              choiceKey={digitKey(0)}
+              tone="primary"
+              onClick={() => {
+                void writeTextToClipboard(request.uri);
+                onCancel();
+              }}
+            >
               Copy deceptive URL to clipboard
             </ModalChoiceButton>
           )}
