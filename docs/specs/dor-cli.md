@@ -127,7 +127,7 @@ One extension host can hold multiple Dormouse webviews, so the request carries `
 
 **Must answer a malformed control request with an error before forwarding it, and keep serving later connections** (`standalone/sidecar/dor-control-server.test.js`).
 
-**Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires**. **The webview must discard late answers even if a new request reuses the id.**
+**Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires**, and **the webview must drop its late answer, even once a new request reuses the id**.
 
 **Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; before its command is typed it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
 
@@ -345,7 +345,7 @@ Neither gate covers a Surface without a session ([dor-browser.md](dor-browser.md
 
 For a project-scoped provider: **must pass the bound cwd through `spawnAndCapture`'s optional cwd argument**; **never spawn a bound executable the provider's allowlist refuses**, since the binding comes back off persisted params — run the caller's own resolution instead; **must run the caller's own executable, with a stderr warning, when the bound one is gone**, and **must fail naming a bound cwd that no longer exists** rather than report the CLI missing.
 
-Source of truth: `runBrowserCli` in `dor/src/commands/browser-cli.ts`; `BROWSER_PROVIDERS` in `dor-lib-common/src/browser-providers.ts`; `requireBrowserSurface` in `lib/src/components/wall/use-dor-control.ts`.
+Source of truth: `runBrowserCli` in `dor/src/commands/browser-cli.ts`; `BROWSER_PROVIDERS` in `dor-lib-common/src/browser-providers.ts`; `requireListedSurface` in `lib/src/components/wall/use-dor-control.ts`.
 
 ## Agent Workflows
 
