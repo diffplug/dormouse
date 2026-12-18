@@ -181,19 +181,8 @@ const grants = new Map<number, Grant>();
  *  time so concurrent asks agree on one grant. Released is gone from
  *  `leases`, which every acquisition rechecks. */
 type Lease = IframeLease & { grant?: Grant; acquire: ReturnType<typeof createSerialQueue> };
-/** Every live lease, by `leaseKey`. */
 const leases = new Map<string, Lease>();
-const leaseKey = (lease: IframeLease) => `${lease.owner}\0${lease.id}`;
-
-function validLease(lease: unknown): IframeLease | undefined {
-  const { owner, id } = (lease ?? {}) as { owner?: unknown; id?: unknown };
-  const field = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_LEASE_FIELD;
-  return field(owner) && field(id) ? { owner, id } : undefined;
-}
-
-function sameChain(a: string[] | null, b: string[] | null): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
+const leaseField = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_LEASE_FIELD;
 
 function framedUrl(grant: Grant, upstream: URL): IframeProxyResult {
   // The proxy origin maps to one fixed upstream, so the full path resolves
@@ -287,16 +276,16 @@ export async function createIframeProxyUrl(
   };
 
   // Every grant is a view's, which its lease alone ends.
-  const lease = validLease(opts?.lease);
-  if (!lease) return { ok: false, reason: 'unreachable', detail: 'invalid iframe lease' };
-  const key = leaseKey(lease);
+  const { owner, id } = (opts?.lease ?? {}) as { owner?: unknown; id?: unknown };
+  if (!leaseField(owner) || !leaseField(id)) return { ok: false, reason: 'unreachable', detail: 'invalid iframe lease' };
+  const key = JSON.stringify([owner, id]);
   let held = leases.get(key);
   if (!held) {
     if (leases.size >= MAX_IFRAME_LEASES) {
       log(`[iframe-proxy] refused a lease: ${MAX_IFRAME_LEASES} are held`);
       return { ok: false, reason: 'unreachable', detail: 'too many embedded pages are open' };
     }
-    leases.set(key, held = { ...lease, acquire: createSerialQueue() });
+    leases.set(key, held = { owner, id, acquire: createSerialQueue() });
   }
   const entry = held;
   return entry.acquire(() => acquireLeased(entry, key, upstream, embedderOrigins, resolve, access));
@@ -313,13 +302,14 @@ async function acquireLeased(
 ): Promise<IframeProxyResult> {
   const released = () => leases.get(key) !== lease;
   if (released()) return CLOSED_VIEW;
-  if (lease.grant && lease.grant.upstream.origin === upstream.origin && sameChain(lease.grant.embedderOrigins, embedderOrigins)
-    && await offMachineRefusal(offThisMachine(lease.grant.pinned, access.interfaces()), access) === null) {
+  const grant = lease.grant;
+  if (grant && grant.upstream.origin === upstream.origin && JSON.stringify(grant.embedderOrigins) === JSON.stringify(embedderOrigins)) {
+    const refusal = await offMachineRefusal(offThisMachine(grant.pinned, access.interfaces()), access);
     if (released()) return CLOSED_VIEW;
-    return framedUrl(lease.grant, upstream);
+    if (!refusal) return framedUrl(grant, upstream);
   }
-  if (lease.grant) {
-    closeGrant(lease.grant);
+  if (grant) {
+    closeGrant(grant);
     lease.grant = undefined;
   }
   const minted = await mintGrant(upstream, embedderOrigins, resolve, access);
@@ -455,12 +445,13 @@ async function mintGrant(
   const refusal = await offMachineRefusal(offMachine, access);
   if (refusal) return refusal;
 
+  const server = http.createServer((req, res) => handleRequest(grant, req, res));
   const grant: Grant = {
     upstream,
     agent: new http.Agent({ keepAlive: true, lookup: pinnedLookup(pinned) }),
     port: 0,
     proxyOrigin: '',
-    server: null as unknown as http.Server,
+    server,
     pinned,
     // A tunneled page is not at this port, so there is nothing of its to clear.
     fresh: !access.tunneled,
@@ -468,10 +459,8 @@ async function mintGrant(
     embedderOrigins,
     tunneled: access.tunneled,
   };
-  const server = http.createServer((req, res) => handleRequest(grant, req, res));
   server.on('upgrade', (req, socket, head) => handleUpgrade(grant, req, socket as net.Socket, head));
   server.on('error', (err) => log(`[iframe-proxy] server error: ${err.message}`));
-  grant.server = server;
 
   let port: number;
   try {
@@ -520,16 +509,14 @@ function listen(server: http.Server): Promise<number> {
  * Cookies share the loopback hostname across ports; these are not upstream
  * credentials.
  */
-function upstreamRequestHeaders(grant: Grant, req: http.IncomingMessage): http.OutgoingHttpHeaders {
+function upstreamOptions(grant: Grant, req: http.IncomingMessage) {
   const headers: http.OutgoingHttpHeaders = { ...req.headers, host: grant.upstream.host };
   if (isOwnOrigin(req.headers.origin, grant.port)) headers.origin = grant.upstream.origin;
   delete headers.cookie;
-  return headers;
-}
-
-/** The browser names a worker's script fetch, its first and every update, itself. */
-function isServiceWorkerScript(req: http.IncomingMessage): boolean {
-  return req.headers['service-worker'] === 'script' || req.headers['sec-fetch-dest'] === 'serviceworker';
+  return {
+    hostname: grant.upstream.hostname, port: grant.upstream.port || 80, agent: grant.agent,
+    method: req.method, path: req.url ?? '/', headers,
+  };
 }
 
 function handleRequest(grant: Grant, req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -542,14 +529,14 @@ function handleRequest(grant: Grant, req: http.IncomingMessage, res: http.Server
   // A worker outlives its grant in the browser's storage for this origin, and
   // would answer whichever later grant lands on this port, ahead of the proxy
   // and its Clear-Site-Data. A tunneled page is not at this port.
-  if (!grant.tunneled && isServiceWorkerScript(req)) {
+  const dest = req.headers['sec-fetch-dest'];
+  if (!grant.tunneled && (req.headers['service-worker'] === 'script' || dest === 'serviceworker')) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
     res.end('A preview runs without service workers.');
     return;
   }
-  const path = req.url ?? '/';
-
-  const headers = upstreamRequestHeaders(grant, req);
+  const options = upstreamOptions(grant, req);
+  const { path, headers } = options;
   // Referer needs no own-origin test: it only substitutes our own proxy origin,
   // so a foreign referer already passes through untouched.
   if (typeof headers.referer === 'string') {
@@ -557,25 +544,17 @@ function handleRequest(grant: Grant, req: http.IncomingMessage, res: http.Server
   }
   // Documents come back identity, so their HTML can be instrumented; a
   // fetch/XHR body is never instrumented, since the shim would corrupt it.
-  const dest = req.headers['sec-fetch-dest'];
+  const frameLoad = dest === 'document' || dest === 'iframe';
   const documentLoad = typeof dest !== 'string' || DOCUMENT_DESTINATIONS.has(dest);
   if (documentLoad) delete headers['accept-encoding'];
   // Only a frame's own load, which names its destination: a probe without
   // one must not spend it.
-  if (grant.fresh && (dest === 'document' || dest === 'iframe')) {
+  if (grant.fresh && frameLoad) {
     grant.fresh = false;
     res.setHeader('clear-site-data', CLEAR_SITE_DATA);
   }
 
-  const upstreamReq = http.request({
-    protocol: 'http:',
-    hostname: grant.upstream.hostname,
-    port: grant.upstream.port || 80,
-    agent: grant.agent,
-    method: req.method,
-    path,
-    headers,
-  }, (upstreamRes) => {
+  const upstreamReq = http.request(options, (upstreamRes) => {
     if (!isRelayableStatus(upstreamRes.statusCode)) {
       upstreamRes.destroy();
       serveErrorPage(grant, res, unreachablePage(grant.upstream, `invalid status ${upstreamRes.statusCode}`));
@@ -584,7 +563,7 @@ function handleRequest(grant: Grant, req: http.IncomingMessage, res: http.Server
     // Only with an embedder to ask: without one the frame gets the redirect as
     // sent, as it gets every other upstream header. So does a tunneled grant's,
     // since Pocket ignores the page's way out and would be left at a dead end.
-    const offOrigin = grant.embedderOrigins !== null && !grant.tunneled && (dest === 'document' || dest === 'iframe')
+    const offOrigin = grant.embedderOrigins !== null && !grant.tunneled && frameLoad
       ? offOriginRedirect(grant, path, upstreamRes) : null;
     if (offOrigin) {
       upstreamRes.resume();
@@ -623,18 +602,9 @@ function handleRequest(grant: Grant, req: http.IncomingMessage, res: http.Server
     streamHtml(grant, embedder, upstreamRes, body, res);
   });
   upstreamReq.on('error', (err) => {
-    // Once we've begun streaming the response we can't swap in an error page —
-    // just tear down. Otherwise serve an actionable page: distinguish "didn't
-    // respond in time" (dev server busy/optimizing) from "couldn't connect"
-    // (dev server down).
-    if (res.headersSent || res.writableEnded) {
-      res.destroy();
-      return;
-    }
-    // A fetch, script or EventSource sees what it would without the proxy, a
-    // failed connection: a page standing in for its body would read as a
-    // success, and an EventSource never reconnects after one.
-    if (!documentLoad) {
+    // Only a document can show an error page before streaming starts.
+    // A successful response to a failed EventSource would stop reconnection.
+    if (res.headersSent || res.writableEnded || !documentLoad) {
       res.destroy();
       return;
     }
@@ -670,17 +640,16 @@ function passThrough(
   res: http.ServerResponse,
   body: Readable = upstreamRes,
 ): void {
-  const outHeaders = sanitizeResponseHeaders(grant, upstreamRes.headers);
-  if (body !== upstreamRes) dropEncodedLength(outHeaders);
-  res.writeHead(upstreamRes.statusCode ?? 200, outHeaders);
+  writeHeaders(grant, upstreamRes, res, body, false);
   body.on('error', () => res.destroy());
   body.pipe(res);
 }
 
-/** A decoded body's headers, which no longer describe what is served. */
-function dropEncodedLength(headers: http.OutgoingHttpHeaders): void {
-  delete headers['content-encoding'];
-  delete headers['content-length'];
+function writeHeaders(grant: Grant, upstream: http.IncomingMessage, res: http.ServerResponse, body: Readable, instrument: boolean) {
+  const headers = sanitizeResponseHeaders(grant, upstream.headers);
+  if (body !== upstream) delete headers['content-encoding'];
+  if (instrument || body !== upstream) delete headers['content-length'];
+  res.writeHead(upstream.statusCode ?? 200, headers);
 }
 
 /**
@@ -738,10 +707,7 @@ function streamHtml(
   res: http.ServerResponse,
 ): void {
   const preserveCsp = upstreamRes.headers[PRESERVE_CSP_HEADER] === '1';
-  const outHeaders = sanitizeResponseHeaders(grant, upstreamRes.headers);
-  delete outHeaders['content-length'];
-  if (body !== upstreamRes) dropEncodedLength(outHeaders);
-  res.writeHead(upstreamRes.statusCode ?? 200, outHeaders);
+  writeHeaders(grant, upstreamRes, res, body, true);
 
   const pending: Buffer[] = [];
   let buffered = 0;
@@ -750,15 +716,18 @@ function streamHtml(
   let handled = false;
   let bomChecked = false;
   let waiting: ReturnType<typeof setTimeout> | undefined;
-  const prefix = () => Buffer.concat(pending).toString('latin1');
-  // Instrument the buffered prefix, then hand the remainder to a raw pipe
-  // (backpressure + end).
-  const instrumentAndPipe = () => {
+  const prefix = () => {
+    const bytes = pending.length === 1 ? pending[0] : Buffer.concat(pending, buffered);
+    if (startsWithUtf16Bom(bytes)) return bytes;
+    return Buffer.from(instrumentHtml(bytes.toString('latin1'), embedderOrigin, preserveCsp, grant.tunneled), 'latin1');
+  };
+  // Send the prefix, then let pipe handle backpressure and end.
+  const flush = () => {
     clearTimeout(waiting);
     if (handled || res.destroyed) return;
     handled = true;
     body.off('data', onData);
-    res.write(Buffer.from(instrumentHtml(prefix(), embedderOrigin, preserveCsp, grant.tunneled), 'latin1'));
+    res.write(prefix());
     pending.length = 0;
     body.pipe(res);
   };
@@ -772,23 +741,16 @@ function streamHtml(
     // passed through as sent, like one the header labels UTF-16.
     if (!bomChecked && buffered >= 2) {
       bomChecked = true;
-      if (startsWithUtf16Bom(Buffer.concat(pending))) {
-        handled = true;
-        body.off('data', onData);
-        res.write(Buffer.concat(pending));
-        pending.length = 0;
-        body.pipe(res);
-        return;
-      }
+      if (startsWithUtf16Bom(pending.length === 1 ? chunk : Buffer.concat(pending, 2))) return flush();
     }
     const scan = carry + chunk.toString('latin1');
     if (buffered <= HEAD_STREAM_CAP && !HEAD_MARKER.test(scan)) {
       carry = scan.slice(-MARKER_CARRY);
-      waiting ??= setTimeout(instrumentAndPipe, HEAD_WAIT_MS);
+      waiting ??= setTimeout(flush, HEAD_WAIT_MS);
       return;
     }
     // Found the insertion point (or hit the cap).
-    instrumentAndPipe();
+    flush();
   };
 
   body.on('data', onData);
@@ -796,7 +758,7 @@ function streamHtml(
     clearTimeout(waiting);
     if (handled) return; // the pipe ends `res`
     // Whole document arrived before any head marker — instrument and finish.
-    res.end(Buffer.from(instrumentHtml(prefix(), embedderOrigin, preserveCsp, grant.tunneled), 'latin1'));
+    res.end(prefix());
   });
   body.on('error', () => {
     clearTimeout(waiting);
@@ -838,15 +800,10 @@ function sanitizeResponseHeaders(grant: Grant, headers: http.IncomingHttpHeaders
   // The upstream was asked for identity or not by `Sec-Fetch-Dest`
   // (DOCUMENT_DESTINATIONS), so a cache must key on it too: a compressed,
   // uninstrumented fetch of a page must never answer the frame's navigation.
-  out.vary = varyAlso(out.vary, 'Sec-Fetch-Dest');
+  const fields = String(out.vary ?? '').split(',').map(part => part.trim()).filter(Boolean);
+  if (!fields.some(field => field === '*' || field.toLowerCase() === 'sec-fetch-dest')) fields.push('Sec-Fetch-Dest');
+  out.vary = fields.join(', ');
   return out;
-}
-
-function varyAlso(vary: http.OutgoingHttpHeader | undefined, field: string): string {
-  const fields = (Array.isArray(vary) ? vary.join(',') : String(vary ?? ''))
-    .split(',').map((part) => part.trim()).filter(Boolean);
-  if (fields.includes('*') || fields.some((part) => part.toLowerCase() === field.toLowerCase())) return fields.join(', ');
-  return [...fields, field].join(', ');
 }
 
 // --- WebSocket upgrade passthrough (dev-server HMR, openvscode-server) -------
@@ -864,18 +821,10 @@ function handleUpgrade(grant: Grant, req: http.IncomingMessage, socket: net.Sock
     return;
   }
   socket.on('error', () => {});
-  const headers = upstreamRequestHeaders(grant, req);
 
   // Parse the HTTP handshake before becoming a byte pipe: Set-Cookie on a 101
   // would otherwise poison cookies belonging to other loopback ports.
-  const upstreamReq = http.request({
-    hostname: grant.upstream.hostname,
-    port: grant.upstream.port || 80,
-    agent: grant.agent,
-    method: req.method,
-    path: req.url ?? '/',
-    headers,
-  });
+  const upstreamReq = http.request(upstreamOptions(grant, req));
   upstreamReq.on('upgrade', (response, upstream, upstreamHead) => {
     upstream.setTimeout(0);
     const lines: string[] = [];

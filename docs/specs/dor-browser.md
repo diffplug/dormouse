@@ -368,8 +368,8 @@ Source of truth: `mintGrant`, `offMachineRefusal`, and `offOriginRedirect` in `l
 **Must mint every grant under a lease**, refusing a request without one; each mounted `IframePanel` mints its own, held under an owner the host transport names (VS Code router, standalone window label), never the webview. A remote session's frame holds its own lease under that session, which no window's end releases, whose upstream is on this machine, and whose pages carry a socket shim (`docs/specs/remote-api.md` -> "Frames").
 
 - **Never give a grant an idle TTL or evict it.** It ends, with every connection and upgraded pipe, when its lease is released (unmount), its owner reinitializes or ends, or the lease moves to another upstream origin (rationale).
-- The same lease, upstream origin and embedder chain reuse the grant, so Reload, Back and Forward keep the page's origin and storage.
-- **Must bound leases by `MAX_IFRAME_LEASES`**; past it a new one is refused, never made room for.
+- **Must reuse a grant for the same lease, origin and embedder chain while policy permits.** Release during a policy check ends the request.
+- **Must refuse new leases at `MAX_IFRAME_LEASES`.**
 
 Source of truth: `createIframeProxyUrl` and `releaseIframeProxyLease` in `lib/src/host/iframe-proxy.ts`, `attachRouter` in `vscode-ext/src/message-router.ts`, `iframe_release_proxy` in `standalone/src-tauri/src/lib.rs`.
 
