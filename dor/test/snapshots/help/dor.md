@@ -31,11 +31,12 @@ USAGE
   dor list --workspaces [--window ref] [--json]
   dor workspace new|rename|close|switch|move [args...] [flags...]
   dor app restart [--json]
+  dor chat list|show|read [args...] [flags...]
   dor --help
 
 Dormouse bundles the dor CLI into every terminal it launches.
 
-First-party --json prints one result object on stdout. Failures print {"error":{"code":"...","message":"..."}} and retain a nonzero exit status; stderr carries diagnostics. Error codes are INVALID_ARGUMENT (parsing), CONTROL_UNAVAILABLE (no host endpoint, or no host answered before the request was sent), COMMAND_FAILED (validation or execution), TIMEOUT, SURFACE_DIED, and CANCELLED (a picker was dismissed). Exit 1 means failure; await uses 2 for timeout and 3 for Surface death. Help stays text. Browser-provider output and exit status belong to the provider, except exit 4: the provider command succeeded but its browser Surface could not be opened, so do not repeat it blindly.
+First-party --json prints one result object on stdout. Failures print {"error":{"code":"...","message":"..."}} and retain a nonzero exit status; stderr carries diagnostics. Error codes are INVALID_ARGUMENT (parsing), CONTROL_UNAVAILABLE (no host endpoint, or no host answered before the request was sent), COMMAND_FAILED (validation or execution), TIMEOUT, SURFACE_DIED, CANCELLED (a picker was dismissed), and NO_CHAT (dor chat's target shows no chat). Exit 1 means failure; await uses 2 for timeout and 3 for Surface death. Help stays text. Browser-provider output and exit status belong to the provider, except exit 4: the provider command succeeded but its browser Surface could not be opened, so do not repeat it blindly.
 
 FLAGS
   -h --help  Print help information and exit
@@ -63,5 +64,6 @@ COMMANDS
   list           List Dormouse Surfaces.
   workspace      Create, rename, close, switch, or move Workspaces.
   app            Restart Dormouse Standalone, resuming supported agent sessions.
+  chat           List, show, or read agent chats.
 
 ```

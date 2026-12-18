@@ -1,0 +1,324 @@
+/**
+ * `dor chat` — agent conversations by `chat:` handle (`docs/specs/chat.md`).
+ * One command with a leading action, as `dor workspace` is, so the generated
+ * help stays one page per top-level command. History comes from
+ * `CliHost.chats`; which Surfaces show a chat comes from the host's listing.
+ */
+
+import { buildCommand } from '@stricli/core';
+import { parseChatHandle } from './chat-handle.js';
+import { CliError, commandError } from './errors.js';
+import { withChats } from './list.js';
+import type {
+  ChatHost,
+  ChatMessage,
+  ChatRecord,
+  CliOptions,
+  Command,
+  DorCommandContext,
+} from './types.js';
+import { callerWorkingDirectory, cwdParser, parsePositiveInt, requireControlClient, stringParser, writeStdout } from './shared.js';
+import { cwdPathsEqual } from './cwd.js';
+import { printable, renderPrintableJson } from './terminal-text.js';
+
+interface ChatFlags {
+  readonly json?: boolean;
+  readonly all?: boolean;
+  readonly owner?: string;
+  readonly cwd?: string;
+  readonly live?: boolean;
+  readonly limit?: number;
+  readonly turns?: number;
+  readonly full?: boolean;
+}
+
+const ACTIONS = {
+  list: '[--all] [--owner claude|codex] [--cwd path] [--live] [--limit n] [--json]',
+  show: '<chat|surface> [--json]',
+  read: '<chat|surface> [--turns n|--full] [--json]',
+} as const;
+
+type ChatAction = keyof typeof ACTIONS;
+const ACTION_NAMES = Object.keys(ACTIONS) as ChatAction[];
+
+/** Which flags each action takes, so a misplaced one is refused rather than ignored. */
+const ACTION_FLAGS: Record<ChatAction, readonly (keyof ChatFlags)[]> = {
+  list: ['json', 'all', 'owner', 'cwd', 'live', 'limit'],
+  show: ['json'],
+  read: ['json', 'turns', 'full'],
+};
+
+const DEFAULT_LIMIT = 20;
+const DEFAULT_TURNS = 10;
+/** A Surface showing no chat reads as this much of its screen and scrollback, unless --full. */
+const SCREEN_LINES = 200;
+
+export const chatCommand: Command = {
+  name: 'chat',
+  helpPatches: [
+    {
+      scope: 'root',
+      findReplace: [
+        '  dor chat [--json] [--all] [--owner value] [--cwd path] [--live] [--limit n] [--turns n] [--full]<TO-EOL>',
+        `  dor chat ${ACTION_NAMES.join('|')} [args...] [flags...]\n`,
+      ],
+    },
+  ],
+  command: buildCommand<ChatFlags, string[], DorCommandContext>({
+    docs: {
+      brief: 'List, show, or read agent chats.',
+      customUsage: ACTION_NAMES.map((name) => `${name} ${ACTIONS[name]}`),
+      fullDescription: `A chat is one agent conversation (Claude Code or Codex), named chat:<owner>_<id> by the agent's own session id, so the handle outlives every Surface that shows it and Dormouse itself. dor list names the chat each terminal runs. Chats are read from the agents' own files, never written.
+
+A <chat|surface> target is a chat handle, or a Surface (surface:<n>, title:<title>) meaning the chat it shows. A Surface showing none fails with NO_CHAT, except for read.
+
+list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and Codex subagents. --owner keeps one owner's, --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default ${DEFAULT_LIMIT}). Each row names the Surfaces showing that chat when a host answers.
+
+show prints a chat's owner, id, name, cwd, last update, transcript file, parent chat, and the Surfaces showing it.
+
+read prints the chat's latest ${DEFAULT_TURNS} turns (--turns n, or --full for all): each person's message, then the agent's replies, with one line per tool call. Tool output and reasoning are left out; the transcript file has them. read on a Surface that shows no chat prints its screen and scrollback instead (the last ${SCREEN_LINES} lines, or all with --full), its first line saying so, so "read surface:N" works whatever runs there.
+
+JSON output: list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.`,
+    },
+    parameters: {
+      flags: {
+        json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
+        all: { kind: 'boolean', brief: 'list: include chats no person started.', optional: true, withNegated: false },
+        owner: { kind: 'parsed', parse: stringParser, brief: 'list: only this owner\'s chats.', optional: true, placeholder: 'value' },
+        cwd: { kind: 'parsed', parse: cwdParser, brief: 'list: only chats started in this directory.', optional: true, placeholder: 'path' },
+        live: { kind: 'boolean', brief: 'list: only chats a Surface shows.', optional: true, withNegated: false },
+        limit: { kind: 'parsed', parse: (value) => parsePositiveInt(value, '--limit'), brief: 'list: at most this many chats.', optional: true, placeholder: 'n' },
+        turns: { kind: 'parsed', parse: (value) => parsePositiveInt(value, '--turns'), brief: 'read: this many of the latest turns.', optional: true, placeholder: 'n' },
+        full: { kind: 'boolean', brief: 'read: the whole chat.', optional: true, withNegated: false },
+      },
+      positional: {
+        kind: 'array',
+        minimum: 0,
+        parameter: { parse: stringParser, brief: 'Action, then its target.', placeholder: 'args' },
+      },
+    },
+    func: runChatCommand,
+  }),
+};
+
+async function runChatCommand(this: DorCommandContext, flags: ChatFlags, ...args: string[]): Promise<void | Error> {
+  const [action, ...rest] = args;
+  if (action === undefined || !(ACTION_NAMES as string[]).includes(action)) {
+    return new Error(`dor chat takes an action: ${ACTION_NAMES.join(', ')}`);
+  }
+  const name = action as ChatAction;
+  const misplaced = (Object.keys(flags) as (keyof ChatFlags)[]).find((flag) => flags[flag] !== undefined && !ACTION_FLAGS[name].includes(flag));
+  if (misplaced) return new Error(`--${misplaced} does not apply to dor chat ${name}`);
+  if (flags.turns !== undefined && flags.full === true) return new Error('--turns and --full are mutually exclusive');
+  if (rest.length !== (name === 'list' ? 0 : 1)) {
+    return new Error(name === 'list' ? 'dor chat list takes no target' : `dor chat ${name} takes one chat or Surface`);
+  }
+  const chats = this.options.host.chats;
+  if (!chats) return new Error('chats cannot be read here');
+
+  try {
+    const json = flags.json === true;
+    if (name === 'list') {
+      writeStdout(this, await listChats(chats, flags, this.options));
+      return undefined;
+    }
+    const target = await resolveTarget(rest[0], chats, this.options);
+    if (name === 'show') {
+      if (!target.chat) throw noChat(target.surface!);
+      const shown = toJson(target.chat, target.surfaces);
+      writeStdout(this, json ? renderPrintableJson(shown) : renderShow(shown));
+      return undefined;
+    }
+    writeStdout(this, target.chat
+      ? await readChat(chats, target.chat, target.surfaces, flags)
+      : await readScreen(target.surface!, flags, this.options));
+    return undefined;
+  } catch (error) {
+    return commandError(error);
+  }
+}
+
+interface Target {
+  chat: ChatRecord | null;
+  /** The Surface named, when the target was one. */
+  surface: string | null;
+  surfaces: string[];
+}
+
+async function resolveTarget(target: string, chats: ChatHost, options: CliOptions): Promise<Target> {
+  const env = options.env ?? {};
+  if (target.startsWith('chat:')) {
+    const parsed = parseChatHandle(target);
+    if (typeof parsed === 'string') throw new CliError('INVALID_ARGUMENT', parsed);
+    const chat = await chats.find(parsed.owner, parsed.id, env);
+    if (!chat) throw new Error(`${target}: no such chat in ${parsed.owner}'s history`);
+    return { chat, surface: null, surfaces: (await showing(options)).get(chat.handle) ?? [] };
+  }
+  if (!target.startsWith('surface:') && !target.startsWith('title:')) {
+    throw new CliError('INVALID_ARGUMENT', `${target} is neither a chat (chat:<owner>_<id>) nor a Surface (surface:<n>)`);
+  }
+  const client = requireControlClient(options);
+  if (client instanceof Error) throw client;
+  const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
+  const matches = listed.surfaces.filter((surface) => (target.startsWith('title:') ? surface.title === target.slice('title:'.length) : surface.id === target));
+  if (matches.length === 0) throw new Error(`no Surface ${target}`);
+  if (matches.length > 1) throw new Error(`${target} names several Surfaces: ${matches.map((surface) => surface.id).join(', ')}`);
+  const [surface] = matches;
+  if (!surface.chat) return { chat: null, surface: surface.id, surfaces: [] };
+  const parsed = parseChatHandle(surface.chat) as { owner: ChatRecord['owner']; id: string };
+  const chat = await chats.find(parsed.owner, parsed.id, env);
+  if (!chat) throw new Error(`${surface.id} shows ${surface.chat}, which has no history yet`);
+  const surfaces = listed.surfaces.filter((row) => row.chat === chat.handle).map((row) => row.id);
+  return { chat, surface: surface.id, surfaces };
+}
+
+function noChat(surface: string): CliError {
+  return new CliError('NO_CHAT', `${surface} shows no chat; dor list names the chat each terminal runs`);
+}
+
+/** Each chat handle any Surface of this window shows, with those Surfaces; empty when no host answers. */
+async function showing(options: CliOptions): Promise<Map<string, string[]>> {
+  const client = requireControlClient(options);
+  if (client instanceof Error) return new Map();
+  try {
+    const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
+    const shown = new Map<string, string[]>();
+    for (const surface of listed.surfaces) {
+      if (surface.chat) shown.set(surface.chat, [...shown.get(surface.chat) ?? [], surface.id]);
+    }
+    return shown;
+  } catch {
+    return new Map();
+  }
+}
+
+async function listChats(chats: ChatHost, flags: ChatFlags, options: CliOptions): Promise<string> {
+  if (flags.owner !== undefined && flags.owner !== 'claude' && flags.owner !== 'codex') {
+    throw new CliError('INVALID_ARGUMENT', `--owner must be claude or codex, not ${flags.owner}`);
+  }
+  if (flags.live === true) {
+    const client = requireControlClient(options);
+    if (client instanceof Error) throw client;
+  }
+  const cwd = flags.cwd === undefined ? undefined : callerWorkingDirectory(flags.cwd, options);
+  const shown = await showing(options);
+  const limit = flags.limit ?? DEFAULT_LIMIT;
+  const rows: ChatJson[] = [];
+  for await (const chat of chats.list(options.env ?? {}, { all: flags.all === true })) {
+    const surfaces = shown.get(chat.handle) ?? [];
+    if (flags.owner !== undefined && chat.owner !== flags.owner) continue;
+    if (cwd !== undefined && !cwdPathsEqual(chat.cwd, cwd)) continue;
+    if (flags.live === true && surfaces.length === 0) continue;
+    rows.push(toJson(chat, surfaces));
+    if (rows.length >= limit) break;
+  }
+  if (flags.json === true) return renderPrintableJson({ chats: rows });
+  return rows.map((row) => printable([
+    row.chat,
+    localMinute(row.updated),
+    row.cwd ?? '-',
+    row.name === null ? '' : JSON.stringify(row.name),
+    ...row.surfaces.map((surface) => `[${surface}]`),
+  ].filter(Boolean).join('  '))).map((line) => `${line}\n`).join('');
+}
+
+interface ChatJson {
+  chat: string;
+  owner: string;
+  id: string;
+  name: string | null;
+  cwd: string | null;
+  updated: string;
+  transcript: string;
+  parent: string | null;
+  user: boolean;
+  surfaces: string[];
+}
+
+function toJson(chat: ChatRecord, surfaces: string[]): ChatJson {
+  return {
+    chat: chat.handle,
+    owner: chat.owner,
+    id: chat.id,
+    name: chat.name,
+    cwd: chat.cwd,
+    updated: chat.updated,
+    transcript: chat.transcript,
+    parent: chat.parent,
+    user: chat.user,
+    surfaces,
+  };
+}
+
+function renderShow(chat: ChatJson): string {
+  const rows: [string, string][] = [
+    ['chat', chat.chat],
+    ['owner', chat.owner],
+    ['id', chat.id],
+    ['name', chat.name ?? '-'],
+    ['cwd', chat.cwd ?? '-'],
+    ['updated', chat.updated],
+    ['transcript', chat.transcript],
+    ['parent', chat.parent ?? '-'],
+    ['surfaces', chat.surfaces.join(' ') || '-'],
+  ];
+  return rows.map(([key, value]) => `${key}: ${printable(value)}\n`).join('');
+}
+
+/** A turn starts at each message from the person, or at a compaction's recap. */
+function turnsOf(messages: ChatMessage[]): ChatMessage[][] {
+  const turns: ChatMessage[][] = [];
+  for (const message of messages) {
+    if (turns.length === 0 || message.role === 'user' || message.role === 'summary') turns.push([]);
+    turns[turns.length - 1].push(message);
+  }
+  return turns;
+}
+
+async function readChat(chats: ChatHost, chat: ChatRecord, surfaces: string[], flags: ChatFlags): Promise<string> {
+  const turns = turnsOf(await chats.read(chat));
+  const shown = flags.full === true ? turns : turns.slice(-(flags.turns ?? DEFAULT_TURNS));
+  const messages = shown.flat();
+  if (flags.json === true) {
+    return renderPrintableJson({ chat: toJson(chat, surfaces), turns: shown.length, total_turns: turns.length, messages });
+  }
+  const header = [
+    `${chat.handle}${chat.name === null ? '' : `  ${JSON.stringify(chat.name)}`}`,
+    `cwd: ${chat.cwd ?? '-'}`,
+    `transcript: ${chat.transcript}`,
+    shown.length < turns.length ? `showing the latest ${shown.length} of ${turns.length} turns (--full for all)` : `${turns.length} turns`,
+  ];
+  // Tool calls are the agent's, so they sit under its heading.
+  let previous: string | null = null;
+  const body = messages.map((message) => {
+    const speaker = message.role === 'tool' ? 'assistant' : message.role;
+    const heading = speaker === previous ? '' : `\n── ${speaker} ──\n`;
+    previous = speaker;
+    return `${heading}${message.role === 'tool' ? `→ ${message.text}` : message.text}\n`;
+  });
+  return printableLines(`${header.join('\n')}\n${body.join('')}`);
+}
+
+/** `printable` line by line: the agents' text is theirs to wrap. */
+function printableLines(text: string): string {
+  return text.split('\n').map(printable).join('\n');
+}
+
+/** Local `YYYY-MM-DD HH:MM`. */
+function localMinute(iso: string): string {
+  const date = new Date(iso);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+async function readScreen(surface: string, flags: ChatFlags, options: CliOptions): Promise<string> {
+  const client = requireControlClient(options);
+  if (client instanceof Error) throw client;
+  const response = await client.readSurface({
+    surface,
+    scrollback: true,
+    ...(flags.full === true ? {} : { lines: SCREEN_LINES }),
+  });
+  if (flags.json === true) return renderPrintableJson({ chat: null, surface_id: response.surfaceId, text: response.text });
+  return `${surface} shows no chat; its screen and scrollback follow.\n${printableLines(response.text)}\n`;
+}

@@ -219,7 +219,7 @@ const WORKSPACES_FLAGS: ReadonlySet<keyof ListFlags> = new Set(['json', 'window'
  * the groups line up with each other.
  */
 /** Each row whose Surface runs an agent with chats gains that chat's handle (`docs/specs/chat.md` -> "dor list"). */
-async function withChats(response: ListSurfacesResponse, options: CliOptions): Promise<ListSurfacesResponse> {
+export async function withChats(response: ListSurfacesResponse, options: CliOptions): Promise<ListSurfacesResponse> {
   const chats = options.host.chats;
   if (!chats) return response;
   const surfaces = await Promise.all(response.surfaces.map(async (surface) => {

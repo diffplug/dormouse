@@ -1,21 +1,18 @@
 /**
  * Chat owners (`docs/specs/chat.md` -> "Owners"): where each agent keeps its
  * conversations, read from the agent's own files. Nothing here writes them.
+ * The formats are the agents' own and undocumented, so an entry this does not
+ * recognize is skipped, never an error.
  */
 
-import { open, readdir, readFile, readlink } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { open, readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { spawnAndCapture } from 'dor-lib-common';
-import type { ChatHost, CliEnv, SurfaceAgent } from './commands/types.js';
-
-export function chatHandle(owner: SurfaceAgent['owner'], id: string): string {
-  return `chat:${owner}_${id}`;
-}
-
-function claudeConfigDir(env: CliEnv): string {
-  return env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
-}
+import { chatHandle } from './commands/chat-handle.js';
+import type { ChatHost, ChatMessage, ChatOwner, ChatRecord, CliEnv } from './commands/types.js';
 
 /** How `dor` reads what a process has open; tests replace it. */
 export type OpenFilesReader = (pid: number) => Promise<string[]>;
@@ -27,7 +24,100 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
       const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, openFiles);
       return id === null ? null : chatHandle(agent.owner, id);
     },
+    async find(owner, id, env) {
+      // An id names a file: never let one climb out of its owner's store.
+      if (!/^[\w.-]+$/.test(id) || id.startsWith('.')) return null;
+      const files = owner === 'claude'
+        ? (await claudeFiles(env)).filter((file) => basename(file) === `${id}.jsonl`)
+        : (await codexFiles(env)).filter((file) => basename(file).endsWith(`-${id}.jsonl`));
+      const [newest] = await byNewest(files);
+      if (!newest) return null;
+      return OWNERS[owner].record(newest.path, newest.mtimeMs, env, new Names());
+    },
+    async *list(env, { all }) {
+      const owners = Object.entries(OWNERS) as [ChatOwner, OwnerStore][];
+      const files = await Promise.all(owners.map(async ([owner, store]) => (await store.files(env)).map((path) => ({ owner, path }))));
+      const owned = new Map(files.flat().map(({ owner, path }) => [path, owner]));
+      const names = new Names();
+      for (const file of await byNewest([...owned.keys()])) {
+        const record = await OWNERS[owned.get(file.path)!].record(file.path, file.mtimeMs, env, names);
+        if (record && (all || record.user)) yield record;
+      }
+    },
+    async read(chat) {
+      return OWNERS[chat.owner].messages(chat.transcript);
+    },
   };
+}
+
+interface OwnerStore {
+  files(env: CliEnv): Promise<string[]>;
+  record(path: string, mtimeMs: number, env: CliEnv, names: Names): Promise<ChatRecord | null>;
+  messages(path: string): Promise<ChatMessage[]>;
+}
+
+/** Codex's thread names, read once per listing. */
+class Names {
+  private codex: Promise<Map<string, string>> | null = null;
+  codexNames(env: CliEnv): Promise<Map<string, string>> {
+    this.codex ??= readFile(join(codexHome(env), 'session_index.jsonl'), 'utf8').then((text) => {
+      const names = new Map<string, string>();
+      for (const entry of jsonLines(text)) {
+        if (typeof entry.id === 'string' && typeof entry.thread_name === 'string') names.set(entry.id, entry.thread_name);
+      }
+      return names;
+    }, () => new Map());
+    return this.codex;
+  }
+}
+
+const OWNERS: Record<ChatOwner, OwnerStore> = {
+  claude: {
+    files: claudeFiles,
+    async record(path, mtimeMs) {
+      const head = jsonLines(await readSlice(path, 'head'));
+      const first = head.find((entry) => typeof entry.entrypoint === 'string');
+      const entrypoint = first?.entrypoint as string | undefined;
+      return {
+        handle: chatHandle('claude', basename(path, '.jsonl')),
+        owner: 'claude',
+        id: basename(path, '.jsonl'),
+        cwd: typeof first?.cwd === 'string' ? first.cwd : null,
+        name: claudeName([...head, ...jsonLines(await readSlice(path, 'tail'))]),
+        transcript: path,
+        updated: new Date(mtimeMs).toISOString(),
+        // SDK and headless runs (`sdk-*`) and T3's sessions (`t3-code`) are no person's terminal chat.
+        user: entrypoint !== undefined && !entrypoint.startsWith('sdk-') && entrypoint !== 't3-code' && first?.isSidechain !== true,
+        parent: null,
+      };
+    },
+    messages: (path) => collect(path, claudeEntryMessages),
+  },
+  codex: {
+    files: codexFiles,
+    async record(path, mtimeMs, env, names) {
+      const meta = await codexRolloutMeta(path);
+      if (!meta) return null;
+      return {
+        handle: chatHandle('codex', meta.id),
+        owner: 'codex',
+        id: meta.id,
+        cwd: meta.cwd,
+        name: (await names.codexNames(env)).get(meta.id) ?? null,
+        transcript: path,
+        updated: new Date(mtimeMs).toISOString(),
+        user: meta.source === 'cli' || meta.source === 'vscode',
+        parent: meta.parent === null ? null : chatHandle('codex', meta.parent),
+      };
+    },
+    messages: codexMessages,
+  },
+};
+
+// ---- Claude: `<config>/projects/<cwd slug>/<id>.jsonl`, one per session.
+
+function claudeConfigDir(env: CliEnv): string {
+  return env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
 }
 
 /** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
@@ -40,14 +130,67 @@ async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> 
   }
 }
 
-const ROLLOUT_FILE = /[\\/]rollout-[^\\/]+\.jsonl$/;
+/** Top-level transcripts only: a subagent's live under its session's own directory. */
+async function claudeFiles(env: CliEnv): Promise<string[]> {
+  const root = join(claudeConfigDir(env), 'projects');
+  const projects = await readdir(root).catch(() => [] as string[]);
+  const files = await Promise.all(projects.map(async (project) => (await readdir(join(root, project)).catch(() => [] as string[]))
+    .filter((name) => name.endsWith('.jsonl'))
+    .map((name) => join(root, project, name))));
+  return files.flat();
+}
+
+/** A name the user gave (`/rename`) wins over the one Claude generated. */
+function claudeName(entries: Entry[]): string | null {
+  const last = (type: string, key: string) => [...entries].reverse().find((entry) => entry.type === type && typeof entry[key] === 'string')?.[key] as string | undefined;
+  return last('custom-title', 'customTitle') ?? last('ai-title', 'aiTitle') ?? null;
+}
+
+function claudeEntryMessages(entry: Entry): ChatMessage[] {
+  if ((entry.type !== 'user' && entry.type !== 'assistant') || entry.isSidechain === true || entry.isMeta === true) return [];
+  const content = (entry.message as Entry | undefined)?.content;
+  const blocks: Entry[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+  if (entry.type === 'user') {
+    // A user entry carrying tool results is the harness's, not the person's.
+    if (blocks.some((block) => block.type === 'tool_result')) return [];
+    const text = blockText(blocks);
+    return text ? [{ role: entry.isCompactSummary === true ? 'summary' : 'user', text }] : [];
+  }
+  return blocks.flatMap((block): ChatMessage[] => {
+    if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) return [{ role: 'assistant', text: block.text }];
+    if (block.type === 'tool_use' && typeof block.name === 'string') return [{ role: 'tool', text: toolLine(block.name, block.input) }];
+    return [];
+  });
+}
+
+// ---- Codex: `<home>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
+
+function codexHome(env: CliEnv): string {
+  return env.CODEX_HOME || join(homedir(), '.codex');
+}
+
+const ROLLOUT_NAME = /^rollout-.+\.jsonl$/;
+
+async function codexFiles(env: CliEnv): Promise<string[]> {
+  const home = codexHome(env);
+  const walk = async (dir: string, depth: number): Promise<string[]> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    const nested = await Promise.all(entries.map((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return depth > 0 ? walk(path, depth - 1) : [];
+      return ROLLOUT_NAME.test(entry.name) ? [path] : [];
+    }));
+    return nested.flat();
+  };
+  return [...await walk(join(home, 'sessions'), 3), ...await walk(join(home, 'archived_sessions'), 0)];
+}
 
 /** Codex holds its rollouts open, its subagents' too: the newest open one that is not a subagent's. */
 async function codexLiveChat(pid: number, openFiles: OpenFilesReader): Promise<string | null> {
-  let newest: { id: string; timestamp: string } | null = null;
-  for (const file of (await openFiles(pid)).filter((path) => ROLLOUT_FILE.test(path))) {
+  let newest: RolloutMeta | null = null;
+  for (const file of (await openFiles(pid)).filter((path) => ROLLOUT_NAME.test(basename(path)))) {
     const meta = await codexRolloutMeta(file);
-    if (meta && !meta.subagent && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
+    if (meta && !isSubagent(meta.source) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
   }
   return newest?.id ?? null;
 }
@@ -55,45 +198,121 @@ async function codexLiveChat(pid: number, openFiles: OpenFilesReader): Promise<s
 interface RolloutMeta {
   id: string;
   timestamp: string;
-  /** Spawned by another Codex thread (its `source` names a subagent), not by a person. */
-  subagent: boolean;
+  cwd: string | null;
+  /** `cli` or `vscode` for a person's session; `{ subagent: … }` for one another thread spawned. */
+  source: unknown;
+  parent: string | null;
+}
+
+function isSubagent(source: unknown): boolean {
+  return typeof source === 'object' && source !== null && 'subagent' in source;
 }
 
 /** A rollout's first line, its `session_meta`, or null when it is not one. */
 async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
-  const line = await readFirstLine(file);
-  try {
-    const entry = JSON.parse(line ?? '') as { type?: unknown; payload?: Record<string, unknown> };
-    const payload = entry.payload;
-    if (entry.type !== 'session_meta' || !payload || typeof payload.id !== 'string') return null;
-    const source = payload.source;
-    return {
-      id: payload.id,
-      timestamp: typeof payload.timestamp === 'string' ? payload.timestamp : '',
-      subagent: typeof source === 'object' && source !== null && 'subagent' in source,
-    };
-  } catch {
-    return null;
-  }
+  const [entry] = jsonLines(await readSlice(file, 'head'));
+  const payload = entry?.payload as Entry | undefined;
+  if (entry?.type !== 'session_meta' || !payload || typeof payload.id !== 'string') return null;
+  return {
+    id: payload.id,
+    timestamp: typeof payload.timestamp === 'string' ? payload.timestamp : '',
+    cwd: typeof payload.cwd === 'string' ? payload.cwd : null,
+    source: payload.source,
+    parent: typeof payload.parent_thread_id === 'string' ? payload.parent_thread_id : null,
+  };
 }
 
-/** A rollout's first line holds Codex's base instructions, tens of KB. */
-const FIRST_LINE_LIMIT = 1024 * 1024;
+/**
+ * Current Codex records each finished item (`event_msg` `item_completed`);
+ * older rollouts carry only `user_message` / `agent_message` events. Both can
+ * share a file, so the items win when there are any.
+ */
+async function codexMessages(path: string): Promise<ChatMessage[]> {
+  const items: ChatMessage[] = [];
+  const events: ChatMessage[] = [];
+  await eachEntry(path, (entry) => {
+    const payload = entry.payload as Entry | undefined;
+    if (entry.type !== 'event_msg' || !payload) return;
+    if (payload.type === 'user_message' && typeof payload.message === 'string') events.push({ role: 'user', text: payload.message });
+    if (payload.type === 'agent_message' && typeof payload.message === 'string') events.push({ role: 'assistant', text: payload.message });
+    const item = payload.type === 'item_completed' ? payload.item as Entry | undefined : undefined;
+    if (!item || typeof item.type !== 'string' || item.type === 'Reasoning') return;
+    const text = Array.isArray(item.content) ? blockText(item.content) : '';
+    if (item.type === 'UserMessage') { if (text) items.push({ role: 'user', text }); }
+    else if (item.type === 'AgentMessage') { if (text) items.push({ role: 'assistant', text }); }
+    else items.push({ role: 'tool', text: toolLine(item.type, item) });
+  });
+  return items.length > 0 ? items : events;
+}
 
-async function readFirstLine(file: string): Promise<string | null> {
+// ---- Shared.
+
+type Entry = Record<string, unknown>;
+
+function jsonLines(text: string): Entry[] {
+  return text.split('\n').flatMap((line) => {
+    try {
+      const value: unknown = JSON.parse(line);
+      return typeof value === 'object' && value !== null && !Array.isArray(value) ? [value as Entry] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+async function eachEntry(path: string, visit: (entry: Entry) => void): Promise<void> {
+  const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
+  for await (const line of lines) jsonLines(line).forEach(visit);
+}
+
+async function collect(path: string, toMessages: (entry: Entry) => ChatMessage[]): Promise<ChatMessage[]> {
+  const messages: ChatMessage[] = [];
+  await eachEntry(path, (entry) => messages.push(...toMessages(entry)));
+  return messages;
+}
+
+function blockText(blocks: unknown[]): string {
+  return blocks
+    .map((block) => (typeof block === 'object' && block !== null && typeof (block as Entry).text === 'string' ? (block as Entry).text as string : ''))
+    .filter((text) => text.trim())
+    .join('\n');
+}
+
+/** One line per tool call: its name and the first argument that says what it did. */
+function toolLine(name: string, input: unknown): string {
+  const fields = typeof input === 'object' && input !== null ? input as Entry : {};
+  const parsed = Array.isArray(fields.parsed_cmd) ? (fields.parsed_cmd[0] as Entry | undefined)?.cmd : undefined;
+  const detail = [parsed, fields.command, fields.description, fields.file_path, fields.path, fields.pattern, fields.url, fields.query, fields.prompt]
+    .map((value) => (Array.isArray(value) ? value.join(' ') : value))
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '');
+  const line = detail === undefined ? name : `${name}: ${detail.replace(/\s+/g, ' ').trim()}`;
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
+/** A transcript's head holds its metadata (a Codex rollout's first line is tens of KB); its tail, a Claude chat's latest title. */
+const SLICE_BYTES = 256 * 1024;
+
+async function readSlice(file: string, end: 'head' | 'tail'): Promise<string> {
   let handle;
   try {
     handle = await open(file, 'r');
-    const buffer = Buffer.alloc(FIRST_LINE_LIMIT);
-    const { bytesRead } = await handle.read(buffer, 0, FIRST_LINE_LIMIT, 0);
-    const text = buffer.subarray(0, bytesRead).toString('utf8');
-    const end = text.indexOf('\n');
-    return end === -1 ? (bytesRead < FIRST_LINE_LIMIT ? text : null) : text.slice(0, end);
+    const { size } = await handle.stat();
+    const position = end === 'head' ? 0 : Math.max(0, size - SLICE_BYTES);
+    const buffer = Buffer.alloc(Math.min(SLICE_BYTES, size));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+    return buffer.subarray(0, bytesRead).toString('utf8');
   } catch {
-    return null;
+    return '';
   } finally {
     await handle?.close();
   }
+}
+
+async function byNewest(paths: string[]): Promise<{ path: string; mtimeMs: number }[]> {
+  const stats = await Promise.all(paths.map(async (path) => ({ path, mtimeMs: (await stat(path).catch(() => null))?.mtimeMs })));
+  return stats
+    .filter((file): file is { path: string; mtimeMs: number } => file.mtimeMs !== undefined)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
 /** Paths a process holds open: `lsof` on macOS, `/proc` on Linux, none elsewhere. */
