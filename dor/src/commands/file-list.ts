@@ -111,7 +111,6 @@ async function gitFiles(git: string, cwd: string, signal?: AbortSignal): Promise
   // skipped by `update-index --skip-worktree` stays. It asks whether anything
   // is at the path without following a link there or in a folder above it,
   // which in an untrusted repository may point at a network share.
-  const entries = listed.stdout.split('\0').filter(Boolean);
   const folders = new Map<string, string | null>();
   const folder = (dir: string): string | null => {
     if (!folders.has(dir)) {
@@ -129,6 +128,15 @@ async function gitFiles(git: string, cwd: string, signal?: AbortSignal): Promise
     const dir = folder(dirname(path));
     try { return dir !== null && !!lstatSync(join(dir, basename(path))); } catch { return false; }
   };
-  const gone = new Set(entries.filter(entry => entry.startsWith('R ') || (entry.startsWith('S ') && !onDisk(entry.slice(2)))).map(entry => entry.slice(2)));
-  return [...new Set(entries.map(entry => entry.slice(2)))].filter(path => !gone.has(path)).sort(byPath);
+  // A deleted record wins even when git also lists the path as cached.
+  const files = new Set<string>();
+  const gone = new Set<string>();
+  for (const entry of listed.stdout.split('\0')) {
+    if (!entry) continue;
+    const path = entry.slice(2);
+    if (entry.startsWith('R ') || (entry.startsWith('S ') && !onDisk(path))) gone.add(path);
+    else files.add(path);
+  }
+  for (const path of gone) files.delete(path);
+  return [...files].sort(byPath);
 }
