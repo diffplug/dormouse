@@ -79,20 +79,14 @@ export class SpeechQueue {
     this.pump();
   }
 
-  /** Drop resolved jobs on the way to the first still owed. */
-  private takeNext(): SpeechJob | undefined {
-    let job: SpeechJob | undefined;
-    while ((job = this.pending.shift()) && !job.eligible());
-    return job;
-  }
-
   private pump(): void {
     if (this.pumping) return;
     this.pumping = true;
     try {
       while (!this.active) {
-        const job = this.takeNext();
+        const job = this.pending.shift();
         if (!job) break;
+        if (!job.eligible()) continue;
         const attempt: Attempt = {
           job, handle: null, started: false,
           timer: setTimeout(() => this.finish(attempt, true), SPEECH_ENGINE_TIMEOUT_MS),
