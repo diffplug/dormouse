@@ -595,12 +595,6 @@ export function Wall({
     setDoors(nextDoors);
   }, []);
 
-  // Swap two panes' surfaces (Cmd-Arrow): swap leaf identities — meta and registry
-  // entries follow ids, so there is no companion title swap.
-  const swapWithNeighbor = useCallback((fromId: string, toId: string) => {
-    lath.store.swapLeaves(fromId, toId);
-  }, [lath]);
-
   // The selection tail of a surface-adding op. A non-focus-neutral add selects the
   // new pane; a focus-neutral add moves selection onto it only when it replaced the
   // pane the user was selected on.
@@ -786,7 +780,7 @@ export function Wall({
       const refused = await auxRefusal(id, !gesture);
       if (refused) { if (gesture) revealRefusal(id, refused); return refused; }
       if (isToolDirty(id, lath.getMeta(id)?.params)
-        && !(editors === 'ask' ? await confirmToolEditorsClose([id], true) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
+        && !(gesture ? await confirmToolEditorsClose([id], true) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
       const transferring = transferRefusal(id);
       if (transferring) return transferring;
       const late = stillRefused?.();
@@ -1270,15 +1264,13 @@ export function Wall({
     // Every Door has store meta; the fallback keeps a reattach from being lost if
     // some future creation path forgets to register one.
     restoreFromToken(item.id, lath.getMeta(item.id) ?? terminalLeafMeta(), item.token as RestoreToken | undefined);
+    removeDoor(item.id);
     if (options?.focusNeutral) {
       // Mode, selection, and keyboard focus stay put; a selected Door's
       // selection follows it onto the pane.
-      const selected = selectedTypeRef.current === 'door' && selectedIdRef.current === item.id;
-      removeDoor(item.id);
-      if (selected) selectPane(item.id);
+      if (selectedTypeRef.current === 'door' && selectedIdRef.current === item.id) selectPane(item.id);
       return;
     }
-    removeDoor(item.id);
     selectPane(item.id);
     if (passthrough) {
       enterPassthrough(item.id);
@@ -1947,9 +1939,6 @@ export function Wall({
   const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
   const foreignDropRef = useRef<DragController | null>(null);
-  // The methods close over current state, so they are rebuilt each render and
-  // assigned INTO one stable object: the registry holds that object, so a
-  // re-render never replaces a registered entry.
   // Capture before a synchronous commit. Rollback restores the complete Wall,
   // including a Door's held rect, without killing Sessions.
   // It runs only before `finishSurfaceMove`, so no refill has mounted a shell.
@@ -1972,6 +1961,9 @@ export function Wall({
       publishMembership();
     };
   };
+  // The methods close over current state, so they are rebuilt each render and
+  // assigned INTO one stable object: the registry holds that object, so a
+  // re-render never replaces a registered entry.
   const methods: Omit<WallHandle, 'workspaceId'> = {
     canMoveSurfaces: workspaceId !== undefined,
     prepareSurfaceMove: (id) => {
@@ -2103,7 +2095,7 @@ export function Wall({
         surfaceIds: memberSurfaceIds,
         hasTerminal: surfaceHasTerminal,
         captureTools: () => captureToolParams(lath, memberSurfaceIds()),
-        });
+      });
       // The CWD probe may outlive a split, close, or minimize. Only transfers
       // require an unchanged record; an ordinary save can publish and follow up.
       if (lath.store.getSnapshot() !== snapshot || doorsRef.current !== doorSnapshot) {
@@ -2259,8 +2251,7 @@ export function Wall({
     onFocusPane: (id: string) => {
       setConfirmKill(null);
       // Visible pane → jump straight in; minimized (a door) → reattach first.
-      const visible = nav.hasPane(id);
-      if (visible) {
+      if (nav.hasPane(id)) {
         enterPassthrough(id);
       } else {
         const door = doorsRef.current.find((item) => item.id === id);
@@ -2283,9 +2274,7 @@ export function Wall({
       refocusPassthroughTerminal();
     },
     onSwapRenderMode: async (id, mode, viewport) => {
-      if (transferRefusal(id)) return;
-      const visible = nav.hasPane(id);
-      if (!visible) return;
+      if (transferRefusal(id) || !nav.hasPane(id)) return;
       const params = nav.paneParams(id);
       const currentRenderMode = surfaceRenderModeFromParams(params);
 
@@ -2541,34 +2530,6 @@ export function Wall({
     if (created.ok) enterPassthrough(created.value.id);
   };
 
-  /** The interrupt gesture, charged (docs/specs/layout.md -> "Interrupt gesture"). */
-  const interruptSurface = async (id: string) => {
-    if (transferRefusal(id) || !nav.hasPane(id) || lath.isDying(id)) return;
-    const params = lath.getMeta(id)?.params;
-    if (surfaceKindFromParams(params) === 'browser') {
-      // A new Surface takes the slot (I10); the page records as its close would.
-      if (closeKindOf(id) === 'reopenable') pushSurfaceRecordRef.current(id);
-      const newId = mintSurfaceId();
-      stageDefaultShell(newId, stringParam(lath.getMeta(id)?.params?.cwd));
-      replaceWithTerminal(lath, id, newId);
-      enterPassthrough(newId);
-      return;
-    }
-    if (isToolParams(params)) {
-      if (!await consentDocumentGone(id, params)) return;
-      if (terminalContextRef.current?.id === id) setTerminalContext(null);
-      endToolDesignation(lath, id);
-    }
-    // Unheld, so a Tool's run ends as at the user's own Ctrl+C.
-    writeUserInput(id, '\x03');
-    enterPassthrough(id);
-  };
-  const pressInterrupt = (id: string) => {
-    const count = interruptCountRef.current + 1;
-    setInterruptCount(count < INTERRUPT_PRESSES ? count : 0);
-    if (count >= INTERRUPT_PRESSES) void interruptSurface(id);
-  };
-
   const contextActions = useMemo(() => ({
     id: contextSourceId,
     mounted: terminalContext,
@@ -2578,8 +2539,7 @@ export function Wall({
       // Reset waits for the host. A later opening or a switch to properties
       // owns the keyboard, even when it belongs to the same pane.
       if (terminalContext !== terminalContextRef.current || terminalContext?.closing) return;
-      if (focusTerminal && !activeRef.current) return;
-      if (!focusTerminal && contextView.mode === mode) return;
+      if (focusTerminal ? !activeRef.current : contextView.mode === mode) return;
       const focusRequest = focusTerminal ? ++focusRequests.current : undefined;
       setContextView(current => current === contextView ? { mode, focusRequest } : current);
     },
@@ -2638,7 +2598,8 @@ export function Wall({
     nav,
     activeRef,
     workspaceId,
-    swapWithNeighbor,
+    // Cmd-Arrow swaps leaf identities. Titles and registry entries follow ids.
+    swapWithNeighbor: (fromId, toId) => { lath.store.swapLeaves(fromId, toId); },
     modeRef,
     selectedIdRef,
     selectedTypeRef,
@@ -2659,7 +2620,30 @@ export function Wall({
     openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, focusTerminal: mode === 'aux' }),
     requestKill,
     reopenClosed: () => { void reopenClosed({ gesture: true }); },
-    pressInterrupt,
+    pressInterrupt: async id => {
+      const count = interruptCountRef.current + 1;
+      setInterruptCount(count < INTERRUPT_PRESSES ? count : 0);
+      if (count < INTERRUPT_PRESSES) return;
+      if (transferRefusal(id) || !nav.hasPane(id) || lath.isDying(id)) return;
+      const params = lath.getMeta(id)?.params;
+      if (surfaceKindFromParams(params) === 'browser') {
+        // A new Surface takes the slot (I10); the page records as its close would.
+        if (closeKindOf(id) === 'reopenable') pushSurfaceRecordRef.current(id);
+        const newId = mintSurfaceId();
+        stageDefaultShell(newId, stringParam(params?.cwd));
+        replaceWithTerminal(lath, id, newId);
+        enterPassthrough(newId);
+        return;
+      }
+      if (isToolParams(params)) {
+        if (!await consentDocumentGone(id, params)) return;
+        if (terminalContextRef.current?.id === id) setTerminalContext(null);
+        endToolDesignation(lath, id);
+      }
+      // Unheld, so a Tool's run ends as at the user's own Ctrl+C.
+      writeUserInput(id, '\x03');
+      enterPassthrough(id);
+    },
     // Every key reaches this, passthrough included: no update unless charged.
     clearInterrupt: () => { if (interruptCountRef.current) setInterruptCount(0); },
     acceptKill,
