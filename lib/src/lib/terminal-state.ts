@@ -397,8 +397,7 @@ export function summarizeCommandLine(raw: string): string {
  * argv[0] to its basename without a launcher suffix. Script runners key as
  * `<runner> <script>` after their flags/shared run verb; an invalid script key
  * falls back to the bare runner. Empty or invalid program names return null.
- * The helper tables/functions below own accepted wrapper flags, runner flags,
- * and shell grammar; tests pin these in terminal-state.test.ts.
+ * The tables below list supported wrapper and runner flags and shell keywords.
  */
 export function commandWatchKey(raw: string): string | null {
   let command: string[] = [];
