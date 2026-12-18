@@ -232,6 +232,11 @@ test('a timeout kills a hung child and resolves with a distinct error', async ()
   }
 });
 
+test('a pre-aborted signal stops before spawning or even validating argv', async () => {
+  const result = await spawnAndCapture(node, ['\0'], { signal: AbortSignal.abort() });
+  assert.deepEqual(result, { ok: false, error: { code: 'ABORT_ERR', message: `${node} was aborted` } });
+});
+
 test('an abort kills a running child and resolves at once with a distinct error', async () => {
   const controller = new AbortController();
   const started = Date.now();
