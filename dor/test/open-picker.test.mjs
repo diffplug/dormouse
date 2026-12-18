@@ -303,15 +303,20 @@ test('a host without the handler read still opens the default', async () => {
 });
 
 test('file names cannot write terminal controls', async () => {
-  await withTree(async (dir) => {
-    await writeFile(join(dir, 'evil\x1b]0;pwned\x07.md'), '');
-    const { terminal, result } = await startPicker(dir, ['o']);
-    terminal.send('evil');
-    await until(() => terminal.output.includes('evil\\u001b]0;pwned\\u0007.md'), 'the sanitized name');
-    assert.equal(terminal.output.includes('\x1b]0;pwned'), false);
-    terminal.send('\x1b');
-    await result;
+  // Windows cannot create a filename containing ESC or BEL.
+  const terminal = fakeTerminal();
+  const result = runFilePicker({
+    terminal,
+    fixedTool: 'builtin:file',
+    async listFiles(onFiles) { onFiles(['evil\x1b]0;pwned\x07.md']); return { truncated: false }; },
+    async handlers() { assert.fail('fixed handler needs no lookup'); },
   });
+  await until(() => terminal.output.includes('1/1'), 'the file list');
+  terminal.send('evil');
+  await until(() => terminal.output.includes('evil\\u001b]0;pwned\\u0007.md'), 'the sanitized name');
+  assert.equal(terminal.output.includes('\x1b]0;pwned'), false);
+  terminal.send('\x1b');
+  await result;
 });
 
 // Windows file names cannot hold a colon.
