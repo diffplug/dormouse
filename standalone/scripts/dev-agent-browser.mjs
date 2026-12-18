@@ -89,20 +89,12 @@ function broadcast(event, data) {
   for (const clients of sseClients.values()) for (const client of clients) sendSse(client, event, data);
 }
 
-function sendTo(label, event, data) {
-  for (const client of sseClients.get(label) ?? []) sendSse(client, event, data);
-}
-
 // ── Windows ─────────────────────────────────────────────────────────────────
 // Each page names itself with `?window=` (`main` when absent) and is routed as
 // Rust routes that window (`route` in standalone/src-tauri/src/routing.rs),
 // minus Workspace transfers, which the harness has no way to start. A page's
 // PTYs outlive its event stream: a reload resumes them.
 const WINDOW_LABEL = /^(main|ws-[1-9][0-9]{0,5})$/;
-function windowOf(url) {
-  const asked = url.searchParams.get('window');
-  return asked && WINDOW_LABEL.test(asked) ? asked : 'main';
-}
 /** PTY id → the window that spawned it; forgotten at kill (`pty_kill` in lib.rs). */
 const owners = new Map();
 /** Window label → its reported Workspaces (`workspaces::Registry`). */
@@ -114,19 +106,6 @@ const dorTargets = new Map();
 /** Every window a page has opened as, for the Burrow's ask collector. Never
  *  shrinks: a reload is the same window coming back. */
 const knownWindows = new Set();
-
-function noteWindow(label) {
-  if (!focusOrder.includes(label)) focusOrder.push(label);
-  if (knownWindows.has(label)) return;
-  knownWindows.add(label);
-  writeSidecar('burrow:windows', { labels: [...knownWindows] });
-}
-function touchFocus(label) {
-  const at = focusOrder.indexOf(label);
-  if (at >= 0) focusOrder.splice(at, 1);
-  focusOrder.unshift(label);
-}
-const ownedBy = (label) => [...owners].filter(([, owner]) => owner === label).map(([id]) => id);
 
 /** `workspaces::window_of`: an exact id first, then a name held by exactly one window. */
 function windowOfWorkspace(target) {
@@ -198,7 +177,7 @@ function deliver(event, data) {
   if (where.kind === 'broadcast') {
     broadcast('sidecar', { event, data });
   } else if (where.kind === 'to') {
-    sendTo(where.label, 'sidecar', { event, data });
+    for (const client of sseClients.get(where.label) ?? []) sendSse(client, 'sidecar', { event, data });
   } else if (where.kind === 'unowned') {
     // Never a sibling window: acting on the wrong terminal is worse than failing.
     writeSidecar('dor:controlResponse', {
@@ -263,14 +242,21 @@ const fireAndForget = {
   },
   // Lists and replays only what this window owns, named so the answer routes
   // back to it alone (`pty_request_init` in src-tauri/src/lib.rs).
-  pty_request_init: ({ requestId } = {}, window) =>
-    writeSidecar('pty:requestInit', { forWindow: window, ids: ownedBy(window), requestId }),
+  pty_request_init: ({ requestId } = {}, window) => {
+    const ids = [];
+    for (const [id, owner] of owners) if (owner === window) ids.push(id);
+    return writeSidecar('pty:requestInit', { forWindow: window, ids, requestId });
+  },
   dor_control_response: ({ response }) => {
     if (typeof response?.requestId === 'string') dorTargets.delete(response.requestId);
     writeSidecar('dor:controlResponse', response);
   },
   // What Rust learns from the window's own focus events.
-  window_focused: (_args, window) => touchFocus(window),
+  window_focused: (_args, window) => {
+    const at = focusOrder.indexOf(window);
+    if (at >= 0) focusOrder.splice(at, 1);
+    focusOrder.unshift(window);
+  },
   // The Burrow's whole bridge rides one passthrough, stamped with the invoking
   // window as Rust stamps it (`burrow_command` in src-tauri/src/lib.rs): an ask
   // settles on having heard from each window.
@@ -350,16 +336,16 @@ const invokeMap = {
 // Per worktree, the lifetime of the harness browser's localStorage, where the
 // page keeps its session.
 const idsFile = path.join(repoRoot, 'node_modules', '.cache', 'dormouse-innerdogfood', 'ids.json');
-const ids = loadIds();
-function loadIds() {
-  mkdirSync(path.dirname(idsFile), { recursive: true });
-  try {
-    const { workspace, surface } = JSON.parse(readFileSync(idsFile, 'utf8'));
-    if (Number.isSafeInteger(workspace) && Number.isSafeInteger(surface)) return { workspace: Math.max(2, workspace), surface: Math.max(1, surface) };
-  } catch {
-    // None yet, or unreadable: start over, as a fresh state root does.
+mkdirSync(path.dirname(idsFile), { recursive: true });
+const ids = { workspace: 2, surface: 1 };
+try {
+  const { workspace, surface } = JSON.parse(readFileSync(idsFile, 'utf8'));
+  if (Number.isSafeInteger(workspace) && Number.isSafeInteger(surface)) {
+    ids.workspace = Math.max(2, workspace);
+    ids.surface = Math.max(1, surface);
   }
-  return { workspace: 2, surface: 1 };
+} catch {
+  // Unreadable or new worktree. Keep the initial counters.
 }
 /** Writes queue behind one another, each taking the counters as they stand
  *  when it starts, so the file never moves back. */
@@ -430,7 +416,8 @@ function startHostServer() {
     }
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host}`);
-      const window = windowOf(url);
+      const asked = url.searchParams.get('window');
+      const window = asked && WINDOW_LABEL.test(asked) ? asked : 'main';
       if (req.method === 'GET' && url.pathname === '/__dormouse_dev_host/events') {
         res.writeHead(200, {
           'content-type': 'text/event-stream',
@@ -441,7 +428,11 @@ function startHostServer() {
         });
         if (!sseClients.has(window)) sseClients.set(window, new Set());
         sseClients.get(window).add(res);
-        noteWindow(window);
+        if (!focusOrder.includes(window)) focusOrder.push(window);
+        if (!knownWindows.has(window)) {
+          knownWindows.add(window);
+          writeSidecar('burrow:windows', { labels: [...knownWindows] });
+        }
         log(`page connected as window ${window}`);
         sendSse(res, 'sidecar', { event: 'dev:connected', data: { pid: process.pid, window } });
         req.on('close', () => sseClients.get(window)?.delete(res));
@@ -544,15 +535,6 @@ function startSidecar() {
     pending.clear();
     shutdown(1);
   });
-}
-
-async function startVite() {
-  // The bridge credential reaches the page only, never process.env: the
-  // sidecar's PTYs must not inherit it.
-  ({ vite, origin: viteOrigin } = await startDevVite({
-    'import.meta.env.VITE_DORMOUSE_BROWSER_DEV_HOST': JSON.stringify(`http://127.0.0.1:${hostPort}/?t=${bridgeToken}`),
-  }));
-  log(`app URL: ${viteOrigin}`);
 }
 
 async function openAgentBrowser() {
@@ -683,7 +665,12 @@ try {
   // Local stderr only; this credential dies with the process.
   log(`bridge token: ${bridgeToken}`);
   log(`try: curl -H 'content-type: application/json' -d '{"cmd":"pty_request_init"}' 'http://127.0.0.1:${hostPort}/__dormouse_dev_host/send?t=${bridgeToken}'`);
-  await startVite();
+  // The bridge credential reaches the page only, never process.env: the
+  // sidecar's PTYs must not inherit it.
+  ({ vite, origin: viteOrigin } = await startDevVite({
+    'import.meta.env.VITE_DORMOUSE_BROWSER_DEV_HOST': JSON.stringify(`http://127.0.0.1:${hostPort}/?t=${bridgeToken}`),
+  }));
+  log(`app URL: ${viteOrigin}`);
   startSidecar();
   // Announce the actual bound port, including an OS-assigned one.
   const vitePort = Number(new URL(viteOrigin).port);
