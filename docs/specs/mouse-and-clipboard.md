@@ -274,7 +274,7 @@ When the inside program has opted in via `\e[?2004h`, the PTY gets `\e[200~`, th
 
 **Must defang every bracketed payload:** replace each `\e` with visible U+241B before wrapping, or an embedded `\e[201~` closes the boundary and later newlines submit. **Never filter the unbracketed branch:** with no paste boundary, filtering only corrupts deliberate escape sequences. Both branches are pinned by `lib/src/lib/clipboard.test.ts`.
 
-Source of truth: `defangPasteEscapes` in `lib/src/lib/clipboard.ts`.
+Source of truth: `writePasteToPty` in `lib/src/lib/clipboard.ts`.
 
 ### 8.6 Paste Content
 
