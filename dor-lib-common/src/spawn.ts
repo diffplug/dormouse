@@ -125,6 +125,10 @@ export function spawnAndCapture(
   options: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; maxOutputBytes?: number; windowsVerbatimArguments?: boolean; input?: string; stdin?: 'inherit'; newSession?: boolean } = {},
 ): Promise<SpawnCaptureResult> {
   return new Promise((resolve) => {
+    if (options.signal?.aborted) {
+      resolve({ ok: false, error: { code: 'ABORT_ERR', message: `${binary} was aborted` } });
+      return;
+    }
     let child: ReturnType<typeof spawn>;
     // cmd.exe cannot start in a UNC cwd (a WSL caller's): run the shim's own
     // target there instead, else keep cmd.exe and its %SystemRoot% fallback.
@@ -216,6 +220,7 @@ export function spawnAndCapture(
     }
     child.on('close', (code: number | null) => finish(code, stdout, stderr));
     child.on('exit', (code: number | null) => {
+      if (settled) return;
       const out = stdout;
       const err = stderr;
       graceTimer = setTimeout(() => finish(code, out, err), CLOSE_GRACE_MS);
