@@ -1,5 +1,5 @@
 /**
- * The file picker's matcher (`docs/specs/dor-tool.md` -> Choosing a file): fzf's
+ * The pickers' matcher (`docs/specs/dor-tool.md` -> Choosing a file): fzf's
  * v1 shape — find a subsequence, tighten it from the right, score it by the
  * boundaries it starts words on and the runs it keeps contiguous.
  */
@@ -30,28 +30,33 @@ function compile(query: string): Term[] {
 
 /** Every term must match; an empty query matches everything with score 0. */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  return matchTerms(compile(query), text, []);
+  const positions: number[] = [];
+  const score = matchTerms(compile(query), text, positions);
+  return score === null ? null : { score, positions };
 }
 
 /** The score, filling `positions` when given; null when a term misses. */
-function matchTerms(terms: readonly Term[], text: string, positions: number[] | null): FuzzyMatch | null {
+function matchTerms(terms: readonly Term[], text: string, positions: number[] | null): number | null {
   const folded = terms.some(term => term.fold) ? foldCase(text) : text;
   const base = text.lastIndexOf('/') + 1;
   let score = 0;
   for (const term of terms) {
     const haystack = term.fold ? folded : text;
-    const whole = matchRange(term.text, haystack, text, 0, positions && []);
-    if (!whole) return null;
-    const inBase = base > 0 ? matchRange(term.text, haystack, text, base, positions && []) : null;
-    const best = inBase && inBase.score + BASENAME > whole.score ? inBase : whole;
-    score += best.score + (best === inBase || base === 0 ? BASENAME : 0);
-    if (positions) positions.push(...best.positions);
+    const start = positions?.length ?? 0;
+    const whole = matchRange(term.text, haystack, text, 0, positions);
+    if (whole === null) return null;
+    const baseHits = positions && base > 0 ? [] : null;
+    const inBase = base > 0 ? matchRange(term.text, haystack, text, base, baseHits) : null;
+    if (inBase !== null && inBase + BASENAME > whole) {
+      score += inBase + BASENAME;
+      if (baseHits && positions) positions.splice(start, positions.length - start, ...baseHits);
+    } else score += whole + (base === 0 ? BASENAME : 0);
   }
   if (positions && terms.length > 1) {
     const unique = [...new Set(positions)].sort((a, b) => a - b);
     positions.splice(0, positions.length, ...unique);
   }
-  return { score, positions: positions ?? [] };
+  return score;
 }
 
 /** Lowercase with indices unchanged: a character whose lowercase is longer
@@ -68,7 +73,7 @@ function foldCase(text: string): string {
 }
 
 /** The tightest window in `haystack[from..]` holding `term` as a subsequence. */
-function matchRange(term: string, haystack: string, text: string, from: number, positions: number[] | null): FuzzyMatch | null {
+function matchRange(term: string, haystack: string, text: string, from: number, positions: number[] | null): number | null {
   let t = 0;
   let end = -1;
   for (let i = from; i < haystack.length; i++) {
@@ -86,19 +91,17 @@ function matchRange(term: string, haystack: string, text: string, from: number, 
   for (let i = start, k = 0; i <= end && k < term.length; i++) {
     if (haystack[i] !== term[k]) continue;
     const bonus = boundaryBonus(text, i);
-    if (previous === i - 1) {
-      runBonus = Math.max(runBonus, bonus, CONSECUTIVE);
-      score += MATCH + runBonus;
-    } else {
+    if (previous === i - 1) runBonus = Math.max(runBonus, bonus, CONSECUTIVE);
+    else {
       if (previous >= 0) score += GAP_START + GAP_EXTENSION * (i - previous - 2);
       runBonus = bonus;
-      score += MATCH + bonus;
     }
+    score += MATCH + runBonus;
     positions?.push(i);
     previous = i;
     k++;
   }
-  return { score, positions: positions ?? [] };
+  return score;
 }
 
 const isLower = (code: number) => (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
@@ -151,6 +154,14 @@ export class Ranker {
   /** Whether matches may still arrive for the items listed so far. */
   get scanning(): boolean { return this.terms.length > 0 && this.next < this.scanLength(); }
 
+  /** Where the current query hits `text`, for a painted row; the scan skips
+   *  positions, so only visible rows pay for them. */
+  highlights(text: string): number[] {
+    const positions: number[] = [];
+    if (this.terms.length) matchTerms(this.terms, text, positions);
+    return positions;
+  }
+
   at(position: number): string | undefined {
     const index = this.indexAt(position);
     return index === undefined ? undefined : this.items[index];
@@ -200,8 +211,11 @@ export class Ranker {
     // A longer query matches a subset of what the shorter one matched (smart
     // case included), so only those and the unscanned rest need testing.
     if (this.terms.length && query.startsWith(this.query)) {
-      const remaining = this.queue ? this.queue.slice(this.next) : range(this.next, this.items.length);
-      this.queue = [...this.ranked, ...this.pending].map(entry => entry.index).concat(remaining);
+      const queue = this.ranked.map(entry => entry.index);
+      for (const entry of this.pending) queue.push(entry.index);
+      const end = this.scanLength();
+      for (let i = this.next; i < end; i++) queue.push(this.queue ? this.queue[i] : i);
+      this.queue = queue;
     } else {
       this.queue = null;
     }
@@ -221,7 +235,7 @@ export class Ranker {
 
   /** Ranks everything listed so far, now: Enter opens what is best. */
   flush(): void {
-    this.step(Infinity);
+    if (this.scanning) this.step(Infinity);
   }
 
   dispose(): void {
@@ -245,39 +259,33 @@ export class Ranker {
   }
 
   private step(sliceMs: number): void {
+    if (!this.terms.length) return;
     const deadline = performance.now() + sliceMs;
     const end = this.scanLength();
     while (this.next < end) {
       const index = this.queue ? this.queue[this.next] : this.next;
       this.next++;
-      const match = matchTerms(this.terms, this.items[index], null);
-      if (match) this.pending.push({ index, score: match.score });
+      const score = matchTerms(this.terms, this.items[index], null);
+      if (score !== null) this.pending.push({ index, score });
       if ((this.next & 1023) === 0 && performance.now() > deadline) break;
     }
   }
 
   private settle(): void {
     if (!this.pending.length) return;
-    this.ranked = merge(this.ranked, this.pending.sort(this.compare), this.compare);
+    const a = this.ranked;
+    const b = this.pending.sort(this.compare);
+    const out: Entry[] = new Array(a.length + b.length);
+    let i = 0;
+    let j = 0;
+    let k = 0;
+    while (i < a.length && j < b.length) out[k++] = this.compare(a[i], b[j]) <= 0 ? a[i++] : b[j++];
+    while (i < a.length) out[k++] = a[i++];
+    while (j < b.length) out[k++] = b[j++];
+    this.ranked = out;
     this.pending = [];
   }
 
   private readonly compare = (a: Entry, b: Entry): number =>
     b.score - a.score || this.items[a.index].length - this.items[b.index].length || a.index - b.index;
-}
-
-function range(start: number, end: number): number[] {
-  return Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i);
-}
-
-/** Two arrays sorted by `compare`, as one, in linear time. */
-function merge(a: Entry[], b: Entry[], compare: (x: Entry, y: Entry) => number): Entry[] {
-  const out: Entry[] = new Array(a.length + b.length);
-  let i = 0;
-  let j = 0;
-  let k = 0;
-  while (i < a.length && j < b.length) out[k++] = compare(a[i], b[j]) <= 0 ? a[i++] : b[j++];
-  while (i < a.length) out[k++] = a[i++];
-  while (j < b.length) out[k++] = b[j++];
-  return out;
 }

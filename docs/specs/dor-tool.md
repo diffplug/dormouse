@@ -242,7 +242,7 @@ Source of truth: `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 
 - **Must list the files under the resolved CWD as git does in a work tree** — tracked and untracked, less ignored and deleted. Outside one, a walk lists each work tree it reaches likewise and skips dot-entries, `node_modules`, and the macOS home `Library`.
 - **Must offer the highlighted file's `tool.openHandlers` answer in order**: what [Opening local files](#opening-local-files) selects, then later matching rules' `tool` and `preview`, then each built-in offered for it (`offered` in `BUILTIN_HANDLERS`, `dor-tools/suite/src/file-viewer-format.ts`) — each once, with what it runs and the rule or built-in that offers it.
-- **Both pickers must apply navigation after query edits in the same read and preserve the selection and query across resizes.**
+- **Must apply navigation after query edits in the same read and preserve selection and query across resizes.** **Must break scoring ties by shorter path or name, then listing order.**
 
 Source of truth: `runFilePicker` in `dor/src/commands/open-picker.ts`; `listOpenHandlers` in `lib/src/host/tool-open.ts`.
 
