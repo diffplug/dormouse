@@ -47,7 +47,7 @@ it('renders the smear transform origin without a React DOM-property warning', as
   expect(errors.filter((line) => /Invalid DOM property/.test(line))).toEqual([]);
   // Every piece carries it, but a corner is where it does work: the overlay
   // scales corners from their own corner and leaves the straight edges
-  // untransformed (`WorkspaceSelectionOverlay.tsx` → `writeSmear`).
+  // untransformed in `WorkspaceSelectionOverlay.tsx`.
   const corners = [...container.querySelectorAll<SVGPathElement>('[data-piece]')]
     .filter((el) => isRingCorner(el.dataset.piece as RingPiece));
   expect(corners).toHaveLength(4);

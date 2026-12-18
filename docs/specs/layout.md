@@ -323,7 +323,7 @@ Source of truth: `WorkspaceSelectionOverlay` in `lib/src/components/wall/Workspa
 
 ### Ring travel
 
-**Must drive the ring's travel by a per-frame JS tween, never a CSS transition, and never through per-frame React state** (rationale). A selection change glides from the ring's current position; a same-selection re-measure snaps, or retargets a tween in flight without resetting its clock. `motionIsInstant()` settles it instantly — the predicate the Lath animator uses, so ring and leaves agree.
+**Must drive the ring's travel by a per-frame JS tween, never a CSS transition, and never through per-frame React state** (rationale). **Must glide from the painted frame when selection changes.** For the same selection, track geometry directly or retarget a running tween without resetting its clock. `motionIsInstant()` settles it instantly — the predicate the Lath animator uses, so ring and leaves agree.
 
 - **Must continue from the last painted frame across Workspace activation**, not the incoming Wall's stale frame. Hidden Walls neither animate nor publish ring geometry.
 
@@ -333,7 +333,7 @@ Source of truth: `lib/src/lib/rect-tween.ts`; `lib/src/lib/ring-geometry.ts`.
 
 **Must smear each travelling edge by its own perpendicular analytic velocity**, with no smear when settled, under reduced motion, or around a source/context panel union, **separate from the crisp, unbroken outline**. **Never use an SVG `feGaussianBlur` here** (rationale).
 
-Source of truth: `writeSmear` in `lib/src/components/wall/WorkspaceSelectionOverlay.tsx`.
+Source of truth: `WorkspaceSelectionOverlay` in `lib/src/components/wall/WorkspaceSelectionOverlay.tsx`.
 
 ### Position tracking
 
