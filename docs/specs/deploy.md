@@ -184,7 +184,7 @@ Source of truth: `sign_updates` in `scripts/sign-and-deploy.sh`; `plugins.update
 
 One `CHANGELOG.md` at the repo root covers standalone and VSCode changes, tagged with the artifact emoji from its header. **Must retain `## [X.Y.Z]` headings**: `create_release` matches that version literally and extracts through the next level-two heading or EOF for the GitHub Release body.
 
-The website changelog page imports `website/src/data/changelog.json`, but **`CHANGELOG.md` is the source of truth and the JSON is gitignored — never commit it**.
+**Must generate the website changelog from `CHANGELOG.md`.** The page imports `website/src/data/changelog.json`. **Never commit that generated file.**
 
 Source of truth: `create_release` in `scripts/sign-and-deploy.sh`; `website/scripts/generate-changelog.js`.
 
