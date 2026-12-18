@@ -47,16 +47,6 @@ export interface BurrowLinkClient {
   dispose(): void;
 }
 
-/**
- * A short random component for this client's `burrowRequestId`s. Results are broadcast to
- * every webview the service can reach, so a plain counter would let two of them
- * mint the same id and settle each other's commands.
- */
-function randomTag(): string {
-  const uuid = globalThis.crypto?.randomUUID?.();
-  return uuid ? uuid.slice(0, 8) : Math.random().toString(36).slice(2, 10);
-}
-
 let envelopeSeq = 0;
 
 /**
@@ -85,7 +75,9 @@ export function createBurrowLinkClient(
   const pending = new Map<string, Pending>();
   const responders = new Map<string, (params: unknown) => unknown[] | Promise<unknown[]>>();
   const listeners = new Map<string, Set<(data: unknown) => void>>();
-  const tag = randomTag();
+  // Results reach every webview, so a counter alone could settle another window's command.
+  const uuid = globalThis.crypto?.randomUUID?.();
+  const tag = uuid ? uuid.slice(0, 8) : Math.random().toString(36).slice(2, 10);
   let seq = 0;
 
   const link: BurrowLink = {

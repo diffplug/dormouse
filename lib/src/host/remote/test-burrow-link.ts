@@ -397,7 +397,7 @@ export function makeStubBurrowLink(primed: PrimedBurrow): BurrowLink {
         // Naming the invitation the stub's own `setupQr` answered, because the
         // panel acts only on its own code (`service-protocol.ts`).
         const { inviteId } = primed.setupQr ?? setupQrResult();
-        // Spread like the service's own `#emitInvitation`, so no story or test
+        // Omit an absent outcome as the service does, so no story or test
         // drives the panel with a shape production cannot send.
         const event: InvitationEvent = {
           name: 'invitation',
