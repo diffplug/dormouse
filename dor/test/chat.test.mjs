@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../dist/cli.js';
@@ -163,5 +163,108 @@ test('handles are refused without an owner, and never reach outside the store', 
     assert.equal(await code('chat', 'show', 'chat:claude_missing'), 'COMMAND_FAILED');
     assert.equal(await nodeChats().find('claude', '../-repo/c1', env), null);
     assert.equal(await code('chat', 'list', '--turns', '2'), 'COMMAND_FAILED');
+  });
+});
+
+/** A client that records what `open`, `fork`, and the Surface verbs ask of the host. */
+function recordingClient(surfaces) {
+  const calls = [];
+  return {
+    calls,
+    ...client(surfaces),
+    async setSurface(request) {
+      calls.push(['set', request]);
+      return { workspaceId: 'workspace:1', surfaces: request.surfaces.map((surfaceId) => ({ surfaceId })) };
+    },
+    async splitSurface(request) {
+      calls.push(['split', request]);
+      return { status: 'created', commandState: 'unconfirmed', surfaceId: 'surface:9', direction: 'right', minimized: false, command: request.command };
+    },
+    async readSurface(request) {
+      calls.push(['read', request.surface]);
+      return { workspaceId: 'workspace:1', surfaceId: request.surface, text: 'screen' };
+    },
+  };
+}
+
+test('open reveals the Surface showing a chat, else resumes it where it started; fork always branches', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'c1' }));
+    const host = recordingClient([terminal('surface:3', { owner: 'claude', pid: 42 })]);
+    const run = async (...args) => JSON.parse((await runCli([...args, '--json'], { host: NODE_HOST, env, client: host })).stdout);
+
+    assert.deepEqual(await run('chat', 'open', 'chat:claude_c1'), { status: 'revealed', surface_id: 'surface:3', chat: 'chat:claude_c1' });
+    assert.deepEqual(host.calls.pop(), ['set', { surfaces: ['surface:3'], focus: true }]);
+
+    assert.deepEqual(await run('chat', 'open', 'chat:codex_x1'), { status: 'opened', surface_id: 'surface:9', chat: 'chat:codex_x1' });
+    const [, opened] = host.calls.pop();
+    assert.deepEqual([opened.command, opened.cwd], [['codex', 'resume', 'x1'], '/other']);
+
+    assert.equal((await run('chat', 'open', 'chat:codex_x1', '--no-start')).error.code, 'COMMAND_FAILED');
+
+    assert.equal((await run('chat', 'fork', 'surface:3')).status, 'forked');
+    const [, forked] = host.calls.pop();
+    assert.deepEqual([forked.command, forked.cwd], [['claude', '--resume', 'c1', '--fork-session'], '/repo']);
+  });
+});
+
+test('Surface verbs read a chat handle as the one Surface showing it', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'c1' }));
+    await writeFile(join(claude, 'sessions', '43.json'), JSON.stringify({ pid: 43, sessionId: 'c1' }));
+    const one = recordingClient([terminal('surface:3', { owner: 'claude', pid: 42 })]);
+    await runCli(['read', 'chat:claude_c1'], { host: NODE_HOST, env, client: one });
+    assert.deepEqual(one.calls.pop(), ['read', 'surface:3']);
+
+    const error = async (surfaces, target) => JSON.parse((await runCli(['read', target, '--json'], { host: NODE_HOST, env, client: recordingClient(surfaces) })).stdout).error.message;
+    assert.match(await error([], 'chat:claude_c1'), /no Surface in this Window shows chat:claude_c1; dor chat open/);
+    const two = [terminal('surface:3', { owner: 'claude', pid: 42 }), terminal('surface:4', { owner: 'claude', pid: 43 })];
+    assert.match(await error(two, 'chat:claude_c1'), /several Surfaces show chat:claude_c1: surface:3, surface:4/);
+  });
+});
+
+test('open reveals the most recently focused of several Surfaces showing a chat', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    for (const pid of [42, 43, 44]) await writeFile(join(claude, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: 'c1' }));
+    const showing = (pid, focus) => ({ ...terminal(`surface:${pid}`, { owner: 'claude', pid }), ...focus });
+    const run = async (surfaces) => {
+      const host = recordingClient(surfaces);
+      const opened = JSON.parse((await runCli(['chat', 'open', 'chat:claude_c1', '--json'], { host: NODE_HOST, env, client: host })).stdout);
+      return opened.surface_id;
+    };
+    assert.equal(await run([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44)]), 'surface:43');
+    assert.equal(await run([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44, { focused: true })]), 'surface:44');
+    const shown = JSON.parse((await runCli(['chat', 'show', 'chat:claude_c1', '--json'], { host: NODE_HOST, env, client: recordingClient([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44)]) })).stdout);
+    assert.deepEqual(shown.surfaces, ['surface:43', 'surface:42', 'surface:44']);
+  });
+});
+
+test('open never resumes a chat a process already runs, and never reads a failed listing as none', async () => {
+  await withStores(async ({ env, claude, codex }) => {
+    const run = async (client, handle) => JSON.parse((await runCli(['chat', 'open', handle, '--json'], { host: NODE_HOST, env, client })).stdout);
+
+    // Live in another Window, or outside Dormouse: its record names this running process.
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'c1' }));
+    const host = recordingClient([]);
+    assert.match((await run(host, 'chat:claude_c1')).error.message, /already running \(pid \d+\)/);
+    assert.equal(host.calls.length, 0);
+
+    if (process.platform === 'darwin' || process.platform === 'linux') {
+      // Codex holds its rollout open while it runs.
+      const held = await open(join(codex, 'sessions', '2026', '12', '17', 'rollout-2026-12-17T10-00-00-x1.jsonl'), 'r');
+      try {
+        assert.match((await run(recordingClient([]), 'chat:codex_x1')).error.message, /already running/);
+      } finally {
+        await held.close();
+      }
+    }
+
+    const failing = { ...recordingClient([]), async listSurfaces() { throw new Error('workspace:2 is still mounting'); } };
+    assert.match((await run(failing, 'chat:codex_x1')).error.message, /still mounting/);
+    assert.equal(failing.calls.length, 0);
   });
 });

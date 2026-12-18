@@ -24,6 +24,7 @@ Then pick the command for the job:
 | Run a dev server, watcher, or anything long-running | Its Tool (`dor tool <name>`) if one is declared, else `dor ensure -- <command>` |
 | Run a command in a new visible pane (tests, a sub-agent) | `dor split -- <command>` |
 | Type into, read, wait on, or kill a terminal | `dor send`, `dor read`, `dor await`, `dor kill` |
+| Read another agent's conversation, continue its work, or bring back a past chat | `dor chat read`, `dor chat fork`, `dor chat open` |
 | Place, resize, minimize, restore, or zoom panes | `dor arrange`, `dor set` (see Arranging the Workspace) |
 | Open, read, and drive a web page | `dor agent-browser open <url>` |
 | Drive a browser in a project that uses Playwright | `dor playwright open <url>` |
@@ -68,7 +69,7 @@ dor list --kind terminal --view minimized  # filters AND together
 dor list --ports                           # add each terminal's listening ports
 ```
 
-Each row shows the surface's kind (`terminal`, `browser`, or `tool`), its `render_mode`, and its cwd or URL. `--command` matches the exact command the shell reports it is running (`npm run dev` ≠ `npm run dev --host`). `--cwd` resolves relative to your `PWD`. `--port`/`--ports` run an opt-in port scan, and `--port` only ever matches the terminal that owns the socket, never a browser showing that URL. Trailing tags mark `[ringing]`, `[todo]`, and `[awaited]` terminals, and a terminal's program status: `[working]` (or `[working 75%]`) while it reports work, shows a progress bar, or is a known coding agent painting output, `[blocked: permission]` (or `question`, `auth`, or a bare `[blocked]`) while it waits on an answer, `[done]`, and `[error]`. `--json` carries the same as each row's `program`.
+Each row shows the surface's kind (`terminal`, `browser`, or `tool`), its `render_mode`, and its cwd or URL. `--command` matches the exact command the shell reports it is running (`npm run dev` ≠ `npm run dev --host`). `--cwd` resolves relative to your `PWD`. `--port`/`--ports` run an opt-in port scan, and `--port` only ever matches the terminal that owns the socket, never a browser showing that URL. Trailing tags mark `[ringing]`, `[todo]`, and `[awaited]` terminals, and a terminal's program status: `[working]` (or `[working 75%]`) while it reports work, shows a progress bar, or is a known coding agent painting output, `[blocked: permission]` (or `question`, `auth`, or a bare `[blocked]`) while it waits on an answer, `[done]`, and `[error]`. `--json` carries the same as each row's `program`. A terminal running Claude Code or Codex is tagged with its chat, `[chat:claude_<id>]`, which `--json` carries as `chat`.
 
 The first line is the Workspace's layout, and each paned row carries its size: `paned 118x52` is a terminal's columns and rows, `paned 640x480px` another pane's body in CSS pixels. Both are the sizes the layout settles at, not a reading taken mid-animation. Arranging the Workspace, below, reads and writes that line.
 
@@ -136,6 +137,20 @@ dor kill surface:3 --confirm-dangerously          # only when already validated
 ```
 
 `--confirm-if-read <text>` kills only if the surface's visible screen contains the text (≥4 non-whitespace chars) — a cheap guard that you are killing what you think you are.
+
+### `dor chat` — agent conversations
+
+A *chat* is a Claude Code or Codex conversation, named by the agent's own session id: `chat:claude_<id>`, `chat:codex_<id>`. It outlives the pane showing it, so a handle still works after the pane closes.
+
+```sh
+dor chat read surface:3            # the agent's conversation in that pane, not its screen
+dor chat read chat:claude_<id> --full
+dor chat list                      # recent chats, newest first, with the panes showing them
+dor chat open chat:codex_<id>      # reveal its pane, or resume it in a new one
+dor chat fork surface:3            # a new pane on a branch of that conversation
+```
+
+When asked to read a pane or "continue its work", use `dor chat read surface:N` rather than `dor read`: it gives the conversation itself, and falls back to the screen when no chat runs there. To take over the work, read it, then do it yourself; `dor chat fork` gives the user a separate agent on a branch instead. When asked to bring back a closed conversation, find it with `dor chat list` (`--cwd .` for this directory), then `dor chat open` it. A chat handle also works in `dor read`, `send`, `await`, `kill`, `set`, and `move`, meaning the one pane showing it.
 
 ## Browsers
 

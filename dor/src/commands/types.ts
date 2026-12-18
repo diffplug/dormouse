@@ -74,6 +74,9 @@ export interface Surface {
   renderMode: SurfaceRenderMode | null;
   title: string;
   focused: boolean;
+  /** When the Surface last took the Window's focus, in ms since the epoch;
+   *  absent when it has not since its Wall mounted. Not printed by `dor list`. */
+  focusedAt?: number;
   /** Where the Surface renders; minimized Surfaces are listed with `minimized`. */
   view: SurfaceView;
   /** Reported working directory (terminal Surfaces); `null` for browser Surfaces. */
@@ -848,6 +851,9 @@ export interface ChatHost {
   /** Chats newest first: those a person started, or all of them with `all`;
    *  only `owner`'s, and only those started in `cwd`, when given. */
   list(env: CliEnv, options: ChatListOptions): AsyncIterable<ChatRecord>;
+  /** The live processes in the chat, wherever they run: a Surface of another
+   *  Window, or a terminal outside Dormouse. Empty where they cannot be read. */
+  livePids(chat: ChatRecord, env: CliEnv): Promise<number[]>;
   /** The chat's messages, oldest first, without the entries it does not recognize. */
   read(chat: ChatRecord): Promise<ChatMessage[]>;
 }
