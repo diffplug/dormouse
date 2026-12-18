@@ -34,7 +34,7 @@ async function request(
   if (response.status >= 500) throw new Error(unavailable);
   return response;
 }
-/** A 429: trying again before its window passes is refused again. */
+
 const SIGN_IN_UNAVAILABLE = "Sign-in is temporarily unavailable. Please try again.";
 const sendJson = (method: string, body: unknown): RequestInit => ({
   method,
@@ -42,6 +42,7 @@ const sendJson = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** A 429: trying again before its window passes is refused again. */
 export class RateLimitedError extends Error {}
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await request(path, init, SIGN_IN_UNAVAILABLE);
@@ -145,7 +146,7 @@ async function refused(response: Response): Promise<Error> {
   } | null;
   return typeof body?.message === "string" ? new Error(body.message) : failed();
 }
-/** Null when the server refuses this page the read: no login. */
+
 type DeviceLists = { burrows: Computer[]; passkeys: Passkey[] };
 async function listDevices<K extends keyof DeviceLists>(kind: K) {
   const response = await relay(`/${kind}`);
@@ -160,6 +161,7 @@ async function removeDevice(kind: keyof DeviceLists, id: string) {
   if (!response.ok) throw await refused(response);
 }
 
+/** Null when the server refuses this page the read: no login. */
 export const getComputers = () => listDevices("burrows");
 export const removeComputer = (burrowId: string) => removeDevice("burrows", burrowId);
 

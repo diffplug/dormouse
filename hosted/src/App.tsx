@@ -75,7 +75,7 @@ function noteContinued() {
     // Storage blocked: the agreement stands, only its record is lost.
   }
 }
-/** Records a pending acceptance; a failure leaves it for the next refresh. */
+
 /** The address bar's path for each page past enrollment. */
 const VIEW_PATHS: Record<View, string> = { account: "/account", checkout: "/checkout", billing: "/billing", closed: "/closed" };
 
