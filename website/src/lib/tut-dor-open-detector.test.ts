@@ -31,18 +31,18 @@ describe("watchDorOpen", () => {
   it("credits each built-in Tool by the viewer it runs", () => {
     const { set, done } = harness();
     const typed = run("dor open x", 0);
-    set("a", run("dor __view-file /home/demo/.config/dormouse/dormouse.yml"), typed);
-    set("b", run(`dor __view-file ${CWD}/README.md`), typed);
+    set("a", run("dor __view-code /home/demo/.config/dormouse/dormouse.yml"), typed);
+    set("b", run(`dor __view-markdown ${CWD}/README.md`), typed);
     set("c", run(`dor __view-folder ${CWD}`), typed);
     expect(done()).toEqual(["op-config", "op-markdown", "op-folder"]);
   });
 
   it("credits a preview as a new pane's first viewer while a folder is open", () => {
     const { set, done } = harness();
-    set("p", run(`dor __view-file ${CWD}/LICENSE`));
+    set("p", run(`dor __view-code ${CWD}/LICENSE`));
     expect(done()).toEqual([]);
     set("f", run(`dor __view-folder ${CWD}`), run("dor open .", 0));
-    set("q", run(`dor __view-file ${CWD}/package.json`));
+    set("q", run(`dor __view-code ${CWD}/package.json`));
     expect(done()).toContain("op-preview");
   });
 

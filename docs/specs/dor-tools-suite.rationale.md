@@ -8,15 +8,15 @@ A separate runtime bundle keeps viewer code out of ordinary CLI invocations whil
 
 The built-ins and `@dor-tools/api` live in their own MIT repository, built on its own, so they take nothing from this repository's FSL packages: the path resolver that refuses a link to a share is a copy of `dor-lib-common`'s, and the folder viewer reads `.gitignore` files itself (decided 2026-12-01). That repository carries its own workspace file, lockfile, Node pin, and the override that patches Mermaid's KaTeX. This repository takes it as a submodule at the folder's old path, so every import, alias, and build path is unchanged and a change spanning both needs no npm publish (2026-12-02). From inside the submodule, pnpm treats it as the workspace root: the suite's `prebuild` builds its upstreams against the root-installed `node_modules` and installs nothing. CI fetches the pin from GitHub, which has no unpushed commit, and the root install resolves the three packages from their manifests in the submodule, so a manifest change the root lockfile lacks fails `pnpm install --frozen-lockfile`.
 
-## File viewer
+## File handlers
 
-Innerdogfood QC in Chromium (2026-09) showed the native PDF plugin failing inside the normal iframe sandbox. PDFs use configured user Tools; the built-in viewer carries no PDF renderer dependency.
+Innerdogfood QC in Chromium (2026-09) showed the native PDF plugin failing inside the normal iframe sandbox. PDFs use configured user Tools; the built-ins carry no PDF renderer dependency.
 
 A CSS source preview escapes its contents, so its URLs cannot load assets. Scanning those references adds unused authority and can reject a small source file at the asset limit. CSS loaded by HTML is active, so its dependencies still enter the bounded grant.
 
-Keeping the built-in viewer in the Tool's process tree reuses port discovery, kill, restart, and Workspace transfer. An OSC path carries the per-run URL capability without saving that secret in the restart command. Holding the selected file descriptors bounds what the server can read after launch; it trades automatic replacement-file refresh for a grant whose contents cannot widen through path replacement.
+Keeping a built-in in the Tool's process tree reuses port discovery, kill, restart, and Workspace transfer. An OSC path carries the per-run URL capability without saving that secret in the restart command. Holding the selected file descriptors bounds what the server can read after launch; it trades automatic replacement-file refresh for a grant whose contents cannot widen through path replacement.
 
-Without a title, a viewer's header falls back to its running command, `dor __view-file <path>`, where an editor would show the file name. The title strips controls because a file name can carry an OSC terminator, C1 ST included, that would end the sequence early.
+Without a title, a viewer's header falls back to its running command, `dor __view-markdown <path>`, where an editor would show the file name. The title strips controls because a file name can carry an OSC terminator, C1 ST included, that would end the sequence early.
 
 ## Markdown editor
 

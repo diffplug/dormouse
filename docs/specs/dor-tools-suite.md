@@ -1,7 +1,7 @@
 # Built-in Tools
 
 > - See `docs/specs/glossary.md` for Surface / Session / Pane vocabulary.
-> - Owns the built-in Tools — `builtin:file` (the local-file viewer and its text, Markdown, and image editors), `builtin:code` (the source editor), and `builtin:folder` — and their runtime package launched through `dor`. `dor open` dispatch, the Preview slot, OSC 367, and close consent belong to `docs/specs/dor-tool.md`; the listeners' audited rules to `docs/specs/security-local.md` → Local-file viewer.
+> - Owns the built-in Tools — the [file handlers](#file-handlers) and `builtin:folder` — and their runtime package launched through `dor`. `dor open` dispatch, the Preview slot, OSC 367, and close consent belong to `docs/specs/dor-tool.md`; the listeners' audited rules to `docs/specs/security-local.md` → Local-file viewer.
 
 ## Packaging
 
@@ -13,23 +13,33 @@
 - **Must speak the Tool protocol through `@dor-tools/api` and serve through `@dor-tools/scaffold`** (`docs/specs/dor-tools-api.md`, `docs/specs/dor-tools-scaffold.md`), **its only workspace dependencies**, writing every message through the scaffold's `tellHost`: a viewer run with no key serves its page and tells nothing.
 - **Must build and test with nothing outside `dor-tools/`**: paths and workspace dependencies stay inside it (rationale). [`diffplug/dor-tools` CI](https://github.com/diffplug/dor-tools) builds and tests it independently.
 - **Must move the `dor-tools/` submodule's pin to a commit pushed to `diffplug/dor-tools`, in one commit with the root `pnpm-lock.yaml` it needs** (rationale): `git -C dor-tools fetch origin && git -C dor-tools checkout <commit>`, `pnpm install`, then commit `dor-tools` with `pnpm-lock.yaml`.
-- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`). Neither file is staged.
+- **Must declare every built-in in the package's own `dormouse.yml` under its name without `builtin:`, each running the built `dist/main.js` on `$TARGET` as its `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`). Neither file is staged.
 
 Source of truth: `dor-tools/suite/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools/suite/dormouse.yml`; `dor-tools/suite/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools/suite/test/main.test.mjs`.
 
-## File viewer
+## File handlers
+
+The file handlers, in default order (`docs/specs/dor-tool.md` → Opening local files); fonts and unknown formats have none. Each runs as `dor __view-<name>` and keys apart under its result `name`, the handler's without `builtin:`.
+
+| Handler | Opens | Edits |
+|---|---|---|
+| `builtin:markdown` | `.md` and `.markdown` | [Markdown editor](#markdown-editor) |
+| `builtin:image` | images, SVG included | PNG and JPEG: [Image editor](#image-editor) |
+| `builtin:html` | HTML, rendered | — |
+| `builtin:media` | audio and video | — |
+| `builtin:code` | every textual format, Markdown, HTML, and SVG included, as source | [Code editor](#code-editor) |
 
 **Must prefer known extensions over filename-based text fallbacks; source extensions open as inert text in the editor.**
 
-**Must run the built-in viewer as a Tool-owned `dor` process.** Text/source previews grant only their opened file, apart from [Markdown images](#markdown-editor), and skip dependency inspection. (rationale) Oversized HTML and referenced CSS stream without dependency inspection. **The grant contains at most 256 files** — the opened document and statically referenced relative HTML/CSS assets within its directory tree — and exceeding that bound fails the open without serving a partial grant. **Never expand the grant through root-relative, external, or dynamic references**; requests can read only granted paths.
+**Must run each file handler as a Tool-owned `dor` process.** Text/source previews grant only their opened file, apart from [Markdown images](#markdown-editor), and skip dependency inspection. (rationale) Oversized HTML and referenced CSS stream without dependency inspection. **The grant contains at most 256 files** — the opened document and statically referenced relative HTML/CSS assets within its directory tree — and exceeding that bound fails the open without serving a partial grant. **Never expand the grant through root-relative, external, or dynamic references**; requests can read only granted paths.
 
 **Must title the built-in viewers' Session with the canonical target's basename via `OSC 2`**, controls stripped. (rationale)
 
 **Must require a user Tool for PDFs**, including files named `README.pdf`. (rationale)
 
-**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts**, and every viewer its path (`docs/specs/dor-tool.md` → Open files). **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping), `builtin:code` included: the [Markdown editor](#markdown-editor)'s `dehydrate` payload is its reading position, and every other view writes `{"v":1}`, kept nothing, so no stop waits. A rehydrated or reopened viewer opens its file afresh, losing what else its page held (cursor, selection, other views' scroll, undo history, media playback). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
+**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. **Must report a view it cannot edit clean as it starts**, and every viewer its path (`docs/specs/dor-tool.md` → Open files). **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping): the [Markdown editor](#markdown-editor)'s `dehydrate` payload is its reading position, and every other view writes `{"v":1}`, kept nothing, so no stop waits. A rehydrated or reopened viewer opens its file afresh, losing what else its page held (cursor, selection, other views' scroll, undo history, media playback). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
 
-Source of truth: `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`; `fileViewerFormat` in `dor-tools/suite/src/file-viewer-format.ts`. Tests: `dor-tools/suite/test/file-viewer.test.mjs`.
+Source of truth: `BUILTIN_HANDLERS` and `fileViewerFormat` in `dor-tools/suite/src/file-viewer-format.ts`; `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`. Tests: `dor-tools/suite/test/file-viewer.test.mjs`.
 
 ## Editing files
 
@@ -51,7 +61,7 @@ Source of truth: `saveText` / `StorePath` in `dor-tools/suite/src/editor-routes.
 
 ## Markdown editor
 
-**Never let saves change what renders: `.md` and `.markdown` open in MDXEditor's page, Reload included, unless they hold indented code, or past 256 KiB candidate lines** (rationale); those, `.mdx`, and other text open in Monaco. Saving, reloading, and dirty reports follow [Editing files](#editing-files).
+**Never let saves change what renders: `builtin:markdown` opens a file in MDXEditor's page, Reload included, unless it holds indented code, or past 256 KiB candidate lines** (rationale); those open in Monaco. Saving, reloading, and dirty reports follow [Editing files](#editing-files).
 
 - **Must resolve the viewer's direct `lexical` and `@lexical/link` imports to the same installed modules MDXEditor uses** (rationale).
 - **Must support GFM tables, task lists, frontmatter, code blocks, fenced `mermaid` diagrams including `$$…$$` math labels, and a whole-document source mode showing a clean document's file text**, which a parse error opens, showing it. **Must let source edits remain dirty and saveable after a parse error, and allow repaired source back into rich text.** Mermaid stays on 11 (rationale).
@@ -80,8 +90,6 @@ Source of truth: `dor-tools/suite/viewer/markdown.tsx`; `markdownLink` in `dor-t
 
 ## Image editor
 
-`builtin:file` edits PNG and JPEG.
-
 - **Must leave a PNG or JPEG past 32 MiB or 2²⁶ pixels, or an animated, HDR, or narrow-range PNG, view-only**, judged from its header before decoding.
 - **Must save the submitted bytes unchanged, within 32 MiB**, under the revision, identity, permission, and replacement rules of [Editing files](#editing-files).
 - **Must re-encode untouched PNG pixels exactly**, at 8 bits per channel, keeping the recorded resolution and the source's color metadata except a non-RGB ICC profile: verbatim in its own format, across formats only an RGB profile, converted. EXIF is dropped, pixels written upright.
@@ -90,15 +98,11 @@ Source of truth: `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `imag
 
 ## Code editor
 
-`builtin:code` runs as `dor __view-code`, opening any textual format — Markdown, HTML, and SVG included — as source in the [Editing files](#editing-files) Monaco page, granting only that file.
-
-- **Must refuse binary formats and folders**, and key apart from `builtin:file` (`name: code`).
-
-Source of truth: `BUILTIN_HANDLERS` in `dor-tools/suite/src/file-viewer-format.ts`.
+`builtin:code` opens its file in the [Editing files](#editing-files) Monaco page. **Must refuse binary formats.**
 
 ## Folder viewer
 
-`builtin:folder`, the default folder viewer (`docs/specs/dor-tool.md` → Folders), is a Tool-owned `dor` process, titled as in [File viewer](#file-viewer):
+`builtin:folder`, the default folder viewer (`docs/specs/dor-tool.md` → Folders), is a Tool-owned `dor` process, titled as in [File handlers](#file-handlers):
 
 - **Must list names and entry types only, lazily loading expanded directories, and never serve file contents** (rationale).
 - **Must flag what a directory's `.gitignore` files ignore, read afresh per listing** from the nearest directory at or above it holding a `.git` entry (else the root) down to it, applied as git applies them; **only a regular file of at most 64 KiB, never through a link, its lines past 1,024 characters skipped.** Unlike git, it reads no `.git/info/exclude` or global excludes file, and can flag a tracked file (rationale).
@@ -113,7 +117,7 @@ Source of truth: `runFolderViewer` in `dor-tools/suite/src/folder-viewer.ts`; `f
 
 ## Error viewer
 
-**Must show why an OSC 367 `open` failed** when the host runs `dor __view-error <target> <message>` in the preview slot (`docs/specs/dor-tool.md` → OSC 367): one page naming the target's basename and the message, both escaped, with no script, served by the shared capability listener and titled as in [File viewer](#file-viewer). No handler name selects it.
+**Must show why an OSC 367 `open` failed** when the host runs `dor __view-error <target> <message>` in the preview slot (`docs/specs/dor-tool.md` → OSC 367): one page naming the target's basename and the message, both escaped, with no script, served by the shared capability listener and titled as in [File handlers](#file-handlers). No handler name selects it.
 
 Source of truth: `runErrorViewer` in `dor-tools/suite/src/error-viewer.ts`; `VIEW_ERROR_ARGV` in `dor-tools/suite/src/file-viewer-format.ts`.
 
@@ -121,6 +125,6 @@ Source of truth: `runErrorViewer` in `dor-tools/suite/src/error-viewer.ts`; `VIE
 
 **Scope: builtins-as-user-tools** — what still differs for a copy run from the package's `dormouse.yml`, until it behaves as the bundled built-ins do:
 
-- A link to an HTML or SVG file opening in a copy of `code` asks for confirmation; under `builtin:code` it does not (`linkOpenNeedsConfirmation` in `lib/src/components/wall/tool-navigation.ts`).
+- A link to an HTML or SVG file opening in a copy of `code` or `folder` asks for confirmation; under `builtin:code` or `builtin:folder` it does not (`linkOpenNeedsConfirmation` in `lib/src/components/wall/tool-navigation.ts`).
 - A failed preview shows the bundled [Error viewer](#error-viewer), never a copy's.
 - A copy needs a `node` on `PATH` and a built `dist`; the bundled ones run on Dormouse's own Node.

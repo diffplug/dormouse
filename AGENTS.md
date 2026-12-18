@@ -49,7 +49,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 - **`dor-tools/`** — Dor Tools (MIT), the submodule `diffplug/dor-tools` (moving its pin: `docs/specs/dor-tools-suite.md` → Packaging):
   - `api/` (`@dor-tools/api`) — The Tool integration protocol (OSC 367) for Tools and their hosts; no runtime dependencies, on npm.
   - `scaffold/` (`@dor-tools/scaffold`) — Helpers for building a Tool on `api`: the capability server, save relay, and page theme.
-  - `suite/` (`@dor-tools/suite`) — The built-in Tools (`builtin:file` viewer and editors, `builtin:code` source editor, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
+  - `suite/` (`@dor-tools/suite`) — The built-in Tools (`builtin:markdown`, `builtin:image`, `builtin:html`, `builtin:media`, `builtin:code`, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
 
 **Burrow, Client, Relay** — the three remote-control roles — are defined in `docs/specs/glossary.md` -> "Roles". *Host* is reserved for the platform host, the `Host` header, hostnames, and self-hosting; *server* for HTTP servers and dev servers.
 
@@ -76,7 +76,7 @@ A spec is the accurate reference for the current code: it states the invariants 
 - **`docs/specs/dor-browser.md`** — The browser surface: `BrowserPanel` with swappable `renderMode`, browser chrome, the agent-browser stack, the iframe proxy and CSP boundaries.
 - **`docs/specs/webview-pane.md`** — The `webview` render mode, a native child webview showing a page at its real origin in standalone on macOS 14+ and Windows: host boundary, lifetime, visibility, keyboard.
 - **`docs/specs/dor-tool.md`** — Dor Tools: the `tool` Surface — a terminal and a browser on one Session spine — its capability-gated verbs, OSC 367 contract, designation, trust, serving, and persistence.
-- **`docs/specs/dor-tools-suite.md`** — The built-in Tools `builtin:file` (local-file viewer with text, Markdown, and image editors), `builtin:code`, and `builtin:folder`: formats, grants, disk saves, listings, and their runtime packaging.
+- **`docs/specs/dor-tools-suite.md`** — The built-in Tools — the file handlers `builtin:markdown`, `builtin:image`, `builtin:html`, `builtin:media`, and `builtin:code`, and `builtin:folder`: formats, default order, grants, disk saves, listings, and their runtime packaging.
 - **`docs/specs/dor-tools-api.md`** — `@dor-tools/api`, the MIT Tool-protocol package: its license and dependency boundary, entry points, versioning, and consumers.
 - **`docs/specs/dor-tools-scaffold.md`** — `@dor-tools/scaffold`, the MIT helpers a Tool is built from: its dependency boundary and entry points.
 - **`docs/specs/vscode.md`** — VS Code: webview ↔ Workspace mapping, persistence ordering, CSP, the build (update policy, `engines.vscode` floor).

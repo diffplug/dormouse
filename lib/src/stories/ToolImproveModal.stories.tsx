@@ -23,7 +23,7 @@ const FIXTURES = {
   }),
   anonymous: tool({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'] }),
   builtin: tool({
-    command: 'dor __view-file /Users/me/projects/dormouse/README.md', toolArgv: ['dor', '__view-file', '/Users/me/projects/dormouse/README.md'], toolName: 'file', toolScope: 'builtin',
+    command: 'dor __view-markdown /Users/me/projects/dormouse/README.md', toolArgv: ['dor', '__view-markdown', '/Users/me/projects/dormouse/README.md'], toolName: 'markdown', toolScope: 'builtin',
     toolTarget: '/Users/me/projects/dormouse/README.md',
   }),
   onFile: tool({

@@ -127,7 +127,7 @@ describe('a pending kill', () => {
   });
 
   it('takes an unsaved Tool without asking, its page parked until restore or finalize', async () => {
-    const params = { surfaceType: 'tool', command: 'dor __view-file /repo/a.md', cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolRender: 'iframe', toolPort: 'announced' };
+    const params = { surfaceType: 'tool', command: 'dor __view-markdown /repo/a.md', cwd: '/repo', toolScope: 'builtin', toolName: 'markdown', toolRender: 'iframe', toolPort: 'announced' };
     await act(async () => harness.root.render(<Wall restoredLathLayout={{ version: 1, tree: { root: { kind: 'split', dir: 'row', children: [
       { node: { kind: 'leaf', id: 'surface:11' }, weight: 0.5 }, { node: { kind: 'leaf', id: 'surface:editor' }, weight: 0.5 },
     ] } }, leafMeta: {

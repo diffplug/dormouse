@@ -69,22 +69,22 @@ it('names the user configuration in unmatched-file errors', async () => {
   expect(await host().handle({ op: 'open', target, cwd: root })).toMatchObject({ status: 'error', message: expect.stringContaining(config) });
 });
 
-it.each(['explicit', 'association'] as const)('explains unsupported formats when builtin:file is selected by %s', async selection => {
+it.each(['explicit', 'association'] as const)('explains unsupported formats when a file built-in is selected by %s', async selection => {
   const target = join(root, 'unknown.binary');
   await writeFile(target, 'hi');
-  if (selection === 'association') await writeConfig('open:\n  - {match: "*.binary", tool: "builtin:file"}\n');
+  if (selection === 'association') await writeConfig('open:\n  - {match: "*.binary", tool: "builtin:markdown"}\n');
   else await rm(config);
-  expect(await host().handle({ op: 'open', target, cwd: root, ...(selection === 'explicit' ? { tool: 'builtin:file' } : {}) })).toEqual({
-    status: 'error', message: `builtin:file does not support 'unknown.binary'; add an open rule to ${config} naming a user Tool`,
+  expect(await host().handle({ op: 'open', target, cwd: root, ...(selection === 'explicit' ? { tool: 'builtin:markdown' } : {}) })).toEqual({
+    status: 'error', message: `builtin:markdown does not support 'unknown.binary'; add an open rule to ${config} naming a user Tool`,
   });
 });
 
 it('uses the built-in viewer only as a fallback or explicit choice', async () => {
   const target = join(root, 'docs', 'README.md');
-  expect(await host().handle({ op: 'open', target, cwd: root, tool: 'builtin:file' })).toMatchObject({
-    status: 'ok', scope: 'builtin', run: ['dor', '__view-file', target], key: [target], port: 'announced',
+  expect(await host().handle({ op: 'open', target, cwd: root, tool: 'builtin:markdown' })).toMatchObject({
+    status: 'ok', scope: 'builtin', name: 'markdown', run: ['dor', '__view-markdown', target], key: [target], port: 'announced',
   });
-  await writeFile(config, 'open:\n  - {match: "*.md", tool: "builtin:file"}\n');
+  await writeFile(config, 'open:\n  - {match: "*.md", tool: "builtin:markdown"}\n');
   expect(await host().handle({ op: 'open', target, cwd: root })).toMatchObject({ status: 'ok', scope: 'builtin' });
   await rm(config);
   expect(await host().handle({ op: 'open', target, cwd: root })).toMatchObject({ status: 'ok', scope: 'builtin' });
@@ -105,7 +105,7 @@ it('requires a user Tool for PDFs', async () => {
   await writeFile(target, '%PDF-1.7');
   await rm(config);
   expect(await host().handle({ op: 'open', target, cwd: root })).toMatchObject({ status: 'error', message: expect.stringContaining('add an open rule') });
-  expect(await host().handle({ op: 'open', target, cwd: root, tool: 'builtin:file' })).toMatchObject({ status: 'error', message: expect.stringContaining('does not support') });
+  expect(await host().handle({ op: 'open', target, cwd: root, tool: 'builtin:image' })).toMatchObject({ status: 'error', message: expect.stringContaining('does not support') });
   await writeConfig(viewerConfig('*.pdf'));
   expect(await host().handle({ op: 'open', target, cwd: root })).toMatchObject({ status: 'ok', scope: 'user', run: ['view', target] });
 });
@@ -163,13 +163,13 @@ it('reports the canonical target an open resolved, as a named lookup of its $TAR
   const target = join(root, 'docs', 'README.md');
   const spelled = join('docs', '..', 'docs', 'README.md');
   expect(await host().handle({ op: 'open', target: spelled, cwd: root })).toMatchObject({ status: 'ok', scope: 'user', target });
-  expect(await host().handle({ op: 'open', target: spelled, cwd: root, tool: 'builtin:file' })).toMatchObject({ status: 'ok', scope: 'builtin', target });
+  expect(await host().handle({ op: 'open', target: spelled, cwd: root, tool: 'builtin:markdown' })).toMatchObject({ status: 'ok', scope: 'builtin', target });
   expect(await host().handle({ op: 'lookup', name: 'markdown', cwd: root, args: [spelled], global: true }))
     .toMatchObject({ status: 'ok', run: ['markdown', target], target });
 });
 
 describe('builtin:code', () => {
-  it('opens any text format as source, Markdown and HTML included, keyed apart from builtin:file', async () => {
+  it('opens any text format as source, Markdown and HTML included, keyed apart from builtin:markdown', async () => {
     await rm(config);
     const target = join(root, 'docs', 'README.md');
     expect(await host().handle({ op: 'open', target, cwd: root, tool: 'builtin:code' })).toMatchObject({
@@ -185,7 +185,7 @@ describe('builtin:code', () => {
     const image = join(root, 'a.png');
     await writeFile(image, 'png');
     expect(await host().handle({ op: 'open', target: image, cwd: root, tool: 'builtin:code' }))
-      .toMatchObject({ status: 'error', message: expect.stringContaining("builtin:code does not support 'a.png'") });
+      .toMatchObject({ status: 'error', message: "builtin:code does not support 'a.png'; use builtin:image" });
     expect(await host().handle({ op: 'open', target: 'docs', cwd: root, tool: 'builtin:code' }))
       .toEqual({ status: 'error', message: "builtin:code cannot open the folder 'docs'; use builtin:folder" });
   });
@@ -210,7 +210,7 @@ open:
   - {match: docs/README.md, tool: special}
   - {match: '*.txt', tool: glance}
   - {match: '**/*.md', tool: markdown, preview: glance}
-  - {match: '*.md', tool: builtin:file}
+  - {match: '*.md', tool: builtin:markdown}
 `);
     const target = join(root, 'docs', 'README.md');
     expect(await handlers('docs/README.md')).toEqual({
@@ -219,8 +219,8 @@ open:
         { tool: 'special', description: 'special $TARGET', reason: "open rule 1, 'docs/README.md'" },
         { tool: 'markdown', description: 'markdown --watch $TARGET', reason: "open rule 3, '**/*.md'" },
         { tool: 'glance', description: 'glance $TARGET', reason: "preview handler of open rule 3, '**/*.md'" },
-        { tool: 'builtin:file', description: 'Markdown editor', reason: "open rule 4, '*.md'" },
-        { tool: 'builtin:code', description: 'code editor (source)', reason: 'built-in' },
+        { tool: 'builtin:markdown', description: 'Markdown editor', reason: "open rule 4, '*.md'" },
+        { tool: 'builtin:code', description: 'code editor', reason: 'built-in' },
       ],
     });
     // The first handler is always what dor open selects.
@@ -228,20 +228,27 @@ open:
   });
 
   it('puts the first rule\'s preview handler first for a preview', async () => {
-    await writeConfig(viewerConfig('*.md').replace('tool: viewer}', "tool: viewer, preview: 'builtin:file'}"));
-    expect((await handlers('docs/README.md', { preview: true })).handlers.map(handler => handler.tool)).toEqual(['builtin:file', 'viewer', 'builtin:code']);
-    expect(await host().handle({ op: 'open', target: 'docs/README.md', cwd: root, preview: true })).toMatchObject({ scope: 'builtin', name: 'file' });
+    await writeConfig(viewerConfig('*.md').replace('tool: viewer}', "tool: viewer, preview: 'builtin:markdown'}"));
+    expect((await handlers('docs/README.md', { preview: true })).handlers.map(handler => handler.tool)).toEqual(['builtin:markdown', 'viewer', 'builtin:code']);
+    expect(await host().handle({ op: 'open', target: 'docs/README.md', cwd: root, preview: true })).toMatchObject({ scope: 'builtin', name: 'markdown' });
   });
 
   it('says when only a built-in matches, and offers nothing for what nothing opens', async () => {
     await rm(config);
     expect(await handlers('docs/README.md')).toMatchObject({ handlers: [
-      { tool: 'builtin:file', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
+      { tool: 'builtin:markdown', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
       { tool: 'builtin:code', reason: 'built-in' },
     ] });
     const source = join(root, 'main.ts');
     await writeFile(source, '');
-    expect((await handlers(source)).handlers).toEqual([{ tool: 'builtin:file', description: 'code editor', reason: 'built-in; no open rule matches' }]);
+    expect((await handlers(source)).handlers).toEqual([{ tool: 'builtin:code', description: 'code editor', reason: 'built-in; no open rule matches' }]);
+    const svg = join(root, 'logo.svg');
+    await writeFile(svg, '<svg/>');
+    expect((await handlers(svg)).handlers).toEqual([
+      { tool: 'builtin:image', description: 'image viewer', reason: 'built-in; no open rule matches' },
+      { tool: 'builtin:code', description: 'code editor', reason: 'built-in' },
+    ]);
+    expect(await host().handle({ op: 'open', target: svg, cwd: root })).toMatchObject({ status: 'ok', name: 'image', run: ['dor', '__view-image', svg] });
     const binary = join(root, 'x.bin');
     await writeFile(binary, '');
     expect((await handlers(binary)).handlers).toEqual([]);
@@ -308,19 +315,22 @@ ${rules.map(rule => `  - ${rule}\n`).join('')}`;
   });
 
   it('refuses the built-in handler of the other kind, naming the one that fits', async () => {
-    expect(await open('docs', { tool: 'builtin:file' })).toEqual({ status: 'error', message: "builtin:file cannot open the folder 'docs'; use builtin:folder" });
+    expect(await open('docs', { tool: 'builtin:markdown' })).toEqual({ status: 'error', message: "builtin:markdown cannot open the folder 'docs'; use builtin:folder" });
     expect(await open('docs/README.md', { tool: 'builtin:folder' }))
-      .toEqual({ status: 'error', message: "builtin:folder cannot open the file 'docs/README.md'; use builtin:file" });
+      .toEqual({ status: 'error', message: "builtin:folder cannot open the file 'docs/README.md'; use builtin:markdown" });
+    await writeFile(join(root, 'x.bin'), '');
+    expect(await open('x.bin', { tool: 'builtin:folder' }))
+      .toEqual({ status: 'error', message: `builtin:folder cannot open the file 'x.bin'; add an open rule to ${config} naming a user Tool` });
   });
 
   it('uses a rule\'s preview handler only for a preview, and never over --tool', async () => {
     const docs = join(root, 'docs');
-    await writeConfig(folderConfig("{match: '*.📁', tool: browse, preview: quick}", "{match: '*.md', tool: viewer, preview: 'builtin:file'}"));
+    await writeConfig(folderConfig("{match: '*.📁', tool: browse, preview: quick}", "{match: '*.md', tool: viewer, preview: 'builtin:markdown'}"));
     expect(await open('docs')).toMatchObject({ status: 'ok', name: 'browse', run: ['browse', docs] });
     expect(await open('docs', { preview: true })).toMatchObject({ status: 'ok', name: 'quick', run: ['quick', docs] });
     expect(await open('docs', { preview: true, tool: 'browse' })).toMatchObject({ status: 'ok', name: 'browse' });
     expect(await open('docs/README.md')).toMatchObject({ status: 'ok', name: 'viewer' });
-    expect(await open('docs/README.md', { preview: true })).toMatchObject({ status: 'ok', scope: 'builtin', name: 'file' });
+    expect(await open('docs/README.md', { preview: true })).toMatchObject({ status: 'ok', scope: 'builtin', name: 'markdown' });
     await writeConfig(folderConfig("{match: '*.📁', tool: browse}"));
     expect(await open('docs', { preview: true })).toMatchObject({ status: 'ok', name: 'browse' });
   });

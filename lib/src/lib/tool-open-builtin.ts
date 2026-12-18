@@ -3,7 +3,7 @@
  * Opening local files): pure, so the host's `lib/src/host/tool-open.ts` and the
  * website playground's snapshot answer alike.
  */
-import { BUILTIN_HANDLERS, builtinHandler, defaultBuiltin, viewerTitle } from '@dor-tools/suite/file-viewer-format';
+import { builtinHandler, builtinsFor, viewerTitle } from '@dor-tools/suite/file-viewer-format';
 import type { ToolLookupResult } from './platform/tool-types';
 
 interface OpenRequest { target: string; cwd: string; tool?: string }
@@ -17,10 +17,10 @@ export function builtinOpenResult(
   const builtin = builtinHandler('tool', name);
   if (!builtin) return null;
   const kind = directory ? 'folder' : 'file';
-  if (builtin.opens !== kind) return { status: 'error', message: `${name} cannot open the ${kind} '${request.target}'; use ${defaultBuiltin(directory).tool}` };
-  if (!directory && !builtin.format(target)) {
-    return { status: 'error', message: `${name} does not support '${viewerTitle(target)}'; add an open rule to ${config} naming a user Tool` };
-  }
+  const fits = builtinsFor(target, directory)[0];
+  const remedy = fits ? `use ${fits.tool}` : `add an open rule to ${config} naming a user Tool`;
+  if (builtin.opens !== kind) return { status: 'error', message: `${name} cannot open the ${kind} '${request.target}'; ${remedy}` };
+  if (!directory && !builtin.format(target)) return { status: 'error', message: `${name} does not support '${viewerTitle(target)}'; ${remedy}` };
   return {
     status: 'ok', projectRoot: request.cwd, path: '<built-in>', name: builtin.kind, scope: 'builtin',
     run: ['dor', builtin.argv, target], key: [target], render: 'iframe', port: 'announced', warnings, target,
@@ -37,9 +37,8 @@ export function noUserToolMessage(request: OpenRequest, config: string): string 
 /** Adds the built-ins offered for `target` to `candidates` (handler → reason),
  * after whatever the open rules offered. */
 export function offerBuiltins(candidates: Map<string, string>, target: string, directory: boolean): void {
-  const kind = directory ? 'folder' : 'file';
-  for (const builtin of BUILTIN_HANDLERS) {
-    if (builtin.opens !== kind || !builtin.offered(target) || candidates.has(builtin.tool)) continue;
+  for (const builtin of builtinsFor(target, directory)) {
+    if (candidates.has(builtin.tool)) continue;
     candidates.set(builtin.tool, candidates.size ? 'built-in' : 'built-in; no open rule matches');
   }
 }

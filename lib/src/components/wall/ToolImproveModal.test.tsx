@@ -195,7 +195,7 @@ it('closes once its Surface is no longer a Tool, and stays closed when the Surfa
 
 it('offers a built-in no terminal, and opens the issue for replacing it on Cmd/Ctrl+Enter', async () => {
   const lath = await mountTool();
-  await act(async () => lath.store.setMeta(TOOL, { ...lath.getMeta(TOOL)!, params: { ...PARAMS, toolName: 'file', toolScope: 'builtin', toolOrigin: undefined } }));
+  await act(async () => lath.store.setMeta(TOOL, { ...lath.getMeta(TOOL)!, params: { ...PARAMS, toolName: 'markdown', toolScope: 'builtin', toolOrigin: undefined } }));
   const opened = vi.fn(async (_url: string) => undefined);
   Object.assign(fake, { openExternal: opened });
   await openImprove();

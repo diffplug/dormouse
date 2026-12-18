@@ -118,7 +118,7 @@ export class PlaygroundViewers {
     const bytes = editableImageType(target) ? this.fs.bytes(target) : null;
     const editor = editorKind(format, bytes && imageEditability(bytes.length, bytes));
     // The HTML, media, and view-only image routes are not served here.
-    if (!editor) return new Error("the playground's file viewer shows only text and the PNG and JPEG files the image editor opens");
+    if (!editor) return new Error("the playground's viewers show only text and the PNG and JPEG files the image editor opens");
     const root = parentOf(target);
     const pages = savePages((dirty) => this.tell(run, (key) => stateSequence({ dirty }, key)));
     // A Markdown page's reading position, which its `dor` run asks for and writes as it stops.

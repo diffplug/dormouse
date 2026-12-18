@@ -54,7 +54,7 @@ tools:
 
 describe('parseToolFile', () => {
   it.each([REPO, USER])('reserves builtin: tool names in $scope configuration', opts => {
-    for (const name of ['builtin:file', 'builtin:other']) {
+    for (const name of ['builtin:markdown', 'builtin:other']) {
       expect(() => parse(`tools:\n  ${name}:\n    run: [viewer]\n`, opts)).toThrow(/'builtin:' prefix is reserved/);
     }
   });
@@ -345,8 +345,8 @@ it('rejects an explicit empty tools block while allowing an absent block', () =>
 });
 
 it('names unknown fields on built-in file associations', () => {
-  expect(() => parse('open:\n  - {match: "*.md", tool: "builtin:file", extra: true}\n', USER))
-    .toThrow("open rule for 'builtin:file' has an unknown field 'extra' (known: match, tool, preview)");
+  expect(() => parse('open:\n  - {match: "*.md", tool: "builtin:markdown", extra: true}\n', USER))
+    .toThrow("open rule for 'builtin:markdown' has an unknown field 'extra' (known: match, tool, preview)");
 });
 
 describe('folder rules and preview handlers', () => {
@@ -354,16 +354,16 @@ describe('folder rules and preview handlers', () => {
   const rules = (...lines: string[]) => parse(`${VIEWER}open:\n${lines.map(line => `  - ${line}\n`).join('')}`, USER).open;
 
   it('accepts the built-in handler of each rule\'s kind, for its tool and its preview', () => {
-    expect(rules('{match: "*.📁", tool: "builtin:folder", preview: viewer}', '{match: "*.md", tool: viewer, preview: "builtin:file"}', '{match: "*.html", tool: "builtin:code"}')).toEqual([
+    expect(rules('{match: "*.📁", tool: "builtin:folder", preview: viewer}', '{match: "*.md", tool: viewer, preview: "builtin:markdown"}', '{match: "*.html", tool: "builtin:code"}')).toEqual([
       { match: '*.📁', tool: 'builtin:folder', preview: 'viewer' },
-      { match: '*.md', tool: 'viewer', preview: 'builtin:file' },
+      { match: '*.md', tool: 'viewer', preview: 'builtin:markdown' },
       { match: '*.html', tool: 'builtin:code' },
     ]);
   });
 
   it.each([
-    ['{match: "*.📁", tool: "builtin:file"}', "open rule '*.📁' names builtin:file as its tool, which opens files, but a pattern ending in .📁 matches only folders"],
-    ['{match: "*.📁", tool: viewer, preview: "builtin:file"}', "open rule '*.📁' names builtin:file as its preview"],
+    ['{match: "*.📁", tool: "builtin:image"}', "open rule '*.📁' names builtin:image as its tool, which opens files, but a pattern ending in .📁 matches only folders"],
+    ['{match: "*.📁", tool: viewer, preview: "builtin:markdown"}', "open rule '*.📁' names builtin:markdown as its preview"],
     ['{match: "*.📁", tool: "builtin:code"}', "open rule '*.📁' names builtin:code as its tool, which opens files"],
     ['{match: "*", tool: "builtin:folder"}', "open rule '*' names builtin:folder as its tool, which opens folders, but only a pattern ending in .📁 matches folders"],
     ['{match: "*.md", tool: viewer, preview: "builtin:folder"}', "open rule '*.md' names builtin:folder as its preview"],
