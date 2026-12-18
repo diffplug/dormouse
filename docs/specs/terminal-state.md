@@ -114,7 +114,7 @@ Source of truth: `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`;
 
 **Must tokenize without selecting a shell dialect, and read back exactly the `POSIX_ESCAPABLE` set that `shellEscapePosix` writes.** **Must derive the same suffix-free program name for headers, command keys, and terminal context**: `npm.cmd` and `C:\tools\claude.exe` become `npm` and `claude`; launcher variants in one directory share a key. (rationale)
 
-**`displayCommand` is a one-line, per-program summary of those tokens.**
+**Must summarize those tokens on one line for `displayCommand`**, choosing the argument count by program.
 
 Source of truth: `reduceTerminalState` / `tokenizeCommand` / `commandProgramName` / `summarizeCommandLine` in `lib/src/lib/terminal-state.ts`; `POSIX_ESCAPABLE` in `lib/src/lib/posix-escape.ts`; pinned by `lib/src/lib/terminal-state.test.ts`.
 
