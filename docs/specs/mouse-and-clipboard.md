@@ -119,7 +119,7 @@ Source of truth: `isMacSelectAll` in `lib/src/lib/select-all.ts`.
 
 ## 4. Copy Editor
 
-Mouse-up over a terminal-handled drag opens the **copy editor**, as does the copy chord over a shadowed one (§3.8): the text a copy would produce, every line break the selection crossed marked (rationale).
+**Must open the copy editor on mouse-up after a terminal-handled drag or the copy chord over a shadowed one** (§3.8). Show the clipboard text, retaining every crossed break as a mark on its preceding line (rationale).
 
 ### 4.1 Formats
 
