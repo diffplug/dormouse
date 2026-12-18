@@ -41,6 +41,17 @@ function linuxAttempts(runtime, wayland, x11) {
   return (runtime.env || process.env).WAYLAND_DISPLAY ? [wayland, x11] : [x11, wayland];
 }
 
+// Each format decides when a read is usable, including writing the PNG.
+async function readLinux(runtime, wayland, x11, read, empty) {
+  for (const [cmd, args] of linuxAttempts(runtime, ['wl-paste', wayland], ['xclip', ['-selection', 'clipboard', ...x11]])) {
+    try {
+      const result = await read(cmd, args);
+      if (result) return result;
+    } catch {}
+  }
+  return empty;
+}
+
 function splitNonEmptyLines(stdout) {
   return stdout.split(/\r?\n/).filter((s) => s.length > 0);
 }
@@ -99,16 +110,11 @@ async function readClipboardFilePaths(runtime = {}) {
   } catch {
     return [];
   }
-  const attempts = linuxAttempts(runtime,
-    ['wl-paste', ['--type', 'text/uri-list', '--no-newline']], ['xclip', ['-selection', 'clipboard', '-o', '-t', 'text/uri-list']]);
-  for (const [cmd, args] of attempts) {
-    try {
-      const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
-      const paths = parseUriList(stdout);
-      if (paths.length > 0) return paths;
-    } catch {}
-  }
-  return [];
+  return readLinux(runtime, ['--type', 'text/uri-list', '--no-newline'], ['-o', '-t', 'text/uri-list'], async (cmd, args) => {
+    const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
+    const paths = parseUriList(stdout);
+    return paths.length ? paths : null;
+  }, []);
 }
 
 /** pbcopy and pbpaste encode by the locale, and an app launched from Finder or
@@ -135,14 +141,10 @@ async function readClipboardText(runtime = {}) {
   } catch {
     return '';
   }
-  const attempts = linuxAttempts(runtime, ['wl-paste', ['--no-newline']], ['xclip', ['-selection', 'clipboard', '-o']]);
-  for (const [cmd, args] of attempts) {
-    try {
-      const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
-      if (stdout) return stdout;
-    } catch {}
-  }
-  return '';
+  return readLinux(runtime, ['--no-newline'], ['-o'], async (cmd, args) => {
+    const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
+    return stdout;
+  }, '');
 }
 
 // Delete dropped images after this window so $TMPDIR doesn't accumulate one
@@ -198,17 +200,12 @@ async function readClipboardImageAsFilePath(runtime = {}) {
       const { stdout } = await runPowerShell(cmd, runtime);
       ok = stdout.trim() === 'ok';
     } else {
-      const attempts = linuxAttempts(runtime,
-        ['wl-paste', ['--type', 'image/png']], ['xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o']]);
-      for (const [cmd, args] of attempts) {
-        try {
-          const { stdout } = await exec(cmd, args, { encoding: 'buffer', maxBuffer: MAX_BUFFER });
-          if (!stdout?.length) continue;
-          await fsp.writeFile(out, stdout, { mode: 0o600 });
-          ok = true;
-          break;
-        } catch {}
-      }
+      ok = await readLinux(runtime, ['--type', 'image/png'], ['-t', 'image/png', '-o'], async (cmd, args) => {
+        const { stdout } = await exec(cmd, args, { encoding: 'buffer', maxBuffer: MAX_BUFFER });
+        if (!stdout?.length) return false;
+        await fsp.writeFile(out, stdout, { mode: 0o600 });
+        return true;
+      }, false);
     }
     if (ok && (await fsp.stat(out)).size > 0) {
       await fsp.chmod?.(out, 0o600);
