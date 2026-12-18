@@ -21,7 +21,7 @@ const RELEASE_WORKFLOW = 'diffplug/dormouse/.github/workflows/release.yml';
  * an official build labelled unofficial forever is worse than a failed release.
  */
 export function computeBuildStamp({ env, git, changelog }) {
-  const version = latestChangelogVersion(changelog);
+  const version = /(?:^|\n)## \[([0-9]+\.[0-9]+\.[0-9]+)\]/.exec(changelog)?.[1] ?? '0.0.0';
   const tag = `v${version}`;
   const head = git(['rev-parse', 'HEAD']);
   const commit = head?.slice(0, 8) || 'unknown';
@@ -51,11 +51,14 @@ let cached;
 
 /** Computed once per process: a build that loads its Vite config per environment asks again. */
 function buildStamp() {
-  cached ??= computeBuildStamp({
-    env: process.env,
-    git: runGit,
-    changelog: readChangelog(),
-  });
+  if (cached) return cached;
+  let changelog = '';
+  try {
+    changelog = readFileSync(resolve(repoRoot, 'CHANGELOG.md'), 'utf8');
+  } catch {
+    // A test fixture without a changelog gets 0.0.0, never an official stamp.
+  }
+  cached = computeBuildStamp({ env: process.env, git: runGit, changelog });
   return cached;
 }
 
@@ -83,23 +86,6 @@ export function buildStampVitePlugin({ host }) {
   };
 }
 
-function latestChangelogVersion(input) {
-  for (const line of input.split('\n')) {
-    const match = /^## \[([0-9]+\.[0-9]+\.[0-9]+)\]/.exec(line);
-    if (match) return match[1];
-  }
-  return '0.0.0';
-}
-
-/** A tree without one (a test fixture) reads as version `0.0.0`, never official. */
-function readChangelog() {
-  try {
-    return readFileSync(resolve(repoRoot, 'CHANGELOG.md'), 'utf8');
-  } catch {
-    return '';
-  }
-}
-
 function runGit(args) {
   try {
     return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -108,7 +94,8 @@ function runGit(args) {
   }
 }
 
-function writeDorVersion(stamp) {
+if (process.argv[1] && realpathSync(process.argv[1]) === scriptPath) {
+  const stamp = buildStamp();
   const outPath = resolve(repoRoot, 'dor/src/generated-version.ts');
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(
@@ -121,5 +108,3 @@ function writeDorVersion(stamp) {
       }, null, 2)} as const;\n`,
   );
 }
-
-if (process.argv[1] && realpathSync(process.argv[1]) === scriptPath) writeDorVersion(buildStamp());
