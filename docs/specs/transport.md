@@ -228,13 +228,15 @@ Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone);
 
 **Surface kinds in the snapshot.** Each `PersistedPane` records a `surfaceType` (`docs/specs/glossary.md`): `'terminal'` — the default, **omitted from the row** so terminal snapshots stay byte-identical — `'browser'`, or `'tool'`, whose extra `command` and `tool` fields are `docs/specs/dor-tool.md` → Persistence and hosts. **A pane lacking it reads as `'terminal'`.** A browser pane mints no PTY on restore and survives resume without one, rebuilding from the persisted layout (visible) or `PersistedDoor.params` (minimized). **Must reject a layout whose leaves differ from the visible pane set during restore or resume, and omit visible browser ids from the terminal fallback.**
 
-**Each mounted Workspace publishes its `PersistedSession` to a Window collector**, which orders them by the Workspace store and writes the whole Window at once.
+**Must persist shown titles for visible panes and user renames for minimized panes.** Minimized browsers fall back to their shown title. For Tools see `docs/specs/dor-tool.md` → "Persistence and hosts".
 
-- **A Workspace with neither a published nor a boot-seeded session is dropped rather than written empty**, so a mid-boot snapshot cannot blank a restored Workspace.
-- **A Workspace's save compares against its own previous record** — seeded from disk until its Wall publishes — never the Window's active one, or a dead PTY's retained cwd and alert would come from the wrong Workspace.
+**Must collect mounted Workspaces' `PersistedSession` records in store order for one Window write.**
+
+- **Must omit Workspaces lacking both published and boot-seeded sessions** to prevent mid-boot data loss.
+- **Must retain dead PTYs' cwd and alert from their own Workspace's previous record**, seeded from disk until its Wall publishes.
 - **Reordering, renaming, switching the active Workspace, or pinning, collapsing, resizing, or changing main beside a sidebar writes too.** **Always write `nameIsAuto`**. A Window with a sidebar writes its optional `sidebar` and `mainWorkspaceId` (`docs/specs/layout.md` → "Sidebar"), with no version change; one without writes neither.
 - **Must publish both Workspace records with a Surface move's ownership change, behind one Window write** (`pagehide` included), never overwritten by a save collected before or during the change, and retaining a departed Session's previous cwd/alert in the destination.
-- **VS Code does not use the collector** — each webview persists one bare `PersistedSession`, its single Workspace, through its own per-surface state API (`docs/specs/vscode.md`).
+- **Must bypass the collector in VS Code.** Each webview persists one bare `PersistedSession` through its per-surface state API (`docs/specs/vscode.md`).
 
 **The Window wrapping lives at the standalone adapter boundary, never in the shared save/restore code**, which still operates on a bare `PersistedSession` per Workspace (`docs/specs/standalone.md` → Persistence). **A Window-persisting adapter answers through `getWindowState` / `saveWindowState`, and answers nothing on the bare-Session `getState` / `saveState` pair** — its blob is a Window and every shared reader of `getState` wants a Session.
 
