@@ -117,9 +117,9 @@ Source of truth: `minimizePane` in `lib/src/components/Wall.tsx`; `doorLeaf` in 
 
 ## The wall store and engine
 
-**`lath-wall-store.ts` is the sole state authority** for the tree, `leafMeta`, the parked set, and `zoomedId`, and bumps a revision on every commit. **Every tree mutation commits atomically**; a rejected op commits nothing and notifies nothing. `LATH_LAYOUT_OPTS` is the one geometry both the store and the adapter lay out with.
+**Must keep `lath-wall-store.ts` authoritative** for the tree, `leafMeta`, parked set and `zoomedId`. **Must publish one frozen snapshot per commit**, advancing the revision before synchronous notification. **Never commit or notify on rejection.** **Must preserve untouched fields by identity** for LathHost and sash cancellation. **Must share `LATH_LAYOUT_OPTS`** between store and adapter.
 
-`lath-wall-engine.ts` is the Wall-facing handle over the store, one per mounted Wall, never shared across Workspaces. Its readers rely on two projections: `listPanes()` is tree pre-order, so **Doored and parked leaves are not listed**, while `getMeta(id)` resolves them.
+**Must create one `lath-wall-engine.ts` instance per mounted Wall**, never shared across Workspaces. **Must list only tree leaves in pre-order** through `listPanes()`. `getMeta(id)` also resolves Doored and parked leaves.
 
 Source of truth: `lib/src/components/wall/lath-wall-store.ts`; `lib/src/components/wall/lath-wall-engine.ts`.
 
