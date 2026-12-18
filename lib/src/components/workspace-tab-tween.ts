@@ -19,10 +19,6 @@ export function subscribeStripTweenFrames(listener: () => void): () => void {
   return () => { frameListeners.delete(listener); };
 }
 
-function notifyFrames(): void {
-  for (const listener of frameListeners) listener();
-}
-
 /** An item's width once its tween lands, which is its natural width: a fit
  *  measuring mid-tween would see the width it is leaving. */
 export function settledWidth(element: HTMLElement): number {
@@ -120,7 +116,7 @@ function createStripTween(strip: () => HTMLElement | null) {
     if (pump) return;
     const tick = () => {
       running = running.filter((animation) => animation.playState === 'running');
-      notifyFrames();
+      for (const listener of frameListeners) listener();
       pump = running.length ? requestAnimationFrame(tick) : 0;
     };
     pump = requestAnimationFrame(tick);

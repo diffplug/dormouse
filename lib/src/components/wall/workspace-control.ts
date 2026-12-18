@@ -27,7 +27,6 @@ import { computeWorkspaceUnion } from '../../lib/workspace-union';
 import { messageOf } from '../../lib/errors';
 import { awaitWallHandle, mountingRefusal, requestForWall, stringParam } from './dor-control-shared';
 import { attachSurfacePorts } from './surface-ports';
-import type { WallHandle } from './wall-handles';
 import { closeWorkspaceWithSurfaces, nameWorkspace, workspaceCloseRefusal, workspaceMoveRefusal, workspaceNeedsCloseConfirmation } from './workspace-lifecycle';
 import type { DorControlParams, DorControlRequest } from './use-dor-control';
 
@@ -73,33 +72,6 @@ export function workspaceRows(): WorkspaceRow[] {
 }
 
 /**
- * Run one request against a Wall and resolve with whatever it answers. The
- * fan-out needs the answer rather than the caller's `respond`, so it hands each
- * Wall a `respond` of its own; a handler that throws or rejects settles as an
- * error, like the router's own dispatch.
- */
-function askWall(
-  handle: WallHandle,
-  detail: DorControlRequest,
-  params: DorControlParams,
-): Promise<DorControlResult> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const respond = (response: DorControlResult) => {
-      if (settled) return;
-      settled = true;
-      resolve(response);
-    };
-    try {
-      const running = handle.handleDorControl({ ...requestForWall(handle, detail), params, respond });
-      if (running instanceof Promise) void running.catch((error) => respond({ ok: false, error: messageOf(error) }));
-    } catch (error) {
-      respond({ ok: false, error: messageOf(error) });
-    }
-  });
-}
-
-/**
  * `dor list --all`: every Workspace's Surfaces in one answer, each row tagged
  * with the Workspace it came from and the directory of Workspaces beside them.
  * **A Workspace that cannot answer fails the whole call** — a Wall that never
@@ -118,7 +90,18 @@ export async function listAllWorkspaceSurfaces(detail: DorControlRequest): Promi
     return {
       row,
       answer: handle
-        ? await askWall(handle, detail, { ...params, workspace: undefined, includePorts: false })
+        ? await new Promise<DorControlResult>(respond => {
+          // Each Wall answers once, even if a handler rejects after responding.
+          const fail = (error: unknown) => respond({ ok: false, error: messageOf(error) });
+          try {
+            const running = handle.handleDorControl({
+              ...requestForWall(handle, detail), params: { ...params, workspace: undefined, includePorts: false }, respond,
+            });
+            if (running instanceof Promise) void running.catch(fail);
+          } catch (error) {
+            fail(error);
+          }
+        })
         : null,
     };
   }));
