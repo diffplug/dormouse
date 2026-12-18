@@ -139,7 +139,7 @@ Source of truth: `render` in `lib/src/lib/copy-text.ts`, pinned by `lib/src/lib/
 
 **Must delete true soft wraps before judging hard breaks against their surrounding logical lines.** The ordered heuristic, including its bounded local width estimate, lives at `autoBreak` (rationale).
 
-**Must trim leading/trailing blank lines, collapse blank runs, and remove shared indent**, keeping relative indent. **Must use full row indentation for mid-line starts.**
+**Must trim outer blank lines, collapse each interior blank run to one line and remove shared indent.** A mid-line start uses the full row’s indentation.
 
 Source of truth: `autoBreak` in `lib/src/lib/copy-text.ts`.
 

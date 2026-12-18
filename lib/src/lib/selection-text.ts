@@ -37,23 +37,14 @@ export function normalizeSelection(sel: Selection): NormalizedSelection {
  */
 export function extractSelectionText(terminal: Terminal, sel: Selection): string {
   const n = normalizeSelection(sel);
+  const block = sel.shape === 'block';
   const buf = terminal.buffer.active;
   const lines: string[] = [];
-
-  if (sel.shape === 'block') {
-    for (let r = n.r0; r <= n.r1; r++) {
-      const line = buf.getLine(r);
-      if (!line) continue;
-      lines.push(line.translateToString(false, n.c0, n.c1 + 1).replace(/\s+$/, ''));
-    }
-    return lines.join('\n');
-  }
-
   for (let r = n.r0; r <= n.r1; r++) {
     const line = buf.getLine(r);
     if (!line) continue;
-    const c0 = r === n.r0 ? n.c0 : 0;
-    const c1 = r === n.r1 ? n.c1 + 1 : terminal.cols;
+    const c0 = block || r === n.r0 ? n.c0 : 0;
+    const c1 = block || r === n.r1 ? n.c1 + 1 : terminal.cols;
     lines.push(line.translateToString(false, c0, c1).replace(/\s+$/, ''));
   }
   return lines.join('\n');
