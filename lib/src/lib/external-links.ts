@@ -37,15 +37,10 @@ export type ExternalUriDecision =
 
 export function inspectExternalUri(input: string): ExternalUriDecision {
   const trimmed = input.trim();
-  if (!trimmed) {
-    return blocked(trimmed, null, 'No URL was provided.');
-  }
-
+  if (!trimmed) return blocked(trimmed, null, 'No URL was provided.');
   // Format characters too: the dialog would show a URL other than the one
   // that opens.
-  if (hasControlOrFormatCharacters(trimmed)) {
-    return blocked(trimmed, null, `The URL contains ${CONTROL_OR_FORMAT_TEXT}.`);
-  }
+  if (hasControlOrFormatCharacters(trimmed)) return blocked(trimmed, null, `The URL contains ${CONTROL_OR_FORMAT_TEXT}.`);
 
   try {
     const uri = new URL(trimmed);
@@ -276,15 +271,6 @@ function firstWord(text: string): string {
   return text.trimStart().split(/\s/u, 1)[0];
 }
 
-function blocked(
-  displayUri: string,
-  scheme: string | null,
-  reason: string,
-): ExternalUriDecision {
-  return {
-    status: 'blocked',
-    scheme,
-    displayUri,
-    reason,
-  };
+function blocked(displayUri: string, scheme: string | null, reason: string): ExternalUriDecision {
+  return { status: 'blocked', scheme, displayUri, reason };
 }
