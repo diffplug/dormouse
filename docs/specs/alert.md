@@ -358,7 +358,7 @@ Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/progra
 
 ## Terminal reports
 
-**Must apply a parse batch's reports, terminal resets, and command boundaries in stream order, timestamping its semantic events once** for both the `AlertManager` and the terminal-state store, at the host's parse site in both hosts.
+**Must apply a parse batch's reports, terminal resets, and command boundaries in stream order, timestamping its semantic events once** for both the `AlertManager` and the terminal-state store, at the host's parse site in both hosts. **Must judge `phase`, and so `stopped`, against where it stood before the batch and publish once per batch, yet move the ring and the hold per event** (rationale).
 
 Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here, outside reporting (Program status):
 

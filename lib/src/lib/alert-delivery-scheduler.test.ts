@@ -3,6 +3,7 @@ import { AlertManager } from './alert-manager';
 import { createAlertDeliveryScheduler, type AlertDeliveryScheduler } from './alert-delivery-scheduler';
 import { DEFAULT_ALERT_SETTINGS, type AlertSettings } from './alert-settings-model';
 import { engage, leave, REPORT } from './alert-manager-test-utils';
+import { applyTerminalEvents, TerminalProtocolParser } from './terminal-protocol';
 
 /**
  * When a ring is spoken or pushed (`docs/specs/alert.md` -> Alarm settings):
@@ -69,6 +70,17 @@ describe('the delivery scheduler', () => {
     expect(manager.getState(PANE)).toMatchObject({ episode: { id: episode }, notification: { body: 'deploy failed' } });
     vi.advanceTimersByTime(10 * PUSH_MS);
     expect(sinks()).toEqual(['speech', 'push']);
+  });
+
+  it('delivers again when a program resumes and finishes within one parse batch', () => {
+    const parser = new TerminalProtocolParser();
+    const feed = (chunk: string) => applyTerminalEvents(manager, PANE, parser.process(chunk).events);
+    feed('\x1b]7501;state=blocked\x1b\\');
+    vi.advanceTimersByTime(PUSH_MS);
+    expect(sinks()).toEqual(['speech', 'push']);
+    feed('\x1b]7501;state=working\x1b\\\x1b]7501;state=done\x1b\\');
+    vi.advanceTimersByTime(PUSH_MS);
+    expect(sinks()).toEqual(['speech', 'push', 'speech', 'push']);
   });
 
   it('never speaks at the pane the user is looking at, nor pushes to a user who is here', () => {

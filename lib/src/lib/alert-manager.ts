@@ -338,7 +338,8 @@ export class AlertManager {
     this.acknowledge(id, { input: true });
   }
 
-  /** Apply one parse batch: `phase` is judged against where it stood before the batch, and the state published once. */
+  /** Apply one parse batch: `phase` is judged against where it stood before the batch, and the state published once.
+   *  The ring and the hold still move per event (`settle`). */
   batch(id: string, apply: () => void): void {
     this.batching = { id, dirty: false };
     try {
@@ -396,12 +397,8 @@ export class AlertManager {
    * record is left, and offer `stopped` when work ends with nothing to show.
    */
   private settle(id: string, entry: AlertEntry): void {
-    if (this.deferred(id)) return;
-    const was = entry.phase;
-    const phase = this.phaseOf(entry);
-    entry.phase = phase;
-    entry.phaseReported = entry.reporting;
-    if (phase === 'working' && was !== 'working') this.eachWaiter(id, (waiter) => waiter.onWorking());
+    // The latches follow each event, even inside a batch: attention lost
+    // mid-batch ends the episode, so attention regained opens a new one.
     const attention = attentionRecord(entry.records.list()) !== null;
     if (!attention) {
       this.withdrawRingSource(entry, 'status', 'ring');
@@ -409,6 +406,12 @@ export class AlertManager {
     }
     // A hold that showed a blocked record and now shows something else is a TODO now.
     this.holdTodo(entry);
+    if (this.deferred(id)) return;
+    const was = entry.phase;
+    const phase = this.phaseOf(entry);
+    entry.phase = phase;
+    entry.phaseReported = entry.reporting;
+    if (phase === 'working' && was !== 'working') this.eachWaiter(id, (waiter) => waiter.onWorking());
     if (was === 'working' && phase === null && !attention) this.dispatchCompletion(id, entry, { kind: 'stopped' });
     this.notify(id);
   }

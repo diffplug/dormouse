@@ -466,6 +466,30 @@ describe('AlertManager in isolation', () => {
     expect(await outcome()).toEqual({ kind: 'resolved', cause: 'idle', waitedMs: 0 });
   });
 
+  it('ends the episode when attention lapses mid-batch, so attention regained opens a new one', () => {
+    const id = 'batched-7501-episode';
+    const parser = new TerminalProtocolParser();
+    const feed = (chunk: string) => applyTerminalEvents(manager, id, parser.process(chunk).events);
+    const episodes = collectEpisodes(manager, id);
+    feed('\x1b]7501;state=blocked\x1b\\');
+    const first = manager.getState(id).episode?.id;
+    feed('\x1b]7501;state=working\x1b\\\x1b]7501;state=done\x1b\\');
+    expect(manager.getState(id)).toMatchObject({ status: 'ALERT_RINGING', phase: null });
+    expect(manager.getState(id).episode?.id).not.toBe(first);
+    expect(episodes.size).toBe(2);
+  });
+
+  it('leaves no ring when attention lapses and returns mid-batch while engaged', () => {
+    const id = 'batched-7501-engaged';
+    const parser = new TerminalProtocolParser();
+    const feed = (chunk: string) => applyTerminalEvents(manager, id, parser.process(chunk).events);
+    feed('\x1b]7501;state=clear\x1b\\\x1b]7501;state=blocked\x1b\\');
+    expect(manager.getState(id).status).toBe('ALERT_RINGING');
+    engage(manager, id);
+    feed('\x1b]7501;state=clear\x1b\\\x1b]7501;state=blocked\x1b\\');
+    expect(manager.getState(id)).toMatchObject({ status: 'IDLE', episode: null, todo: false, phase: 'blocked' });
+  });
+
   // --- Program status (`docs/specs/alert.md` -> Program status) ---
 
   describe('program status', () => {
