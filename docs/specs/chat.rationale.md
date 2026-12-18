@@ -1,0 +1,36 @@
+# Chats: rationale
+
+## Chat
+
+The owner, not the model, names a chat because a T3 thread is more than one agent session. T3 can change provider partway through a thread (`provider_handoff` in its `OrchestrationV2ContextTransferType`, prepared in `ProviderTurnStartService`), so one thread can span a Claude session and then a Codex one. T3 also keeps approvals, checkpoints, plans, attachments, a title, and a worktree around the provider's transcript. Checked against T3 Code v0.1.16, 2026-12.
+
+Native ids as the canonical handle, with `chat:t3_` as an alias, was considered and dropped: verbs would then go around T3. A native fork makes a session T3 does not know, a native resume puts the chat in a terminal instead of T3's pane, and a terminal `claude --resume` writes behind T3's back. T3's Claude adapter carries code to notice messages a terminal resume appended to its session, so the case is real.
+
+## Owners
+
+Measured on macOS, 2026-12-17, Claude Code 2.1.352 and Codex 0.178.0:
+
+- Claude writes `~/.claude/sessions/<pid>.json` per running process, with `sessionId`, `cwd`, `kind`, `entrypoint`, `version`, and a live `status` (`busy`, `idle`). Its subagents write `<session>/subagents/agent-*.jsonl`, entries marked `isSidechain: true`, beside a `.meta.json` naming the agent type.
+- Of 179 Claude transcripts on one machine, `entrypoint` was `cli` for 166, `sdk-cli` for 11 (headless and SDK runs), and `t3-code` for 2 (made by T3).
+- A running Codex holds its rollout open, and also its subagents' rollouts: one process held two. The first line's `source` was `cli` or `vscode` for interactive sessions and `{"subagent": "guardian"}` for 26 of the latest 40, which is why a listing must filter.
+- `claude --resume <id> --fork-session` and `codex fork <id>` both exist in these versions.
+
+Unknown entries are skipped rather than rendered into a stable format because the reader is a model, which handles the agents' raw entries well, and a Dormouse rendering would be one more format to chase as the agents change theirs.
+
+## Which chat a Surface shows
+
+A lookup needing no host was tried first: every process in a Dormouse terminal inherits `DORMOUSE_SURFACE_ID`, and macOS `ps -E` shows a same-user process's environment. It placed 8 of 10 running agents on 2026-12-17. The host already walks each PTY's process tree for listening ports (`getOpenPortsForPids` in `standalone/sidecar/pty-core.js`), which needs no environment read.
+
+The scan stays out of a plain `dor list` because it spawns process-table subprocesses, the reason `dor list --ports` is opt-in. The pid is stable for an agent's life, but its chat is not: Claude's `/clear` and `/resume` change the session inside one process, and the per-process record follows it, so the chat is read at listing time from the pid.
+
+## Verbs
+
+`dor chat` has verbs of its own because the existing ones already mean something else on the same Surface: `dor read surface:N` is its screen and `dor send` types raw keys, while a chat's `read` is its history and `send` submits a message. Choosing by handle type would serve only chat handles and leave "read surface:N", the common request, ambiguous; changing what `dor read` returns would break scripts.
+
+`read` falls back to the screen so an agent told "read surface:N" has one command for every case: an agent with no owner fields yet, or one running over SSH whose process is not on this machine.
+
+Approvals stay with a person because one agent approving another's permission request would bypass the permission model each agent enforces.
+
+## One live place
+
+Two live Claude processes in two Dormouse terminals held records for the same session id on 2026-12-17. Both append to one transcript, which neither expects.

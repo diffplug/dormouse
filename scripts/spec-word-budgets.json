@@ -1,10 +1,11 @@
 {
-  "AGENTS.md": 4650,
+  "AGENTS.md": 4700,
   "SECURITY.md": 200,
   "SELF_HOST.md": 4650,
   "docs/compatible-agents.md": 2350,
   "docs/specs/alert.md": 7100,
   "docs/specs/auto-update.md": 1050,
+  "docs/specs/chat.md": 1650,
   "docs/specs/deploy.md": 2400,
   "docs/specs/dor-browser.md": 8300,
   "docs/specs/dor-cli.md": 7350,
