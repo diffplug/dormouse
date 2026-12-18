@@ -278,10 +278,6 @@ function stringArrayParam(value: unknown): string[] | undefined {
   return value;
 }
 
-function numberParam(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
 function readSurfaceText(surfaceId: string, lines?: number, scrollback = false): string {
   const terminal = getTerminalInstance(surfaceId);
   if (!terminal) return '';
@@ -607,17 +603,6 @@ function killConfirmationParam(value: unknown): { mode: 'if-read'; text: string 
   return null;
 }
 
-/** `surface.set`'s params typed, or null when one has the wrong type. */
-function setSurfaceParams(params: DorControlParams): SetSurfaceRequest | null {
-  const { view, title, todo, ringing, preview } = params;
-  const surfaces = stringArrayParam(params.surfaces);
-  if (!surfaces?.length) return null;
-  const surfaceView = SURFACE_VIEWS.find((candidate) => candidate === view);
-  if ((view !== undefined && !surfaceView) || (title !== undefined && typeof title !== 'string') || (todo !== undefined && typeof todo !== 'boolean')
-    || (ringing !== undefined && ringing !== false) || (preview !== undefined && preview !== false)) return null;
-  return { surfaces, focus: params.focus === true, view: surfaceView, title, todo, ringing, preview };
-}
-
 /** The quoted command is typed into an interactive shell, whose line editor
  *  reads a control character as a key (DEL erases the opening quote, Ctrl-C
  *  abandons the line) before the shell parses any quoting; callers refuse
@@ -889,10 +874,15 @@ export function useDorControl({
 
   /** Every marked preview slot of this Workspace, of any key, panes first as
    *  `findSurfaceByParams` looks. */
-  const listPreviewSlots = useCallback((): { id: string; params: unknown }[] =>
-    [...lath.listPanes().map(pane => pane.id), ...doorsRef.current.map(door => door.id)]
-      .filter(id => isTargetable(id) && isPreviewSlotParams(lath.getMeta(id)?.params))
-      .map(id => ({ id, params: lath.getMeta(id)?.params })), [lath, isTargetable]);
+  const listPreviewSlots = useCallback(() => {
+    const slots: { id: string; params: unknown }[] = [];
+    for (const { id } of [...lath.listPanes(), ...doorsRef.current]) {
+      if (!isTargetable(id)) continue;
+      const params = lath.getMeta(id)?.params;
+      if (isPreviewSlotParams(params)) slots.push({ id, params });
+    }
+    return slots;
+  }, [lath, isTargetable]);
 
   /** The automated browser Surface of `provider` that `key` names, else the
    *  one bound to `nativeIdentity` — which a raw `--session` shares across one
@@ -1406,8 +1396,6 @@ export function useDorControl({
             auxPresent: !!getAux(id),
           };
         };
-        /** The slot of this request's key. */
-        const findPreviewSlot = () => findSurfaceByParams(candidate => isPreviewSlotFor(candidate, slotKey));
         const runDirectory = (id: string) =>
           getTerminalPaneState(id).cwd?.path ?? stringParam(lath.getMeta(id)?.params?.cwd) ?? cwd;
         /** Answer with a Tool Surface as it stands: by default the command its
@@ -1426,7 +1414,7 @@ export function useDorControl({
          *  report false; its own cancellation is not that. */
         const answeredSuperseded = (): boolean => {
           if (previewSignal?.aborted !== true || detail.signal?.aborted) return false;
-          const slot = findPreviewSlot();
+          const slot = findSurfaceByParams(candidate => isPreviewSlotFor(candidate, slotKey));
           if (slot) respondStanding('superseded', slot.id, !slot.minimized);
           else refuse(PREVIEW_SUPERSEDED_ERROR);
           return true;
@@ -1840,13 +1828,6 @@ export function useDorControl({
           await waitForToolRun(slotId, slotCommand, slotCwd, previousRun, detail.signal);
           return true;
         };
-        /** Whether a Surface's command runs: it is not at its prompt, and not
-         *  the run an unfinished retarget interrupted. */
-        const commandRuns = (id: string): boolean => {
-          const current = getTerminalPaneState(id).currentCommand;
-          return current !== null && current.id !== interruptedSlotRuns.current.get(id)?.id;
-        };
-
         const decision = decidePreviewSlot({
           preview: previewSignal !== null,
           slotKey,
@@ -1855,7 +1836,11 @@ export function useDorControl({
           tool: { scope: toolScope, name: toolName, run: toolRun },
           target: openTarget,
           keyedMatch: () => key ? findSurfaceByParams(candidate => matchesToolKey(candidate, toolScope, key)) : null,
-          slots: listPreviewSlots().map(slot => ({ ...slot, live: commandRuns(slot.id) })),
+          slots: listPreviewSlots().map(slot => {
+            // A retarget may have interrupted the command before it reached its prompt.
+            const current = getTerminalPaneState(slot.id).currentCommand;
+            return { ...slot, live: current !== null && current.id !== interruptedSlotRuns.current.get(slot.id)?.id };
+          }),
         });
         if (decision.kind === 'existing') {
           if (decision.pin) previewSlot.pin(decision.id);
@@ -2166,8 +2151,8 @@ export function useDorControl({
       if (until !== 'rest' && until !== 'exit') return refuse(`invalid await condition '${String(until)}'`);
       // The host re-checks this and answers a bad ceiling as a settled
       // `cancelled`; rejecting here names what was wrong instead.
-      const timeoutMs = numberParam(params.timeoutMs);
-      if (timeoutMs === undefined || timeoutMs <= 0 || timeoutMs > MAX_AWAIT_TIMEOUT_MS) {
+      const { timeoutMs } = params;
+      if (typeof timeoutMs !== 'number' || !(timeoutMs > 0 && timeoutMs <= MAX_AWAIT_TIMEOUT_MS)) {
         return refuse(`timeoutMs must be a positive number no greater than ${MAX_AWAIT_TIMEOUT_MS}`);
       }
 
@@ -2287,32 +2272,37 @@ export function useDorControl({
     // Showing or hiding a Surface never acknowledges its Session: an agent
     // doing so is not the human answering it.
     if (detail.method === SURFACE_CONTROL_METHODS.set) {
-      const request = setSurfaceParams(params);
-      if (!request) return refuse('invalid set request');
+      const { view, title, todo, ringing, preview } = params;
+      const surfaces = stringArrayParam(params.surfaces);
+      const surfaceView = SURFACE_VIEWS.find(candidate => candidate === view);
+      if (!surfaces?.length || (view !== undefined && !surfaceView) || (title !== undefined && typeof title !== 'string')
+        || (todo !== undefined && typeof todo !== 'boolean') || (ringing !== undefined && ringing !== false)
+        || (preview !== undefined && preview !== false)) return refuse('invalid set request');
+      const request: SetSurfaceRequest = { surfaces, focus, view: surfaceView, title, todo, ringing, preview };
       const shapeRefused = setSurfaceRefusal(request);
       if (shapeRefused) return refuse(shapeRefused);
       if (isClosingWorkspace()) return refuse('this workspace is closing');
-      const titleRefused = request.title === undefined ? null : userTitleRefusal(request.title);
-      if (titleRefused) return refuse(describeRenameRejection(titleRefused, request.title ?? ''));
+      const titleRefused = title === undefined ? null : userTitleRefusal(title);
+      if (titleRefused) return refuse(describeRenameRejection(titleRefused, title ?? ''));
       const targets = new Map<string, DorSurface>();
-      for (const handle of request.surfaces) {
+      for (const handle of surfaces) {
         const surface = requireListedSurface(handle, detail);
         if (!surface) return;
         const { id, kind, focused } = surface;
         if (!isTargetable(id)) return refuse(`surface '${id}' is closing`);
-        if (request.view === 'minimized' && focused) return refuse(`surface '${id}' is the focused Surface and cannot be minimized`);
-        if (request.title !== undefined && !hasTerminal(kind)) return refuse(`surface '${id}' has no title to set (kind: ${kind})`);
+        if (surfaceView === 'minimized' && focused) return refuse(`surface '${id}' is the focused Surface and cannot be minimized`);
+        if (title !== undefined && !hasTerminal(kind)) return refuse(`surface '${id}' has no title to set (kind: ${kind})`);
         targets.set(id, surface);
       }
       for (const { id, view } of targets.values()) {
-        if (request.focus) revealSurface(id);
-        else if (request.view === 'paned' && view === 'minimized') revealSurface(id, { focusNeutral: true });
-        if (request.view === 'zoomed') lath.store.setZoomed(id);
-        else if (request.view === 'paned' && view === 'zoomed') lath.store.setZoomed(null);
-        else if (request.view === 'minimized' && view !== 'minimized') minimizePane(id, { select: false });
-        if (request.title !== undefined) renameSurface(id, request.title);
+        if (focus) revealSurface(id);
+        else if (surfaceView === 'paned' && view === 'minimized') revealSurface(id, { focusNeutral: true });
+        if (surfaceView === 'zoomed') lath.store.setZoomed(id);
+        else if (surfaceView === 'paned' && view === 'zoomed') lath.store.setZoomed(null);
+        else if (surfaceView === 'minimized' && view !== 'minimized') minimizePane(id, { select: false });
+        if (title !== undefined) renameSurface(id, title);
         setSessionAttention(id, request);
-        if (request.preview === false) previewSlot.pin(id);
+        if (preview === false) previewSlot.pin(id);
       }
       const result: SetSurfaceResponse = { status: 'set', surfaceIds: [...targets.keys()] };
       return detail.respond({ ok: true, result });

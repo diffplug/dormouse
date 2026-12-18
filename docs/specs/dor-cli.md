@@ -247,7 +247,7 @@ Source of truth: `arrangeCommand` in `dor/src/commands/arrange.ts`; `parseLayout
 
 **Must set only properties `dor list` reports, by its names and values** — `view`, `title`, `todo`, `ringing`, `preview` — plus focus.
 
-- **Must validate every Surface and property before applying any**; a property already in the asked state is left alone. The first Surface routes the request ([Handle Model](#handle-model)), and every other one resolves in the Workspace answering it. Aux terminals and closing Surfaces are refused, and so is any `surface.set` while the Workspace is being closed.
+- **Must validate all Surfaces and properties before applying any change.** Leave properties already in the requested state alone. The first Surface routes the request ([Handle Model](#handle-model)), and every other one resolves in the Workspace answering it. Aux terminals and closing Surfaces are refused, and so is any `surface.set` while the Workspace is being closed.
 - **Must minimize and restore focus-neutrally**: a pane becomes a Door, a Door reattaches by its restore token, a zoomed pane unzooms (`docs/specs/layout.md` → "Minimize and reattach"). The focused Surface follows [Focus intent](#focus-intent).
 - **Must refuse a zoom without focus**, since zoom belongs to the selected pane (`docs/specs/layout.md` → "Zoom (elevated expansion)"). Focus reveals and enters the Surface as the creating commands' `--focus` does. Focus, zoom, and a title take one Surface.
 - **Never acknowledge the Session by showing or hiding it.** `todo` and `ringing` apply one verb each of `docs/specs/alert.md` → "Clearing And TODO".
