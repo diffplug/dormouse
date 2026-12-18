@@ -133,7 +133,7 @@ A Workspace's name is auto, derived from its terminals, until a user renames it;
 - One vote per member terminal, Doored ones included, with `cwdAtStart` while a command runs, else `cwd`; browsers do not vote.
 - Any vote inside a git repository wins: the name is the most common `<repo> @ <branch>`, and directories outside a repository are ignored. `<repo>` is origin's repository name, else the main checkout's folder, so every worktree shares it; a detached HEAD shows a short hash.
 - Otherwise the most common directory, counted by `cwdIdentity` and shown by basename: `~` for local home, a remote one with its host.
-- A tie keeps the current name when it is among the tied, else takes the earliest member's (Lath leaf order, then Doors).
+- **Must keep the current name on a tie** when it is among the tied, else take the earliest member's (Lath leaf order, then Doors).
 - **Must hold the current name for a never-answered path through a bounded run of unanswered lookups** (rationale), then vote "no repository"; `Workspace N` until a terminal reports a directory.
 - **Never ask git about a remote cwd.** **Must re-ask after a command finishes** (rationale). A host without `gitInfo` names by directory.
 - **Never treat a path absent from a `gitInfo` answer, or any path of a rejected request, as "no repository"**: it is unanswered. **A host failure must reject**, never answer `{}`. An unanswered path keeps its last answer, else holds the name, and is re-asked later.
