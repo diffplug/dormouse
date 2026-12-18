@@ -404,39 +404,41 @@ export function commandWatchKey(raw: string): string | null {
   let segment: string[] = [];
 
   const end = (): void => {
-    let words = segment;
+    if (!segment.length) return;
+    const words = segment;
     segment = [];
-    if (words.length === 0) return;
     if (CLOSING_WORDS.has(words[0]!)) {
       if (words[0] === 'esac') caseNext = null;
       return;
     }
-    for (;;) {
-      if (words.length === 0) return;
-      const first = words[0]!;
+    let start = 0;
+    while (start < words.length) {
+      const first = words[start]!;
       if (caseNext === 'in') {
         // Without it, the line was fish's `case PATTERN…`: patterns alone.
         caseNext = first === 'in' ? 'pattern' : null;
-        if (caseNext !== null) words = words.slice(1);
+        if (caseNext) start++;
       } else if (OPENING_WORDS.has(first)) {
-        words = words.slice(1);
+        start++;
       } else if (caseNext === 'pattern') {
         caseNext = null;
-        const close = words.indexOf(')');
+        const close = words.indexOf(')', start);
         if (close === -1) break;
-        words = words.slice(close + 1);
+        start = close + 1;
       } else if (first === 'case') {
         // `case WORD in`, then the first item's pattern.
-        const inAt = words.indexOf('in', 2);
+        const inAt = words.indexOf('in', start + 2);
         caseNext = inAt === -1 ? 'in' : 'pattern';
-        words = inAt === -1 ? [] : words.slice(inAt + 1);
+        if (inAt === -1) return;
+        start = inAt + 1;
       } else if (LOOP_HEADERS.has(first)) {
         return;
       } else {
         break;
       }
     }
-    const simple = words.filter((token) => !GROUPING_TOKENS.has(token));
+    if (start === words.length) return;
+    const simple = words.filter((token, i) => i >= start && !GROUPING_TOKENS.has(token));
     if (simple.length) command = simple;
   };
 
@@ -476,17 +478,16 @@ export function commandWatchKey(raw: string): string | null {
       if (word === '--') { i++; break; }
       if (spec.assignments && isEnvAssignment(word)) continue;
       if (!word.startsWith('-')) break;
-      if (spec.bool?.includes(word) || spec.boolPattern?.test(word)) continue;
+      const equals = word.startsWith('--') ? word.indexOf('=') : -1;
+      const flag = equals < 0 ? word : word.slice(0, equals);
+      if (spec.bool?.includes(flag) || spec.boolPattern?.test(word)) continue;
+      if (equals > 0 && spec.value?.includes(flag)) continue;
       if (spec.value?.includes(word)) { i++; continue; }
-      if (word.startsWith('--')) {
-        const equals = word.indexOf('=');
-        const name = word.slice(0, equals);
-        if (equals > 0 && (spec.value?.includes(name) || spec.bool?.includes(name))) continue;
-      } else if (word.length > 2) {
-        if (spec.value?.includes(word.slice(0, 2))) continue;
-        if ([...word.slice(1)].every((letter) => spec.bool?.includes(`-${letter}`))) continue;
+      if (word.length <= 2 || word.startsWith('--')) break wrappers;
+      if (spec.value?.includes(word.slice(0, 2))) continue;
+      for (const letter of word.slice(1)) {
+        if (!spec.bool?.includes(`-${letter}`)) break wrappers;
       }
-      break wrappers;
     }
     i += spec.operands ?? 0;
     if (i >= words.length) break;
