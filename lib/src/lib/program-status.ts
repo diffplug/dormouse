@@ -74,7 +74,16 @@ export function createProgramRecords(cap = PROGRAM_RECORD_CAP): ProgramRecords {
       if (sameRecord(standing.record, record)) return false;
       standing.record = record;
     } else {
-      if (records.size >= cap) evictLeastRecent(records);
+      if (records.size >= cap) {
+        let oldest: string | undefined;
+        let oldestAt = Infinity;
+        for (const [id, entry] of records) {
+          if (entry.reportedAt >= oldestAt) continue;
+          oldestAt = entry.reportedAt;
+          oldest = id;
+        }
+        if (oldest !== undefined) records.delete(oldest);
+      }
       records.set(record.id, { record, reportedAt: clock });
     }
     listed = null;
@@ -105,18 +114,6 @@ export function createProgramRecords(cap = PROGRAM_RECORD_CAP): ProgramRecords {
       return listed;
     },
   };
-}
-
-function evictLeastRecent(records: Map<string, { reportedAt: number }>): void {
-  let oldest: string | null = null;
-  let oldestAt = Number.POSITIVE_INFINITY;
-  for (const [id, entry] of records) {
-    if (entry.reportedAt < oldestAt) {
-      oldest = id;
-      oldestAt = entry.reportedAt;
-    }
-  }
-  if (oldest !== null) records.delete(oldest);
 }
 
 function sameRecord(a: ProgramRecord, b: ProgramRecord): boolean {
