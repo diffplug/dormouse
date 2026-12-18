@@ -1416,7 +1416,6 @@ describe('a switching slot', () => {
   const frames = () => inSlot<HTMLIFrameElement>('iframe');
   const layerOf = (element: Element) => element.closest<HTMLElement>('[data-browser-layer]')!;
   const terminalHalf = () => inSlot<HTMLElement>('[data-tool-half="terminal"]')[0];
-  const browserHalf = () => inSlot<HTMLElement>('[data-tool-half="browser"]')[0];
   const ghosted = (element: Element) => /\bpreview-ghost\b/.test(element.className);
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
@@ -1439,7 +1438,7 @@ describe('a switching slot', () => {
     // Retired, the Tool has no URL, yet its terminal face never shows.
     expect((await paramsOf('surface:slot'))?.url).toBeUndefined();
     expect(terminalHalf().style.visibility).toBe('hidden');
-    expect(browserHalf().style.visibility).toBe('');
+    expect(inSlot<HTMLElement>('[data-tool-half="browser"]')[0].style.visibility).toBe('');
     expect(container.querySelector('[data-lath-leaf="surface:slot"] [data-browser-display-trigger]')).not.toBeNull();
     expect(frames()).toEqual([old]);
 

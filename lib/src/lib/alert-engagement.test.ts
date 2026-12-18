@@ -461,7 +461,6 @@ describe('a Claude Code turn over OSC 7501', () => {
   const ST = '\x1b\\';
   const IDLE_NOTICE = '\x1b]99;i=3319:d=0:p=title;Claude Code\x07\x1b]99;i=3319:p=body;Claude is waiting for your input\x07\x1b]99;i=3319:d=1:a=focus;\x07';
   const PERMISSION_99 = '\x1b]99;i=6875:d=0:p=title;Claude Code\x1b\\\x1b]99;i=6875:p=body;Claude needs your permission\x1b\\\x1b]99;i=6875:d=1:a=focus;\x1b\\';
-  const b64 = (text: string) => btoa(text);
   const DONE: ActivityNotification = { source: 'OSC 7501', title: null, body: null, status: { state: 'done', kind: null } };
   /** The user clicks another pane mid-turn. */
   const MOVED_AWAY = at(ENTER_AT + 600, () => engage(manager, OTHER));
@@ -566,7 +565,7 @@ describe('a Claude Code turn over OSC 7501', () => {
     const askAt = ENTER_AT + TURN_MS;
     const msg = 'approve Bash: touch hello.txt';
     const steps = [
-      ...turn(`\x1b]7501;state=blocked:kind=permission:msg=${b64(msg)}${ST}`).filter((step) => step.at < askAt + IDLE_NOTICE_AFTER_MS),
+      ...turn(`\x1b]7501;state=blocked:kind=permission:msg=${btoa(msg)}${ST}`).filter((step) => step.at < askAt + IDLE_NOTICE_AFTER_MS),
       MOVED_AWAY,
       emit(askAt + 6_000, PERMISSION_99),
       emit(askAt + 20_000, `\x1b]7501;state=working${ST}`),

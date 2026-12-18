@@ -161,15 +161,6 @@ const DEFAULT_STORYBOOK_THEME = VSCODE_THEMES[PREFERRED_STORYBOOK_THEME]
   ? PREFERRED_STORYBOOK_THEME
   : FIRST_STORYBOOK_THEME;
 
-function setStylePropertyIfChanged(
-  style: CSSStyleDeclaration,
-  name: string,
-  value: string,
-) {
-  if (style.getPropertyValue(name) === value) return;
-  style.setProperty(name, value);
-}
-
 function removeStylePropertyIfPresent(style: CSSStyleDeclaration, name: string) {
   if (!style.getPropertyValue(name)) return;
   style.removeProperty(name);
@@ -180,8 +171,8 @@ function publishDynamicPalette(body: HTMLElement, ctx: CanvasRenderingContext2D)
 
   for (const key of DYNAMIC_PALETTE_VARS) {
     const value = dynamicPalette[key];
-    if (value) setStylePropertyIfChanged(body.style, key, value);
-    else removeStylePropertyIfPresent(body.style, key);
+    if (!value) removeStylePropertyIfPresent(body.style, key);
+    else if (body.style.getPropertyValue(key) !== value) body.style.setProperty(key, value);
   }
 }
 
@@ -217,13 +208,6 @@ function applyStorybookTheme(themeName: string) {
 
   const ctx = document.createElement('canvas').getContext('2d');
   if (ctx) publishDynamicPalette(body, ctx);
-}
-
-function resolveStorybookTheme(requestedThemeName: string | undefined) {
-  if (requestedThemeName && VSCODE_THEMES[requestedThemeName]) {
-    return requestedThemeName;
-  }
-  return DEFAULT_STORYBOOK_THEME;
 }
 
 /**
@@ -265,7 +249,8 @@ const preview: Preview = {
     // Theme switcher: inject --vscode-* CSS variables
     (Story, context) => {
       const requestedThemeName = context.globals.theme as string | undefined;
-      const themeName = resolveStorybookTheme(requestedThemeName);
+      const themeName = requestedThemeName && VSCODE_THEMES[requestedThemeName]
+        ? requestedThemeName : DEFAULT_STORYBOOK_THEME;
 
       applyStorybookTheme(themeName);
       useLayoutEffect(() => {

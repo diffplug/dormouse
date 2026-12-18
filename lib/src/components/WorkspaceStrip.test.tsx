@@ -1129,11 +1129,10 @@ describe('tab context menu', () => {
 
   it('hides the shown tab, even when last, by showing the first main tab', async () => {
     for (const n of [2, 3]) createWorkspace({ id: `workspace:${n}`, activate: false });
-    const order = () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id);
     await render();
     await rightClick('workspace:1');
     await key(menuEl()!, { key: 'h', code: 'KeyH' });
-    expect(order()).toEqual(['workspace:2', 'workspace:3', 'workspace:1']);
+    expect(getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id)).toEqual(['workspace:2', 'workspace:3', 'workspace:1']);
     expect(getActiveWorkspaceId()).toBe('workspace:2');
 
     await act(async () => { setActiveWorkspace('workspace:1'); });

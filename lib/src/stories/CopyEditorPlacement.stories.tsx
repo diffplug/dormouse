@@ -62,8 +62,6 @@ function sourceTerminal(): Terminal {
 
 const write = (term: Terminal, data: string) => new Promise<void>((resolve) => term.write(data, resolve));
 const editor = () => document.querySelector<HTMLElement>(`[data-copy-editor-for="${SOURCE}"]`);
-const sourcePane = () => document.querySelector<HTMLElement>(`[data-lath-leaf="${SOURCE}"]`)!;
-
 async function place({ from, to, fill, exact, expected }: Props): Promise<{ box: DOMRect; pane: DOMRect }> {
   await settleTerminals();
   const term = sourceTerminal();
@@ -87,7 +85,7 @@ async function place({ from, to, fill, exact, expected }: Props): Promise<{ box:
   const span = { start: { row: startRow, col: 0 }, end: { row: endRow, col: term.cols - 1 }, block: false };
   const band = selectionBand(dims, [span]);
   const box = editor()!.getBoundingClientRect();
-  const pane = sourcePane().getBoundingClientRect();
+  const pane = document.querySelector<HTMLElement>(`[data-lath-leaf="${SOURCE}"]`)!.getBoundingClientRect();
   // Every spot but the overlay keeps clear of the text being copied.
   if (expected === 'overlay') expect(box.top).toBeLessThan(band.bottom);
   else expect(box.bottom <= band.top + 1 || box.top >= band.bottom - 1 || box.left >= pane.right - 1 || box.right <= pane.left + 1).toBe(true);

@@ -23,11 +23,10 @@ export interface FakeView {
 export function fakeProvider() {
   const calls: string[] = [];
   const held = new Map<string, () => void>();
-  const hold = (name: string) => new Promise<void>((resolve) => { held.set(name, resolve); });
   const gates = new Set<string>();
   const step = async (name: string) => {
     calls.push(name);
-    if (gates.has(name)) await hold(name);
+    if (gates.has(name)) await new Promise<void>((resolve) => { held.set(name, resolve); });
   };
   let tabs: { tabId: string; url: string }[] = [];
   const views: FakeView[] = [];
