@@ -684,21 +684,88 @@ export class TutRunner implements InteractiveProgram {
       this.renderFlappy();
       return;
     }
-    const lines =
-      this.screen === "menu"
-        ? this.renderMenu()
-        : this.screen === "reset"
-        ? this.renderReset()
-        : this.renderSection();
-    if (starfieldScreen) {
-      this.renderOverStarfield(lines);
+    let lines: string[];
+    if (this.screen === "menu") {
+      const total = this.state.totalProgress();
+      const label = (index: number, title: string, dim = false) => {
+        if (index === this.menuIndex) return `  ${fg(36)}❯${RESET} ${BOLD}${title}${RESET}`;
+        return dim ? `    ${DIM}${title}${RESET}` : `    ${title}`;
+      };
+      lines = [
+        "",
+        `  ${BOLD}${this.profile.title}${RESET}`,
+        `  ${DIM}\`Esc\`/\`q\` to exit · \`Enter\` to open · \`↑↓\` to navigate${RESET}`,
+        "",
+      ];
+      this.profile.sections.forEach((section, index) => {
+        const { done, total } = this.state.sectionProgress(section.id);
+        lines.push(`${label(index, section.title)}  ${done === total ? fg(32) : DIM}[${done}/${total} complete]${RESET}`);
+      });
+      const star = this.state.isStarPromptResolved() ? `${fg(32)}[thanks ⭐]` : `${DIM}[not yet]`;
+      const flappy = total.done === total.total
+        ? `${fg(32)}[High score: ${this.state.getFlappyHighScore()}]`
+        : `${DIM}[LOCKED ${total.done}/${total.total}]`;
+      lines.push(`${label(this.starPromptIndex(), STAR_PROMPT_TITLE)}  ${star}${RESET}`);
+      lines.push(`${label(this.flappyIndex(), FLAPPY_TITLE)}  ${flappy}${RESET}`);
+      lines.push("", label(this.resetIndex(), "Reset progress", true), "");
+    } else if (this.screen === "reset") {
+      lines = [
+        "",
+        `  ${BOLD}Reset progress${RESET}`,
+        `  ${DIM}\`Esc\` to cancel${RESET}`,
+        "",
+        "  This will clear all checkmarks, the GitHub star prompt, and your",
+        "  FlappyTerm high score.",
+        `  ${DIM}Type \`reset\` and press \`Enter\` to confirm.${RESET}`,
+        "",
+        `   ${fg(36)}>${RESET} ${this.resetBuffer}${fg(33)}_${RESET}`,
+      ];
+      if (this.resetMismatch) lines.push("", `  ${fg(31)}That didn't match. Type "reset" exactly.${RESET}`);
+    } else {
+      lines = this.renderSection();
+    }
+
+    if (!starfieldScreen) {
+      let out = `${CURSOR_HOME}${CLEAR_SCREEN}`;
+      for (const line of lines) out += `${highlightKeys(line)}\r\n`;
+      this.write(out);
       return;
     }
-    let out = `${CURSOR_HOME}${CLEAR_SCREEN}`;
-    for (const line of lines) {
-      out += `${highlightKeys(line)}\r\n`;
+    const { cols, rows } = this.adapter.getPtySize(this.terminalId);
+    // Lay the text out as the terminal will, soft wraps included, and keep
+    // stars off each row's text plus the cell after it. Text taller than the
+    // pane keeps its last rows, as writing it line by line would.
+    const widths = lines.map(visibleWidth);
+    let height = widths.reduce((sum, width) => sum + Math.max(1, Math.ceil(width / cols)), 0);
+    let first = 0;
+    while (height > rows) height -= Math.max(1, Math.ceil(widths[first++] / cols));
+    const textEnds = new Array<number>(rows).fill(0);
+    // Absolute cursor positions prevent a final newline from scrolling the screen.
+    let foreground = "";
+    let row = 0;
+    for (let index = first; index < lines.length; index++) {
+      const width = widths[index];
+      if (width) foreground += `${moveTo(row + 1, 1)}${RESET}${highlightKeys(lines[index])}`;
+      const height = Math.max(1, Math.ceil(width / cols));
+      for (let i = 0; i < height && row + i < rows; i++) {
+        textEnds[row + i] = width ? Math.min(cols, width - i * cols) + 1 : 0;
+      }
+      row += height;
     }
-    this.write(out);
+    const starfield = (this.starfield ??= new Starfield());
+    const colors = (this.starColors ??= starPalette(this.getTerminalTheme?.()));
+    let out = `${CURSOR_HOME}${CLEAR_SCREEN}`;
+    for (const star of starfield.stars) {
+      const y = (star.y - this.backgroundOffset + STARFIELD_HEIGHT) % STARFIELD_HEIGHT;
+      if (y >= rows || star.x >= cols || star.opacity === 0) continue;
+      const color = colors[Math.round(star.opacity * (colors.length - 1))];
+      for (let r = y; r < rows; r += STARFIELD_HEIGHT) {
+        for (let col = star.x; col < cols; col += STARFIELD_WIDTH) {
+          if (col >= textEnds[r]) out += `${moveTo(r + 1, col + 1)}${color}${star.glyph}`;
+        }
+      }
+    }
+    this.write(out + RESET + foreground);
   }
 
   /** Level-triggered from render and cleanup: the Pocket gesture screen alone
@@ -728,106 +795,6 @@ export class TutRunner implements InteractiveProgram {
       }
     }
     return starfieldScreen;
-  }
-
-  private renderOverStarfield(lines: string[]): void {
-    const { cols, rows } = this.adapter.getPtySize(this.terminalId);
-    // Lay the text out as the terminal will, soft wraps included, and keep
-    // stars off each row's text plus the cell after it. Text taller than the
-    // pane keeps its last rows, as writing it line by line would.
-    const widths = lines.map(visibleWidth);
-    let height = widths.reduce((sum, width) => sum + Math.max(1, Math.ceil(width / cols)), 0);
-    let first = 0;
-    while (height > rows) height -= Math.max(1, Math.ceil(widths[first++] / cols));
-    const textEnds = new Array<number>(rows).fill(0);
-    const textRows: { row: number; line: string }[] = [];
-    let row = 0;
-    for (const [index, line] of lines.entries()) {
-      if (index < first) continue;
-      const width = widths[index];
-      if (width) textRows.push({ row, line });
-      const height = Math.max(1, Math.ceil(width / cols));
-      for (let i = 0; i < height && row + i < rows; i++) {
-        textEnds[row + i] = width ? Math.min(cols, width - i * cols) + 1 : 0;
-      }
-      row += height;
-    }
-    const starfield = (this.starfield ??= new Starfield());
-    const colors = (this.starColors ??= starPalette(this.getTerminalTheme?.()));
-    let out = `${CURSOR_HOME}${CLEAR_SCREEN}`;
-    for (const star of starfield.stars) {
-      const y = (star.y - this.backgroundOffset + STARFIELD_HEIGHT) % STARFIELD_HEIGHT;
-      if (y >= rows || star.x >= cols || star.opacity === 0) continue;
-      const color = colors[Math.round(star.opacity * (colors.length - 1))];
-      for (let r = y; r < rows; r += STARFIELD_HEIGHT) {
-        for (let col = star.x; col < cols; col += STARFIELD_WIDTH) {
-          if (col >= textEnds[r]) out += `${moveTo(r + 1, col + 1)}${color}${star.glyph}`;
-        }
-      }
-    }
-    out += RESET;
-    // Absolute cursor positions keep the foreground fixed and prevent a final
-    // newline at the bottom of the viewport from scrolling the whole screen.
-    for (const text of textRows) out += `${moveTo(text.row + 1, 1)}${RESET}${highlightKeys(text.line)}`;
-    this.write(out);
-  }
-
-  private renderMenu(): string[] {
-    const total = this.state.totalProgress();
-    const lines: string[] = [];
-    lines.push("");
-    lines.push(`  ${BOLD}${this.profile.title}${RESET}`);
-    lines.push(
-      `  ${DIM}\`Esc\`/\`q\` to exit · \`Enter\` to open · \`↑↓\` to navigate${RESET}`,
-    );
-    lines.push("");
-    this.profile.sections.forEach((section, index) => {
-      const { done, total: t } = this.state.sectionProgress(section.id);
-      const marker = index === this.menuIndex ? `${fg(36)}❯${RESET}` : " ";
-      const label = index === this.menuIndex
-        ? `${BOLD}${section.title}${RESET}`
-        : section.title;
-      const progress =
-        done === t
-          ? `${fg(32)}[${done}/${t} complete]${RESET}`
-          : `${DIM}[${done}/${t} complete]${RESET}`;
-      lines.push(`  ${marker} ${label}  ${progress}`);
-    });
-
-    const starIndex = this.starPromptIndex();
-    const starResolved = this.state.isStarPromptResolved();
-    const starMarker = this.menuIndex === starIndex ? `${fg(36)}❯${RESET}` : " ";
-    const starLabel =
-      this.menuIndex === starIndex
-        ? `${BOLD}${STAR_PROMPT_TITLE}${RESET}`
-        : STAR_PROMPT_TITLE;
-    const starStatus = starResolved
-      ? `${fg(32)}[thanks ⭐]${RESET}`
-      : `${DIM}[not yet]${RESET}`;
-    lines.push(`  ${starMarker} ${starLabel}  ${starStatus}`);
-
-    const flappyIndex = this.flappyIndex();
-    const flappyUnlocked = total.done === total.total;
-    const flappyMarker = this.menuIndex === flappyIndex ? `${fg(36)}❯${RESET}` : " ";
-    const flappyLabel =
-      this.menuIndex === flappyIndex
-        ? `${BOLD}${FLAPPY_TITLE}${RESET}`
-        : FLAPPY_TITLE;
-    const flappyStatus = flappyUnlocked
-      ? `  ${fg(32)}[High score: ${this.state.getFlappyHighScore()}]${RESET}`
-      : `  ${DIM}[LOCKED ${total.done}/${total.total}]${RESET}`;
-    lines.push(`  ${flappyMarker} ${flappyLabel}${flappyStatus}`);
-
-    const resetIndex = this.resetIndex();
-    const resetMarker = this.menuIndex === resetIndex ? `${fg(36)}❯${RESET}` : " ";
-    const resetLabel =
-      this.menuIndex === resetIndex
-        ? `${BOLD}Reset progress${RESET}`
-        : `${DIM}Reset progress${RESET}`;
-    lines.push("");
-    lines.push(`  ${resetMarker} ${resetLabel}`);
-    lines.push("");
-    return lines;
   }
 
   private renderFlappy(): void {
@@ -955,30 +922,6 @@ export class TutRunner implements InteractiveProgram {
   private flappyCenteredAt(cols: number, row: number, text: string, color: string): string {
     const c = Math.max(1, Math.floor((cols - text.length) / 2) + 1);
     return moveTo(row, c) + color + text + RESET;
-  }
-
-  private renderReset(): string[] {
-    const lines: string[] = [];
-    lines.push("");
-    lines.push(`  ${BOLD}Reset progress${RESET}`);
-    lines.push(`  ${DIM}\`Esc\` to cancel${RESET}`);
-    lines.push("");
-    lines.push(
-      `  This will clear all checkmarks, the GitHub star prompt, and your`,
-    );
-    lines.push(
-      `  FlappyTerm high score.`,
-    );
-    lines.push(
-      `  ${DIM}Type \`reset\` and press \`Enter\` to confirm.${RESET}`,
-    );
-    lines.push("");
-    lines.push(`   ${fg(36)}>${RESET} ${this.resetBuffer}${fg(33)}_${RESET}`);
-    if (this.resetMismatch) {
-      lines.push("");
-      lines.push(`  ${fg(31)}That didn't match. Type "reset" exactly.${RESET}`);
-    }
-    return lines;
   }
 
   private renderSection(): string[] {
