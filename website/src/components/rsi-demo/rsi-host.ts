@@ -29,7 +29,7 @@ const PLAIN_LOG = "rsi-plain";
 const clock = () => new Date().toTimeString().slice(0, 8);
 
 /**
- * What the /rsi demo's Wall runs on, over the fake PTY: the project's files
+ * What the /tools demo's Wall runs on, over the fake PTY: the project's files
  * behind the product's own viewers, and a shell in each Tool pane, where
  * `node folderview.js` serves the real folder viewer and logs its requests,
  * as a real server would. The plain run's page is served from the start, for
