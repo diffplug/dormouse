@@ -336,26 +336,23 @@ export function shortestUniqueCwdLabels(cwds: CwdState[]): Map<string, string> {
       else groups.set(label, [entry]);
     }
     for (const [label, group] of groups) {
-      const needHost = group.length > 1 &&
-        new Set(group.map(({ cwd }) => cwd.path)).size < group.length &&
-        new Set(group.map(({ cwd }) => cwd.host ?? '')).size > 1;
+      const host = group[0]!.cwd.host ?? '';
+      const qualify = group.length > 1 && group.some(({ cwd }) => (cwd.host ?? '') !== host)
+        && new Set(group.map(({ cwd }) => cwd.path)).size < group.length;
       for (const { id, cwd } of group) {
-        if (cwd.host && (cwd.isRemote || needHost)) labels.set(id, `${cwd.host}:${label}`);
+        if (cwd.host && (cwd.isRemote || qualify)) labels.set(id, `${cwd.host}:${label}`);
       }
     }
-    const seen = new Set<string>();
-    const collisions = new Set<string>();
-    for (const label of labels.values()) {
-      if (seen.has(label)) collisions.add(label);
-      seen.add(label);
-    }
-    if (!collisions.size) return labels;
+    const counts = new Map<string, number>();
+    for (const label of labels.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
+    if (counts.size === labels.size) return labels;
     if (depth < maxDepth) continue;
 
     // Suffixes lose repeated and trailing separators. Use the reported
     // spelling for just those collisions, starting from the unprefixed path.
     for (const { id, cwd } of unique.values()) {
-      if (collisions.has(labels.get(id)!)) labels.set(id, cwd.host ? `${cwd.host}:${cwd.path}` : cwd.path);
+      if (counts.get(labels.get(id)!) === 1) continue;
+      labels.set(id, cwd.host ? `${cwd.host}:${cwd.path}` : cwd.path);
     }
     return labels;
   }

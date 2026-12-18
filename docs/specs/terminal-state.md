@@ -169,7 +169,7 @@ Header priority — first match wins:
 
 **Must use `deriveSurfaceLabel()` for a single Session.** Only the generic `shell` primary yields to the saved or fallback title. **Never substitute for `<idle>`.**
 
-**Must distinguish duplicate primary labels by the shortest unique directory suffix**, from `currentCommand.cwdAtStart` while a command runs, else `pane.cwd`. Where suffixes still collide, keep the reported path and show its host at most once.
+**Must distinguish duplicate primary labels by the shortest unique directory suffix**, from `currentCommand.cwdAtStart` while a command runs, else `pane.cwd`. **Must preserve the reported spelling for unresolved collisions** and show its host at most once.
 
 Source of truth: `deriveHeader` / `deriveSurfaceLabel` / `resolveDisplayPrimary` / `meaningfulTerminalTitle` in `lib/src/lib/terminal-state.ts`.
 
