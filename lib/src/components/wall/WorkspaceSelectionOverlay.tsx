@@ -91,11 +91,6 @@ function measureFrame(el: HTMLElement, kind: WallSelectionKind): RingFrame | nul
   };
 }
 
-// The active selection's identity; the travel tween restarts when it changes.
-function ringIdentity(type: WallSelectionKind, id: string): string {
-  return `${type}:${id}`;
-}
-
 function framesEqual(a: RingFrame, b: RingFrame): boolean {
   return (
     rectsEqual(a.rect, b.rect)
@@ -309,10 +304,10 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
   useEffect(() => {
     // Show a frame: record it, then either apply it now (already mounted) or mount
     // the shell (the post-render layout effect applies it before paint).
-    const show = (frame: DisplayedRing) => {
-      frameRef.current = frame;
-      displayedFrameRef.current = { rect: frame.rect, shape: frame.shape, union: frame.union };
-      if (handoff) handoff.current = displayedFrameRef.current;
+    const show = (frame: RingFrame, speeds: RingEdgeSpeeds | null = null) => {
+      frameRef.current = { rect: frame.rect, shape: frame.shape, union: frame.union, speeds };
+      displayedFrameRef.current = frame;
+      if (handoff) handoff.current = frame;
       if (visibleRef.current) {
         applyRing();
       } else {
@@ -320,7 +315,6 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
         setVisible(true);
       }
     };
-    const showSettled = (frame: RingFrame) => show({ ...frame, speeds: null });
 
     // Per-frame imperative loop: sample the tween's position and velocity, write
     // the DOM, and self-schedule — no React state, so a travelling ring never
@@ -332,24 +326,9 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       if (!tween) return;
       const now = performance.now();
       const { rect, shape, union, done } = sampleRingTween(tween, now);
-      if (done) {
-        // Settled: drop the tween so the final render is clean.
-        tweenRef.current = null;
-        showSettled({ rect, shape, union });
-        return;
-      }
-      // Velocity comes from the tween's analytic derivative, so it is exact on the
-      // FIRST frame — where the house ease-out is 4.5x its average speed and the
-      // smear should be strongest. Finite-differencing rendered positions cannot
-      // do that: it has no previous sample to difference on frame one, and that
-      // frame alone covers ~42% of a 150ms travel.
-      const speeds = union ? null : sampleRingVelocity(tween, now);
-
-      frameRef.current = { rect, shape, speeds, union };
-      displayedFrameRef.current = { rect, shape, union };
-      if (handoff) handoff.current = displayedFrameRef.current;
-      applyRing();
-      rafRef.current = requestAnimationFrame(tick);
+      if (done) tweenRef.current = null;
+      show({ rect, shape, union }, done || union ? null : sampleRingVelocity(tween, now));
+      if (!done) rafRef.current = requestAnimationFrame(tick);
     };
     const scheduleTick = () => {
       if (rafRef.current == null) rafRef.current = requestAnimationFrame(tick);
@@ -364,7 +343,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       tweenRef.current = null;
       cancelTick();
       displayedIdentityRef.current = identity;
-      showSettled(frame);
+      show(frame);
     };
 
     if (!active) {
@@ -386,7 +365,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       return;
     }
 
-    const selectionIdentity = ringIdentity(selectedType, selectedId);
+    const selectionIdentity = `${selectedType}:${selectedId}`;
     // Evaluated once per effect run, not per frame — the effect re-runs on every
     // Lath commit, which is plenty fresh for an OS-preference toggle.
     const instant = motionIsInstant();
@@ -418,23 +397,15 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       // never from its own stale selection history. Inactive Walls publish nothing.
       if (!wasActiveRef.current) {
         if (handoff?.current) {
-          displayedFrameRef.current = handoff.current;
           displayedIdentityRef.current = null;
           tweenRef.current = null;
-          showSettled(handoff.current);
+          show(handoff.current);
         }
         wasActiveRef.current = true;
       }
 
-      // Snap gate: the same instant-motion predicate the Lath animator's
-      // duration uses (motionIsInstant), so the ring and the leaves agree.
-      if (instant) {
-        snapTo(next, identity);
-        return;
-      }
-      // Ring appearing (nothing shown yet) → snap; there is no `from` to glide
-      // from. (snapTo/clear keep frame and identity in lockstep.)
-      if (!displayedFrameRef.current) {
+      // Snap for reduced motion or when no painted frame exists to glide from.
+      if (instant || !displayedFrameRef.current) {
         snapTo(next, identity);
         return;
       }
@@ -456,7 +427,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       // Same identity, settled → track geometry 1:1 (sash drag, window resize).
       // Skip if unchanged so no-op store commits don't re-write the DOM.
       if (!framesEqual(displayedFrameRef.current, next)) {
-        showSettled(next);
+        show(next);
       }
     };
 
