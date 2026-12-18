@@ -19,7 +19,7 @@ import { assemblePersistedSession } from './session-save';
 import { restoreSession } from './session-restore';
 import type { PersistedPane, PersistedSession } from './session-types';
 import { readPersistedSession } from './session-types';
-import { disposeSession } from './terminal-registry';
+import { disposeSession, getActivity } from './terminal-registry';
 import { registry } from './terminal-store';
 import { takeToolReap, isToolReaped, markToolReaped, resetToolReaps } from './tool-reap-store';
 
@@ -75,6 +75,14 @@ describe('restoring', () => {
     expect(registry.get('tool')?.exited).toBe(true);
     expect(isToolReaped('tool')).toBe(true);
     expect(takeToolReap('tool')).toEqual({ state: null, alert: reapedPane.alert });
+  });
+
+  it('restores a reaped Tool saved mid-ring as its TODO and detail, never a ring', () => {
+    const notification = { source: 'OSC 9' as const, title: null, body: 'done' };
+    const ringing: PersistedPane = { ...reapedPane, alert: { status: 'ALERT_RINGING', todo: true, notification } };
+    restoreSession(fake, { savedSession: session([ringing]) });
+    expect(getActivity('tool')).toMatchObject({ status: 'IDLE', episode: null, todo: true, notification });
+    expect(takeToolReap('tool')).toEqual({ state: null, alert: ringing.alert });
   });
 
   it('keeps a reaped Tool through a live resume, which would drop a pane with no PTY as stale', () => {
