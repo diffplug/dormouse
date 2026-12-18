@@ -81,15 +81,13 @@ export class DormouseViewProvider implements vscode.WebviewViewProvider {
     }
 
     const savedSession = getSavedSessionState(this.context);
-    // Recovery commands are claimed by this view's pane ids.
-    const savedPaneIds = (savedSession?.panes ?? []).map((pane) => pane.id);
-    // Claimed by pane id, and deliberately separate from the session: the commands
+    // Recovery commands are claimed by pane id, and deliberately separate from the session: the commands
     // ride their own boot global, so the webview cannot save them back and a
     // resume happens exactly once (docs/compatible-agents.md -> "Cold restore").
     // Scoped to *this* view's panes because the capture interrupts every live PTY,
     // including any owned by an editor panel — taking the record whole would delete
     // their commands before the panel ever resolved.
-    const recoveryCommands = takeRecoveryCommands(this.context, savedPaneIds);
+    const recoveryCommands = takeRecoveryCommands(this.context, savedSession?.panes.map(pane => pane.id) ?? []);
     this.channel = serveWebview(
       view.webview, mediaPath, savedSession, this.selectedShell, recoveryCommands,
     );
