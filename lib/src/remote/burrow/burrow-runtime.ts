@@ -1296,8 +1296,12 @@ export class BurrowRuntime {
         this.#frameChars -= chars;
         const epoch = this.#epoch;
         try {
-          if (frame.t === 'client-gone') this.#onClientGone(frame.clientId);
-          else await this.#onE2e(frame, epoch);
+          if (frame.t === 'client-gone') {
+            this.#disposeClient(frame.clientId);
+            this.#reap();
+          } else {
+            await this.#onE2e(frame, epoch);
+          }
         } catch (error) {
           // Rejections must not escape into Node or prevent the next frame
           // from draining. In-flight ceremonies check their epoch after awaits.
@@ -1373,7 +1377,12 @@ export class BurrowRuntime {
     if (this.#clients.get(frame.clientId)?.pairing) {
       this.#finishPairing(frame.clientId, 'superseded');
     }
-    this.#evictOldestPairingIfFull();
+    this.#evictOldestIfFull(
+      (state) => state.pairing?.requestedAt,
+      MAX_PENDING_PAIRINGS,
+      // Answered, because a person may be looking at the modal it removes.
+      (clientId) => this.#finishPairing(clientId, 'superseded'),
+    );
     held.state = 'reserved';
     this.#onInvitationChanged(held.invitation.inviteId, 'reserved');
     const now = this.#now();
@@ -1653,24 +1662,6 @@ export class BurrowRuntime {
     this.#pruneClient(clientId);
   }
 
-  /**
-   * Drop the oldest pending pairing when the queue is full, so a new request
-   * displaces one rather than growing the map. Oldest first: whoever initiated
-   * it is the least likely to still be waiting on the modal.
-   *
-   * Bounds the *pairing* path specifically — a connection allocates its own
-   * entry, and evicting one that may be established is a different act from
-   * denying a pending request.
-   */
-  #evictOldestPairingIfFull(): void {
-    this.#evictOldestIfFull(
-      (state) => state.pairing?.requestedAt,
-      MAX_PENDING_PAIRINGS,
-      // Answered, because a person may be looking at the modal it removes.
-      (clientId) => this.#finishPairing(clientId, 'superseded'),
-    );
-  }
-
   // --- Connection ----------------------------------------------------------
 
   /**
@@ -1751,7 +1742,13 @@ export class BurrowRuntime {
     // its predecessor without answering it. As above, no entry was allocated
     // before the handshake proved itself.
     this.#disposeConnection(frame.clientId);
-    this.#evictOldestConnectionIfFull();
+    this.#evictOldestIfFull(
+      (state) => state.connection?.expiresAt,
+      MAX_PENDING_CONNECTION_HANDSHAKES,
+      // No outcome: the evicted peer never authenticated, and answering it would
+      // let a flood of `init` frames buy a reply each.
+      (clientId) => this.#disposeConnection(clientId),
+    );
     this.#clientState(frame.clientId).connection = {
       connectionId: frame.id,
       session,
@@ -2046,16 +2043,6 @@ export class BurrowRuntime {
     this.#pruneClient(clientId);
   }
 
-  #evictOldestConnectionIfFull(): void {
-    this.#evictOldestIfFull(
-      (state) => state.connection?.expiresAt,
-      MAX_PENDING_CONNECTION_HANDSHAKES,
-      // No outcome: the evicted peer never authenticated, and answering it would
-      // let a flood of `init` frames buy a reply each.
-      (clientId) => this.#disposeConnection(clientId),
-    );
-  }
-
   /**
    * Keep one kind of pending work under `cap` by evicting its oldest.
    *
@@ -2170,10 +2157,5 @@ export class BurrowRuntime {
     this.#disposeConnection(clientId);
     this.#disposeEstablished(clientId);
     this.#clients.delete(clientId);
-  }
-
-  #onClientGone(clientId: string): void {
-    this.#disposeClient(clientId);
-    this.#reap();
   }
 }
