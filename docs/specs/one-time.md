@@ -60,7 +60,7 @@ Source of truth: `remote-lib-common/src/security/one-time-link.ts`; `oneTimeLink
 
 | Frame | Direction | Shape |
 | --- | --- | --- |
-| `OneTimeRoomFrame` | room → Burrow, once, first | `{t: 'one-time-room', roomId, expiresAt}`, `expiresAt` epoch ms whose whole seconds fit a uint32 |
+| `OneTimeRoomFrame` | room → Burrow, once, first | `{t: 'one-time-room', roomId, expiresAt}`, `expiresAt` positive epoch ms whose whole seconds fit a uint32 |
 | `OneTimeClientFrame` | phone → Burrow | `{t: 'one-time', step: 'init' \| 'transport', ct}` |
 | `OneTimeBurrowFrame` | Burrow → phone | `{t: 'one-time', step: 'response' \| 'transport', ct}` |
 

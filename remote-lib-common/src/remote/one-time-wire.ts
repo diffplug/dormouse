@@ -67,19 +67,6 @@ export interface OneTimeBurrowFrame {
 /** The largest epoch-seconds value a link's uint32 expiry may carry. */
 const MAX_UINT32 = 0xffff_ffff;
 
-/**
- * An `expiresAt` a link can be minted from: finite, positive epoch ms whose
- * whole seconds fit the link's uint32 expiry field.
- */
-function isOneTimeExpiresAt(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isFinite(value) &&
-    value > 0 &&
-    Math.floor(value / 1000) <= MAX_UINT32
-  );
-}
-
 /** A plain object carrying exactly `count` own keys — the precondition of every guard here. */
 function hasKeyCount(value: unknown, count: number): value is Record<string, unknown> {
   return (
@@ -95,36 +82,28 @@ function hasKeyCount(value: unknown, count: number): value is Record<string, unk
  * frame is the only thing the room says for itself, so nothing may ride along.
  */
 export function isOneTimeRoomFrame(value: unknown): value is OneTimeRoomFrame {
-  return (
-    hasKeyCount(value, 3) &&
-    value.t === 'one-time-room' &&
-    isE2eId(value.roomId) &&
-    isOneTimeExpiresAt(value.expiresAt)
-  );
+  if (!hasKeyCount(value, 3) || value.t !== 'one-time-room' || !isE2eId(value.roomId)) return false;
+  const { expiresAt } = value;
+  return typeof expiresAt === 'number' && expiresAt > 0 && Math.floor(expiresAt / 1000) <= MAX_UINT32;
 }
 
-/**
- * The shape guard a Burrow runs on a phone-originated frame. Exact keys, and the
- * ciphertext scan last, since it is the only check that costs more than a
- * compare.
- */
-export function isOneTimeClientFrame(value: unknown): value is OneTimeClientFrame {
+// Both directions require exact keys. Scan the ciphertext last, after the cheap checks.
+function isOneTimeFrame(value: unknown, firstStep: 'init' | 'response'): boolean {
   return (
     hasKeyCount(value, 3) &&
     value.t === 'one-time' &&
-    (value.step === 'init' || value.step === 'transport') &&
+    (value.step === firstStep || value.step === 'transport') &&
     isE2eCiphertext(value.ct)
   );
+}
+
+export function isOneTimeClientFrame(value: unknown): value is OneTimeClientFrame {
+  return isOneTimeFrame(value, 'init');
 }
 
 /** The mirror guard a phone runs on a Burrow-originated frame. */
 export function isOneTimeBurrowFrame(value: unknown): value is OneTimeBurrowFrame {
-  return (
-    hasKeyCount(value, 3) &&
-    value.t === 'one-time' &&
-    (value.step === 'response' || value.step === 'transport') &&
-    isE2eCiphertext(value.ct)
-  );
+  return isOneTimeFrame(value, 'response');
 }
 
 // ---------------------------------------------------------------------------
