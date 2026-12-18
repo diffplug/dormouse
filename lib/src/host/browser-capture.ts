@@ -61,13 +61,11 @@ export function createBrowserCaptures(): BrowserCaptures {
       // Bounded for every provider: one that never answers — a CDP call into a
       // wedged page — fails here, and the next capture starts afresh instead
       // of joining it. A late shot still deletes its own file.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const taking = Promise.race([
-        shooting,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`capture timed out after ${CAPTURE_TIMEOUT_MS} ms`)), CAPTURE_TIMEOUT_MS);
-        }),
-      ]).finally(() => {
+      let timer: ReturnType<typeof setTimeout>;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`capture timed out after ${CAPTURE_TIMEOUT_MS} ms`)), CAPTURE_TIMEOUT_MS);
+      });
+      const taking = Promise.race([shooting, timeout]).finally(() => {
         clearTimeout(timer);
         if (inFlight.get(id) === taking) inFlight.delete(id);
       });

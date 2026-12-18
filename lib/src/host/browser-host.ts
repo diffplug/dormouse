@@ -153,35 +153,9 @@ const EDIT_SCRIPTS: Record<BrowserEditOp, string> = {
 };
 const VIEWPORT_MEASURE_SCRIPT = '({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})';
 
-/** The fixed script for an editing op; undefined for any other name.
- *
- *  `op` arrives from webview IPC unvalidated, and a plain-object lookup answers
- *  for inherited keys too: `op: 'constructor'` yields `Object`, which is truthy
- *  and would walk straight past a caller's rejection into the page.
- *  `hasOwnProperty.call` keeps the table's own three names the only ones that
- *  select a script. Same guard, same reason as `own()` in
- *  `lib/src/components/remote-control-shared.ts`. */
-function editScript(op: unknown): string | undefined {
-  return typeof op === 'string' && Object.prototype.hasOwnProperty.call(EDIT_SCRIPTS, op)
-    ? EDIT_SCRIPTS[op as BrowserEditOp]
-    : undefined;
-}
-
-/** A fresh managed session for a browser the GUI opens with none named, in
- *  `dor`'s `sessionForKey` namespace so it can't collide with a user's own. */
-function generateGuiSession(): string {
-  return sessionForKey(`gui-${randomBytes(6).toString('hex')}`);
-}
-
 const TAB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // The most tabs a launch reopens, and the longest page one may name.
 const REOPEN_MAX = { tabs: 64, url: 8192 };
-
-/** `value` as an optional request id: absent, valid, or `null` when invalid. */
-function optionalRequestId(value: unknown): { requestId?: string } | null {
-  if (value === undefined) return {};
-  return typeof value === 'string' && WEBVIEW_ID.test(value) ? { requestId: value } : null;
-}
 
 function dimension(value: unknown, max: number): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max ? value : null;
@@ -214,12 +188,9 @@ function parseBrowserRequest(raw: unknown): BrowserRequest | string {
   if (typeof given.binaryPath === 'string') binding.binaryPath = given.binaryPath;
   const op = parseOp(r);
   if (typeof op === 'string') return op;
-  if (op.op === 'launch') {
-    // A new session opens where it was asked; a relaunch only carries its page
-    // along, reopening blank on one it may not navigate to.
-    if (binding.session === undefined && !isBrowsableUrl(op.url)) return 'Browser navigation requires an http(s) URL';
-  } else if (binding.session === undefined) {
-    return 'a valid session name is required';
+  if (binding.session === undefined) {
+    if (op.op !== 'launch') return 'a valid session name is required';
+    if (!op.url) return 'Browser navigation requires an http(s) URL';
   }
   return { provider, binding, ...op };
 }
@@ -228,8 +199,8 @@ function parseOp(r: Record<string, unknown>): BrowserOp | string {
   switch (r.op) {
     case 'launch':
     case 'attach': {
-      const id = optionalRequestId(r.requestId);
-      if (!id) return 'invalid request id';
+      if (r.requestId !== undefined && (typeof r.requestId !== 'string' || !WEBVIEW_ID.test(r.requestId))) return 'invalid request id';
+      const id = r.requestId === undefined ? {} : { requestId: r.requestId };
       const url = isBrowsableUrl(r.url) ? { url: r.url } : {};
       const parsed = parseBrowserTabPages(r.tabs, REOPEN_MAX);
       const tabs = parsed ? { tabs: parsed } : {};
@@ -245,7 +216,9 @@ function parseOp(r: Record<string, unknown>): BrowserOp | string {
       return { op: 'view', stream, ...(r.headed === true ? { headed: true } : {}), ...(r.debug === true ? { debug: true } : {}) };
     }
     case 'edit':
-      return editScript(r.edit) !== undefined ? { op: 'edit', edit: r.edit as BrowserEditOp } : `unknown edit op '${String(r.edit)}'`;
+      // Inherited names like "constructor" must never select a page script.
+      return typeof r.edit === 'string' && Object.prototype.hasOwnProperty.call(EDIT_SCRIPTS, r.edit)
+        ? { op: 'edit', edit: r.edit as BrowserEditOp } : `unknown edit op '${String(r.edit)}'`;
     case 'navigate':
       return isBrowsableUrl(r.url) ? { op: 'navigate', url: r.url } : 'Browser navigation requires an http(s) URL';
     case 'history':
@@ -328,16 +301,6 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   const budget = createCaptureBudget();
   let closed = false;
 
-  function providerFor(id: BrowserAutomationProvider): BrowserProvider<unknown> {
-    let provider = providers.get(id);
-    if (!provider) {
-      const make = deps.providers[id];
-      if (!make) throw new Error(`${id} is unavailable on this host`);
-      provider = make();
-      providers.set(id, provider);
-    }
-    return provider;
-  }
 
   // --- per-identity lifecycle ---
 
@@ -434,10 +397,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       if (result.ok) options.onSuccess?.();
       return result;
     });
-    viewportWrites.set(id, writing);
-    const forget = () => { if (viewportWrites.get(id) === writing) viewportWrites.delete(id); };
-    void writing.then(forget, forget);
-    return writing;
+    return trackLatest(viewportWrites, id, writing);
   }
 
   // Sync-to-pane coalesces pane sizes before they enter the viewport queue.
@@ -491,19 +451,18 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   // The newest launch per identity; a failed launch's late close defers to it.
   const latestLaunch = new Map<string, object>();
 
-  /** Launch `bound`'s browser at `url`, or blank without one, or at the first
-   *  of `tabs`: headed or not, stopping what runs the session first unless it
-   *  is `fresh`. Answers once the browser is up, never waiting for the page —
-   *  but with `tabs`, once the rest are open too (`openTabs`). */
-  function launch(bound: Bound, url: string | undefined, tabs: BrowserTabPages | undefined, isHeaded: boolean, fresh: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser> {
-    return settle(bound.id, () => bringUpBrowser(bound, tabs?.urls[0] ?? url, tabs, isHeaded, fresh, requestDeadline, initialViewport)).then((live) => {
-      // The size it came up at is the one a page it shows anew is given.
-      if (!isHeaded && initialViewport?.mode === 'fixed') sync.fixed(bound.id, undefined, fixedSize(initialViewport));
-      return live;
-    });
+  type Startup = Extract<BrowserRequest, { op: 'launch' | 'attach' }>;
+  // Settle through the tab reopen, then remember the size for newly shown pages.
+  async function launch(bound: Bound, request: Startup, fresh: boolean, deadline: number): Promise<LiveBrowser> {
+    const live = await settle(bound.id, () => bringUpBrowser(bound, request, fresh, deadline));
+    const { headed, initialViewport } = request;
+    if (!headed && initialViewport?.mode === 'fixed') sync.fixed(bound.id, undefined, fixedSize(initialViewport));
+    return live;
   }
 
-  async function bringUpBrowser(bound: Bound, url: string | undefined, tabs: BrowserTabPages | undefined, isHeaded: boolean, fresh: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser> {
+  async function bringUpBrowser(bound: Bound, request: Startup, fresh: boolean, requestDeadline: number): Promise<LiveBrowser> {
+    const { tabs, initialViewport, headed: isHeaded = false } = request;
+    const url = tabs?.urls[0] ?? request.url;
     const { p, b, id } = bound;
     if (closed) throw new Error('the browser host is shutting down');
     const closesAtStart = closesArrived.get(id) ?? 0;
@@ -536,46 +495,42 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       } catch (error) {
         why = messageOf(error);
       }
-      if (probe && 'stream' in probe) {
-        let landed = opening;
-        if (staged && initialViewport?.mode === 'fixed') {
-          try {
-            if (initialViewport.dpr !== undefined && !agentBrowser) {
-              const measured = measuredViewport(await within(p.evaluate(b, VIEWPORT_MEASURE_SCRIPT), deadline - Date.now(), 'measuring the new browser'));
-              if (!measured || Math.abs(measured.devicePixelRatio - initialViewport.dpr) > 0.001) {
-                throw new Error(`playwright cannot change DPR on an existing context (requested ${initialViewport.dpr}, effective ${measured?.devicePixelRatio ?? 'unknown'})`);
-              }
-            }
-            if (agentBrowser) {
-              const sized = await within(p.act(b, { op: 'viewport', width: initialViewport.width, height: initialViewport.height, ...(initialViewport.dpr === undefined ? {} : { dpr: initialViewport.dpr }) }), deadline - Date.now(), 'sizing the new browser');
-              if (!sized.ok) throw new Error(sized.error ?? 'initial viewport could not be set');
-            }
-            // A close can arrive while initial sizing waits on the provider.
-            // It is serialized behind this launch, but the destination must
-            // not begin after that close has already cancelled the Surface.
-            if (closed || Date.now() >= deadline) throw new Error(closed ? 'the browser host is shutting down' : 'the browser launch timed out');
-            if ((closesArrived.get(id) ?? 0) !== closesAtStart || generations.get(id) !== generation) throw new Error('the browser was closed');
-          } catch (error) {
-            // A queued Surface close owns teardown. Shutdown/timeout has no
-            // queued close, so dispose the preparatory blank browser here.
-            if ((closesArrived.get(id) ?? 0) === closesAtStart) await shut(bound, requestDeadline - Date.now()).catch(log);
-            throw error;
-          }
-          if (isBrowsableUrl(url)) {
-            const navigating = p.act(b, { op: 'navigate', url });
-            void navigating.then((result) => { if (!result.ok) log(`navigating ${id} to ${new URL(url).origin} failed: ${result.error ?? 'no reason given'}`); }, log);
-            landed = navigating.then(() => {});
-          }
-        }
-        const swept = trackLatest(sweeps, id, sweepAfter(landed, bound, generation));
-        if (tabs) await openTabs(bound, tabs, swept, requestDeadline);
-        return probe;
+      if (!probe) {
+        await wait(p.pollMs);
+        continue;
       }
-      if (probe && 'failed' in probe) {
+      if ('failed' in probe) {
         why = probe.failed;
         break;
       }
-      await wait(p.pollMs);
+      let landed = opening;
+      if (staged) {
+        try {
+          if (agentBrowser) {
+            const sized = await within(p.act(b, { op: 'viewport', width: initialViewport.width, height: initialViewport.height, ...(initialViewport.dpr === undefined ? {} : { dpr: initialViewport.dpr }) }), deadline - Date.now(), 'sizing the new browser');
+            if (!sized.ok) throw new Error(sized.error ?? 'initial viewport could not be set');
+          } else if (initialViewport.dpr !== undefined) {
+            const measured = measuredViewport(await within(p.evaluate(b, VIEWPORT_MEASURE_SCRIPT), deadline - Date.now(), 'measuring the new browser'));
+            if (!measured || Math.abs(measured.devicePixelRatio - initialViewport.dpr) > 0.001) {
+              throw new Error(`playwright cannot change DPR on an existing context (requested ${initialViewport.dpr}, effective ${measured?.devicePixelRatio ?? 'unknown'})`);
+            }
+          }
+          // A close can arrive while initial sizing waits on the provider.
+          // It is serialized behind this launch, but the destination must
+          // not begin after that close has already cancelled the Surface.
+          if (closed || Date.now() >= deadline) throw new Error(closed ? 'the browser host is shutting down' : 'the browser launch timed out');
+          if ((closesArrived.get(id) ?? 0) !== closesAtStart || generations.get(id) !== generation) throw new Error('the browser was closed');
+        } catch (error) {
+          // A queued Surface close owns teardown. Shutdown/timeout has no
+          // queued close, so dispose the preparatory blank browser here.
+          if ((closesArrived.get(id) ?? 0) === closesAtStart) await shut(bound, requestDeadline - Date.now()).catch(log);
+          throw error;
+        }
+        if (isBrowsableUrl(url)) landed = navigate(bound, url).then(() => {});
+      }
+      const swept = trackLatest(sweeps, id, sweepAfter(landed, bound, generation));
+      if (tabs) await openTabs(bound, tabs, swept, requestDeadline);
+      return probe;
     }
     // Until `open` registers the session, a close has nothing to close, and the
     // browser it then brings up is one nothing tracks. Let it land first; if it
@@ -636,50 +591,14 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     }
   }
 
-  /** A named launch into a browser already up in the mode it asks for: the
-   *  page opens there — a navigation, not waited on — and nothing is stopped,
-   *  so an agent driving the session keeps its tabs, state and CDP clients.
-   *  Undefined when the browser is gone, cannot be viewed, or runs in the
-   *  other mode, which a relaunch changes. agent-browser cannot report its
-   *  mode, so a browser this host did not launch headed counts as headless. */
-  async function reuse(bound: Bound, url: string | undefined, isHeaded: boolean): Promise<LiveBrowser | undefined> {
-    const { p, b, id } = bound;
-    const found = await p.find(b).catch(() => undefined);
-    if (!found || !('stream' in found) || (found.headed ?? headed.has(id)) !== isHeaded) return undefined;
-    if (!closed && isBrowsableUrl(url)) {
-      void p.act(b, { op: 'navigate', url }).then((result) => {
-        if (!result.ok) log(`navigating ${id} to ${new URL(url).origin} failed: ${result.error ?? 'no reason given'}`);
-      }, log);
-    }
-    return { ...found, headed: isHeaded };
-  }
-
-  /** The live browser, its tabs as they are; one that is gone relaunches at
-   *  `url`, or `tabs`, when the caller names a page — `relaunched`, so the
-   *  caller has no navigation left to run there — and fails otherwise.
-   *  Serialized with launches, so two panes restoring one session relaunch it
-   *  once. */
-  function attach(bound: Bound, url: string | undefined, tabs: BrowserTabPages | undefined, isHeaded: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser & { relaunched?: true }> {
-    return bringUp(bound, async () => {
-      const found = await bound.p.find(bound.b);
-      if ('stream' in found) return found;
-      if (!isBrowsableUrl(url)) throw new Error(found.gone);
-      return { ...await launch(bound, url, tabs, isHeaded, !found.named, requestDeadline, initialViewport), relaunched: true };
-    });
-  }
-
-  /** Close `bound`'s browser once the launch or attach of it running now has
-   *  landed, so what that brings up is closed too; one still queued is
-   *  superseded (`bringUp`), and one arriving later runs after. */
-  function closeSession(bound: Bound): Promise<void> {
-    closesArrived.set(bound.id, (closesArrived.get(bound.id) ?? 0) + 1);
-    return serialize(bound.id, () => settle(bound.id, async () => {
-      // The session is closed on purpose, so it is no longer shutdown's to
-      // close. Invalidating released it.
-      await invalidate(bound);
-      headed.delete(bound.id);
-      await bound.p.close(bound.b, CLOSE_TIMEOUT_MS);
-    }));
+  // A named launch reuses a matching browser. Only the blank-tab sweep waits
+  // on the navigation, so a slow page never holds up the launch reply.
+  function navigate({ p, b, id }: Bound, url: string) {
+    const navigating = p.act(b, { op: 'navigate', url });
+    void navigating.then((result) => {
+      if (!result.ok) log(`navigating ${id} to ${new URL(url).origin} failed: ${result.error ?? 'no reason given'}`);
+    }, log);
+    return navigating;
   }
 
   // --- viewer sockets and their captures ---
@@ -807,15 +726,15 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       // nothing for the Surface that close was for.
       if ((r.op === 'launch' || r.op === 'attach') && wasCancelled(r.requestId)) throw new Error('the browser was closed');
       if (r.op === 'close') cancelRequests(r.cancels);
-      const p = providerFor(r.provider);
-      // Read-only and answered at once: no launch environment, no queue.
-      if (r.op === 'diagnostics') {
-        if (r.binding.session === undefined) return { ok: false, error: 'a session is required' };
-        const b = p.bind({ ...r.binding, session: r.binding.session });
-        return { ok: true, diagnostics: await diagnose({ p, b, id: p.identity(b) }) };
+      let p = providers.get(r.provider);
+      if (!p) {
+        const make = deps.providers[r.provider];
+        if (!make) throw new Error(`${r.provider} is unavailable on this host`);
+        providers.set(r.provider, p = make());
       }
-      const binding: ProviderBinding = { ...r.binding, session: r.binding.session ?? generateGuiSession() };
-      if (deps.launchEnv) {
+      // GUI launches without a name get a fresh session in dor's managed namespace.
+      const binding: ProviderBinding = { ...r.binding, session: r.binding.session ?? sessionForKey(`gui-${randomBytes(6).toString('hex')}`) };
+      if (deps.launchEnv && r.op !== 'diagnostics') {
         // Keyed on the cwd a provider defaults to, so the one it answers with
         // finds the same environment.
         const envCwd = binding.cwd ?? neutralBrowserCwdPath();
@@ -840,55 +759,73 @@ export function createBrowserHost(deps: BrowserHostDeps) {
       }
       const b = p.bind(binding);
       const bound: Bound = { p, b, id: p.identity(b) };
-      const answer = (live: LiveBrowser): BrowserResult => {
-        // Picked, so no provider's binding (its environment) reaches the webview.
-        const { session, cwd, binaryPath } = p.describe(b);
-        return { ok: true, session, cwd, binaryPath, nativeIdentity: bound.id, stream: live.stream, ...(live.headed !== undefined ? { headed: live.headed } : {}) };
-      };
+      const { id } = bound;
+      // Diagnostics skips both the launch environment and the lifecycle queue.
+      if (r.op === 'diagnostics') return { ok: true, diagnostics: await diagnose(bound) };
       const settlingAnswer = { ok: false, error: 'the browser is being relaunched or closed' };
       if (r.op !== 'launch' && r.op !== 'attach' && r.op !== 'close' && settling.has(bound.id)) return settlingAnswer;
       switch (r.op) {
-        case 'launch': {
-          const fresh = r.binding.session === undefined;
-          const live = await bringUp(bound, async () => (fresh ? undefined : await reuse(bound, r.url, r.headed))
-            ?? launch(bound, r.url, r.tabs, r.headed, fresh, requestDeadline, r.initialViewport));
-          return answer({ headed: r.headed, ...live });
-        }
+        case 'launch':
         case 'attach': {
-          const { relaunched, ...live } = await attach(bound, r.url, r.tabs, r.headed === true, requestDeadline, r.initialViewport);
-          return { ...answer(live), ...(relaunched ? { relaunched } : {}) };
+          const fresh = r.binding.session === undefined;
+          const live = await bringUp<LiveBrowser & { relaunched?: true }>(bound, async () => {
+            if (fresh) return launch(bound, r, true, requestDeadline);
+            if (r.op === 'attach') {
+              // Two panes restoring one session must only relaunch it once.
+              const found = await p.find(b);
+              if ('stream' in found) return found;
+              if (!r.url) throw new Error(found.gone);
+              return { ...await launch(bound, r, !found.named, requestDeadline), relaunched: true };
+            }
+            const found = await p.find(b).catch(() => undefined);
+            if (!found || !('stream' in found) || (found.headed ?? headed.has(id)) !== r.headed) {
+              return launch(bound, r, false, requestDeadline);
+            }
+            if (!closed && r.url) void navigate(bound, r.url);
+            return { ...found, headed: r.headed };
+          });
+          const { session, cwd, binaryPath } = p.describe(b);
+          const mode = live.headed ?? (r.op === 'launch' ? r.headed : undefined);
+          return { ok: true, session, cwd, binaryPath, nativeIdentity: id, stream: live.stream,
+            ...(mode !== undefined ? { headed: mode } : {}), ...(live.relaunched ? { relaunched: true } : {}) };
         }
         case 'close':
-          await closeSession(bound);
+          // Supersede queued launches. Close the one already running once it lands.
+          closesArrived.set(id, (closesArrived.get(id) ?? 0) + 1);
+          await serialize(id, () => settle(id, async () => {
+            await invalidate(bound);
+            headed.delete(id);
+            await p.close(b, CLOSE_TIMEOUT_MS);
+          }));
           return { ok: true };
         case 'view': {
           const { stream, headed: viewHeaded = false, debug = false } = r;
-          const generation = generations.get(bound.id) ?? 0;
+          const generation = generations.get(id) ?? 0;
           return { ok: true, url: await viewers.grant((socket) => openView(socket, bound, stream, viewHeaded, debug, generation)) };
         }
         case 'edit':
           return await edit(bound, r.edit);
         case 'measure': {
-          const generation = generations.get(bound.id) ?? 0;
+          const generation = generations.get(id) ?? 0;
           // A query after a size mutation must observe that mutation, even if
           // it was queued behind a prior writer when this request arrived.
-          await viewportWrites.get(bound.id)?.catch(() => {});
-          if (settling.has(bound.id) || generation !== (generations.get(bound.id) ?? 0)) throw new Error('the browser is being relaunched or closed');
+          await viewportWrites.get(id)?.catch(() => {});
+          if (settling.has(id) || generation !== (generations.get(id) ?? 0)) throw new Error('the browser is being relaunched or closed');
           const found = await p.find(b);
           if (!('stream' in found)) throw new Error(found.gone);
           const measured = measuredViewport(await p.evaluate(b, VIEWPORT_MEASURE_SCRIPT));
-          if (settling.has(bound.id) || generation !== (generations.get(bound.id) ?? 0)) throw new Error('the browser is being relaunched or closed');
+          if (settling.has(id) || generation !== (generations.get(id) ?? 0)) throw new Error('the browser is being relaunched or closed');
           if (!measured) throw new Error('the browser did not report a viewport');
           return { ok: true, viewport: { width: measured.viewportWidth, height: measured.viewportHeight, dpr: measured.devicePixelRatio } };
         }
         case 'viewport': {
-          const engagement = r.endsSync ?? sync.current(bound.id);
-          return await writeViewport(bound, r, { onSuccess: () => sync.fixed(bound.id, engagement, fixedSize(r)) });
+          const engagement = r.endsSync ?? sync.current(id);
+          return await writeViewport(bound, r, { onSuccess: () => sync.fixed(id, engagement, fixedSize(r)) });
         }
         default:
           // A new tab waits out its browser's sweep, which would close it as
           // blank, while leaving the tab itself time to open.
-          const sweep = r.op === 'tab' && r.action === 'new' ? sweeps.get(bound.id) : undefined;
+          const sweep = r.op === 'tab' && r.action === 'new' ? sweeps.get(id) : undefined;
           if (sweep) await within(sweep, requestDeadline - Date.now() - CLOSE_TIMEOUT_MS, 'the launch\'s blank-tab sweep').catch(log);
           return await p.act(b, r);
       }

@@ -292,7 +292,10 @@ export class BrowserView implements ViewerSink {
     });
     socket.on('error', () => {});
     if (deps.log) {
-      startLagMonitor();
+      if (!lagMonitor) {
+        lagMonitor = monitorEventLoopDelay({ resolution: 10 });
+        lagMonitor.enable();
+      }
       this.statsTimer = setInterval(() => this.logStats(), STATS_INTERVAL_MS);
       this.statsTimer.unref();
     }
@@ -337,7 +340,7 @@ export class BrowserView implements ViewerSink {
     this.lastChange = now;
     // In motion, a frame is newer than any capture already running.
     const forInput = !this.last || !this.capturable || now <= this.provisionalUntil() || this.moving(now);
-    if (forInput || this.captureOverdue(now)) {
+    if (forInput || (this.inFlight && now - this.lastStart > this.overdueAfterMs())) {
       this.send('provisional', jpeg);
       if (forInput) this.provisionalGeneration += 1;
     } else {
@@ -410,7 +413,7 @@ export class BrowserView implements ViewerSink {
   private send(kind: ViewerFrameKind, jpeg: Uint8Array): void {
     if (this.socket.readyState !== WebSocket.OPEN) return;
     if (kind === 'provisional' && this.socket.bufferedAmount > FRAME_BACKLOG_BYTES) return;
-    const message = encodeViewerFrame({ kind, jpeg, ...(this.size ? { size: this.size } : {}), ...(this.windowWidth ? { windowWidth: this.windowWidth } : {}) });
+    const message = encodeViewerFrame({ kind, jpeg, size: this.size, windowWidth: this.windowWidth });
     this.last = { kind, jpeg, message };
     this.unsent = null;
     this.stats[kind] += 1;
@@ -437,10 +440,6 @@ export class BrowserView implements ViewerSink {
   /** Changed frames have kept coming for `MOTION_MS`, and the last is recent. */
   private moving(now: number): boolean {
     return now - this.lastChange <= SETTLE_MS && this.lastChange - this.burstStart >= MOTION_MS;
-  }
-
-  private captureOverdue(now: number): boolean {
-    return this.inFlight && now - this.lastStart > this.overdueAfterMs();
   }
 
   /** A "page changed" signal: a fresh capture is owed, coalesced and paced. */
@@ -501,7 +500,7 @@ export class BrowserView implements ViewerSink {
         // A provisional paint landed meanwhile and is newer: keep the
         // sharpening capture owed rather than paint over it.
         if (this.provisionalGeneration !== generation) this.dirty = true;
-        else if (!(this.last?.kind === 'crisp' && sameBytes(this.last.jpeg, jpeg))) this.send('crisp', jpeg);
+        else if (this.last?.kind !== 'crisp' || Buffer.compare(this.last.jpeg, jpeg) !== 0) this.send('crisp', jpeg);
       } else if (this.unsent) {
         this.send('provisional', this.unsent.jpeg);
       }
@@ -560,16 +559,6 @@ export class BrowserView implements ViewerSink {
 
 let lagMonitor: ELDHistogram | null = null;
 /** The host's event-loop delay, sampled once any viewer logs its rates. */
-function startLagMonitor(): void {
-  if (lagMonitor) return;
-  lagMonitor = monitorEventLoopDelay({ resolution: 10 });
-  lagMonitor.enable();
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.byteLength === b.byteLength && Buffer.compare(a, b) === 0;
-}
-
 const MOUSE_EVENTS = new Set(['mouseMoved', 'mousePressed', 'mouseReleased', 'mouseWheel']);
 const MOUSE_BUTTONS = new Set(['left', 'right', 'middle', 'none']);
 /** An id the webview mints (`crypto.randomUUID()`): a request's, or a choice
@@ -581,13 +570,6 @@ const wheelDelta = (value: unknown): number => {
   return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 };
 const integer = (n: unknown): number => (Number.isInteger(n) ? n as number : 0);
-
-/** A keyDown's commands, when each is one the viewer may send. */
-function keyCommands(data: Record<string, unknown>): { commands?: ViewerKeyCommand[] } {
-  const commands = data.commands;
-  if (data.eventType !== 'keyDown' || !Array.isArray(commands) || commands.length === 0 || commands.length > 4) return {};
-  return commands.every((c) => (VIEWER_KEY_COMMANDS as readonly unknown[]).includes(c)) ? { commands: commands as ViewerKeyCommand[] } : {};
-}
 
 /**
  * One message from the webview, rebuilt field by field from what it sent:
@@ -620,8 +602,11 @@ export function parseViewerInput(raw: string): ViewerInput | null {
         ...(eventType === 'mouseWheel' ? { deltaX: wheelDelta(data.deltaX), deltaY: wheelDelta(data.deltaY) } : {}),
       };
     }
-    case 'input_keyboard':
+    case 'input_keyboard': {
       if ((data.eventType !== 'keyDown' && data.eventType !== 'keyUp') || typeof data.key !== 'string' || data.key.length > 100) return null;
+      const { commands } = data;
+      const allowed = data.eventType === 'keyDown' && Array.isArray(commands) && commands.length > 0 && commands.length <= 4
+        && commands.every(c => (VIEWER_KEY_COMMANDS as readonly unknown[]).includes(c));
       return {
         type: 'input_keyboard',
         eventType: data.eventType,
@@ -630,8 +615,9 @@ export function parseViewerInput(raw: string): ViewerInput | null {
         text: typeof data.text === 'string' ? data.text.slice(0, 1000) : '',
         windowsVirtualKeyCode: integer(data.windowsVirtualKeyCode),
         modifiers: integer(data.modifiers) & 15,
-        ...keyCommands(data),
+        ...(allowed ? { commands: commands as ViewerKeyCommand[] } : {}),
       };
+    }
     case 'input_text':
       return typeof data.text === 'string' && data.text.length <= VIEWER_TEXT_INPUT_MAX ? { type: 'input_text', text: data.text } : null;
     case 'sync': {

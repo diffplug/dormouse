@@ -225,7 +225,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 ### Viewer Socket
 
-**Must reach a browser from the webview only through its host's viewer socket**, never a daemon's stream or CDP: one loopback listener in the host serves a socket per Surface onto the browser at the stream `view` names. Its upgrade gate and upstream dials are `docs/specs/security-local.md` → "Loopback Listeners".
+**Must reach a browser from the webview only through the host's viewer socket**. One loopback listener serves a socket per Surface for the requested stream (`docs/specs/security-local.md` → "Loopback Listeners").
 
 - **Must treat malformed or non-finite wheel deltas as zero** while preserving fractional scrolling.
 - **Must send state only on change, and current state to a connecting socket**, except `sync`, which answers each size sent, and agent-browser's `url`, a commit edge sent even when unchanged, since a reload commits the same URL (rationale).
