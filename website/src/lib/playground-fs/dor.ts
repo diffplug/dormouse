@@ -107,7 +107,7 @@ class DorCli extends DorProgram {
   }
 }
 
-/** `dor __view-file|__view-code|__view-folder <path>` and `dor __view-error
+/** `dor __view-<kind> <path>`, one of the built-ins' verbs, and `dor __view-error
  * <target> <message>`: serves a virtual viewer until Ctrl+C, like the real
  * process serving a loopback port. */
 class DorViewer extends DorProgram {

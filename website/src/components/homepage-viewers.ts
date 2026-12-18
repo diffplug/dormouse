@@ -8,10 +8,10 @@ import { serveScriptedDevServer } from "../lib/dev-server-program";
 import { COMIC_PATH, CWD, DEMO_DEV_PORT, SUITE_DIR, TODO_PATH, TODO_TEXT } from "./vscode-demo/scenes";
 
 /**
- * The homepage demos' built-in Tools: the product's own file viewer, serving
+ * The homepage demos' built-in Tools: the product's own viewers, serving
  * a few files through the playground's viewer host and service worker
  * (`../lib/playground-fs/host.ts`), each in a Tool pane whose shell runs its
- * `dor __view-file` as the playground's shells do. Only the demos' own Tool
+ * `dor __view-*` as the playground's shells do. Only the demos' own Tool
  * panes get a shell; every other demo terminal keeps its scenario.
  */
 

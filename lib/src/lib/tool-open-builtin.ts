@@ -17,7 +17,11 @@ export function builtinOpenResult(
   const builtin = builtinHandler('tool', name);
   if (!builtin) return null;
   const kind = directory ? 'folder' : 'file';
-  if (builtin.opens !== kind) return { status: 'error', message: `${name} cannot open the ${kind} '${request.target}'; use ${defaultBuiltin(directory).tool}` };
+  if (builtin.opens !== kind) {
+    const fits = defaultBuiltin(target, directory);
+    return { status: 'error', message: `${name} cannot open the ${kind} '${request.target}'; `
+      + (fits ? `use ${fits.tool}` : `add an open rule to ${config} naming a user Tool`) };
+  }
   if (!directory && !builtin.format(target)) {
     return { status: 'error', message: `${name} does not support '${viewerTitle(target)}'; add an open rule to ${config} naming a user Tool` };
   }

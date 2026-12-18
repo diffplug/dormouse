@@ -101,7 +101,7 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
       return { ...fail(errorMessage(error)), exitCode: 0 };
     }
   }
-  // `dor __view-file <file>` and the other `BUILTIN_HANDLERS` verbs are the
+  // `dor __view-<kind> <path>`, the `BUILTIN_HANDLERS` verbs, are the
   // built-in Tools' private entries (docs/specs/dor-tools-suite.md). Their
   // servers outlive this call, writing their title and OSC 367 announcement
   // to the terminal under the run's key; `builtin:folder`'s page selects and

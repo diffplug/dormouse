@@ -95,8 +95,8 @@ test('keyParser carries a paste and a cut-off sequence across chunks', () => {
 });
 
 const HANDLERS = [
-  { tool: 'builtin:file', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
-  { tool: 'builtin:code', description: 'code editor (source)', reason: 'built-in' },
+  { tool: 'builtin:markdown', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
+  { tool: 'builtin:code', description: 'code editor', reason: 'built-in' },
 ];
 
 function pickerClient({ handlers = async () => ({ handlers: HANDLERS, config: '/home/me/.config/dormouse/dormouse.yml' }) } = {}) {
@@ -120,7 +120,7 @@ test('picker redraws only changed rows, skips identical frames, and repaints aft
   const terminal = fakeTerminal({ columns: 60, rows: 8 });
   const result = runFilePicker({
     terminal,
-    fixedTool: 'builtin:file',
+    fixedTool: 'builtin:code',
     async listFiles(onFiles) { onFiles(['a'.repeat(58), 'b.ts']); return { truncated: false }; },
     async handlers() { assert.fail('fixed handler needs no lookup'); },
   });
@@ -170,7 +170,7 @@ test('handler replies leave unchanged file rows alone', async () => {
     await until(() => reply !== undefined, 'handler request');
     terminal.take();
     reply({ handlers: HANDLERS, config: '/config', warnings: [], target: '/a.ts', directory: false });
-    await until(() => terminal.output.includes('builtin:file'), 'handler reply');
+    await until(() => terminal.output.includes('builtin:markdown'), 'handler reply');
     const update = terminal.take();
     assert.doesNotMatch(update, /a\.ts|b\.ts/);
     assert.deepEqual(paintedRows(update), [19, 20]);
@@ -230,7 +230,7 @@ test('the default handler opens without --tool, and a narrow terminal shows it o
   await withTree(async (dir) => {
     const { terminal, client, result } = await startPicker(dir, ['open', '--preview'], { terminal: fakeTerminal({ columns: 60 }) });
     terminal.send('readme');
-    await until(() => terminal.output.includes('→ builtin:file (1/2)'), 'the status line');
+    await until(() => terminal.output.includes('→ builtin:markdown (1/2)'), 'the status line');
     assert.doesNotMatch(terminal.output, /Opens with/);
     terminal.send('\r');
     await result;
