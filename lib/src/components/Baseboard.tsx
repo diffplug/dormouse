@@ -160,7 +160,6 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
   // be closed when its collapse lands.
   const settingsSequence = useRef(0);
   const openSettings = useCallback((dialog: SettingsChoice) => setSettingsOpen({ ...dialog, sequence: ++settingsSequence.current }), []);
-  const closeSettings = (shown: SettingsOpen) => setSettingsOpen((current) => (current === shown ? null : current));
   const workspaceSettingsTrigger = useRef<HTMLButtonElement | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [settingsPreview, setSettingsPreview] = useState<{
@@ -185,8 +184,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
     if (!turnedOn) return;
     // The offer may wait on one Burrow status read, so the line joins the
     // preview that earned it, if that preview is still up.
-    const stillShown = () => previewSequence.current === sequence;
-    void takeAlarmUpsell(sink, stillShown).then((upsell) => {
+    void takeAlarmUpsell(sink, () => previewSequence.current === sequence).then((upsell) => {
       if (upsell) setSettingsPreview((shown) => shown && { ...shown, upsell });
     });
   };
@@ -374,9 +372,6 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
     };
   };
 
-  const scrollLeft = () => setStartIndex(Math.max(0, startIndex - 1));
-  const scrollRight = () => setStartIndex(Math.min(items.length - 1, startIndex + 1));
-
   return (
     <div
       ref={containerRef}
@@ -398,7 +393,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
       )}
 
       {hiddenLeft > 0 && (
-        <OverflowArrow direction="left" count={hiddenLeft} alerts={overflowAlerts(items.slice(0, startIndex))} onClick={scrollLeft} />
+        <OverflowArrow direction="left" count={hiddenLeft} alerts={overflowAlerts(items.slice(0, startIndex))} onClick={() => setStartIndex(Math.max(0, startIndex - 1))} />
       )}
 
       {items.slice(startIndex, endIndex).map(item => (
@@ -418,7 +413,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
           depends on the fitting result it feeds. */}
       <div className="ml-auto flex shrink-0 items-end gap-1.5">
         {hiddenRight > 0 && (
-          <OverflowArrow direction="right" count={hiddenRight} alerts={overflowAlerts(items.slice(endIndex))} onClick={scrollRight} />
+          <OverflowArrow direction="right" count={hiddenRight} alerts={overflowAlerts(items.slice(endIndex))} onClick={() => setStartIndex(Math.min(items.length - 1, startIndex + 1))} />
         )}
 
         {/* Always mounted, so its observer sees it empty or full. */}
@@ -509,7 +504,7 @@ export function Baseboard({ items, onReattach, notice, controls = true, hint = t
           key={dialog.sequence}
           initialTopic={dialog.topic}
           anchorRef={settingsButton}
-          onClose={() => closeSettings(dialog)}
+          onClose={() => setSettingsOpen(current => current === dialog ? null : current)}
         />
       )}
       {dialog?.dialog === 'improve' && <ImproveDormouseModalHost onClose={() => setSettingsOpen(null)} />}

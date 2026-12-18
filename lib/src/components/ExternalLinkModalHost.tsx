@@ -52,19 +52,15 @@ function PendingAnswerDialog({ request }: { request: PendingExternalLink }) {
   return <ExternalLinkModal request={request} onCancel={clearExternalLinkConfirmation} onConfirm={confirm} />;
 }
 
-/** The request as this host can act on it: a host that cannot hand a link to
- *  another app shows that link blocked. */
-function forHost(request: PendingExternalLink): PendingExternalLink {
-  const d = request.decision;
-  if (d.status !== 'openable' || !d.otherApp || getPlatform().opensOtherApps !== false) return request;
-  // `tel:` is outside STANDARD_SCHEMES but inside standalone's shell-open scope.
-  if (d.scheme === 'tel') return request;
-  const reason = `This app cannot hand ${d.scheme}: links to another app.`;
-  return { ...request, decision: { status: 'blocked', scheme: d.scheme, displayUri: d.displayUri, reason } };
-}
-
 function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
-  const [shown] = useState(() => forHost(request));
+  // A host that cannot hand a link to another app shows that link blocked.
+  const [shown] = useState<PendingExternalLink>(() => {
+    const d = request.decision;
+    // `tel:` is outside STANDARD_SCHEMES but inside standalone's shell-open scope.
+    if (d.status !== 'openable' || !d.otherApp || d.scheme === 'tel' || getPlatform().opensOtherApps !== false) return request;
+    const reason = `This app cannot hand ${d.scheme}: links to another app.`;
+    return { ...request, decision: { status: 'blocked', scheme: d.scheme, displayUri: d.displayUri, reason } };
+  });
   const decision = shown.decision.status === 'openable' && shown.verdict !== 'deceptive' ? shown.decision : null;
   // A `file:` link opens through `dor open`, never the system URL opener.
   const [source] = useState(() => decision?.scheme === 'file' ? fileLinkSource(request.source) : null);
