@@ -95,7 +95,6 @@ export interface BrowserResult {
   diagnostics?: Record<string, unknown>;
 }
 
-
 /** The most requests one `close` may cancel; the host refuses a longer list. */
 export const BROWSER_CLOSE_MAX_CANCELS = 32;
 
