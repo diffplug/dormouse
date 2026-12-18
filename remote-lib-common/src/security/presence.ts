@@ -98,8 +98,7 @@ function bounded(value: unknown): value is string {
  * `SHA-256(lengthPrefixedConcat(domain, kind, …binding fields in declared
  * order, relayNonce))`, base64url. Which fields go in decoded and which as
  * UTF-8 is the spec's rule, listed there and pinned by an independently
- * computed vector in `remote-lib-common/test/presence.test.mjs`;
- * {@link bindingFields} is where it is applied.
+ * computed vector in `remote-lib-common/test/presence.test.mjs`.
  *
  * **Throws on a field that is not base64url, and on an unbounded nonce.**
  * Callers run {@link isPresenceBinding} first and treat a throw as a failed
@@ -119,29 +118,14 @@ export async function presenceChallenge(
     lengthPrefixedConcat([
       utf8Encode(PRESENCE_DOMAIN),
       utf8Encode(binding.kind),
-      ...bindingFields(binding),
+      utf8Encode(binding.burrowId),
+      ...(binding.kind === 'pairing' ? [] : [fromBase64Url(binding.connectionId), fromBase64Url(binding.burrowChallenge)]),
+      fromBase64Url(binding.handshakeHash),
+      utf8Encode(binding.passkeyCredentialId),
       fromBase64Url(relayNonce),
     ]),
   );
   return toBase64Url(new Uint8Array(digest));
-}
-
-/** The binding's own fields, in the order the type declares them. */
-function bindingFields(binding: PresenceBinding): Uint8Array[] {
-  if (binding.kind === 'pairing') {
-    return [
-      utf8Encode(binding.burrowId),
-      fromBase64Url(binding.handshakeHash),
-      utf8Encode(binding.passkeyCredentialId),
-    ];
-  }
-  return [
-    utf8Encode(binding.burrowId),
-    fromBase64Url(binding.connectionId),
-    fromBase64Url(binding.burrowChallenge),
-    fromBase64Url(binding.handshakeHash),
-    utf8Encode(binding.passkeyCredentialId),
-  ];
 }
 
 /**
