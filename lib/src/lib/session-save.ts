@@ -9,11 +9,6 @@ import { UNNAMED_PANEL_TITLE } from './terminal-state';
 import { isToolReaped } from './tool-reap-store';
 import { readToolLaunch, readToolOrigin } from './platform/tool-types';
 
-function previousPaneMap(previous: PersistedSession | null): Map<string, PersistedPane> {
-  if (!previous) return new Map();
-  return new Map(previous.panes.map((pane) => [pane.id, pane]));
-}
-
 export interface SavePaneInput {
   id: string;
   title: string;
@@ -41,10 +36,7 @@ async function probeCwds(
 ): Promise<Record<string, string | null> | null> {
   if (!probe || ids.length === 0) return null;
   if (platform.getCwds) return platform.getCwds(ids);
-  const answers = await Promise.all(ids.map((id) => platform.getCwd(id)));
-  const cwds: Record<string, string | null> = {};
-  ids.forEach((id, index) => { cwds[id] = answers[index]; });
-  return cwds;
+  return Object.fromEntries(await Promise.all(ids.map(async id => [id, await platform.getCwd(id)] as const)));
 }
 
 /** The Surfaces whose cwd a save probes: every non-browser pane and Door. */
@@ -87,8 +79,9 @@ export async function buildPersistedSession(
 
 /**
  * `buildPersistedSession` past its probe, synchronously: `cwds` null keeps each
- * terminal's previous cwd, else its reported local directory. A Surface move publishes both Workspaces with no
- * await between ownership change and publication.
+ * terminal's previous cwd, else its reported local directory. A Surface move
+ * publishes both Workspaces with no await between ownership change and
+ * publication.
  */
 export function assemblePersistedSession(
   panes: SavePaneInput[],
@@ -98,28 +91,24 @@ export function assemblePersistedSession(
   cwds: Record<string, string | null> | null,
   alertDeliveryOverrides?: AlertDeliveryOverrides,
 ): PersistedSession {
-  const previousPanes = previousPaneMap(previous ?? null);
+  const previousPanes = new Map(previous?.panes.map(pane => [pane.id, pane] as const));
   const allPanes = new Map<string, { id: string; title: string; surfaceType: PersistedSurfaceType; params?: Record<string, unknown> }>();
   for (const pane of panes) {
     allPanes.set(pane.id, {
       id: pane.id,
-      title: pane.surfaceType === 'tool' ? persistedToolTitle(pane.id) : persistedVisiblePaneTitle(pane.title),
+      title: pane.surfaceType === 'tool' ? persistedUserTitle(pane.id) : pane.title.trim() || UNNAMED_PANEL_TITLE,
       surfaceType: pane.surfaceType ?? 'terminal',
       params: pane.params,
     });
   }
-  const persistedDoors = doors.map((door) => ({
-    ...door,
-    title: persistedDoorTitle(door.id, door.title, door.component),
-  }));
-  for (const item of persistedDoors) {
-    // A Door's component is the leaf's kind: a minimized tool must persist as
-    // 'tool', or its row round-trips as a plain terminal.
-    const doorSurfaceType = item.component === 'browser' || item.component === 'tool'
-      ? item.component
-      : 'terminal';
-    allPanes.set(item.id, { id: item.id, title: item.title, surfaceType: doorSurfaceType, params: item.params });
-  }
+  const persistedDoors = doors.map(door => {
+    // Keep a minimized Tool a Tool, including its user-only title rule.
+    const { id, component, params } = door;
+    const surfaceType = component === 'browser' || component === 'tool' ? component : 'terminal';
+    const title = persistedUserTitle(id, component && component !== 'terminal' && component !== 'tool' ? door.title : undefined);
+    allPanes.set(id, { id, title, surfaceType, params });
+    return { ...door, title };
+  });
 
   const persisted: PersistedPane[] = [...allPanes.values()].map((pane) => {
     const previousPane = previousPanes.get(pane.id);
@@ -191,9 +180,9 @@ export function toolCommandFromParams(params: Record<string, unknown> | undefine
  *  (`docs/specs/dor-tool.md` -> Reaping). */
 function withReapedMark(tool: PersistedToolMetadata, reaped: boolean): PersistedToolMetadata {
   if ((tool.reaped === true) === reaped) return tool;
-  const next = { ...tool };
-  delete next.reaped;
-  return reaped ? { ...next, reaped: true } : next;
+  if (reaped) return { ...tool, reaped: true };
+  const { reaped: _removed, ...rest } = tool;
+  return rest;
 }
 
 function toolMetadataFromParams(params: Record<string, unknown> | undefined): PersistedToolMetadata | null {
@@ -218,21 +207,9 @@ function toolMetadataFromParams(params: Record<string, unknown> | undefined): Pe
   };
 }
 
-function persistedVisiblePaneTitle(title: string): string {
-  const trimmed = title.trim();
-  return trimmed || UNNAMED_PANEL_TITLE;
-}
-
-function persistedDoorTitle(id: string, fallback: string, component: string | undefined): string {
-  if (component === 'tool') return persistedToolTitle(id);
-  const userTitle = getTerminalPaneState(id).titleCandidates.user?.title.trim();
-  if (userTitle) return userTitle;
-  return component && component !== 'terminal' ? persistedVisiblePaneTitle(fallback) : UNNAMED_PANEL_TITLE;
-}
-
 /** Only a user's rename of a Tool persists: a restored title is a user title,
  *  and the URL its browser layer last showed would hide the title its program
  *  announces again when it reruns. */
-function persistedToolTitle(id: string): string {
-  return getTerminalPaneState(id).titleCandidates.user?.title.trim() || UNNAMED_PANEL_TITLE;
+function persistedUserTitle(id: string, fallback?: string): string {
+  return getTerminalPaneState(id).titleCandidates.user?.title.trim() || fallback?.trim() || UNNAMED_PANEL_TITLE;
 }

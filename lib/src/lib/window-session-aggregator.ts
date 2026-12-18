@@ -14,6 +14,7 @@ import { PERSISTED_SESSION_VERSION, PERSISTED_WINDOW_VERSION, sidebarRecord, wor
  * `cwd` out of (`previousWorkspaceSession`).
  */
 
+const records = new Map<WorkspaceId, PersistedSession>();
 const revisions = new Map<WorkspaceId, number>();
 /** Fence asynchronous saves collected before ownership changed. */
 export function workspaceSessionRevision(id: WorkspaceId): number { return revisions.get(id) ?? 0; }
@@ -26,7 +27,6 @@ export function moveRetainedSurfaceRecord(id: string, source: WorkspaceId, desti
   if (row && target) records.set(destination, { ...target, panes: [...target.panes.filter(pane => pane.id !== id), row] });
 }
 
-const records = new Map<WorkspaceId, PersistedSession>();
 /** Workspaces this Window has handed to another one and not yet released. */
 const transferring = new Set<WorkspaceId>();
 /** Workspaces whose move has started and not settled; wider than `transferring`. */
