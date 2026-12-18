@@ -66,23 +66,6 @@ let native: NativeDirect | null = null;
 let declined = false;
 
 /**
- * Both modules, required lazily.
- *
- * **The specifiers must survive bundling as bare `require` calls.** The addon's
- * loader resolves its platform package and `detect-libc` relative to its own
- * `__dirname`, so inlining the library into the bundle would move that
- * `__dirname` out of the installed package and leave nothing to find. Both
- * Burrow builds keep them `external` and assert it (`assertNothingInlined` in
- * `scripts/assert-not-inlined.mjs`).
- */
-function requireNative(): NativeDirect {
-  return {
-    polyfill: require('node-datachannel/polyfill') as DirectPolyfill,
-    addon: require('node-datachannel') as DirectAddon,
-  };
-}
-
-/**
  * A {@link BurrowDirectPeerFactory} over the native polyfill.
  *
  * **A load failure is warned once and declines forever after.** A missing
@@ -99,7 +82,12 @@ export function createNativeDirectPeerFactory(): BurrowDirectPeerFactory {
   return (pathPolicy, stun = false) => {
     if (!native && !declined) {
       try {
-        native = requireNative();
+        // Keep both bare requires external so the loader resolves the addon and
+        // detect-libc relative to its own __dirname (assert-not-inlined.mjs).
+        native = {
+          polyfill: require('node-datachannel/polyfill') as DirectPolyfill,
+          addon: require('node-datachannel') as DirectAddon,
+        };
       } catch (error) {
         declined = true;
         console.warn(`[burrow] no direct path: the WebRTC addon did not load: ${String(error)}`);
