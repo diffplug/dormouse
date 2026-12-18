@@ -67,6 +67,8 @@ function client(surfaces = []) {
       return { surfaces, workspaceId: 'workspace:1', windowRef: 'window:main' };
     },
     async readSurface(request) {
+      // As the host does, refusing what is not a Surface handle.
+      if (!request.surface.startsWith('surface:')) throw new Error(`'${request.surface}' is not a Surface handle; use surface:<n>`);
       return { workspaceId: 'workspace:1', surfaceId: request.surface, text: `screen of ${request.surface} (${request.lines ?? 'all'} lines)` };
     },
   };
@@ -157,7 +159,7 @@ test('handles are refused without an owner, and never reach outside the store', 
     const code = async (...args) => JSON.parse((await runCli([...args, '--json'], options)).stdout).error?.code;
     assert.equal(await code('chat', 'read', 'chat:c1'), 'INVALID_ARGUMENT');
     assert.equal(await code('chat', 'read', 'chat:t3_abc'), 'INVALID_ARGUMENT');
-    assert.equal(await code('chat', 'read', '3'), 'INVALID_ARGUMENT');
+    assert.equal(await code('chat', 'read', '3'), 'COMMAND_FAILED');
     assert.equal(await code('chat', 'show', 'chat:claude_missing'), 'COMMAND_FAILED');
     assert.equal(await nodeChats().find('claude', '../-repo/c1', env), null);
     assert.equal(await code('chat', 'list', '--turns', '2'), 'COMMAND_FAILED');

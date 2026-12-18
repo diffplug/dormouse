@@ -11,6 +11,7 @@ import { CliError, commandError } from './errors.js';
 import { withChats } from './list.js';
 import type {
   ChatHost,
+  ChatOwner,
   ChatMessage,
   ChatRecord,
   CliOptions,
@@ -18,7 +19,6 @@ import type {
   DorCommandContext,
 } from './types.js';
 import { callerWorkingDirectory, cwdParser, parsePositiveInt, requireControlClient, stringParser, writeStdout } from './shared.js';
-import { cwdPathsEqual } from './cwd.js';
 import { printable, renderPrintableJson } from './terminal-text.js';
 
 interface ChatFlags {
@@ -70,7 +70,7 @@ export const chatCommand: Command = {
       customUsage: ACTION_NAMES.map((name) => `${name} ${ACTIONS[name]}`),
       fullDescription: `A chat is one agent conversation (Claude Code or Codex), named chat:<owner>_<id> by the agent's own session id, so the handle outlives every Surface that shows it and Dormouse itself. dor list names the chat each terminal runs. Chats are read from the agents' own files, never written.
 
-A <chat|surface> target is a chat handle, or a Surface (surface:<n>, title:<title>) meaning the chat it shows. A Surface showing none fails with NO_CHAT, except for read.
+A <chat|surface> target is a chat handle, or any Surface target dor read takes, meaning the chat that Surface shows. A Surface showing none fails with NO_CHAT, except for read.
 
 list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and Codex subagents. --owner keeps one owner's, --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default ${DEFAULT_LIMIT}). Each row names the Surfaces showing that chat when a host answers.
 
@@ -154,17 +154,14 @@ async function resolveTarget(target: string, chats: ChatHost, options: CliOption
     if (!chat) throw new Error(`${target}: no such chat in ${parsed.owner}'s history`);
     return { chat, surface: null, surfaces: (await showing(options)).get(chat.handle) ?? [] };
   }
-  if (!target.startsWith('surface:') && !target.startsWith('title:')) {
-    throw new CliError('INVALID_ARGUMENT', `${target} is neither a chat (chat:<owner>_<id>) nor a Surface (surface:<n>)`);
-  }
   const client = requireControlClient(options);
   if (client instanceof Error) throw client;
+  // The host resolves every other target (`surface:self`, `title:`, a refused
+  // `3`), so `dor chat` takes exactly what the other Surface verbs take.
+  const { surfaceId } = await client.readSurface({ surface: target, scrollback: false, lines: 1 });
   const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
-  const matches = listed.surfaces.filter((surface) => (target.startsWith('title:') ? surface.title === target.slice('title:'.length) : surface.id === target));
-  if (matches.length === 0) throw new Error(`no Surface ${target}`);
-  if (matches.length > 1) throw new Error(`${target} names several Surfaces: ${matches.map((surface) => surface.id).join(', ')}`);
-  const [surface] = matches;
-  if (!surface.chat) return { chat: null, surface: surface.id, surfaces: [] };
+  const surface = listed.surfaces.find((row) => row.id === surfaceId);
+  if (!surface?.chat) return { chat: null, surface: surfaceId, surfaces: [] };
   const parsed = parseChatHandle(surface.chat) as { owner: ChatRecord['owner']; id: string };
   const chat = await chats.find(parsed.owner, parsed.id, env);
   if (!chat) throw new Error(`${surface.id} shows ${surface.chat}, which has no history yet`);
@@ -204,10 +201,9 @@ async function listChats(chats: ChatHost, flags: ChatFlags, options: CliOptions)
   const shown = await showing(options);
   const limit = flags.limit ?? DEFAULT_LIMIT;
   const rows: ChatJson[] = [];
-  for await (const chat of chats.list(options.env ?? {}, { all: flags.all === true })) {
+  const filters = { all: flags.all === true, ...(flags.owner === undefined ? {} : { owner: flags.owner as ChatOwner }), ...(cwd === undefined ? {} : { cwd }) };
+  for await (const chat of chats.list(options.env ?? {}, filters)) {
     const surfaces = shown.get(chat.handle) ?? [];
-    if (flags.owner !== undefined && chat.owner !== flags.owner) continue;
-    if (cwd !== undefined && !cwdPathsEqual(chat.cwd, cwd)) continue;
     if (flags.live === true && surfaces.length === 0) continue;
     rows.push(toJson(chat, surfaces));
     if (rows.length >= limit) break;

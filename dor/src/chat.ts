@@ -12,6 +12,7 @@ import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { spawnAndCapture } from 'dor-lib-common';
 import { chatHandle } from './commands/chat-handle.js';
+import { cwdPathsEqual } from './commands/cwd.js';
 import type { ChatHost, ChatMessage, ChatOwner, ChatRecord, CliEnv } from './commands/types.js';
 
 /** How `dor` reads what a process has open; tests replace it. */
@@ -34,14 +35,16 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
       if (!newest) return null;
       return OWNERS[owner].record(newest.path, newest.mtimeMs, env, new Names());
     },
-    async *list(env, { all }) {
-      const owners = Object.entries(OWNERS) as [ChatOwner, OwnerStore][];
-      const files = await Promise.all(owners.map(async ([owner, store]) => (await store.files(env)).map((path) => ({ owner, path }))));
-      const owned = new Map(files.flat().map(({ owner, path }) => [path, owner]));
+    async *list(env, { all, owner, cwd }) {
+      const owners = (Object.entries(OWNERS) as [ChatOwner, OwnerStore][]).filter(([name]) => owner === undefined || name === owner);
+      const files = await Promise.all(owners.map(async ([name, store]) => (await store.files(env)).map((path) => ({ owner: name, path }))));
+      const owned = new Map(files.flat().map((file) => [file.path, file.owner]));
       const names = new Names();
+      // Checked on what a record's head says, before an owner reads any more of its file.
+      const accept = (record: ChatHead) => (all || record.user) && (cwd === undefined || cwdPathsEqual(record.cwd, cwd));
       for (const file of await byNewest([...owned.keys()])) {
-        const record = await OWNERS[owned.get(file.path)!].record(file.path, file.mtimeMs, env, names);
-        if (record && (all || record.user)) yield record;
+        const record = await OWNERS[owned.get(file.path)!].record(file.path, file.mtimeMs, env, names, accept);
+        if (record) yield record;
       }
     },
     async read(chat) {
@@ -50,9 +53,13 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
   };
 }
 
+/** What a transcript's head says, before its name is read. */
+type ChatHead = Omit<ChatRecord, 'name'>;
+
 interface OwnerStore {
   files(env: CliEnv): Promise<string[]>;
-  record(path: string, mtimeMs: number, env: CliEnv, names: Names): Promise<ChatRecord | null>;
+  /** The chat a history file holds, or null when it holds none or `accept` refuses its head. */
+  record(path: string, mtimeMs: number, env: CliEnv, names: Names, accept?: (head: ChatHead) => boolean): Promise<ChatRecord | null>;
   messages(path: string): Promise<ChatMessage[]>;
 }
 
@@ -74,41 +81,42 @@ class Names {
 const OWNERS: Record<ChatOwner, OwnerStore> = {
   claude: {
     files: claudeFiles,
-    async record(path, mtimeMs) {
+    async record(path, mtimeMs, _env, _names, accept = () => true) {
       const head = jsonLines(await readSlice(path, 'head'));
       const first = head.find((entry) => typeof entry.entrypoint === 'string');
       const entrypoint = first?.entrypoint as string | undefined;
-      return {
+      const chat: ChatHead = {
         handle: chatHandle('claude', basename(path, '.jsonl')),
         owner: 'claude',
         id: basename(path, '.jsonl'),
         cwd: typeof first?.cwd === 'string' ? first.cwd : null,
-        name: claudeName([...head, ...jsonLines(await readSlice(path, 'tail'))]),
         transcript: path,
         updated: new Date(mtimeMs).toISOString(),
         // SDK and headless runs (`sdk-*`) and T3's sessions (`t3-code`) are no person's terminal chat.
         user: entrypoint !== undefined && !entrypoint.startsWith('sdk-') && entrypoint !== 't3-code' && first?.isSidechain !== true,
         parent: null,
       };
+      // The latest title sits at the end of a transcript of any length.
+      return accept(chat) ? { ...chat, name: claudeName([...head, ...jsonLines(await readSlice(path, 'tail'))]) } : null;
     },
     messages: (path) => collect(path, claudeEntryMessages),
   },
   codex: {
     files: codexFiles,
-    async record(path, mtimeMs, env, names) {
+    async record(path, mtimeMs, env, names, accept = () => true) {
       const meta = await codexRolloutMeta(path);
       if (!meta) return null;
-      return {
+      const chat: ChatHead = {
         handle: chatHandle('codex', meta.id),
         owner: 'codex',
         id: meta.id,
         cwd: meta.cwd,
-        name: (await names.codexNames(env)).get(meta.id) ?? null,
         transcript: path,
         updated: new Date(mtimeMs).toISOString(),
         user: meta.source === 'cli' || meta.source === 'vscode',
         parent: meta.parent === null ? null : chatHandle('codex', meta.parent),
       };
+      return accept(chat) ? { ...chat, name: (await names.codexNames(env)).get(meta.id) ?? null } : null;
     },
     messages: codexMessages,
   },

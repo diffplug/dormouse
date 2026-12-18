@@ -845,13 +845,21 @@ export interface ChatHost {
   liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
   /** The chat an owner's id names, or null when its store holds none. */
   find(owner: ChatOwner, id: string, env: CliEnv): Promise<ChatRecord | null>;
-  /** Every owner's chats, newest first; `all` adds the ones no person started. */
-  list(env: CliEnv, options: { all: boolean }): AsyncIterable<ChatRecord>;
+  /** Chats newest first: those a person started, or all of them with `all`;
+   *  only `owner`'s, and only those started in `cwd`, when given. */
+  list(env: CliEnv, options: ChatListOptions): AsyncIterable<ChatRecord>;
   /** The chat's messages, oldest first, without the entries it does not recognize. */
   read(chat: ChatRecord): Promise<ChatMessage[]>;
 }
 
 export type ChatOwner = SurfaceAgent['owner'];
+
+export interface ChatListOptions {
+  all: boolean;
+  owner?: ChatOwner;
+  /** An absolute directory, compared as `dor list --cwd` compares. */
+  cwd?: string;
+}
 
 export interface ChatRecord {
   handle: string;
