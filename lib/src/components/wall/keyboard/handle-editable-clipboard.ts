@@ -24,27 +24,24 @@ export function handleEditableClipboard(e: KeyboardEvent): boolean {
 
   e.preventDefault();
   e.stopImmediatePropagation();
-  if (key === 'v') void pasteIntoField(el);
+  if (key === 'v') {
+    const snapshot = fieldSnapshot(el);
+    void readTextFromClipboard().then(text => {
+      if (text) replaceSelection(el, text, snapshot);
+    });
+    return true;
+  }
   // A browser never copies or cuts a password field's text; the chord is
   // still consumed so the wall's own Cmd/Ctrl+C handling never sees it.
-  else if (!(el instanceof HTMLInputElement && el.type === 'password')) void copyFromField(el, key === 'x');
+  if (el instanceof HTMLInputElement && el.type === 'password') return true;
+  const snapshot = fieldSnapshot(el);
+  const { value, start, end } = snapshot;
+  if (start !== end) {
+    void writeTextToClipboard(value.slice(start ?? 0, end ?? 0)).then(copied => {
+      if (key === 'x' && copied) replaceSelection(el, '', snapshot);
+    });
+  }
   return true;
-}
-
-async function pasteIntoField(el: TextField): Promise<void> {
-  const snapshot = fieldSnapshot(el);
-  const text = await readTextFromClipboard();
-  if (!text) return;
-  replaceSelection(el, text, snapshot);
-}
-
-async function copyFromField(el: TextField, cut: boolean): Promise<void> {
-  const start = el.selectionStart ?? 0;
-  const end = el.selectionEnd ?? 0;
-  if (start === end) return;
-  const snapshot = fieldSnapshot(el);
-  const copied = await writeTextToClipboard(el.value.slice(start, end));
-  if (cut && copied) replaceSelection(el, '', snapshot);
 }
 
 function fieldSnapshot(el: TextField) {

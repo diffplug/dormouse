@@ -53,23 +53,6 @@ function derivePsk(key: CryptoKey): Promise<ArrayBuffer> {
   return crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new Uint8Array(0) }, key, 768);
 }
 
-/**
- * Write inside `tx` and wait for it to commit, aborting on a throw so a failed
- * probe leaves no half-open transaction behind. `write` runs inside the try, so
- * a `DataCloneError` on the `put` itself takes the same path as a failed commit.
- */
-async function commitOrAbort(tx: IDBTransaction, write: () => void): Promise<void> {
-  const done = promisifyTransaction(tx);
-  try {
-    write();
-    await done;
-  } catch (error) {
-    try { tx.abort(); } catch { /* It may have already finished. */ }
-    await done.catch(() => {});
-    throw error;
-  }
-}
-
 function storageErrorName(error: unknown): string {
   // Fixed names only: browser error messages can contain private details.
   return error instanceof Error && [
@@ -128,15 +111,22 @@ export async function probePocketKeyStorage(storage: PocketKeyStorage = POCKET_K
     db = await open(name);
     stage = 'write-record';
     const tx = db.transaction(KNOWN_BURROWS_STORE, 'readwrite');
-    await commitOrAbort(tx, () => {
+    // A synchronous DataCloneError and a failed commit both need to settle this transaction.
+    const done = promisifyTransaction(tx);
+    try {
       tx.objectStore(KNOWN_BURROWS_STORE).put({
         burrowId: 'probe', clientStaticKeyPair: {
-          privateKey: storePocketPrivateKey(pair!.privateKey), publicKeyRaw,
+          privateKey: storePocketPrivateKey(pair.privateKey), publicKeyRaw,
         },
         pairingKeys: storedPairingKeys(pairingKeys),
       });
       stage = 'commit-record';
-    });
+      await done;
+    } catch (error) {
+      try { tx.abort(); } catch { /* It may have already finished. */ }
+      await done.catch(() => {});
+      throw error;
+    }
     db.close();
     stage = 'reopen-database';
     db = await open(name);

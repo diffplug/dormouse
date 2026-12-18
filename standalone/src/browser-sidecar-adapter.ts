@@ -34,7 +34,6 @@ import {
   BURROW_EVENT_EVENT,
   BURROW_RESULT_EVENT,
   type BurrowAsk,
-  type BurrowCommand,
   type BurrowResult,
 } from "dormouse-lib/host/remote/service-protocol";
 import { embedderOrigins } from "dormouse-lib/lib/embedder-origins";
@@ -76,19 +75,21 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
   private listHandlers = new Set<(detail: PtyListDetail) => void>();
   private replayHandlers = new Set<(detail: PtyReplayDetail) => void>();
   private markedHandlers = new Set<(detail: PtyMarkedDetail) => void>();
-  private static STATE_KEY = 'dormouse.browser-sidecar.session';
   /** One `PersistedWindow` per label; `main` keeps the bare key, so a
    *  single-page run restores what it always did. */
-  private static stateKey(label: string): string {
-    return label === MAIN_WINDOW_LABEL ? BrowserSidecarAdapter.STATE_KEY : `${BrowserSidecarAdapter.STATE_KEY}.${label}`;
-  }
-  private windowSlot = windowStateSlot(localStorage, BrowserSidecarAdapter.stateKey(currentWindowLabel()), 'browser-sidecar');
+  private windowSlot = windowStateSlot(
+    localStorage,
+    currentWindowLabel() === MAIN_WINDOW_LABEL
+      ? 'dormouse.browser-sidecar.session'
+      : `dormouse.browser-sidecar.session.${currentWindowLabel()}`,
+    'browser-sidecar',
+  );
   // Remote-host bridge, identical in shape to TauriAdapter's — the dev harness
   // forwards the same `burrow:*` messages over its own transport.
   private readonly burrowClient = createBurrowLinkClient({
-    sendCommand: (command) => this.sendBurrowCommand(command),
-    answerAsk: (askId, results) => this.sendBurrowCommand(answerAskCommand(askId, results)),
-    notify: () => this.sendBurrowCommand(notifyCommand()),
+    sendCommand: (payload) => this.host.send("burrow_command", { payload }),
+    answerAsk: (askId, results) => this.host.send("burrow_command", { payload: answerAskCommand(askId, results) }),
+    notify: () => this.host.send("burrow_command", { payload: notifyCommand() }),
   });
 
   readonly burrow: BurrowLink = this.burrowClient.link;
@@ -149,10 +150,6 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
       this.windowSlot.read(),
       'browser-sidecar',
     ).then((commands) => { this.recoveryCommands = commands; });
-  }
-
-  private sendBurrowCommand(command: BurrowCommand): void {
-    this.host.send("burrow_command", { payload: command });
   }
 
   async getAvailableShells(): Promise<{ name: string; path: string; args?: string[] }[]> {

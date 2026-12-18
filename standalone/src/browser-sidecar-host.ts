@@ -44,9 +44,11 @@ export class BrowserSidecarHost {
     if (this.ready) return this.ready;
     const url = this.url('/__dormouse_dev_host/events');
     const events = new EventSource(url);
+    // Request/response correlation happens over the /invoke HTTP round-trip,
+    // not this stream: every streamed event just fans out to handlers.
     events.addEventListener('sidecar', (event) => {
       const parsed = JSON.parse((event as MessageEvent).data) as BrowserSidecarEvent;
-      this.deliver(parsed);
+      for (const handler of this.eventHandlers) handler(parsed);
     });
     this.ready = new Promise<void>((resolve, reject) => {
       let opened = false;
@@ -122,11 +124,5 @@ export class BrowserSidecarHost {
     const body = await response.json() as { ok: boolean; result?: T; error?: string };
     if (!body.ok) throw new Error(body.error ?? `${cmd} failed`);
     return body.result as T;
-  }
-
-  // Request/response correlation happens over the /invoke HTTP round-trip,
-  // not the SSE stream — every streamed event just fans out to handlers.
-  private deliver(event: BrowserSidecarEvent): void {
-    for (const handler of this.eventHandlers) handler(event);
   }
 }

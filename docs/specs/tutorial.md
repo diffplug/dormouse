@@ -70,7 +70,7 @@ Pocket reuses `cp-select` / `cp-raw` / `cp-rewrap` but drops `cp-override`: Sele
 
 * **Shell integration must be reported for every command it runs** — `OSC 633 ; A/B` around the prompt, `633 ; E` + `633 ; C` on launch, `633 ; D` on exit. The inferred working spinner is keyed on the running command's name (`docs/specs/alert.md` → Output tracker), and the OSCs also keep `docs/specs/terminal-state.md`'s keystroke fallback from engaging here (rationale).
 * **The Alerts section's programs, which both pages run, must ring for their own reasons, never through a tutorial hook**: `agent` works one turn, then asks with an `OSC 9`; `agent --status` reports the same turn over `OSC 7501` — `working`, `blocked` on its question, `done` once answered, `clear` on quit — and sends no `OSC 9` (rationale); `build` exits after its run. Source of truth: `startAlertProgram` in `website/src/lib/alert-programs.ts`.
-* **While a program runs, every input byte goes to it** — `\x03` included, which the runners treat as quit — as do bytes left in the chunk after the Enter that launched it. On exit the terminal returns to the prompt instead of restarting the program. At the prompt, `\x03` abandons the line for a new prompt and runs nothing.
+* **Must forward every byte to a running program**, including `\x03` and the remainder of the chunk that launched it. The runners treat `\x03` as quit. Exit returns to the prompt, where `\x03` abandons the line without running it.
 
 **The only commands are the ones `startProgram` knows** and the desktop's filesystem builtins ([Playground filesystem](#playground-filesystem)); anything else prints an "Unknown command" line and exits `127`.
 

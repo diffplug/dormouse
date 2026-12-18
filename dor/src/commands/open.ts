@@ -70,16 +70,23 @@ ${commandStateHelp(OPEN_COMMAND_STATES)}
       positional: { kind: 'tuple', parameters: [{ parse: stringParser, brief: 'Local file or folder to open; omit it to choose one.', placeholder: 'path', optional: true }] },
     },
     async func(this: DorCommandContext, flags: OpenFlags, path?: string) {
-      const conflict = focusMinimizeConflict(flags);
+      const conflict = focusMinimizeConflict(flags) ?? previewFlagsConflict(flags);
       if (conflict) return conflict;
-      const previewConflict = previewFlagsConflict(flags);
-      if (previewConflict) return previewConflict;
       const cwd = callerWorkingDirectory(flags.cwd, this.options);
       let file = path;
       let tool = flags.tool;
       if (file === undefined) {
-        const choice = await pickFile(this, cwd, flags);
-        if (choice instanceof Error) return choice;
+        const { terminal, host, env } = this.options;
+        if (!terminal) return new Error('dor open needs a path when it is not run in an interactive terminal');
+        // Fail before drawing anything when there is no Dormouse to open in.
+        const client = requireControlClient(this.options, TOOL_TIMEOUT_MS);
+        if (client instanceof Error) return client;
+        const home = env?.HOME ?? host.homedir();
+        const choice = await runFilePicker({
+          terminal, home, fixedTool: tool,
+          listFiles: (onFiles, signal) => host.listFiles(cwd, { onFiles, signal, home }),
+          handlers: file => client.openHandlers({ target: listedPath(file), cwd, ...(flags.preview ? { preview: true } : {}) }),
+        });
         if (!choice) return pickerCancelled(this);
         file = listedPath(choice.file);
         tool = choice.tool ?? tool;
@@ -103,22 +110,4 @@ ${commandStateHelp(OPEN_COMMAND_STATES)}
  * (`notes:draft.md`) keeps naming the file. */
 function listedPath(file: string): string {
   return /^[a-z][a-z\d+.-]*:/i.test(file) ? `./${file}` : file;
-}
-
-/** The picker's choice, null when cancelled. */
-async function pickFile(context: DorCommandContext, cwd: string, flags: OpenFlags) {
-  const { terminal } = context.options;
-  if (!terminal) return new Error('dor open needs a path when it is not run in an interactive terminal');
-  // Fail before drawing anything when there is no Dormouse to open in.
-  const client = requireControlClient(context.options, TOOL_TIMEOUT_MS);
-  if (client instanceof Error) return client;
-  const { host } = context.options;
-  const home = context.options.env?.HOME ?? host.homedir();
-  return runFilePicker({
-    terminal,
-    listFiles: (onFiles, signal) => host.listFiles(cwd, { onFiles, signal, home }),
-    handlers: file => client.openHandlers({ target: listedPath(file), cwd, ...(flags.preview ? { preview: true } : {}) }),
-    fixedTool: flags.tool,
-    home,
-  });
 }

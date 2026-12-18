@@ -247,10 +247,6 @@ export function createLathWallStore(): LathWallStore {
     enterHints.set(id, oppositeEdge(placementEdge));
   }
 
-  function notify(): void {
-    for (const listener of listeners) listener();
-  }
-
   /** Publish a new frozen snapshot (revision bumped) and notify. `leafMeta` is
    *  reused by identity when a commit does not touch meta, so pure tree ops never
    *  clone the map; meta-changing commits pass a freshly-built map. */
@@ -267,11 +263,13 @@ export function createLathWallStore(): LathWallStore {
       zoomedId: next.zoomedId !== undefined ? next.zoomedId : snapshot.zoomedId,
       revision: snapshot.revision + 1,
     });
-    notify();
+    for (const listener of listeners) listener();
   }
 
-  function cloneMeta(): Map<string, LeafMeta> {
-    return new Map(snapshot.leafMeta);
+  /** Commit `tree` with `id` newly placed in it: its meta set and, if it was
+   *  parked, admitted in the same commit. */
+  function commitPlaced(tree: LathTree, id: LeafId, meta: LeafMeta): void {
+    commit({ tree, leafMeta: new Map(snapshot.leafMeta).set(id, meta), ...admit([id]) });
   }
 
   /** `map` minus `id`, reusing the same map when `id` is absent, so an untouched map
@@ -325,8 +323,7 @@ export function createLathWallStore(): LathWallStore {
   ): { ok: boolean; token: RestoreToken | null } {
     const r = remove(snapshot.tree, id);
     if (!r.ok) return { ok: false, token: null };
-    let leafMeta = snapshot.leafMeta;
-    if (!keepMeta) leafMeta = withoutKey(leafMeta, id);
+    const leafMeta = keepMeta ? snapshot.leafMeta : withoutKey(snapshot.leafMeta, id);
     // `zoomedId` always names a leaf in the tree (a store invariant): clear it when
     // the leaf it named departs.
     commit({
@@ -359,9 +356,7 @@ export function createLathWallStore(): LathWallStore {
       // Empty tree: the new leaf becomes the root (there is no core op for
       // inserting into an empty tree — the Wall seeds it here).
       if (tree.root === null) {
-        const m = cloneMeta();
-        m.set(id, meta);
-        commit({ tree: leafTree(id), leafMeta: m, ...admit([id]) });
+        commitPlaced(leafTree(id), id, meta);
         return { ok: true };
       }
 
@@ -384,9 +379,7 @@ export function createLathWallStore(): LathWallStore {
       // Enter from the boundary the split lands beside (opposite the placement edge) —
       // including the null-position `autoEdge` fallback, so those adds animate too.
       deriveEnterHint(id, edge);
-      const m = cloneMeta();
-      m.set(id, meta);
-      commit({ tree: r.tree, leafMeta: m, ...admit([id]) });
+      commitPlaced(r.tree, id, meta);
       return { ok: true };
     },
 
@@ -427,7 +420,7 @@ export function createLathWallStore(): LathWallStore {
     replaceLeaf(oldId, newId, meta) {
       const r = replace(snapshot.tree, oldId, newId);
       if (!r.ok) return { ok: false };
-      const m = cloneMeta();
+      const m = new Map(snapshot.leafMeta);
       m.delete(oldId);
       m.set(newId, meta);
       // A replace preserves the slot, so retarget a zoom that named the old leaf.
@@ -450,9 +443,7 @@ export function createLathWallStore(): LathWallStore {
       // Enter from the boundary the door lands beside (opposite the token's edge). An
       // exact-tier restore may land on a different edge — acceptable; entry is cosmetic.
       deriveEnterHint(token.leafId, token.edge);
-      const m = cloneMeta();
-      m.set(token.leafId, meta);
-      commit({ tree: r.tree, leafMeta: m, ...admit([token.leafId]) });
+      commitPlaced(r.tree, token.leafId, meta);
       return { ok: true, tier: r.tier };
     },
 
@@ -493,9 +484,7 @@ export function createLathWallStore(): LathWallStore {
       if (!r.ok) return { ok: false };
       // A successful insert is always an edge target — enter from its opposite edge.
       if (target.kind === 'edge') deriveEnterHint(id, target.edge);
-      const m = cloneMeta();
-      m.set(id, meta);
-      commit({ tree: r.tree, leafMeta: m, ...admit([id]) });
+      commitPlaced(r.tree, id, meta);
       return { ok: true };
     },
 

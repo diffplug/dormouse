@@ -40,17 +40,9 @@ const CLI_TIMEOUT_MS = 10_000;
 /** `file` as the registry spells it: real up to its nearest remaining ancestor. */
 function realpathBelow(file: string): string {
   const at = path.resolve(file);
-  const real = realpathOrUndefined(at);
-  if (real !== undefined) return real;
-  const parent = path.dirname(at);
-  return parent === at ? at : path.join(realpathBelow(parent), path.basename(at));
-}
-
-function realpathOrUndefined(file: string): string | undefined {
-  try {
-    return realpathSync(file);
-  } catch {
-    return undefined;
+  try { return realpathSync(at); } catch {
+    const parent = path.dirname(at);
+    return parent === at ? at : path.join(realpathBelow(parent), path.basename(at));
   }
 }
 
@@ -65,10 +57,6 @@ class SessionNotOpenError extends Error {
 
 /** `key` is the native identity: installation, CLI workspace and session. */
 type Binding = { env?: NodeJS.ProcessEnv; session: string; cwd: string; install: PlaywrightInstall; workspace: string | undefined; key: string };
-function bind(session: string, cwd: string, install: PlaywrightInstall, env?: NodeJS.ProcessEnv): Binding {
-  const workspace = playwrightWorkspace(cwd);
-  return { session, cwd, install, workspace, env, key: JSON.stringify([install.libraryPath, workspace ?? '', session]) };
-}
 /** One viewer socket's hold on a browser: headed ones get no frames. */
 type Subscriber = { sink: ViewerSink; headed: boolean };
 type Viewer = Binding & {
@@ -108,12 +96,6 @@ const pageKey = (page: Page) => {
   if (key === undefined) pageKeys.set(page, key = `page-${++pageCount}`);
   return key;
 };
-// A page whose main thread is blocked never answers: its title is then blank.
-const tabsOf = async (v: Viewer) => {
-  const pages = pagesOf(v);
-  const titles = await settleAllWithin(pages.map(page => page.title()), CLI_TIMEOUT_MS, '');
-  return pages.map((page, index) => ({ tabId: pageKey(page), url: page.url(), title: titles[index], active: page === v.page }));
-};
 const watching = (v: Viewer) => [...v.subscribers].some(s => !s.headed);
 export function createPlaywrightProvider(deps: { log?(text: string): void } = {}): BrowserProvider<Binding> {
   const viewers = new Map<string, Viewer>();
@@ -134,7 +116,7 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
       ...(timeoutMs === null ? {} : { timeoutMs: Math.max(0, timeoutMs) }),
     });
     if (!r.ok) throw new Error(r.error.message);
-    return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+    return r;
   }
   // Every state message re-renders the pane, so the poll publishes only
   // changes; a connecting viewer is sent the latest state instead.
@@ -156,23 +138,11 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     // browser.close() on a connected client disconnects it; the CLI remains owner.
     await v.browser.close().catch(() => {});
   }
-  async function invalidate(b: Binding) {
-    generations.set(b.key, (generations.get(b.key) ?? 0) + 1);
-    const v = viewers.get(b.key);
-    viewers.delete(b.key);
-    if (v) await dispose(v);
-  }
-  async function activeIndex(b: Binding): Promise<number> {
-    const r = await cli(b, ['tab-list', '--json']);
-    if (r.exitCode !== 0) return 0;
-    // JSON CLI results contain the tool's text; tolerate the text formatter too.
-    let text = r.stdout;
-    try {
-      const parsed = JSON.parse(r.stdout);
-      text = typeof parsed === 'string' ? parsed : parsed.result ?? '';
-    } catch { /* The text formatter. */ }
-    const match = /(?:^|\\n|\n)\s*-?\s*(\d+):?\s*\(current\)/.exec(text);
-    return match ? Number(match[1]) : 0;
+  async function registry(b: Binding, timeoutMs: number): Promise<unknown> {
+    const list = await cli(b, ['list', '--all', '--json'], timeoutMs);
+    if (list.exitCode !== 0) throw new Error(list.stderr || 'Cannot discover playwright browsers');
+    const parsed = JSON.parse(list.stdout);
+    return parsed.servers ?? parsed.data?.servers;
   }
   /** The selected page's index. A lone page is the selected one; only a
    *  choice needs the CLI spawn, and only once a page opens or closes, the host
@@ -198,7 +168,16 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     const current = chosen ? pages.indexOf(chosen) : -1;
     if (current >= 0 && v.selection?.pages === keys && Date.now() - v.selection.at < SELECTION_REFRESH_MS) return current;
     v.selection = { at: Date.now(), pages: keys };
-    return activeIndex(v);
+    const r = await cli(v, ['tab-list', '--json']);
+    if (r.exitCode !== 0) return 0;
+    // JSON CLI results contain the tool's text; tolerate the text formatter too.
+    let text = r.stdout;
+    try {
+      const parsed = JSON.parse(r.stdout);
+      text = typeof parsed === 'string' ? parsed : parsed.result ?? '';
+    } catch { /* The text formatter. */ }
+    const match = /(?:^|\\n|\n)\s*-?\s*(\d+):?\s*\(current\)/.exec(text);
+    return match ? Number(match[1]) : 0;
   }
   async function refresh(v: Viewer, force = true) {
     if (v.disposed) return;
@@ -221,10 +200,15 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
         v.cdp = undefined;
         v.page = page;
         v.viewport = page?.viewportSize() ?? undefined;
-        if (page) for (const { sink } of v.subscribers) sink.shown(pageKey(page));
-        if (page) await startFrames(v);
+        if (page) {
+          for (const { sink } of v.subscribers) sink.shown(pageKey(page));
+          await startFrames(v);
+        }
       }
-      const tabs = await tabsOf(v);
+      // Tabs can change during attach. A blocked page gets a blank title.
+      const listed = pagesOf(v);
+      const titles = await settleAllWithin(listed.map(page => page.title()), CLI_TIMEOUT_MS, '');
+      const tabs = listed.map((page, index) => ({ tabId: pageKey(page), url: page.url(), title: titles[index], active: page === v.page }));
       if (v.disposed) return;
       // `url` precedes `tabs`: the pane drops the active tab's title on a `url`
       // until the next `tabs` restates it.
@@ -275,11 +259,10 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     let last: string | undefined;
     cdp.on('Page.screencastFrame', event => {
       if (v.disposed || v.cdp !== cdp) return;
-      const ack = () => {
+      setTimeout(() => {
         acked = Date.now();
         void cdp.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {});
-      };
-      setTimeout(ack, Math.max(0, acked + FRAME_INTERVAL_MS - Date.now())).unref();
+      }, Math.max(0, acked + FRAME_INTERVAL_MS - Date.now())).unref();
       if (event.data === last) return;
       last = event.data;
       // Decoded once, here; the viewer sockets carry it as binary.
@@ -352,15 +335,12 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
   async function connect(b: Binding, deadline = Date.now() + CLI_TIMEOUT_MS + CONNECT_TIMEOUT_MS): Promise<Viewer> {
     const key = b.key;
     const cached = viewers.get(key);
-    if (cached && cached.browser.isConnected()) return cached;
+    if (cached?.browser.isConnected()) return cached;
     const pending = connecting.get(key);
     if (pending) return pending;
     const gen = generations.get(key) ?? 0;
     const operation = (async () => {
-      const list = await cli(b, ['list', '--all', '--json'], Math.min(CLI_TIMEOUT_MS, deadline - Date.now()));
-      if (list.exitCode !== 0) throw new Error(list.stderr || 'Cannot discover playwright browsers');
-      const parsed = JSON.parse(list.stdout);
-      const servers: unknown = parsed.servers ?? parsed.data?.servers;
+      const servers = await registry(b, Math.min(CLI_TIMEOUT_MS, deadline - Date.now()));
       if (!Array.isArray(servers)) throw new Error('Unsupported playwright CLI registry. Install @playwright/cli 0.1.19 or newer.');
       const matches = servers.filter(s =>
         s.title === b.session
@@ -416,25 +396,20 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
    *  binding's directory is gone, and the registry lists the session under a
    *  removed workspace holding that directory, other than the one it now
    *  resolves to (an ancestor's, or none). */
-  async function closable(b: Binding, timeoutMs?: number) {
-    if (isDirectory(b.cwd)) return;
-    const cwd = realpathBelow(b.cwd);
-    const list = await cli(b, ['list', '--all', '--json'], timeoutMs);
-    if (list.exitCode !== 0) throw new Error(list.stderr || 'Cannot discover playwright browsers');
-    const parsed = JSON.parse(list.stdout);
-    const servers: unknown = parsed.servers ?? parsed.data?.servers;
-    const removed = (Array.isArray(servers) ? servers : []).find(s =>
-      s.title === b.session && typeof s.workspaceDir === 'string' && s.workspaceDir && !isDirectory(s.workspaceDir)
-      && s.workspaceDir !== b.workspace && (cwd === s.workspaceDir || cwd.startsWith(s.workspaceDir + path.sep))
-      && isInstallLibrary(b.install, s.playwrightLib));
-    if (removed) throw new Error(`playwright session ${b.session} belongs to ${removed.workspaceDir}, which was removed; close it with playwright-cli`);
+  async function stop(b: Binding, timeoutMs: number) {
+    const end = Date.now() + timeoutMs;
+    if (!isDirectory(b.cwd)) {
+      const cwd = realpathBelow(b.cwd);
+      const servers = await registry(b, timeoutMs);
+      const removed = (Array.isArray(servers) ? servers : []).find(s =>
+        s.title === b.session && typeof s.workspaceDir === 'string' && s.workspaceDir && !isDirectory(s.workspaceDir)
+        && s.workspaceDir !== b.workspace && (cwd === s.workspaceDir || cwd.startsWith(s.workspaceDir + path.sep))
+        && isInstallLibrary(b.install, s.playwrightLib));
+      if (removed) throw new Error(`playwright session ${b.session} belongs to ${removed.workspaceDir}, which was removed; close it with playwright-cli`);
+    }
+    return cli(b, ['close'], end - Date.now());
   }
   const exited = (r: { exitCode: number; stderr: string }) => r.stderr.trim() || `playwright-cli exited ${r.exitCode}`;
-  /** The next page this connection sees open, armed before the CLI opens
-   *  it; undefined past `NEW_PAGE_WAIT_MS`, or once the connection closes,
-   *  which ends every context's wait. */
-  const nextPage = (v: Viewer): Promise<Page | undefined> => Promise.any(v.browser.contexts()
-    .map(context => context.waitForEvent('page', { timeout: NEW_PAGE_WAIT_MS }))).catch(() => undefined);
   /** The pane chose `page`: the selection without asking the CLI again. */
   const chose = (v: Viewer, page: Page, pages = pagesOf(v)) => {
     v.selection = { at: Date.now(), pages: pages.map(pageKey).join(), page };
@@ -445,8 +420,9 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
   async function tab(b: Binding, act: Extract<BrowserAct, { op: 'tab' }>): Promise<BrowserResult> {
     const v = await connect(b);
     if (act.action === 'new') {
-      // The CLI's new page can reach this connection after it answers.
-      const opening = nextPage(v);
+      // Arm before the CLI opens the tab. Its page can arrive after the reply.
+      const opening = Promise.any(v.browser.contexts().map(context =>
+        context.waitForEvent('page', { timeout: NEW_PAGE_WAIT_MS }))).catch(() => undefined);
       const r = await cli(b, ['tab-new', ...(act.url === undefined ? [] : [act.url])]);
       if (r.exitCode !== 0) return { ok: false, error: exited(r) };
       const opened = await opening;
@@ -457,11 +433,11 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     }
     // The CLI names a tab by its index now.
     const before = pagesOf(v);
-    const target = before.find((candidate) => pageKey(candidate) === act.tabId);
-    if (!target) return { ok: false, error: `tab ${act.tabId} is gone` };
-    const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', String(before.indexOf(target))]);
+    const index = before.findIndex(page => pageKey(page) === act.tabId);
+    if (index < 0) return { ok: false, error: `tab ${act.tabId} is gone` };
+    const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', String(index)]);
     // Closed, the CLI chose its successor.
-    if (r.exitCode === 0 && act.action === 'select') chose(v, target, before);
+    if (r.exitCode === 0 && act.action === 'select') chose(v, before[index], before);
     else v.selection = undefined;
     await refresh(v);
     return r.exitCode === 0 ? { ok: true } : { ok: false, error: exited(r) };
@@ -470,7 +446,11 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
   return {
     pollMs: 200,
 
-    bind: (binding) => bind(binding.session, binding.cwd ?? neutralBrowserCwd(), resolvePlaywrightInstall(binding.binaryPath, binding.env), binding.env),
+    bind({ session, cwd = neutralBrowserCwd(), binaryPath, env }) {
+      const install = resolvePlaywrightInstall(binaryPath, env);
+      const workspace = playwrightWorkspace(cwd);
+      return { session, cwd, install, workspace, env, key: JSON.stringify([install.libraryPath, workspace ?? '', session]) };
+    },
 
     // Installation, CLI project scope and session: a raw `--session` shares it
     // across one project's subdirectories.
@@ -491,11 +471,7 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     },
 
     // Finish the old CLI session before discovering the replacement endpoint.
-    async stop(b, timeoutMs) {
-      const end = Date.now() + timeoutMs;
-      await closable(b, timeoutMs);
-      return cli(b, ['close'], end - Date.now());
-    },
+    stop,
 
     async open(b, url, isHeaded, initialViewport) {
       const r = await cli(b, ['open', ...(url === undefined ? [] : [url]), '--browser=chromium', ...(isHeaded ? ['--headed'] : [])], null, initialViewport);
@@ -514,13 +490,16 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     },
 
     async close(b, timeoutMs) {
-      const end = Date.now() + timeoutMs;
-      await closable(b, timeoutMs);
-      const r = await cli(b, ['close'], end - Date.now());
+      const r = await stop(b, timeoutMs);
       if (r.exitCode !== 0) throw new Error(exited(r));
     },
 
-    release: (b) => invalidate(b),
+    async release(b) {
+      generations.set(b.key, (generations.get(b.key) ?? 0) + 1);
+      const v = viewers.get(b.key);
+      viewers.delete(b.key);
+      if (v) await dispose(v);
+    },
 
     async listTabs(b) {
       const v = await connect(b);

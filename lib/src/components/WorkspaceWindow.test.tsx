@@ -1370,7 +1370,6 @@ describe('a sidebar beside the main Workspace', () => {
     ])('ends a drag uncommitted when the sidebar %s under it', async (_, change, transition) => {
       await pinned();
       await act(async () => { workspaceStore.setSidebarWidth(300); });
-      const shielded = () => document.documentElement.hasAttribute('data-frame-shield');
       const resize = resizeContexts.get('surface:a')!;
       const woken = vi.fn();
       const unsubscribe = resize.subscribe(woken);
@@ -1378,7 +1377,7 @@ describe('a sidebar beside the main Workspace', () => {
       await pointer('pointermove', 460);
       await act(async () => { change(); });
       await flush();
-      expect(shielded()).toBe(false);
+      expect(document.documentElement.hasAttribute('data-frame-shield')).toBe(false);
       expect(sidebarResizing()).toBe(false);
       expect(resize.canFit('surface:a')).toBe(true);
       expect(woken).toHaveBeenCalled();

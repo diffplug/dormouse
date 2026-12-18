@@ -4,10 +4,10 @@
  * (`docs/specs/dor-tool.md` -> Choosing a file).
  */
 import type { OpenHandlersResponse, PickerTerminal } from './types.js';
-import { fuzzyMatch, Ranker } from './fuzzy.js';
+import { Ranker } from './fuzzy.js';
 import { printable } from './terminal-text.js';
 import {
-  besidePanel, clip, dim, fitCells, hasPanel, listWidth, openPickerScreen, packHints, PickerList, renderRow, SGR, shortPath, statusLine,
+  besidePanel, clip, dim, listWidth, openPickerScreen, packHints, PickerList, renderRow, SGR, shortPath, statusLine,
   textCells, wrap, type Key,
 } from './picker-core.js';
 
@@ -54,7 +54,7 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
   let handlerTimer: ReturnType<typeof setTimeout> | undefined;
   let handlerInFlight = false;
   /** Screen rows (0-based) whose click chooses a handler. */
-  let handlerRows = new Map<number, number>();
+  const handlerRows = new Map<number, number>();
   let redrawTimer: ReturnType<typeof setTimeout> | undefined;
   const listing = new AbortController();
 
@@ -134,16 +134,6 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
       finish(handler ? { file, tool: handler.tool } : { file });
     };
 
-    const click = (row: number, column: number) => {
-      const handler = handlerRows.get(row);
-      if (handler !== undefined && (column >= listWidth(terminal.columns()) + 2 || row > list.rows)) {
-        if (handler < 0) cycleHandler(1);
-        else chooseHandler(handler);
-        return;
-      }
-      if (column < listWidth(terminal.columns()) && list.click(row)) accept();
-    };
-
     const onKeys = (keys: Key[]) => {
       for (const key of keys) {
         if (!list.key(key)) switch (key.kind) {
@@ -151,7 +141,15 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
           case 'previousHandler': cycleHandler(-1); break;
           case 'enter': accept(); break;
           case 'cancel': finish(null); break;
-          case 'click': click(key.row, key.column); break;
+          case 'click': {
+            const handler = handlerRows.get(key.row);
+            const columns = terminal.columns();
+            if (handler !== undefined && (key.column >= listWidth(columns) + 2 || key.row > list.rows)) {
+              if (handler < 0) cycleHandler(1);
+              else chooseHandler(handler);
+            } else if (list.click(key.row, key.column, columns)) accept();
+            break;
+          }
         }
         if (done) return;
       }
@@ -162,30 +160,26 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
     };
 
     const render = () => {
-      const columns = Math.max(20, terminal.columns());
-      const rows = Math.max(4, terminal.rows());
-      const panel = hasPanel(terminal.columns());
-      // The panel heads with the key hints; narrow terminals put the handler on
-      // a status line above them at the bottom.
-      const cursor = list.layout(rows - 1 - (panel ? 0 : 2));
-      const { scroll, query } = list;
+      const { columns, rows, panel, width, cursor } = list.layout(terminal);
       if (current() !== handlerFile) requestHandlers();
-      const width = listWidth(terminal.columns());
-      const lines: string[] = [];
-      handlerRows = new Map();
+      handlerRows.clear();
 
       const total = `${NUMBER.format(ranker.size)}${!listed ? '…' : listed.truncated ? '+ · capped, run from a subfolder' : ''}`;
       const count = `${NUMBER.format(ranker.count)}${ranker.scanning ? '…' : ''}/${total}`;
       const head = list.queryRow(columns, count);
-      lines.push(head.line);
+      const lines = [head.line];
 
       const panelLines = panel ? renderPanel(columns - width - 3) : [];
       for (let row = 0; row < list.rows; row++) {
-        let line: string;
+        const index = list.scroll + row;
+        const item = ranker.at(index);
+        let line = '';
         if (ranker.size === 0 && row === 0) line = dim(listed ? '  No files here' : '  Listing files…');
-        else {
-          const item = ranker.at(scroll + row);
-          line = item === undefined ? '' : renderItem(item, fuzzyMatch(query, item)?.positions ?? [], scroll + row === cursor, width);
+        else if (item !== undefined) {
+          const matched = new Set(ranker.highlights(item));
+          const base = item.lastIndexOf('/') + 1;
+          const cells = textCells(item, i => matched.has(i) ? SGR.match : i < base ? SGR.dim : '');
+          line = renderRow(cells, index === cursor, width, 'start');
         }
         if (panel) {
           const side = panelLines[row];
@@ -250,13 +244,4 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
       () => { listed = { truncated: false }; },
     ).finally(() => { if (!done) render(); });
   });
-}
-
-/** A list row: the directory dim, the basename plain, matched characters
- *  bright; a path too wide loses its leading characters. */
-function renderItem(item: string, positions: readonly number[], selected: boolean, width: number): string {
-  const matched = new Set(positions);
-  const base = item.lastIndexOf('/') + 1;
-  const cells = textCells(item, index => (matched.has(index) ? SGR.match : index < base ? SGR.dim : ''));
-  return renderRow(fitCells(cells, width - 2, 'start'), selected);
 }

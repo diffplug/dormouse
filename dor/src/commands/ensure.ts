@@ -163,46 +163,29 @@ JSON output:
         parameter: { parse: stringParser, brief: 'Command to run.', placeholder: 'command' },
       },
     },
-    func: runEnsureCommand,
+    async func(flags, ...command) {
+      const conflict = focusMinimizeConflict(flags);
+      if (conflict) return conflict;
+      const client = requireControlClient(this.options, flags.restart === true ? RESTART_TIMEOUT_MS : ENSURE_TIMEOUT_MS);
+      if (client instanceof Error) return client;
+      const cwd = launchDirectory(flags.cwd, this.options);
+      if (cwd instanceof Error) return cwd;
+
+      try {
+        const response = await client.ensureSurface({
+          command,
+          minimized: flags.minimize === true,
+          focus: flags.focus === true,
+          restart: flags.restart === true,
+          surface: flags.from,
+          cwd,
+          ...workspaceParam(flags.workspace),
+        });
+        const { status, commandState, surfaceId, minimized } = response;
+        writeStdout(this, flags.json
+          ? renderJson({ status, command_state: commandState, surface_id: surfaceId, command: response.command, cwd: response.cwd, minimized })
+          : `${status} ${surfaceId}  [${commandState}]  ${JSON.stringify(response.command)}\n`);
+      } catch (error) { return commandError(error); }
+    },
   }),
 };
-
-async function runEnsureCommand(this: DorCommandContext, flags: EnsureFlags, ...commandArgs: string[]): Promise<void | Error> {
-  const conflict = focusMinimizeConflict(flags);
-  if (conflict) return conflict;
-  const client = requireControlClient(this.options, flags.restart === true ? RESTART_TIMEOUT_MS : ENSURE_TIMEOUT_MS);
-  if (client instanceof Error) return client;
-  const cwd = launchDirectory(flags.cwd, this.options);
-  if (cwd instanceof Error) return cwd;
-
-  try {
-    const response = await client.ensureSurface({
-      command: commandArgs,
-      minimized: flags.minimize === true,
-      focus: flags.focus === true,
-      restart: flags.restart === true,
-      surface: flags.from,
-      cwd,
-      ...workspaceParam(flags.workspace),
-    });
-    writeStdout(this, renderEnsureResponse(response, flags.json === true));
-    return undefined;
-  } catch (error) {
-    return commandError(error);
-  }
-}
-
-function renderEnsureResponse(response: EnsureSurfaceResponse, json: boolean): string {
-  if (json) {
-    return renderJson({
-      status: response.status,
-      command_state: response.commandState,
-      surface_id: response.surfaceId,
-      command: response.command,
-      cwd: response.cwd,
-      minimized: response.minimized,
-    });
-  }
-
-  return `${response.status} ${response.surfaceId}  [${response.commandState}]  ${JSON.stringify(response.command)}\n`;
-}

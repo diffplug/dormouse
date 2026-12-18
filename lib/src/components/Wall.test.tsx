@@ -2659,7 +2659,6 @@ describe('Wall on the Lath engine', () => {
         ? { ok: true, session: 'gui-pw', stream: 4321 }
         : { ok: true, session: 'gui-ab', stream: 4322 },
     });
-    const playwrightRequests = () => browser.mock.calls.filter(([request]) => request.provider === 'playwright');
     // Serving: a Tool whose command is not running retires its browser.
     terminalRegistry.applyTerminalSemanticEvents('surface:tool-a', [
       { type: 'commandLine', commandLine: 'pnpm storybook' },
@@ -2700,7 +2699,7 @@ describe('Wall on the Lath engine', () => {
         await act(async () => { controller()?.actions.setRenderMode?.(mode); });
         await flush();
       }
-      expect(playwrightRequests()).toEqual([]);
+      expect(browser.mock.calls.filter(([request]) => request.provider === 'playwright')).toEqual([]);
       expect(requests('launch')).toEqual([]);
       expect(controller()?.snapshot().renderMode).toBe('iframe');
 
@@ -5502,6 +5501,10 @@ describe('Wall on the Lath engine', () => {
       pending.mockRestore();
       expect(killAux).not.toHaveBeenCalled();
 
+      for (const lines of [0, -1, 1.5, '2']) {
+        expect(await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a', lines }))
+          .toEqual({ ok: false, error: 'lines must be a positive integer' });
+      }
       const read = await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a' });
       expect(read).toMatchObject({ ok: true, result: { surfaceId: 'surface:aux-a' } });
       const killed = await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:aux-a', confirmation: { mode: 'dangerously' } });
@@ -5734,7 +5737,6 @@ describe('Wall on the Lath engine', () => {
       ];
       const focus = vi.spyOn(terminalRegistry, 'focusSession');
       const last = (type: string) => onEvent.mock.calls.filter(([event]) => event.type === type).at(-1)?.[0];
-      const selection = () => last('selectionChange');
       const next = async (kind: NextMemberKind = 'todo') => {
         let found: string | null = null;
         await act(async () => { found = handle.enterNextMember(kind); });
@@ -5744,7 +5746,7 @@ describe('Wall on the Lath engine', () => {
       };
       /** Passthrough on `id` with DOM focus asked for, as its click leaves it. */
       const entered = (id: string) => {
-        expect(selection()).toEqual({ type: 'selectionChange', id, kind: 'pane' });
+        expect(last('selectionChange')).toEqual({ type: 'selectionChange', id, kind: 'pane' });
         expect(last('modeChange')).toEqual({ type: 'modeChange', mode: 'passthrough' });
         expect(focus).toHaveBeenLastCalledWith(id, true);
         expect(acknowledge).toHaveBeenLastCalledWith(id);
@@ -6615,8 +6617,6 @@ it('labels the properties\' keys for every opening, and takes `!` into the aux t
     await flushFrame();
   };
   const modes = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange').map(([event]) => event.mode);
-  const opens = () => onEvent.mock.calls.filter(([event]) => event.type === 'contextOpen').map(([event]) => event);
-
   await key({ key: '?' });
   await flush();
   expect(context()!.dataset.contextMode).toBe('properties');
@@ -6635,7 +6635,7 @@ it('labels the properties\' keys for every opening, and takes `!` into the aux t
   await flushFrame();
   expect(context()!.dataset.contextMode).toBe('aux');
   // Each opening tells the embedder, in the mode it opened on.
-  expect(opens()).toEqual([
+  expect(onEvent.mock.calls.filter(([event]) => event.type === 'contextOpen').map(([event]) => event)).toEqual([
     { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
     { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
     { type: 'contextOpen', id: 'surface:keys', mode: 'aux' },
@@ -6947,14 +6947,12 @@ describe('dor set', () => {
     const before = await views();
     expect(before).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'paned', 'surface:door-a': 'minimized' });
     onEvent.mockClear();
-    const moved = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange' || event.type === 'selectionChange');
-
     expect(await set(['surface:b', 'surface:door-a'], { view: 'minimized' })).toEqual({ ok: true, result: { status: 'set', surfaceIds: ['surface:b', 'surface:door-a'] } });
     expect(await views()).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'minimized', 'surface:door-a': 'minimized' });
 
     expect(await set(['surface:b', 'surface:door-a', 'surface:a'], { view: 'paned' })).toMatchObject({ ok: true });
     expect(await views()).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'paned', 'surface:door-a': 'paned' });
-    expect(moved()).toEqual([]);
+    expect(onEvent.mock.calls.filter(([event]) => event.type === 'modeChange' || event.type === 'selectionChange')).toEqual([]);
     expect(acknowledge).not.toHaveBeenCalled();
   });
 

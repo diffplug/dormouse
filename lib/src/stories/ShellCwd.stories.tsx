@@ -53,15 +53,15 @@ type Story = StoryObj<typeof ShellCwdMatrix>;
 export const CwdSourcesAndPathKinds: Story = storyFor([
   caseState('No CWD', idle({ activity: { kind: 'unknown' } }), 'No shell integration signal yet'),
   caseState('Manual/restored', idle({ cwd: manual('/Users/me/restored-app') }), 'Initial launch or persisted directory'),
-  caseState('Process fallback', idle({ cwd: processCwd('/Users/me/live-process') }), 'Local PTY process CWD'),
+  caseState('Process fallback', idle({ cwd: cwdFromProcessPath('/Users/me/live-process', BASE_TIME)! }), 'Local PTY process CWD'),
   caseState('OSC 7 local POSIX', idle({ cwd: osc7('file://localhost/Users/me/project') }), 'file://localhost/Users/me/project'),
   caseState('OSC 7 remote POSIX', idle({ cwd: osc7('file://prod-box/home/me/project') }), 'Preserves remote host identity'),
   caseState('OSC 7 encoded', idle({ cwd: osc7('file://localhost/Users/me/My%20Project/ma%C3%B1ana') }), 'Decoded spaces and non-ASCII'),
   caseState('OSC 9;9 drive', idle({ cwd: osc99('C:\\Users\\me\\repo') }), 'Windows drive-letter path'),
   caseState('OSC 9;9 UNC', idle({ cwd: osc99('\\\\server\\share\\repo') }), 'Windows UNC path'),
   caseState('OSC 9;9 WSL-like', idle({ cwd: osc99('/mnt/c/Users/me/repo') }), 'Unknown path kind by design'),
-  caseState('OSC 633 Cwd', idle({ cwd: osc633('/workspaces/dormouse') }), 'VS Code shell integration CWD'),
-  caseState('OSC 1337 CurrentDir', idle({ cwd: osc1337('/Users/me/iterm-app') }), 'iTerm2 CurrentDir compatibility'),
+  caseState('OSC 633 Cwd', idle({ cwd: cwdFromOsc633('/workspaces/dormouse', BASE_TIME)! }), 'VS Code shell integration CWD'),
+  caseState('OSC 1337 CurrentDir', idle({ cwd: cwdFromOsc1337('/Users/me/iterm-app', BASE_TIME)! }), 'iTerm2 CurrentDir compatibility'),
 ]);
 
 export const HostAndDirectoryDisambiguation: Story = storyFor([
@@ -325,22 +325,10 @@ function manual(path: string): CwdState {
   return cwdFromManualPath(path, BASE_TIME)!;
 }
 
-function processCwd(path: string): CwdState {
-  return cwdFromProcessPath(path, BASE_TIME)!;
-}
-
 function osc7(uri: string): CwdState {
   return cwdFromOsc7(uri, BASE_TIME)!;
 }
 
 function osc99(path: string): CwdState {
   return cwdFromOsc9_9(path, BASE_TIME)!;
-}
-
-function osc633(path: string): CwdState {
-  return cwdFromOsc633(path, BASE_TIME)!;
-}
-
-function osc1337(path: string): CwdState {
-  return cwdFromOsc1337(path, BASE_TIME)!;
 }

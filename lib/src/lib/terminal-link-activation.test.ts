@@ -61,6 +61,8 @@ describe('activateTerminalLink', () => {
     click(1);
     click(1, 'file:///C:/work/README.md', 'README.md');
     click(1, 'file:///C:/README.md', 'README.md');
+    click(1, 'file:///work/docs/a%5Cb.md', '[Docs]');
+    expect(getExternalLinkConfirmationSnapshot()?.source?.cwd).toBe('/work/docs');
     expect(requests.map(request => request.params.cwd)).toEqual(['/work/docs', 'C:/work', 'C:/']);
   });
 

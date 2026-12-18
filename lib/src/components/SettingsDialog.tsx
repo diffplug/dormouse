@@ -36,7 +36,6 @@ import {
   subscribeToAlertSettings,
   subscribeToPushDevices,
   updateAlertSettings,
-  type PushDevicesState,
 } from '../lib/terminal-registry';
 import { LATH_EASING, LATH_MOTION_MS } from '../lib/lath/animator';
 import { motionIsInstant } from '../lib/ui-geometry';
@@ -44,21 +43,20 @@ import { SETUP_BUTTON } from '../remote/setup-copy';
 
 const TITLE_ID = 'settings-dialog-title';
 
-/** A picker row; `min-w-0` lets the picker's trigger truncate in a narrow dialog. */
 /**
  * General's rows share one grid, labels in the first column and controls in
  * the second, so every control starts at the same edge. A row is
  * `display: contents` (`hidden` still hides it), its label and control the
- * grid's cells; a hint under a control takes {@link GENERAL_HINT}.
+ * grid's cells.
  */
 const GENERAL_GRID = 'grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-sm text-foreground';
-const PICKER_ROW = 'contents';
 
 /**
  * The "Push will be sent to …" line. Every state names a cause, because a push
  * that silently goes nowhere is indistinguishable from one that is broken.
  * `no-burrow` covers two of those causes, which is why `remoteControlBelow` is a
- * separate argument — see the comment on that branch below. The network
+ * separate prop — see the comment on that branch below. Its own component so
+ * only the push sink, not speech, keeps the Burrow status polled. The network
  * policy's Nothing, which sends none, is the caller's line (`AlarmSettingsSection`).
  *
  * A Relay that refuses this Burrow is checked first, from the Burrow's own
@@ -71,12 +69,10 @@ const PICKER_ROW = 'contents';
  * (`docs/specs/remote-security-model.md`), so there is no account-wide device
  * list to show and the copy must not imply one.
  */
-function describePushTargets(
-  push: PushDevicesState,
-  burrow: BurrowConsoleStatus | null,
-  remoteControlBelow: boolean,
-  preview: boolean,
-): ReactNode {
+function PushTargets({ remoteControlBelow, preview }: { remoteControlBelow: boolean; preview: boolean }) {
+  const push = useSyncExternalStore(subscribeToPushDevices, getPushDevices);
+  const snapshot = useSyncExternalStore(subscribeToBurrowStatus, getBurrowStatusSnapshot);
+  const burrow = snapshot.kind === 'ready' ? snapshot.status : null;
   if (burrow && relayRefuses(burrow.connection)) return describeRefusal(burrow, remoteControlBelow, preview);
   if (push.status === 'loading') return 'Looking for phones…';
   if (push.status === 'error') return 'Could not reach the Relay to list phones.';
@@ -461,25 +457,25 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
             <TopicSection id="general" hidden={!visible('general')}>
               <div className={GENERAL_GRID}>
                 {showTheme && (
-                  <section data-setting="theme" hidden={!matches('theme')} className={PICKER_ROW}>
+                  <section data-setting="theme" hidden={!matches('theme')} className="contents">
                     <span>Theme:</span>
                     <div className="flex min-w-0">
                       <ThemePicker variant="row" offerStore={getPlatform().offersThemeStore === true} />
                     </div>
                   </section>
                 )}
-                <section data-setting="font" hidden={!matches('font')} className={PICKER_ROW}>
+                <section data-setting="font" hidden={!matches('font')} className="contents">
                   <TerminalFontSettings />
                 </section>
                 {showShell && (
-                  <section data-setting="shell" hidden={!matches('shell')} className={PICKER_ROW}>
+                  <section data-setting="shell" hidden={!matches('shell')} className="contents">
                     <span>Shell:</span>
                     <div className="flex min-w-0">
                       <ShellPicker onSelect={onClose} />
                     </div>
                   </section>
                 )}
-                <section data-setting="commandMode" hidden={!matches('commandMode')} className={PICKER_ROW}>
+                <section data-setting="commandMode" hidden={!matches('commandMode')} className="contents">
                   <CommandModeGestureSettings />
                 </section>
               </div>
@@ -613,16 +609,6 @@ export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
       )}
     </AlarmSinkSection>
   );
-}
-
-/**
- * {@link describePushTargets} over the live stores: its own component so only
- * the push sink, not speech, keeps the Burrow status polled.
- */
-function PushTargets({ remoteControlBelow, preview }: { remoteControlBelow: boolean; preview: boolean }) {
-  const push = useSyncExternalStore(subscribeToPushDevices, getPushDevices);
-  const burrow = useSyncExternalStore(subscribeToBurrowStatus, getBurrowStatusSnapshot);
-  return describePushTargets(push, burrow.kind === 'ready' ? burrow.status : null, remoteControlBelow, preview);
 }
 
 /**

@@ -96,8 +96,7 @@ Source of truth: `lib/src/components/wall/keyboard/handle-mouse-selection-keys.t
 
 ### 3.7 Ending a Selection
 
-- Releasing the button ends the drag and fixes the selection; the copy editor (§4) opens.
-- It persists until the editor is dismissed (§4.5).
+- **Release must finish only its own drag and open the copy editor (§4).** The selection stays until dismissal (§4.5).
 - **A new mouse-down in the terminal content area replaces any existing selection immediately**, its editor with it.
 
 ### 3.8 Drags the Inside Program Owns
@@ -110,13 +109,13 @@ A primary mouse drag that reaches the inside program (§6.1) is **shadowed**: it
 
 Source of truth: `finishProgramDrag` in `lib/src/lib/terminal-mouse-router.ts`, pinned by `lib/src/lib/terminal-mouse-router.test.ts`.
 
----
-
 ### 3.9 Select All
 
 **Must keep macOS ⌘A from selecting Dormouse's UI or a terminal's buffer**; text fields, Tool iframes, and browser panes keep it.
 
 Source of truth: `isMacSelectAll` in `lib/src/lib/select-all.ts`.
+
+---
 
 ## 4. Copy Editor
 
@@ -139,7 +138,7 @@ Source of truth: `render` in `lib/src/lib/copy-text.ts`, pinned by `lib/src/lib/
 
 **Must delete true soft wraps before judging hard breaks against their surrounding logical lines.** The ordered heuristic, including its bounded local width estimate, lives at `autoBreak` (rationale).
 
-**Must trim leading/trailing blank lines, collapse blank runs, and remove shared indent**, keeping relative indent. **Must use full row indentation for mid-line starts.**
+**Must trim outer blank lines, collapse each interior blank run to one line and remove shared indent.** A mid-line start uses the full row’s indentation.
 
 Source of truth: `autoBreak` in `lib/src/lib/copy-text.ts`.
 
@@ -275,7 +274,7 @@ When the inside program has opted in via `\e[?2004h`, the PTY gets `\e[200~`, th
 
 **Must defang every bracketed payload:** replace each `\e` with visible U+241B before wrapping, or an embedded `\e[201~` closes the boundary and later newlines submit. **Never filter the unbracketed branch:** with no paste boundary, filtering only corrupts deliberate escape sequences. Both branches are pinned by `lib/src/lib/clipboard.test.ts`.
 
-Source of truth: `defangPasteEscapes` in `lib/src/lib/clipboard.ts`.
+Source of truth: `writePasteToPty` in `lib/src/lib/clipboard.ts`.
 
 ### 8.6 Paste Content
 

@@ -29,13 +29,6 @@ export function xtermCore(terminal: Terminal): XtermCore | undefined {
 /** DECSCUSR's steady parameter for each style; the blinking one is one lower. */
 const STEADY_CURSOR = { block: 2, underline: 4, bar: 6 };
 
-function modeReplay({ colorSchemeUpdates, win32InputMode, cursorStyle, cursorBlink }: DecPrivateModes, mouseEncoding?: string): string {
-  return (win32InputMode ? `${ESC}?9001h` : '')
-    + (colorSchemeUpdates ? `${ESC}?2031h` : '')
-    + (cursorStyle ? `${ESC}${STEADY_CURSOR[cursorStyle] - (cursorBlink ? 1 : 0)} q` : '')
-    + (mouseEncoding === 'SGR' ? `${ESC}?1006h` : mouseEncoding === 'SGR_PIXELS' ? `${ESC}?1016h` : '');
-}
-
 /** Rebuilds one screen's kitty state on a fresh terminal. Pushes, so later pops
  * and the Windows arbiter's depth match the source. xterm zeroes the flags when
  * a pop empties the stack, so the stack's bottom entry is never read back. */
@@ -65,5 +58,11 @@ export function serializeTransferTerminal(terminal: Terminal, serialize: Seriali
   const onAlt = terminal.buffer.active.type === 'alternate';
   const main = kittyReplay(kitty.mainStack, onAlt ? kitty.mainFlags : kitty.flags);
   const alt = onAlt ? kittyReplay(kitty.altStack, kitty.flags) : '';
-  return modeReplay(decPrivateModes, core.mouseStateService.activeEncoding) + main + content + alt;
+  const { colorSchemeUpdates, win32InputMode, cursorStyle, cursorBlink } = decPrivateModes;
+  const mouseEncoding = core.mouseStateService.activeEncoding;
+  const modes = (win32InputMode ? `${ESC}?9001h` : '')
+    + (colorSchemeUpdates ? `${ESC}?2031h` : '')
+    + (cursorStyle ? `${ESC}${STEADY_CURSOR[cursorStyle] - (cursorBlink ? 1 : 0)} q` : '')
+    + (mouseEncoding === 'SGR' ? `${ESC}?1006h` : mouseEncoding === 'SGR_PIXELS' ? `${ESC}?1016h` : '');
+  return modes + main + content + alt;
 }

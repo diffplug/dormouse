@@ -44,7 +44,11 @@ export class PresenceWindows {
    * verified a proof for `record` at `provedAt`. Replaces any entry outright.
    */
   seed(clientStaticPublicKey: string, record: PresenceWindowRecord, provedAt: number): void {
-    this.#sweepCapped();
+    // Only the hard cap is final. A running session can still contribute activity to an idle window.
+    const now = this.#now();
+    for (const [key, entry] of this.#entries) {
+      if (now - entry.provedAt >= PRESENCE_WINDOW_MAX_MS) this.#entries.delete(key);
+    }
     this.#entries.set(clientStaticPublicKey, {
       accountId: record.accountId,
       passkeyCredentialId: record.passkeyCredentialId,
@@ -96,17 +100,5 @@ export class PresenceWindows {
   /** Entries held, open or not yet found closed; for the bound's own test. */
   get size(): number {
     return this.#entries.size;
-  }
-
-  /**
-   * Drop every entry past the cap, which no activity can reopen. Idle ones
-   * stay until asked about: a session still running under one may yet fold
-   * activity in.
-   */
-  #sweepCapped(): void {
-    const now = this.#now();
-    for (const [key, entry] of this.#entries) {
-      if (now - entry.provedAt >= PRESENCE_WINDOW_MAX_MS) this.#entries.delete(key);
-    }
   }
 }

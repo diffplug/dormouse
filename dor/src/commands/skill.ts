@@ -65,71 +65,41 @@ JSON output:
 };
 
 function runSkillCommand(this: DorCommandContext, flags: SkillFlags, topic?: string): void | Error {
-  if (flags.install === true) {
-    if (topic !== undefined) return new Error('--install takes no topic');
-    return installStub(this, flags.json === true);
+  const { host } = this.options;
+  if (!flags.install) {
+    // Own keys only, so `constructor` is as unknown as any other word. Not
+    // `Object.hasOwn`: the website typechecks this file against ES2020.
+    const topics = Object.keys(host.skillTopics);
+    if (topic !== undefined && !topics.includes(topic)) {
+      return new Error(`unknown skill topic '${topic}' (known: ${topics.join(', ')})`);
+    }
+    const markdown = topic === undefined ? host.skillMarkdown : host.skillTopics[topic];
+    return writeStdout(this, flags.json ? renderJson({ markdown }) : markdown);
   }
-  const { skillMarkdown, skillTopics } = this.options.host;
-  // Own keys only, so `constructor` is as unknown as any other word.
-  const topics = Object.keys(skillTopics);
-  if (topic !== undefined && !topics.includes(topic)) {
-    return new Error(`unknown skill topic '${topic}' (known: ${topics.join(', ')})`);
-  }
-  const markdown = topic === undefined ? skillMarkdown : skillTopics[topic];
-  writeStdout(this, flags.json === true ? renderJson({ markdown }) : markdown);
-  return undefined;
-}
-
-function installStub(context: DorCommandContext, json: boolean): void | Error {
-  const { host } = context.options;
-  const projectDir = callerWorkingDirectory(undefined, context.options);
-
-  // Read both instruction files once up front; the adopt pass and the append
-  // pass below share the contents. `content: null` means the file is absent.
+  if (topic !== undefined) return new Error('--install takes no topic');
+  const projectDir = callerWorkingDirectory(undefined, this.options);
   const candidates = CANDIDATES.map((name) => {
     const path = host.resolvePath(projectDir, name);
     return { name, path, content: host.readTextFile(path) };
   });
 
-  // First adopt an existing block wherever it already lives, rewriting it in
-  // place so hand edits outside the markers survive.
-  for (const { name, path, content } of candidates) {
-    if (content === null || !content.includes(BEGIN_MARKER)) continue;
-    const rewritten = rewriteStub(content, name);
-    if (rewritten instanceof Error) return rewritten;
-    host.writeTextFile(path, rewritten);
-    return renderInstall(context, 'updated', name, json);
-  }
-
-  // No block yet: append to AGENTS.md when it exists, else CLAUDE.md unless it
-  // already imports AGENTS.md, else create AGENTS.md.
+  // Adopt an existing block wherever it lives before choosing where to append.
   const [agents, claude] = candidates;
-  const target =
-    agents.content === null && claude.content !== null && !claude.content.includes('@AGENTS.md')
-      ? claude
-      : agents;
-  host.writeTextFile(target.path, appendStub(target.content ?? ''));
-  return renderInstall(context, target.content === null ? 'created' : 'updated', target.name, json);
-}
-
-// Replace the whole marked region with the current stub; a begin without a
-// well-ordered end means someone mangled the block, so refuse rather than guess.
-function rewriteStub(content: string, name: string): string | Error {
-  const begin = content.indexOf(BEGIN_MARKER);
-  const end = content.indexOf(END_MARKER);
-  if (end === -1 || end < begin) {
-    return new Error(`${name} has a malformed dor-skill block`);
+  const { name: file, path, content } = candidates.find(c => c.content?.includes(BEGIN_MARKER))
+    ?? (agents.content === null && claude.content !== null && !claude.content.includes('@AGENTS.md') ? claude : agents);
+  const original = content ?? '';
+  const begin = original.indexOf(BEGIN_MARKER);
+  if (begin >= 0) {
+    // Rewrite only the marked region, so hand edits outside it survive; a begin
+    // without a later end is a mangled block, refused rather than guessed at.
+    const end = original.indexOf(END_MARKER);
+    if (end < begin) return new Error(`${file} has a malformed dor-skill block`);
+    host.writeTextFile(path, original.slice(0, begin) + BOOTSTRAP_STUB + original.slice(end + END_MARKER.length));
+  } else {
+    const prefix = original.trimEnd();
+    host.writeTextFile(path, (prefix ? prefix + '\n\n' : '') + BOOTSTRAP_STUB + '\n');
   }
-  return content.slice(0, begin) + BOOTSTRAP_STUB + content.slice(end + END_MARKER.length);
-}
-
-function appendStub(content: string): string {
-  if (content.trim() === '') return `${BOOTSTRAP_STUB}\n`;
-  return `${content.trimEnd()}\n\n${BOOTSTRAP_STUB}\n`;
-}
-
-// Report the bare file name only — never the absolute path — so output stays
-// machine-independent.
-function renderInstall(context: DorCommandContext, status: 'created' | 'updated', file: string, json: boolean): void {
-  writeStdout(context, json ? renderJson({ status, file }) : `${status} ${file}\n`);
+  const status = content === null ? 'created' : 'updated';
+  // The bare file name, never the absolute path, so output is machine-independent.
+  writeStdout(this, flags.json ? renderJson({ status, file }) : `${status} ${file}\n`);
 }

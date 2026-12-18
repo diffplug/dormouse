@@ -425,7 +425,6 @@ function changedFiles() {
 const changed = changedFiles();
 const budgetedFiles = ['AGENTS.md', 'SECURITY.md', ...EXTERNAL_SPECS, ...specFiles];
 const wordsOf = new Map(budgetedFiles.map((rel) => [rel, countWords(read(rel))]));
-const budgetFor = (rel) => Math.ceil(wordsOf.get(rel) / BUDGET_STEP) * BUDGET_STEP;
 let budgets = JSON.parse(read(BUDGETS_FILE));
 const ratchetAt = process.argv.indexOf('--ratchet');
 if (ratchetAt !== -1) {
@@ -437,7 +436,7 @@ if (ratchetAt !== -1) {
     }
   }
   const chosen = named.length ? named : budgetedFiles;
-  for (const rel of chosen) budgets[rel] = budgetFor(rel);
+  for (const rel of chosen) budgets[rel] = Math.ceil(wordsOf.get(rel) / BUDGET_STEP) * BUDGET_STEP;
   budgets = Object.fromEntries(budgetedFiles.filter((rel) => rel in budgets).sort().map((rel) => [rel, budgets[rel]]));
   writeFileSync(join(ROOT, BUDGETS_FILE), JSON.stringify(budgets, null, 2) + '\n');
   console.log(`spec-lint: ratcheted ${chosen.length} budget(s) to size rounded up to ${BUDGET_STEP}`);
@@ -589,9 +588,7 @@ for (const rel of trackedFiles().filter((f) => CITING_FILE_RE.test(f))) {
         let rest = line.slice(m.index + m[0].length);
         for (let more; (more = rest.match(MORE_QUOTED_RE)); rest = rest.slice(more[0].length)) refs.push(more[1].trim());
       }
-      const inHeading = (r) => t.heads.some((h) => h.includes(r));
-      const opensHeading = (r) => t.heads.some((h) => h === r || h.startsWith(`${r} `) || h.startsWith(`${r}:`));
-      const names = (r) => inHeading(r) || t.bolds.some((b) => b.includes(r));
+      const names = (r) => t.heads.some((h) => h.includes(r)) || t.bolds.some((b) => b.includes(r));
       for (const ref of refs.filter(Boolean)) {
         let ok;
         if (/^\d+(?:\.\d+)*$/.test(ref)) {
@@ -602,7 +599,7 @@ for (const rel of trackedFiles().filter((f) => CITING_FILE_RE.test(f))) {
           const words = ref.split(/\s+/);
           ok = words.some((_, k) => {
             const r = words.slice(0, words.length - k).join(' ');
-            return r.includes(' ') ? names(r) : opensHeading(r);
+            return r.includes(' ') ? names(r) : t.heads.some((h) => h === r || h.startsWith(`${r} `) || h.startsWith(`${r}:`));
           });
         }
         if (!ok) {

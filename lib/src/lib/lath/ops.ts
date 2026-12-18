@@ -7,7 +7,6 @@
 
 import {
   type Edge,
-  type LathChild,
   type LathNode,
   type LathTree,
   type LeafId,
@@ -112,36 +111,23 @@ export function remove(tree: LathTree, id: LeafId): { tree: LathTree; ok: boolea
   const parentPath = path.slice(0, -1);
   const idx = path[path.length - 1];
   const parent = nodeAtPath(tree, parentPath) as SplitNode;
-  const weight = parent.children[idx].weight;
 
   // Prefer the sibling before (leaf sat after it → right/bottom edge); else the one after.
   const before = idx > 0;
   const sibChild = parent.children[before ? idx - 1 : idx + 1].node;
-  const siblingId = sibChild.kind === 'leaf' ? sibChild.id : leaves({ root: sibChild })[0];
   const siblingLeafIds = leaves({ root: sibChild });
-  const siblingFingerprint = structureFingerprint(sibChild);
-  const edge: Edge = before
-    ? parent.dir === 'row'
-      ? 'right'
-      : 'bottom'
-    : parent.dir === 'row'
-      ? 'left'
-      : 'top';
-
-  const postChildren = parent.children.filter((_, i) => i !== idx);
-  const fingerprint = structureFingerprint({ kind: 'split', dir: parent.dir, children: postChildren });
+  const edge: Edge = parent.dir === 'row' ? (before ? 'right' : 'left') : (before ? 'bottom' : 'top');
+  const newParent: LathNode = { kind: 'split', dir: parent.dir, children: parent.children.filter((_, i) => i !== idx) };
   const token: RestoreToken = {
     leafId: id,
-    weight,
-    siblingId,
+    weight: parent.children[idx].weight,
+    siblingId: siblingLeafIds[0],
     siblingLeafIds,
-    siblingFingerprint,
+    siblingFingerprint: structureFingerprint(sibChild),
     edge,
     index: idx,
-    fingerprint,
+    fingerprint: structureFingerprint(newParent),
   };
-
-  const newParent: LathNode = { kind: 'split', dir: parent.dir, children: postChildren };
   return { tree: { root: normalize(replaceAtPath(tree.root as LathNode, parentPath, newParent)) }, ok: true, token };
 }
 
@@ -180,13 +166,8 @@ export function restore(
     const parentPath = findSplitPathByFingerprint(tree, token.fingerprint);
     if (parentPath !== null) {
       const parent = nodeAtPath(tree, parentPath) as SplitNode;
-      const scaled = parent.children.map((c) => ({ node: c.node, weight: c.weight * (1 - token.weight) }));
-      const insertAt = Math.min(Math.max(token.index, 0), scaled.length);
-      const children: LathChild[] = [
-        ...scaled.slice(0, insertAt),
-        { node: mkLeaf(token.leafId), weight: token.weight },
-        ...scaled.slice(insertAt),
-      ];
+      const children = parent.children.map(c => ({ node: c.node, weight: c.weight * (1 - token.weight) }));
+      children.splice(token.index, 0, { node: mkLeaf(token.leafId), weight: token.weight });
       const newParent: LathNode = { kind: 'split', dir: parent.dir, children: normalizeWeights(children) };
       return {
         tree: { root: normalize(replaceAtPath(tree.root, parentPath, newParent)) },
@@ -195,7 +176,7 @@ export function restore(
       };
     }
 
-    if (token.siblingLeafIds && token.siblingLeafIds.length > 0 && token.siblingFingerprint) {
+    if (token.siblingLeafIds?.length && token.siblingFingerprint) {
       const siblingTarget = targetByLeafSet(tree, new Set(token.siblingLeafIds), token.edge);
       const resolved = siblingTarget && materializeTarget(tree, siblingTarget);
       if (resolved) {
@@ -258,60 +239,6 @@ export function swap(tree: LathTree, a: LeafId, b: LeafId): { tree: LathTree; ok
   return { tree: { root }, ok: true };
 }
 
-/** Insert leaf `newId` (weight `w`) beside the node at `targetPath`, at that node's
- *  parent level. Sibling insert when the parent runs along the edge axis: renormalized
- *  alongside the current siblings, or with `keepSiblings` the siblings share the
- *  remaining `1 - w` (a reorder within the leaf's own split), or with `halve` the new
- *  leaf takes half the target's weight and the other siblings keep theirs. Otherwise nest
- *  the target under a new split (target keeps the `1 - w` complement). `normalize`
- *  extends/flattens as directions dictate. */
-function insertBesideNode(
-  tree: LathTree, targetPath: number[], edge: Edge, newId: LeafId, w: number,
-  share: 'renormalize' | 'keepSiblings' | 'halve' = 'renormalize',
-): LathTree {
-  const axis = edgeAxis(edge);
-  const before = edgeIsBefore(edge);
-  const newLeaf = mkLeaf(newId);
-  const root = tree.root as LathNode;
-
-  if (targetPath.length === 0) {
-    const nested: LathNode = {
-      kind: 'split',
-      dir: axis,
-      children: before
-        ? [{ node: newLeaf, weight: w }, { node: root, weight: 1 - w }]
-        : [{ node: root, weight: 1 - w }, { node: newLeaf, weight: w }],
-    };
-    return { root: normalize(nested) };
-  }
-
-  const parentPath = targetPath.slice(0, -1);
-  const idx = targetPath[targetPath.length - 1];
-  const parent = nodeAtPath(tree, parentPath);
-  if (parent && parent.kind === 'split' && parent.dir === axis) {
-    const scale = share === 'keepSiblings' ? 1 - w : 1;
-    const children = parent.children.map((child) => ({ node: child.node, weight: child.weight * scale }));
-    let weight = w;
-    if (share === 'halve') {
-      weight = children[idx].weight / 2;
-      children[idx] = { node: children[idx].node, weight };
-    }
-    children.splice(before ? idx : idx + 1, 0, { node: newLeaf, weight });
-    const newParent: LathNode = { kind: 'split', dir: axis, children: normalizeWeights(children) };
-    return { root: normalize(replaceAtPath(root, parentPath, newParent)) };
-  }
-
-  const targetNode = nodeAtPath(tree, targetPath) as LathNode;
-  const nested: LathNode = {
-    kind: 'split',
-    dir: axis,
-    children: before
-      ? [{ node: newLeaf, weight: w }, { node: targetNode, weight: 1 - w }]
-      : [{ node: targetNode, weight: 1 - w }, { node: newLeaf, weight: w }],
-  };
-  return { root: normalize(replaceAtPath(root, targetPath, nested)) };
-}
-
 /** How an insert sizes its new leaf: a raw weight, or `'half'` — half of a single leaf
  *  target, and `0.5` beside any other. */
 export type InsertSize = number | 'half';
@@ -334,16 +261,33 @@ export function insert(
 function insertImpl(
   tree: LathTree, id: LeafId, target: DropTarget, size: InsertSize, keepSiblings: boolean,
 ): { tree: LathTree; ok: boolean } {
-  if (target.kind === 'swap' || Number.isNaN(size)) return { tree, ok: false };
-  if (tree.root === null) return { tree, ok: false };
-  if (findLeafPath(tree, id) !== null) return { tree, ok: false };
+  if (target.kind === 'swap' || Number.isNaN(size) || !tree.root || findLeafPath(tree, id)) return { tree, ok: false };
   const resolved = materializeTarget(tree, target);
   if (!resolved) return { tree, ok: false };
-  const halve = size === 'half' && nodeAtPath(resolved.tree, resolved.path)?.kind === 'leaf';
-  const eps = 1e-6;
-  const w = size === 'half' ? 0.5 : Math.min(Math.max(size, eps), 1 - eps);
-  const share = halve ? 'halve' : keepSiblings ? 'keepSiblings' : 'renormalize';
-  return { tree: insertBesideNode(resolved.tree, resolved.path, target.edge, id, w, share), ok: true };
+  const { path, tree: materialized } = resolved;
+  const root = materialized.root!;
+  const node = nodeAtPath(materialized, path)!;
+  const axis = edgeAxis(target.edge);
+  const before = edgeIsBefore(target.edge);
+  const parentPath = path.slice(0, -1);
+  const parent = path.length ? nodeAtPath(materialized, parentPath) : null;
+  const halve = size === 'half' && node.kind === 'leaf';
+  const w = size === 'half' ? 0.5 : Math.min(Math.max(size, 1e-6), 1 - 1e-6);
+  if (parent?.kind === 'split' && parent.dir === axis) {
+    // Halve a single target. A reorder in its own split scales the remaining
+    // siblings together. Other raw weights normalize alongside the siblings.
+    const idx = path[path.length - 1];
+    const scale = keepSiblings && !halve ? 1 - w : 1;
+    const children = parent.children.map(c => ({ node: c.node, weight: c.weight * scale }));
+    if (halve) children[idx].weight /= 2;
+    children.splice(before ? idx : idx + 1, 0, { node: mkLeaf(id), weight: halve ? children[idx].weight : w });
+    const split: LathNode = { kind: 'split', dir: axis, children: normalizeWeights(children) };
+    return { tree: { root: normalize(replaceAtPath(root, parentPath, split)) }, ok: true };
+  }
+  const added = { node: mkLeaf(id), weight: w };
+  const kept = { node, weight: 1 - w };
+  const nested: LathNode = { kind: 'split', dir: axis, children: before ? [added, kept] : [kept, added] };
+  return { tree: { root: normalize(replaceAtPath(root, path, nested)) }, ok: true };
 }
 
 function sameLeafSet(a: LeafId[], b: LeafId[]): boolean {
@@ -358,8 +302,13 @@ export function moveSize(tree: LathTree, id: LeafId, target: DropTarget & { kind
   const idPath = findLeafPath(tree, id);
   const resolved = materializeTarget(tree, target);
   if (idPath === null || !resolved) return null;
-  if (leaves({ root: nodeAtPath(resolved.tree, resolved.path) }).filter((l) => l !== id).length === 1) return 'half';
-  const parent = idPath.length === 0 ? null : (nodeAtPath(tree, idPath.slice(0, -1)) as SplitNode);
+  const others = leaves({ root: nodeAtPath(resolved.tree, resolved.path) }).filter((l) => l !== id);
+  return sizeBeside(idPath.length === 0 ? null : (nodeAtPath(tree, idPath.slice(0, -1)) as SplitNode), idPath, others);
+}
+
+/** `moveSize` once the leaf's parent (null at the root) and the target's other leaves are known. */
+function sizeBeside(parent: SplitNode | null, idPath: number[], others: LeafId[]): InsertSize {
+  if (others.length === 1) return 'half';
   return parent ? parent.children[idPath[idPath.length - 1]].weight : 1;
 }
 
@@ -369,28 +318,20 @@ export function moveSize(tree: LathTree, id: LeafId, target: DropTarget & { kind
  *  itself. The path is read against the *input* tree, then re-found in the post-removal
  *  tree by the target's surviving leaf set. */
 export function move(tree: LathTree, id: LeafId, target: DropTarget): { tree: LathTree; ok: boolean } {
-  if (target.kind === 'swap') {
-    const r = swap(tree, id, target.leaf);
-    return { tree: r.tree, ok: r.ok };
-  }
+  if (target.kind === 'swap') return swap(tree, id, target.leaf);
 
   const idPath = findLeafPath(tree, id);
   if (idPath === null) return { tree, ok: false };
   const resolved = materializeTarget(tree, target);
   if (!resolved) return { tree, ok: false };
-  const targetNode = nodeAtPath(resolved.tree, resolved.path)!;
-
-  const targetLeaves = leaves({ root: targetNode });
+  const others = leaves({ root: nodeAtPath(resolved.tree, resolved.path) }).filter((l) => l !== id);
   // The dragged leaf is the whole target subtree / its only descendant leaf — nothing to be beside.
-  if (targetLeaves.length === 1 && targetLeaves[0] === id) return { tree, ok: false };
+  if (others.length === 0) return { tree, ok: false };
 
   const parent = idPath.length === 0 ? null : (nodeAtPath(tree, idPath.slice(0, -1)) as SplitNode);
-  const size = moveSize(tree, id, target)!;
-
+  const size = sizeBeside(parent, idPath, others);
   const t2 = remove(tree, id).tree;
-
-  const targetSet = new Set(targetLeaves.filter((l) => l !== id));
-  const destination = targetByLeafSet(t2, targetSet, target.edge);
+  const destination = targetByLeafSet(t2, new Set(others), target.edge);
   if (!destination) return { tree, ok: false };
   // Back into its own split: the siblings keep their proportions, so a reorder or a drop
   // at the leaf's existing boundary changes no other pane. Elsewhere it shares as an insert.

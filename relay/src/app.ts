@@ -244,9 +244,6 @@ function tooLarge(c: Context<AppEnv>): Response {
   return c.json({ error: BODY_TOO_LARGE_ERROR }, 413);
 }
 
-/** The credential fields `pickCredential` reads. */
-type CredentialBody = { password?: unknown; enrollToken?: unknown };
-
 /** Internal control flow out of BurrowStore's serialized pre-enrollment gate. */
 class EnrollmentCredentialRejected extends Error {}
 class EnrollmentOfferNotInvalidated extends Error {}
@@ -571,9 +568,6 @@ export function createApp(config: AppConfig): CreatedApp {
     now,
   });
 
-  const passwordOk = (provided: unknown): boolean =>
-    typeof provided === 'string' && secretEquals(provided, config.setupPassword);
-
   const waitForEnrollmentFailure =
     config.credentialFailureDelay ?? (() => delay(CREDENTIAL_FAILURE_DELAY_MS));
 
@@ -587,39 +581,6 @@ export function createApp(config: AppConfig): CreatedApp {
   ): Promise<Response> {
     await waitForEnrollmentFailure();
     return c.json({ error }, 401);
-  }
-
-  /**
-   * The credential ladder behind `/api/burrow/enroll`: exactly one of `password`
-   * or `enrollToken`, counted by presence rather than by type.
-   *
-   * Both-or-neither is a 400 rather than a try-each fallback because trying
-   * them in turn would let a *spent* token fall through to the password and
-   * still succeed, leaving which credential authorized the request ambiguous on
-   * both sides. A lone credential of the wrong type is that branch's own delayed
-   * 401 — never the 400 for shape.
-   *
-   * Answers `{ token }` with the caller's still-unverified token — the route
-   * redeems it under the Burrow-store mutex — or `{ token: null }` once the
-   * password has been checked here, or a ready `Response` to return as-is.
-   */
-  async function pickCredential(
-    body: CredentialBody | null,
-    c: Context<AppEnv>,
-  ): Promise<{ token: string | null } | Response> {
-    const password: unknown = body?.password;
-    const token: unknown = body?.enrollToken;
-    if ((password !== undefined) === (token !== undefined)) {
-      return c.json({ error: 'supply exactly one of password or enrollToken' }, 400);
-    }
-    if (token !== undefined) {
-      // The shared `UNAUTHORIZED_ERROR`: only a Burrow sends an enroll token, so
-      // no Client recovery keys on it.
-      if (typeof token !== 'string') return enrollmentCredentialFailure(c, UNAUTHORIZED_ERROR);
-      return { token };
-    }
-    if (!passwordOk(password)) return enrollmentCredentialFailure(c, BAD_PASSWORD_ERROR);
-    return { token: null };
   }
 
   /**
@@ -848,15 +809,22 @@ export function createApp(config: AppConfig): CreatedApp {
       const mismatch: BurrowEnrollOriginMismatch = { error: ORIGIN_MISMATCH_ERROR, origin };
       return c.json(mismatch, 409);
     }
-    // The shape ladder runs out here, ahead of the gate below, which holds only
-    // the redemption that has to be serialized.
-    const picked = await pickCredential(body, c);
-    if (picked instanceof Response) return picked;
-    const enrollToken = picked.token;
+    // Count by presence. A spent token must never fall through to a valid password.
+    const password: unknown = body?.password;
+    const enrollToken: unknown = body?.enrollToken;
+    if ((password !== undefined) === (enrollToken !== undefined)) {
+      return c.json({ error: 'supply exactly one of password or enrollToken' }, 400);
+    }
+    if (enrollToken !== undefined) {
+      // Redemption stays inside the store lock below. Wrong types get the same delayed refusal.
+      if (typeof enrollToken !== 'string') return enrollmentCredentialFailure(c, UNAUTHORIZED_ERROR);
+    } else if (typeof password !== 'string' || !secretEquals(password, config.setupPassword)) {
+      return enrollmentCredentialFailure(c, BAD_PASSWORD_ERROR);
+    }
     let burrow: StoredBurrow;
     try {
       burrow = await burrowStore.enroll(async (firstEnrollment) => {
-        if (enrollToken !== null) {
+        if (enrollToken !== undefined) {
           if (!firstEnrollment) {
             // The offer is already dead by durable Relay state. Best-effort
             // cleanup keeps an old installer file from continuing to advertise

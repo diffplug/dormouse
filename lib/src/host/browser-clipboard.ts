@@ -130,7 +130,10 @@ export function clipboardInput(deps: ClipboardInputDeps) {
   // Text waiting for the old document is dropped; clicks and keys still go.
   function navigated() {
     gesture++;
-    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].type === 'input_text') queue.splice(i, 1);
+    // Keep input order while dropping pastes intended for the previous document.
+    let kept = 0;
+    for (const message of queue) if (message.type !== 'input_text') queue[kept++] = message;
+    queue.length = kept;
   }
 
   function follow(id: string | undefined) {

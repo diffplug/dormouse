@@ -83,7 +83,20 @@ function hover(hit: CursorHit | null): void {
   }).catch((err) => console.error("[workspace-drag] hover_workspace_target failed", err));
 }
 
-function probeNow(): void {
+/**
+ * Probe on the leading edge and again on the trailing one
+ * (`throttleTrailing`).
+ *
+ * The leading edge alone never sees where the pointer came to **rest**, and the
+ * resting position is the one the caret must show — a pointer that stops moving
+ * inside the last throttle window would otherwise leave the caret a tab behind
+ * the drop it is about to make.
+ */
+const askToProbe = throttleTrailing(() => {
+  if (probing) {
+    missed = true;
+    return;
+  }
   const mine = generation;
   probing = true;
   void probe()
@@ -99,23 +112,6 @@ function probeNow(): void {
         askToProbe();
       }
     });
-}
-
-/**
- * Probe on the leading edge and again on the trailing one
- * (`throttleTrailing`).
- *
- * The leading edge alone never sees where the pointer came to **rest**, and the
- * resting position is the one the caret must show — a pointer that stops moving
- * inside the last throttle window would otherwise leave the caret a tab behind
- * the drop it is about to make.
- */
-const askToProbe = throttleTrailing(() => {
-  if (probing) {
-    missed = true;
-    return;
-  }
-  probeNow();
 }, HIT_TEST_THROTTLE_MS);
 
 /** The pointer left this window's strip mid-drag. */
@@ -187,7 +183,12 @@ export function moveWorkspaceToNewWindow(id: WorkspaceId): void {
  */
 function moveOutOfWindow(id: WorkspaceId, destination: () => Promise<CursorHit | null>): void {
   const isCurrent = cancelPendingConfirmation();
-  const grab = grabOffset(id);
+  // Where the dragged tab should sit relative to the new window's top-left, so
+  // the tab lands under the cursor. Centered on the tab rather than tracking the
+  // exact grab point: the pointer left the tab long before the release, so its
+  // offset within it is no longer a position the user is aiming with.
+  const rect = workspaceTabRect(id);
+  const grab = { x: (rect?.width ?? DOOR_TAB_MAX_WIDTH_PX) / 2, y: (rect?.height ?? DOOR_TAB_HEIGHT_PX) / 2 };
   void (async () => {
     const hit = await destination();
     if (!isCurrent()) return;
@@ -227,17 +228,6 @@ function moveOutOfWindow(id: WorkspaceId, destination: () => Promise<CursorHit |
     }
     move();
   })();
-}
-
-/**
- * Where the dragged tab should sit relative to the new window's top-left, so
- * the tab lands under the cursor. Centered on the tab rather than tracking the
- * exact grab point: the pointer left the tab long before the release, so its
- * offset within it is no longer a position the user is aiming with.
- */
-function grabOffset(workspaceId: WorkspaceId): { x: number; y: number } {
-  const rect = workspaceTabRect(workspaceId);
-  return { x: (rect?.width ?? DOOR_TAB_MAX_WIDTH_PX) / 2, y: (rect?.height ?? DOOR_TAB_HEIGHT_PX) / 2 };
 }
 
 /** The drag was abandoned — `pointercancel`, or Escape. Nothing moves, but a

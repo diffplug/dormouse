@@ -52,7 +52,6 @@ function answering() {
 }
 
 describe('responseFrom', () => {
-  const realTick = () => new Promise<void>((resolve) => { setImmediate(resolve); });
   const fakeClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
 
   it('tells the Client window when it gives up on a head, and is finished', async () => {
@@ -99,8 +98,7 @@ describe('responseFrom', () => {
       port2.postMessage({ kind: 'head', status: 200, statusText: 'OK', headers: [] });
       const { body } = await pending;
       vi.advanceTimersByTime(WORKER_ALIVE_MS);
-      await realTick();
-      expect(asked.filter((control) => (control as { kind: string }).kind === 'alive')).toHaveLength(1);
+      await vi.waitFor(() => expect(asked).toEqual([{ kind: 'alive' }]), { interval: 1 });
       expect(finished).not.toHaveBeenCalled();
       await body!.cancel();
       expect(finished).toHaveBeenCalledOnce();

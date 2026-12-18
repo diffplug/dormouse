@@ -20,7 +20,7 @@ On launch the updater, in order:
 | None or offered, unapproved | Successful check finds an update | Offered; release a replaced unapproved handle |
 | None or offered, unapproved | Check finds none or fails | Held update unchanged |
 | Offered | Approval | Downloading |
-| Downloading | Another approval | Join the same download |
+| Downloading | Another approval | Keep the single download in progress |
 | Downloading | Download succeeds | Pending install |
 | Downloading | Download fails | Offered; another approval retries |
 | Downloading or pending install | Check requested | Keep the approved update; Check now reveals its progress |

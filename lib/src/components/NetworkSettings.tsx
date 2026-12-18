@@ -154,27 +154,6 @@ function updatesItself(status: Pick<BurrowConsoleStatus, 'relayMode'>): boolean 
 }
 
 /**
- * What the relay socket carries under `policy`: one-time links only where one
- * opens, and under Local networks never terminal traffic, which a paired
- * phone's session may not take through the relay
- * (`docs/specs/remote-network.md` -> "Local networks").
- */
-function persistentRelayCarries(policy: NetworkPolicy): string {
-  const handshakes = opensOneTimeLinks(policy) ? 'Encrypted handshakes and one-time links' : 'Encrypted handshakes';
-  const requests = `${handshakes}, requests for setup codes and the push device list`;
-  return holdsToAllowedNetworks(policy.level)
-    ? `${requests}. Never terminal traffic.`
-    : `${requests}, and terminal traffic when a phone can’t connect directly.`;
-}
-
-/** Where the phone row says the phone is: on any network, an allowed one, or simply directly. */
-function phoneRowFor(policy: NetworkPolicy, persistent: boolean): string {
-  if (policy.level === 'relay') return 'Your phone, directly';
-  if (phoneOnAnyNetwork(policy)) return persistent ? 'Your phone, directly' : 'Your phone, on any network';
-  return persistent ? 'Your phone, directly, on an allowed network' : 'Your phone, on an allowed network';
-}
-
-/**
  * Every connection Dormouse opens on its own under `facts`, and nothing
  * else — each row backed by code (`docs/specs/remote-network.md` -> "Settings →
  * Network"). Terminals and browser panes reach whatever the user points them
@@ -193,10 +172,14 @@ export function connectionsFor(facts: NetworkFacts): ConnectionRow[] {
   const persistent =
     runsBurrow(policy.level) && (status.relayMode === 'self-host' || status.enrolled) && !refused;
   if (persistent) {
+    const handshakes = oneTime ? 'Encrypted handshakes and one-time links' : 'Encrypted handshakes';
+    const requests = `${handshakes}, requests for setup codes and the push device list`;
     rows.push({
       to: relay,
       when: status.enrolled ? 'Always' : 'Always, once this computer is enrolled',
-      carries: persistentRelayCarries(policy),
+      carries: holdsToAllowedNetworks(policy.level)
+        ? `${requests}. Never terminal traffic.`
+        : `${requests}, and terminal traffic when a phone can’t connect directly.`,
     });
   } else if (oneTime) {
     rows.push({
@@ -217,8 +200,12 @@ export function connectionsFor(facts: NetworkFacts): ConnectionRow[] {
   // not under Local networks with nothing allowed, nor under `relay`
   // once that Relay refuses this Burrow.
   if (oneTime || (policy.level === 'relay' && !refused)) {
+    const anywhere = policy.level === 'relay' || phoneOnAnyNetwork(policy);
+    let to = 'Your phone, directly';
+    if (!anywhere) to = persistent ? 'Your phone, directly, on an allowed network' : 'Your phone, on an allowed network';
+    else if (!persistent && policy.level !== 'relay') to = 'Your phone, on any network';
     rows.push({
-      to: phoneRowFor(policy, persistent),
+      to,
       when: 'While connected',
       carries: 'Terminal traffic, end-to-end encrypted.',
     });

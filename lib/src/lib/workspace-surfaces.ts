@@ -18,19 +18,12 @@ function emit(next: Membership): void {
   listeners.forEach((listener) => listener());
 }
 
-function sameIds(a: readonly string[] | undefined, b: readonly string[]): boolean {
-  if (!a || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 /** Publish a Workspace's member Surfaces (panes ∪ doors). Element-wise equal input
  *  is dropped, so a Wall may call this on every commit without waking the strip. */
 export function setWorkspaceSurfaces(workspaceId: WorkspaceId, surfaceIds: readonly string[]): void {
-  if (sameIds(membership.get(workspaceId), surfaceIds)) return;
-  const next = new Map(membership);
-  next.set(workspaceId, [...surfaceIds]);
-  emit(next);
+  const old = membership.get(workspaceId);
+  if (old?.length === surfaceIds.length && old.every((id, i) => id === surfaceIds[i])) return;
+  emit(new Map(membership).set(workspaceId, [...surfaceIds]));
 }
 
 /** Drop a Workspace's membership entirely (its Wall is gone). */

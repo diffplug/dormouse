@@ -210,7 +210,7 @@ describe('createToolHost', () => {
     const cwd = join(repo, 'work');
     await mkdir(cwd);
     expect(await createToolHost({ stateDir, userConfigPath: path }).handle({ op: 'lookup', name: 'pridm', cwd, global: true }))
-      .toMatchObject({ status: 'ok', scope: 'user', run: ['node', join(userDir, 'pridm', 'main.js'), cwd], key: ['pridm', userDir], warnings: [] });
+      .toMatchObject({ status: 'ok', scope: 'user', run: ['node', `${userDir}/pridm/main.js`, cwd], key: ['pridm', userDir], warnings: [] });
   });
 
   it('re-resolves input argv after project approval without shell interpolation', async () => {
@@ -505,7 +505,7 @@ browser:
       // `repo` holds a project file without `pridm`, so this is the user fallback.
       expect(await createToolHost({ stateDir, userConfigPath: userPath }).handle({ op: 'lookup', name: 'pridm', cwd })).toEqual({
         status: 'ok', scope: 'user', name: 'pridm', path: join(clone, 'dormouse.yml'), projectRoot: clone,
-        run: ['node', join(clone, 'main.js'), cwd], key: ['pridm', clone], render: 'iframe', port: 'announced',
+        run: ['node', `${clone}/main.js`, cwd], key: ['pridm', clone], render: 'iframe', port: 'announced',
         viewport: { mode: 'pane-sync' }, importedBy: userPath,
         warnings: [`${join(clone, 'dormouse.yml')}: tools.pridm: ignoring unknown field 'colour'`],
       });

@@ -62,6 +62,7 @@ export class WebviewTabs implements BrowserTabs {
   private readonly opened = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly handlers = new Map<string, (event: PaneWebviewEvent) => void>();
+  private pendingStill?: { tabId: string; url: string };
 
   /** The tabs `params` name, each on the view `views` gives it: a move to
    *  another window adopts each as it is first shown there. */
@@ -85,12 +86,17 @@ export class WebviewTabs implements BrowserTabs {
 
   /** A blank tab or `target`, at the end of the strip and active. */
   open = (target = 'about:blank'): void => {
-    this.set([...this.tabs.map((other) => ({ ...other, active: false })), this.tab(this.next++, target, true)]);
+    const tabs = this.tabs.map(tab => tab.active ? { ...tab, active: false, still: null } : tab);
+    tabs.push(this.tab(this.next++, target, true));
+    this.set(tabs);
   };
 
   select = (tabId: string): void => {
     if (!this.tabs.some((tab) => tab.tabId === tabId && !tab.active)) return;
-    this.set(this.tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })));
+    this.set(this.tabs.map(tab => {
+      if (tab.active) return { ...tab, active: false, still: null };
+      return tab.tabId === tabId ? { ...tab, active: true } : tab;
+    }));
   };
 
   /** A view never opened has no page to reload: it loads when first shown. */
@@ -99,10 +105,12 @@ export class WebviewTabs implements BrowserTabs {
   };
 
   move = (tabId: string, index: number): void => {
-    const tab = this.tabs.find((candidate) => candidate.tabId === tabId);
-    const rest = this.tabs.filter((candidate) => candidate !== tab);
-    if (!tab || this.tabs[index] === tab) return;
-    this.set([...rest.slice(0, index), tab, ...rest.slice(index)]);
+    const from = this.tabs.findIndex(tab => tab.tabId === tabId);
+    if (from < 0 || from === index) return;
+    const tabs = this.tabs.slice();
+    const [moved] = tabs.splice(from, 1);
+    tabs.splice(index, 0, moved);
+    this.set(tabs);
   };
 
   /** Close the tab and its view; a closed active tab hands over to its right
@@ -111,9 +119,13 @@ export class WebviewTabs implements BrowserTabs {
     const index = this.tabs.findIndex((tab) => tab.tabId === tabId);
     if (index < 0 || this.tabs.length < 2) return;
     this.closeView(tabId);
-    const rest = this.tabs.filter((tab) => tab.tabId !== tabId);
-    const active = (this.tabs[index].active ? rest[index] ?? rest[index - 1] : rest.find((tab) => tab.active))!.tabId;
-    this.set(rest.map((tab) => ({ ...tab, active: tab.tabId === active })));
+    const rest = this.tabs.slice();
+    const [closed] = rest.splice(index, 1);
+    if (closed.active) {
+      const next = Math.min(index, rest.length - 1);
+      rest[next] = { ...rest[next], active: true };
+    }
+    this.set(rest);
   };
 
   /** Hear `id`'s events, which the shown tab's panel answers; returns the
@@ -161,11 +173,13 @@ export class WebviewTabs implements BrowserTabs {
   /** Keep a still of the active tab's page, unless the page moved on, or
    *  another tab became active, before it came. */
   takeStill(tabId: string): void {
-    const at = this.tabs.find((tab) => tab.tabId === tabId)?.url;
+    const tab = this.tabs.find(tab => tab.tabId === tabId);
+    if (!tab?.active) return;
+    const pending = this.pendingStill = { tabId, url: tab.url };
     void this.host.snapshot(tabId).then(decodeStill).then((still) => {
-      if (!still) return;
-      if (this.tabs.some((tab) => tab.tabId === tabId && tab.active && tab.url === at)) this.update(tabId, (tab) => ({ ...tab, still }));
-      else still.close();
+      if (pending !== this.pendingStill) return still?.close();
+      this.pendingStill = undefined;
+      if (still) this.update(tabId, tab => ({ ...tab, still }));
     });
   }
 
@@ -194,6 +208,7 @@ export class WebviewTabs implements BrowserTabs {
   }
 
   private ended(tabId: string): void {
+    if (this.pendingStill?.tabId === tabId) this.pendingStill = undefined;
     this.opened.delete(tabId);
     this.update(tabId, (tab) => ({ ...tab, still: null }));
   }
@@ -208,31 +223,29 @@ export class WebviewTabs implements BrowserTabs {
   /** A still that is no longer kept — replaced, or its tab inactive or
    *  closed — is released. */
   private set(tabs: WebviewTab[]): void {
-    const next = tabs.map((tab) => tab.active || !tab.still ? tab : { ...tab, still: null });
-    const kept = new Set(next.map((tab) => tab.still));
-    for (const tab of this.tabs) if (tab.still && !kept.has(tab.still)) tab.still.close();
-    this.tabs = next;
+    const active = tabs.find(tab => tab.active)!;
+    const pending = this.pendingStill;
+    if (pending && (active.tabId !== pending.tabId || active.url !== pending.url)) this.pendingStill = undefined;
+    const previous = this.tabs.find(tab => tab.active)?.still;
+    if (previous && previous !== active.still) previous.close();
+    this.tabs = tabs;
     for (const listener of this.listeners) listener();
   }
 }
 
 const registry = new Map<string, WebviewTabs>();
-/** The host whose events `route` hears. */
 let heard: PaneWebviewHost | null = null;
-
-/** Hand a host event to the Surface whose view it names; a dialog no panel
- *  hears is answered no, as is one from a view no Surface here has. */
-function route(host: PaneWebviewHost, event: PaneWebviewEvent): void {
-  const tabs = registry.get(event.id.slice(0, event.id.lastIndexOf('#')));
-  if (!tabs?.hear(event) && event.kind === 'dialog') host.answer(event.id, false);
-}
 
 /** The Surface's tabs, made from its params the first time it is shown here. */
 export function acquireWebviewTabs(surfaceId: string, params: unknown): WebviewTabs {
   const host = getPlatform().paneWebview!;
   if (heard !== host) {
     heard = host;
-    host.onEvent((event) => route(host, event));
+    host.onEvent(event => {
+      const tabs = registry.get(event.id.slice(0, event.id.lastIndexOf('#')));
+      // An orphaned dialog still needs a reply.
+      if (!tabs?.hear(event) && event.kind === 'dialog') host.answer(event.id, false);
+    });
   }
   let tabs = registry.get(surfaceId);
   if (!tabs) registry.set(surfaceId, tabs = new WebviewTabs(surfaceId, params, host));

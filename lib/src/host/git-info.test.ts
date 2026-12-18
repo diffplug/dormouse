@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The real spawner, observed: a symlinked path gives git's answer unchanged
@@ -16,7 +16,7 @@ vi.mock('dor-lib-common', async (importActual) => {
       spawned.push([...args]);
       timeouts.push(options?.timeoutMs);
       // A directory named `hung` stands in for a network mount git never returns from.
-      if (args.some((arg) => arg.endsWith('/hung'))) return new Promise(() => {});
+      if (args.some((arg) => basename(arg) === 'hung')) return new Promise(() => {});
       return actual.spawnAndCapture(binary, args);
     },
   };
@@ -29,7 +29,7 @@ const git = (dir: string, ...args: string[]) =>
   execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'pipe' });
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'git-info-')));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'git-info-')));
   const repo = join(root, 'myrepo');
   mkdirSync(join(repo, 'src'), { recursive: true });
   git(repo, 'init', '-q', '-b', 'main');

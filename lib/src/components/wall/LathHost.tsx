@@ -694,13 +694,6 @@ export function LathHost({
     [],
   );
 
-  const resolveBody = (component: string): ComponentType<PaneProps> | undefined =>
-    componentsOverride?.bodies?.[component] ?? BODY_COMPONENTS[component];
-  const resolveTab = (tabComponent: string): ComponentType<PaneProps> | undefined =>
-    componentsOverride?.tabs?.[tabComponent] ?? TAB_COMPONENTS[tabComponent];
-  const resolveOverlay = (component: string): ComponentType<PaneProps> | undefined =>
-    componentsOverride?.overlays?.[component] ?? OVERLAY_COMPONENTS[component];
-
   const content = (
     <div ref={containerRef} className="lath-host">
       {sortedIds.map((id) => {
@@ -733,9 +726,9 @@ export function LathHost({
             key={id}
             id={id}
             meta={meta}
-            Body={meta ? resolveBody(meta.component) : undefined}
-            Tab={meta ? resolveTab(meta.tabComponent) : undefined}
-            Overlay={meta ? resolveOverlay(meta.component) : undefined}
+            Body={meta && (componentsOverride?.bodies?.[meta.component] ?? BODY_COMPONENTS[meta.component])}
+            Tab={meta && (componentsOverride?.tabs?.[meta.tabComponent] ?? TAB_COMPONENTS[meta.tabComponent])}
+            Overlay={meta && (componentsOverride?.overlays?.[meta.component] ?? OVERLAY_COMPONENTS[meta.component])}
             {...geom}
             receded={recedeFor !== undefined && id !== recedeFor}
             registerEl={cb.registerEl}

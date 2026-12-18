@@ -108,10 +108,8 @@ export function validateToolArgs(args: readonly string[]): ParseResult<void> {
     return { ok: true, value: undefined };
   }
 
-  // Bare, it picks or lists a Tool, and only `runToolCommand` knows which.
-  if (delimiterIndex === -1) return { ok: true, value: undefined };
-
-  if (positionals.length > 0) return { ok: true, value: undefined };
+  // Bare, it picks or lists a Tool. A named Tool takes inputs after --.
+  if (delimiterIndex === -1 || positionals.length) return { ok: true, value: undefined };
   if (args.slice(0, delimiterIndex).includes('--global')) return { ok: false, message: '--global requires a named tool' };
   if (args.slice(delimiterIndex + 1).join(' ').trim() === '') {
     return { ok: false, message: 'dor tool requires a command after --' };
@@ -228,75 +226,55 @@ JSON output:
         parameter: { parse: stringParser, brief: 'Registered tool name.', placeholder: 'name' },
       },
     },
-    func: runToolCommand,
+    async func(flags, ...rest) {
+      const conflict = focusMinimizeConflict(flags) ?? previewFlagsConflict(flags);
+      if (conflict) return conflict;
+      const { terminal, env, host } = this.options;
+      const bare = !this.commandArgs.includes('--') && !rest.length;
+      const placing = flags.focus !== undefined || flags.minimize || flags.fresh || flags.from !== undefined
+        || flags.workspace !== undefined || flags.preview === true || flags.slot !== undefined;
+      if (flags.list || (bare && (!terminal || flags.json))) {
+        if (placing) return new Error(flags.list ? '--list takes only --global, --cwd, and --json' : 'dor tool requires a tool name or -- <command...>');
+        const listing = await readToolList(this, flags);
+        if (listing instanceof Error) return listing;
+        return printToolList(this, listing, flags);
+      }
+
+      const head = headPositionals(this.commandArgs);
+      const named = head.ok && head.value.length > 0;
+      if (!bare && flags.preview && !named) return new Error('--preview requires a tool name');
+      // A pick is a launch. Check --cwd before opening the picker.
+      const cwd = launchDirectory(flags.cwd, this.options);
+      if (cwd instanceof Error) return cwd;
+      const placement = {
+        ...workspaceParam(flags.workspace),
+        fresh: flags.fresh === true,
+        minimized: flags.minimize === true,
+        focus: flags.focus === true,
+        surface: flags.from,
+        cwd,
+        ...previewParams(flags),
+      };
+      if (bare && terminal) {
+        const listing = await readToolList(this, flags);
+        if (listing instanceof Error) return listing;
+        if (!listing.tools.length) {
+          printToolList(this, listing, flags);
+          return writeStdout(this, 'Declare a Tool in either file; dor skill tools shows how.\n');
+        }
+        // Only the chosen Tool's launch prints warnings. A shadowed choice
+        // must run the user's Tool even when a project declares the same name.
+        const choice = await runToolPicker({ terminal, listing, home: env?.HOME ?? host.homedir() });
+        if (!choice) return pickerCancelled(this);
+        return dispatchToolSurface(this, { name: choice.name, args: [], global: flags.global === true || choice.shadowed, ...placement }, false);
+      }
+      return dispatchToolSurface(this, {
+        ...(named ? { name: rest[0], args: rest.slice(1), global: flags.global === true } : { command: rest }),
+        ...placement,
+      }, flags.json === true);
+    },
   }),
 };
-
-async function runToolCommand(this: DorCommandContext, flags: ToolFlags, ...rest: string[]): Promise<void | Error> {
-  const conflict = focusMinimizeConflict(flags) ?? previewFlagsConflict(flags);
-  if (conflict) return conflict;
-  // A listing resolves like a launch but places nothing.
-  const placing = flags.focus !== undefined || flags.minimize || flags.fresh || flags.from !== undefined || flags.workspace !== undefined
-    || flags.preview === true || flags.slot !== undefined;
-  if (flags.list === true) {
-    if (placing) return new Error('--list takes only --global, --cwd, and --json');
-    return listTools(this, flags);
-  }
-  if (!this.commandArgs.includes('--') && rest.length === 0) return pickTool(this, flags, placing);
-  // `validateToolArgs` already accepted this argv, so the walk cannot fail.
-  const head = headPositionals(this.commandArgs);
-  const named = head.ok && head.value.length > 0;
-  // A preview shows a Tool its arguments identify; a bare command has neither.
-  if (flags.preview && !named) return new Error('--preview requires a tool name');
-  const placement = launchPlacement(this, flags);
-  if (placement instanceof Error) return placement;
-  return dispatchToolSurface(this, {
-    ...(named ? { name: rest[0], args: rest.slice(1), global: flags.global === true } : { command: rest }),
-    ...placement,
-  }, flags.json === true);
-}
-
-function launchPlacement(context: DorCommandContext, flags: ToolFlags) {
-  const cwd = launchDirectory(flags.cwd, context.options);
-  if (cwd instanceof Error) return cwd;
-  return {
-    ...workspaceParam(flags.workspace),
-    fresh: flags.fresh === true,
-    minimized: flags.minimize === true,
-    focus: flags.focus === true,
-    surface: flags.from,
-    cwd,
-    ...previewParams(flags),
-  };
-}
-
-/** Bare `dor tool`: a person at a terminal picks a Tool to run; anything else
- *  gets the listing. */
-async function pickTool(context: DorCommandContext, flags: ToolFlags, placing: boolean): Promise<void | Error> {
-  const { terminal } = context.options;
-  if (!terminal || flags.json === true) {
-    // A placement flag means the caller meant to launch something.
-    return placing ? new Error('dor tool requires a tool name or -- <command...>') : listTools(context, flags);
-  }
-  // Checked before the picker opens: a pick is a launch, and its --cwd must exist.
-  const placement = launchPlacement(context, flags);
-  if (placement instanceof Error) return placement;
-  const listing = await readToolList(context, flags);
-  if (listing instanceof Error) return listing;
-  if (listing.tools.length === 0) {
-    printToolList(context, listing, flags);
-    writeStdout(context, 'Declare a Tool in either file; dor skill tools shows how.\n');
-    return undefined;
-  }
-  // The launch prints the chosen Tool's own warnings.
-  const choice = await runToolPicker({ terminal, listing, home: context.options.env?.HOME ?? context.options.host.homedir() });
-  if (!choice) return pickerCancelled(context);
-  return dispatchToolSurface(context, {
-    // A shadowed user Tool is the one chosen, so the project's must not run.
-    name: choice.name, args: [], global: flags.global === true || choice.shadowed,
-    ...placement,
-  }, false);
-}
 
 /** The launch round trip `dor tool` and `dor open` share: one Tool request in,
  *  its handle out. */
@@ -316,14 +294,6 @@ export async function dispatchToolSurface(
   }
 }
 
-
-async function listTools(context: DorCommandContext, flags: ToolFlags): Promise<void | Error> {
-  const listing = await readToolList(context, flags);
-  if (listing instanceof Error) return listing;
-  printToolList(context, listing, flags);
-  return undefined;
-}
-
 async function readToolList(context: DorCommandContext, flags: ToolFlags): Promise<ToolListResponse | Error> {
   const client = requireControlClient(context.options, TOOL_TIMEOUT_MS);
   if (client instanceof Error) return client;
@@ -337,13 +307,9 @@ async function readToolList(context: DorCommandContext, flags: ToolFlags): Promi
 function printToolList(context: DorCommandContext, listing: ToolListResponse, flags: ToolFlags): void {
   const { warnings, ...shown } = listing;
   for (const warning of warnings) writeStderr(context, `${printableExact(warning)}\n`);
-  writeStdout(context, flags.json === true ? renderPrintableJson(shown) : renderToolList(listing, flags.global === true));
-}
-
-/** Grouped by file, each Tool's description indented beneath it. Every field is
- *  repo text bound for a terminal, so each passes `printableExact`. `--global` never
- *  looked for a project, so it reports none. */
-function renderToolList(listing: ToolListResponse, global: boolean): string {
+  if (flags.json) return writeStdout(context, renderPrintableJson(shown));
+  // Group by file and escape all repo text bound for the terminal.
+  const global = flags.global === true;
   const lines: string[] = [];
   if (listing.project) lines.push(`project  ${printableExact(listing.project.path)}  ${approvalTag(listing.project.approved)}`);
   else if (!global) lines.push('project  [no dormouse.yml found]');
@@ -354,5 +320,5 @@ function renderToolList(listing: ToolListResponse, global: boolean): string {
   listing.tools.filter(entry => entry.scope === 'project').forEach(tool);
   lines.push(`user  ${printableExact(listing.user.path)}${listing.user.found ? '' : '  [not found]'}`);
   listing.tools.filter(entry => entry.scope === 'user').forEach(tool);
-  return `${lines.join('\n')}\n`;
+  writeStdout(context, `${lines.join('\n')}\n`);
 }

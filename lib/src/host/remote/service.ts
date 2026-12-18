@@ -65,8 +65,6 @@ import type { PathRefusal } from '../../remote/direct/path-refusal';
 import { RemoteApiSession } from '../../remote/burrow/remote-api';
 import {
   BurrowRuntime,
-  type InvitationState,
-  type PairingOutcome,
   type WebSocketLike,
 } from '../../remote/burrow/burrow-runtime';
 import {
@@ -798,8 +796,13 @@ export class BurrowService {
         return this.#pushUrl(params as PushUrlParams | undefined);
       case 'pairingQueue':
         return this.#queueSnapshot();
-      case 'takeBack':
-        return this.#takeBack(params as TakeBackParams | undefined);
+      case 'takeBack': {
+        // A stale holder ends nothing. The pane clears its own strip in that case.
+        const holder = (params as TakeBackParams | undefined)?.holder;
+        const end = typeof holder === 'string' ? this.#holders.get(holder) : undefined;
+        end?.();
+        return { ended: end !== undefined } satisfies TakeBackResult;
+      }
       case 'pairedDevices':
         return this.#pairedDevices();
       case 'revokeDevice':
@@ -1322,7 +1325,13 @@ export class BurrowService {
    * the phone across later runtimes, and only the save waits its turn.
    */
   async revoke(target: RevocationTarget, by: RevocationRequester): Promise<RevokeDeviceResult> {
-    const apply = async () => (this.#burrow ? this.#revokeRunning(target, by) : this.#revokeStored(target, by));
+    const apply = async () => {
+      // Recheck after waiting on the lifecycle chain. The Burrow may have started.
+      if (!this.#burrow) return this.#revokeStored(target, by);
+      const revoked = this.#burrow.revoke(target, by);
+      this.#holdRevocation(this.#enrollment!.burrowId, target, revoked);
+      return revoked;
+    };
     const revoked = await (this.#burrow ? apply() : this.#serialize(apply));
     if (revoked.length === 0) {
       void this.saveRevocations();
@@ -1334,12 +1343,6 @@ export class BurrowService {
       revoked: revoked.length,
       labels: firstPerClientStatic(revoked).map((record) => knownPairingDeviceLabel(record.label)),
     };
-  }
-
-  #revokeRunning(target: RevocationTarget, by: RevocationRequester): BurrowAclRecord[] {
-    const revoked = this.#burrow!.revoke(target, by);
-    this.#holdRevocation(this.#enrollment!.burrowId, target, revoked);
-    return revoked;
   }
 
   /** On `#serialize`: no runtime holds this ACL, so a Burrow starting meanwhile waits for the hold. */
@@ -1898,10 +1901,20 @@ export class BurrowService {
       createSession: (opts) => this.#createApiSession(opts),
       loadAcl: () => records,
       saveAcl: (burrowId, next) => this.#saveAcl(burrowId, next),
-      requestApproval: (pending) => this.#enqueuePairing({ ...pending, kind: 'pairing' }),
-      dismissApproval: (clientId) => this.#resolvePairing(clientId),
-      onInvitationChanged: (inviteId, state, outcome) =>
-        this.#emitInvitation(inviteId, state, outcome),
+      requestApproval: (pending) => {
+        enqueuePending(this.#pairings, { ...pending, kind: 'pairing' });
+        this.#emitQueue();
+      },
+      dismissApproval: (clientId) => {
+        if (this.#pairings.delete(clientId)) this.#emitQueue();
+      },
+      onInvitationChanged: (inviteId, state, outcome) => this.#emit({
+        name: 'invitation',
+        inviteId,
+        state,
+        // Omit an absent outcome. VS Code drops undefined keys but Tauri keeps them.
+        ...(outcome ? { outcome } : {}),
+      } satisfies InvitationEvent),
       onPathRefused: (refusal) => this.#recordPathRefusal(refusal),
       onPolicyRaised: () => this.#persistRaisedPolicy(enrollment),
       onPasskeysStale: () => this.#passkeySync?.request(),
@@ -2004,20 +2017,6 @@ export class BurrowService {
     });
   }
 
-  /**
-   * A pane strip's Take back: end the session holding that pane's size, as its
-   * runtime ends one — the goodbye, then the dispose, whose release re-fits the
-   * pane (`docs/specs/remote-api.md` → "Size authority"). A one-time session's
-   * end is End itself. Answers whether one was ended: a holder this service
-   * does not know — ended already, or held under a broker that is gone — ends
-   * nothing, and the pane clears its own strip.
-   */
-  #takeBack(params: TakeBackParams | undefined): TakeBackResult {
-    const end = typeof params?.holder === 'string' ? this.#holders.get(params.holder) : undefined;
-    end?.();
-    return { ended: end !== undefined };
-  }
-
   /** A running Burrow, or a one-time connection holding a socket or a session. */
   #serving(): boolean {
     return !!this.#burrow || oneTimeServing(this.#oneTimeState);
@@ -2086,16 +2085,6 @@ export class BurrowService {
 
   // --- Pairing queue ---
 
-  #enqueuePairing(pending: PendingPairing): void {
-    enqueuePending(this.#pairings, pending);
-    this.#emitQueue();
-  }
-
-  #resolvePairing(clientId: string): void {
-    if (!this.#pairings.delete(clientId)) return;
-    this.#emitQueue();
-  }
-
   #queueSnapshot(): PairingQueueItem[] {
     const pending = [...this.#pairings.values()];
     // The one-time request last: the modal shows the head, and pairings that
@@ -2112,23 +2101,6 @@ export class BurrowService {
       label,
       requestedAt,
     }));
-  }
-
-  /**
-   * Announce that an invitation a Settings panel may be displaying changed
-   * state, naming it so a panel showing a *different* code stays live.
-   */
-  #emitInvitation(inviteId: string, state: InvitationState, outcome?: PairingOutcome): void {
-    this.#emit({
-      name: 'invitation',
-      inviteId,
-      state,
-      // Spread rather than always set: this crosses a JSON bridge, and an
-      // explicit `outcome: undefined` is a key the VS Code side would drop and
-      // the Tauri side would keep, leaving the two hosts sending different
-      // events for the same retirement.
-      ...(outcome ? { outcome } : {}),
-    } satisfies InvitationEvent);
   }
 
   #emitQueue(): void {

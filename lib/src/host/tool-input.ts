@@ -57,7 +57,8 @@ function localFileUrlPath(input: string): string {
     // Not a URL at all: refused below.
   }
   if (url?.protocol !== 'file:') throw new ToolFileError('expected a local path or file: URL, not another URL or a Surface handle');
-  if (!namesThisHost(url.hostname)) throw new ToolFileError(`not a file on this machine: ${input}`);
+  // The URL parser already lowercased the host and emptied `localhost`.
+  if (!namesMachine(url.hostname, hostname().toLowerCase())) throw new ToolFileError(`not a file on this machine: ${input}`);
   url.hostname = '';
   try {
     return fileURLToPath(url);
@@ -65,12 +66,6 @@ function localFileUrlPath(input: string): string {
     // An encoded separator, or a Windows URL without a drive or share.
     throw new ToolFileError(`not a local file path: ${input}`);
   }
-}
-
-/** The URL parser has already lowercased `host` and turned `localhost` into
- * the empty host. */
-function namesThisHost(host: string): boolean {
-  return namesMachine(host, hostname().toLowerCase());
 }
 
 export async function resolveToolInput(

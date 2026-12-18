@@ -122,9 +122,6 @@ describe('AgentBrowserScreenModal', () => {
       <AgentBrowserScreenModal controller={controller!} label="surface:3" onClose={() => {}} />,
     ));
 
-    const option = (title: string) =>
-      [...document.body.querySelectorAll('label')].find((label) => label.textContent?.includes(title));
-
     // Only the provider's two render options carry the robot; the nested
     // resolution rows and the iframe option are presentation-only.
     for (const [label, glyphs, robot] of [
@@ -134,7 +131,7 @@ describe('AgentBrowserScreenModal', () => {
       ['pop-out in its own window', 2, true],
       ['iframe embed', 1, false],
     ] as const) {
-      const row = option(label);
+      const row = [...document.body.querySelectorAll('label')].find((el) => el.textContent?.includes(label));
       expect(row, label).toBeDefined();
       expect(row?.querySelectorAll('svg'), label).toHaveLength(glyphs);
       const capability = row?.querySelector('[data-agent-capability-icon="robot-wide"]');

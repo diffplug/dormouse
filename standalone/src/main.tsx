@@ -86,25 +86,23 @@ function ConnectedUpdateBanner() {
 
 const BROWSER_DEV_HOST = import.meta.env.VITE_DORMOUSE_BROWSER_DEV_HOST as string | undefined;
 
-async function createPlatform(): Promise<PlatformAdapter> {
-  if (BROWSER_DEV_HOST) {
-    const [{ BrowserSidecarHost }, { BrowserSidecarAdapter }] = await Promise.all([
-      import("./browser-sidecar-host"),
-      import("./browser-sidecar-adapter"),
-    ]);
-    return new BrowserSidecarAdapter(new BrowserSidecarHost(BROWSER_DEV_HOST));
-  }
-  const { TauriAdapter } = await import("./tauri-adapter");
-  return new TauriAdapter();
-}
-
 async function bootstrap() {
   // First: several modules below key off which window this is, and the Rust
   // commands are all keyed by the invoking window's label. The lib gets the
   // label too, so `dor list` names the Window that answered
   // (`docs/specs/dor-cli.md` → "Handle Model").
   setWindowLabel(await resolveWindowLabel());
-  const platform = await createPlatform();
+  let platform: PlatformAdapter;
+  if (BROWSER_DEV_HOST) {
+    const [{ BrowserSidecarHost }, { BrowserSidecarAdapter }] = await Promise.all([
+      import("./browser-sidecar-host"),
+      import("./browser-sidecar-adapter"),
+    ]);
+    platform = new BrowserSidecarAdapter(new BrowserSidecarHost(BROWSER_DEV_HOST));
+  } else {
+    const { TauriAdapter } = await import("./tauri-adapter");
+    platform = new TauriAdapter();
+  }
   // Settings → Network's view of the checks, in the one window that makes them
   // (docs/specs/auto-update.md).
   if (isMainWindow()) platform.updates = updatesPortForBuild();
@@ -126,8 +124,8 @@ async function bootstrap() {
   const shellsPromise = platform.getAvailableShells();
   // Quit orchestrator (docs/specs/standalone.md §Quit flow). Tauri-only: the
   // browser-dev harness has no Rust quit interception, and quit.ts pulls the
-  // Tauri APIs. !BROWSER_DEV_HOST is exactly the createPlatform branch that
-  // returned a TauriAdapter.
+  // Tauri APIs. !BROWSER_DEV_HOST is exactly the branch above that built a
+  // TauriAdapter.
   if (!BROWSER_DEV_HOST) {
     const [{ initQuitFlow, setQuitConfirmGate }, { initWindowClose }] = await Promise.all([
       import("./quit"),

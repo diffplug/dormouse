@@ -5,9 +5,6 @@ import { commandError } from './errors.js';
 import type {
   Command,
   DorCommandContext,
-  ParseResult,
-  SplitDirection,
-  SplitSurfaceResponse,
   WorkspaceScopedFlags,
 } from './types.js';
 import {
@@ -149,65 +146,28 @@ JSON output:
         parameter: { parse: stringParser, brief: 'Initial command to run.', placeholder: 'command' },
       },
     },
-    func: runSplitCommand,
+    async func(flags, ...command) {
+      const conflict = focusMinimizeConflict(flags);
+      if (conflict) return conflict;
+      const directions = (['left', 'right', 'up', 'down', 'auto'] as const).filter(dir => flags[dir]);
+      if (directions.length > 1) return new Error('direction flags are mutually exclusive');
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
+
+      try {
+        const { status, commandState, surfaceId, direction, minimized, command: launched } = await client.splitSurface({
+          ...(command.length ? { command } : {}),
+          direction: directions[0] ?? 'auto',
+          cwd: callerWorkingDirectory(undefined, this.options),
+          minimized: flags.minimize === true,
+          focus: flags.focus === true,
+          surface: flags.from,
+          ...workspaceParam(flags.workspace),
+        });
+        writeStdout(this, flags.json
+          ? renderJson({ status, command_state: commandState, surface_id: surfaceId, direction, minimized, ...(launched ? { command: launched } : {}) })
+          : `${status} ${surfaceId}  [${direction}]${minimized ? '  [minimized]' : ''}${launched ? '  ' + JSON.stringify(launched) : ''}\n`);
+      } catch (error) { return commandError(error); }
+    },
   }),
 };
-
-async function runSplitCommand(this: DorCommandContext, flags: SplitFlags, ...commandArgs: string[]): Promise<void | Error> {
-  const conflict = focusMinimizeConflict(flags);
-  if (conflict) return conflict;
-  const direction = parseSplitDirection(flags);
-  if (!direction.ok) return new Error(direction.message);
-  const command = commandArgs.length > 0 ? commandArgs : undefined;
-
-  const client = requireControlClient(this.options);
-  if (client instanceof Error) return client;
-
-  try {
-    const response = await client.splitSurface({
-      ...(command ? { command } : {}),
-      direction: direction.value,
-      cwd: callerWorkingDirectory(undefined, this.options),
-      minimized: flags.minimize === true,
-      focus: flags.focus === true,
-      surface: flags.from,
-      ...workspaceParam(flags.workspace),
-    });
-    writeStdout(this, renderSplitResponse(response, flags.json === true));
-    return undefined;
-  } catch (error) {
-    return commandError(error);
-  }
-}
-
-function parseSplitDirection(flags: SplitFlags): ParseResult<SplitDirection> {
-  const explicitDirections: SplitDirection[] = [];
-  if (flags.left) explicitDirections.push('left');
-  if (flags.right) explicitDirections.push('right');
-  if (flags.up) explicitDirections.push('up');
-  if (flags.down) explicitDirections.push('down');
-  if (flags.auto) explicitDirections.push('auto');
-
-  if (explicitDirections.length > 1) {
-    return { ok: false, message: 'direction flags are mutually exclusive' };
-  }
-
-  return { ok: true, value: explicitDirections[0] ?? 'auto' };
-}
-
-function renderSplitResponse(response: SplitSurfaceResponse, json: boolean): string {
-  if (json) {
-    return renderJson({
-      status: response.status,
-      command_state: response.commandState,
-      surface_id: response.surfaceId,
-      direction: response.direction,
-      minimized: response.minimized,
-      ...(response.command ? { command: response.command } : {}),
-    });
-  }
-
-  const minimized = response.minimized ? '  [minimized]' : '';
-  const command = response.command ? `  ${JSON.stringify(response.command)}` : '';
-  return `${response.status} ${response.surfaceId}  [${response.direction}]${minimized}${command}\n`;
-}

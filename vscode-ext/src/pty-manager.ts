@@ -64,35 +64,19 @@ const ptyBuffers = new Map<string, PtyBufferEntry>();
 // sends for it must not recreate a buffer. Cleared when `spawn` reuses the id.
 const killedPtyIds = new Set<string>();
 
-function createBufferEntry(alive: boolean, exitCode?: number, shell?: string): PtyBufferEntry {
-  return {
-    buffer: new ReplayBuffer(MAX_BUFFER_CHARS),
-    alive,
-    exitCode,
-    shell,
-  };
+function createBufferEntry(shell?: string): PtyBufferEntry {
+  return { buffer: new ReplayBuffer(MAX_BUFFER_CHARS), alive: true, shell };
 }
 
-function bufferData(id: string, data: string): void {
+/** The buffer a child event for `id` lands in, created if missing; none once killed. */
+function bufferForEvent(id: string): PtyBufferEntry | undefined {
   if (killedPtyIds.has(id)) return;
   let entry = ptyBuffers.get(id);
   if (!entry) {
-    entry = createBufferEntry(true);
+    entry = createBufferEntry();
     ptyBuffers.set(id, entry);
   }
-  entry.buffer.append(data);
-}
-
-function bufferExit(id: string, exitCode: number): void {
-  if (killedPtyIds.has(id)) return;
-  let entry = ptyBuffers.get(id);
-  if (!entry) {
-    entry = createBufferEntry(false, exitCode);
-    ptyBuffers.set(id, entry);
-    return;
-  }
-  entry.alive = false;
-  entry.exitCode = exitCode;
+  return entry;
 }
 
 export function getBufferedPtys(): Map<string, { alive: boolean; exitCode?: number; shell?: string }> {
@@ -145,7 +129,7 @@ export function getScrollback(id: string): string | null {
 
 /**
  * A mark in the pane's output stream, cheap enough to take on every poll tick:
- * `buffer.received` is maintained exactly by `bufferData`, so a caller watching a
+ * `buffer.received` is maintained exactly by the data handler, so a caller watching a
  * pane for growth pays nothing instead of a ~1MB `join()`.
  *
  * Counts everything ever received, NOT what is currently buffered. A pane at the
@@ -182,40 +166,23 @@ const dorControlCancelListeners = new Set<(cancel: DorControlCancel) => void>();
 // docs/specs/dor-cli.md.
 const dorControlToken = randomBytes(24).toString('hex');
 
-// Always run the pty host under the editor's own Node — Electron's bundled
-// runtime (process.execPath, run as Node via ELECTRON_RUN_AS_NODE, which
-// Electron's `child_process.fork` sets in the child's environment). VSCode's
-// integrated terminal drives node-pty against Electron the same way, and
-// node-pty ships N-API prebuilds that load across runtimes, so there's no need
-// to hunt for a user-installed system Node — which was unreliable and, on
-// Windows, caused multi-second fork stalls.
-function resolveNodeBinary(): string {
-  return process.execPath;
-}
-
 // The runtime env is constant for the life of the extension host (it depends
 // only on the fixed extension path and this window's workspace), so compute
 // it once and reuse it across every PTY spawn rather than rebuilding the paths.
 let dorRuntimeEnvCache: { path: string; env: Record<string, string> } | null = null;
 
-// What this VS Code window has open: the `.code-workspace` file when one is
-// loaded (an untitled workspace has no on-disk file, so fall through), else the
-// first workspace folder. Effectively constant per window — switching folder or
-// workspace file reloads the extension host.
-function resolveHostWorkspace(): string | undefined {
-  const workspaceFile = vscode.workspace.workspaceFile;
-  if (workspaceFile?.scheme === 'file') return workspaceFile.fsPath;
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-}
-
 export function getDorRuntimeEnv(extensionPath: string): Record<string, string> {
   if (dorRuntimeEnvCache?.path === extensionPath) return dorRuntimeEnvCache.env;
   const dorCliRoot = path.join(extensionPath, 'dor-cli');
-  const hostWorkspace = resolveHostWorkspace();
+  // Untitled workspaces have no file, so use their first folder.
+  const file = vscode.workspace.workspaceFile;
+  const hostWorkspace = file?.scheme === 'file' ? file.fsPath : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const env = {
     DORMOUSE_HOST: 'vscode',
     ...(hostWorkspace ? { DORMOUSE_HOST_WORKSPACE: hostWorkspace } : {}),
-    DORMOUSE_NODE: resolveNodeBinary(),
+    // Run with Electron's Node (ELECTRON_RUN_AS_NODE). Searching for a system
+    // Node used to stall Windows forks, and node-pty ships N-API prebuilds.
+    DORMOUSE_NODE: process.execPath,
     DORMOUSE_CLI_BIN: path.join(dorCliRoot, 'bin'),
     DORMOUSE_CLI_JS: path.join(dorCliRoot, 'dist', 'dor.js'),
     // OSC 633 shell-integration scripts, copied next to the bundled pty-host by
@@ -259,7 +226,6 @@ function ensureChild(extensionPath: string): ChildProcess {
 
   const hostScript = path.join(extensionPath, 'dist', 'pty-host.js');
   const dorEnv = getDorRuntimeEnv(extensionPath);
-  const nodePath = dorEnv.DORMOUSE_NODE;
 
   child = fork(hostScript, [], {
     // Our own install, never the inherited cwd, which may be a workspace
@@ -267,7 +233,7 @@ function ensureChild(extensionPath: string): ChildProcess {
     // (docs/specs/security-local.md -> "Spawned programs").
     cwd: extensionPath,
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
-    execPath: nodePath,
+    execPath: dorEnv.DORMOUSE_NODE,
     execArgv: [], // clear --inspect flags inherited from VSCode debug
     env: {
       ...process.env,
@@ -293,12 +259,16 @@ function ensureChild(extensionPath: string): ChildProcess {
       }
       pendingMessages = [];
     } else if (msg.type === 'data') {
-      bufferData(msg.id, msg.data);
+      bufferForEvent(msg.id)?.buffer.append(msg.data);
       for (const cb of callbackSet) cb.onData(msg.id, msg.data);
     } else if (msg.type === 'tool') {
       for (const cb of callbackSet) cb.onToolMessage?.(msg.id, msg.body);
     } else if (msg.type === 'exit') {
-      bufferExit(msg.id, msg.exitCode);
+      const entry = bufferForEvent(msg.id);
+      if (entry) {
+        entry.alive = false;
+        entry.exitCode = msg.exitCode;
+      }
       for (const cb of callbackSet) cb.onExit(msg.id, msg.exitCode);
     } else if (msg.type === 'inputWritten') {
       // A queued slice of input written late, as a paced `dor send` writes.
@@ -416,7 +386,7 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
   // not the spawn succeeds.
   outputFlow.reset([id]);
   // The fork inherits this process's environment, so its default shell too.
-  ptyBuffers.set(id, createBufferEntry(true, undefined, options?.shell ?? resolveDefaultShell()));
+  ptyBuffers.set(id, createBufferEntry(options?.shell ?? resolveDefaultShell()));
   const dorEnv = getDorRuntimeEnv(extensionPath_);
   sendToChild({
     type: 'spawn',

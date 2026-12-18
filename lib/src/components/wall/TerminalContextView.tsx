@@ -35,12 +35,6 @@ type Action = () => void | Promise<void>;
 /** A renderer (`mode`) or (`push`) a phone a page can open in; `label` names an unavailable one's reason. */
 type UrlTarget = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean; icon: ReactNode };
 
-/** A renderer's glyph: its display identity as its Door shows it (a screencast as it first opens,
- *  resizing with its pane); the system browser leaving the app. */
-const targetIcon = (mode: PortMode) => mode === 'system'
-  ? <ArrowSquareOutIcon size={14} />
-  : <BrowserDisplayIcon mode={browserDisplayMode({ renderMode: mode, syncEngaged: true })} size={14} />;
-
 /** Where a page can open (`docs/specs/dor-browser.md` -> "Open Targets"), each renderer named as the Display modal
  *  names it, so every list numbers one alike; a phone URL is named by its network where there are several. */
 export function urlTargets(offered: readonly RenderMode[], { current, iframeRefusal = null, phone = null }: {
@@ -60,7 +54,12 @@ export function urlTargets(offered: readonly RenderMode[], { current, iframeRefu
     { mode: 'system', text: 'system browser', unavailable: null },
   ];
   return [
-    ...targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable, icon: targetIcon(target.mode) })),
+    ...targets.map(({ unavailable, text, mode }) => ({
+      text, mode, label: unavailable ?? `Open in ${text}`, disabled: !!unavailable,
+      // Its display identity as its Door shows it (a screencast as it first opens, resizing with its pane); the system browser leaving the app.
+      icon: mode === 'system' ? <ArrowSquareOutIcon size={14} />
+        : <BrowserDisplayIcon mode={browserDisplayMode({ renderMode: mode, syncEngaged: true })} size={14} />,
+    })),
     ...(phone ?? []).map(({ url, network, refusal }) => ({
       push: url, text: phone!.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
       label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal, icon: <DeviceMobileIcon size={14} />,
@@ -323,18 +322,22 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
 }) {
   const phone = usePhoneUrls(onPush ? url : null);
   const [pending, setPending] = useState(false);
-  const launch = async (action: () => Promise<boolean>) => {
+  const launch = async (mode?: PortMode, push?: string) => {
     setPending(true);
-    try { await action(); } finally { setPending(false); }
+    try {
+      if (push !== undefined) await onPush!(push);
+      else {
+        const { provider } = parseRenderMode(mode!);
+        if (provider) rememberBrowserProvider(provider);
+        await onPort(mode!);
+      }
+    } finally {
+      setPending(false);
+    }
   };
   const choices: ContextChoice[] = urlTargets(offered, { current, iframeRefusal, phone })
     .filter(({ mode }) => onPush || offered.includes(mode as RenderMode))
-    .map(({ mode, push, ...action }) => ({ ...action, current: !!mode && mode === current, onChoose: () => void launch(() => {
-      if (push !== undefined) return onPush!(push);
-      const { provider } = parseRenderMode(mode!);
-      if (provider) rememberBrowserProvider(provider);
-      return onPort(mode!);
-    }) }));
+    .map(({ mode, push, ...action }) => ({ ...action, current: mode === current && !!mode, onChoose: () => void launch(mode, push) }));
   if (onBreak) choices.push({ text: 'break tool apart', label: 'Break this Tool apart', key: CONTEXT_KEYS.break, icon: <LinkBreakIcon size={14} />, onChoose: onBreak });
   const text = current ? 'switch…' : 'open in…';
   return <>

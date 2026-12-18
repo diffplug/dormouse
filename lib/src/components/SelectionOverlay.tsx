@@ -80,26 +80,18 @@ export function SelectionOverlay({ terminalId }: Props) {
   if (selection.dragging || shadowed) {
     const endViewportRow = selection.endRow - dims.viewportY;
     if (endViewportRow >= 0 && endViewportRow < dims.rows) {
-      const draggedDown = selection.endRow >= selection.startRow;
       const left = Math.min(dims.elementWidth - 180, Math.max(4, gridLeft + selection.endCol * cellWidth));
-      if (touchUi) {
-        // Mobile: always sit above the selection so the dragging thumb doesn't cover it.
+      if (!touchUi && selection.endRow >= selection.startRow) {
+        hint = { left, top: Math.min(gridTop + (endViewportRow + 2) * cellHeight + 4, dims.elementHeight - 24) };
+      } else {
+        // Above the selection: always on mobile, so the dragging thumb doesn't
+        // cover it. Anchor the element's bottom edge one full cell above the
+        // selection's top row — symmetric with the drag-down +2-row offset —
+        // so the row adjacent to the selection stays visible. Clamp the anchor
+        // y so there's at least ~24px of room above it for the hint to render
+        // inside the viewport.
         const topViewportRow = Math.min(selection.startRow, selection.endRow) - dims.viewportY;
         const y = Math.max(gridTop + (topViewportRow - 1) * cellHeight - 4, 28);
-        hint = { left, bottom: dims.elementHeight - y };
-      } else if (draggedDown) {
-        const top = Math.min(
-          gridTop + (endViewportRow + 2) * cellHeight + 4,
-          dims.elementHeight - 24,
-        );
-        hint = { left, top };
-      } else {
-        // Anchor the element's bottom edge one full cell above the
-        // selection — symmetric with the drag-down +2-row offset — so the
-        // row adjacent to the selection stays visible. Clamp the anchor y
-        // so there's at least ~24px of room above it for the hint to
-        // render inside the viewport.
-        const y = Math.max(gridTop + (endViewportRow - 1) * cellHeight - 4, 28);
         hint = { left, bottom: dims.elementHeight - y };
       }
     }

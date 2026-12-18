@@ -305,35 +305,21 @@ export async function lookupTool(
     throw error;
   }
   if (!found) return { status: 'no-file' };
-  const { file } = found;
-
+  const { dir: projectRoot, path, file } = found;
   const entry = file.tools.get(name);
-  if (!entry) {
-    return {
-      status: 'unknown-tool',
-      projectRoot: found.dir,
-      path: found.path,
-      names: [...file.tools.keys()].sort(),
-    };
-  }
-
+  if (!entry) return { status: 'unknown-tool', projectRoot, path, names: [...file.tools.keys()].sort() };
   let input: ToolInput;
   try {
-    input = await resolveToolInput(entry, { here: found.dir, cwd, args });
+    input = await resolveToolInput(entry, { here: projectRoot, cwd, args });
   } catch (error) {
     return { status: 'error', message: error instanceof Error ? error.message : String(error) };
   }
 
-  const grant = await projectGrant(found.dir, trust, resolveUpstream);
-  if (grant.trusted) return { status: 'ok', projectRoot: found.dir, path: found.path, file, entry, input };
+  const grant = await projectGrant(projectRoot, trust, resolveUpstream);
+  if (grant.trusted) return { status: 'ok', projectRoot, path, file, entry, input };
   return {
-    status: 'untrusted',
-    projectRoot: found.dir,
-    path: found.path,
-    name: entry.name,
-    run: input.run,
-    upstreamUrl: grant.upstreamUrl,
-    warnings: [...file.warnings],
+    status: 'untrusted', projectRoot, path, name: entry.name, run: input.run,
+    upstreamUrl: grant.upstreamUrl, warnings: [...file.warnings],
   };
 }
 

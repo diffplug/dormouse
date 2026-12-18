@@ -10,7 +10,6 @@ const START_SCALE = 0.9;
 
 const controllers = new Map<string, ReturnType<typeof createWorkspaceMotion>>();
 const listeners = new Set<() => void>();
-const notify = () => listeners.forEach(listener => listener());
 
 export function subscribeWorkspaceMotionFrames(listener: () => void): () => void {
   listeners.add(listener);
@@ -64,7 +63,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     }
     element.style.opacity = progress * alpha === 1 ? '' : String(progress * alpha);
     element.style.pointerEvents = departing ? 'none' : '';
-    notify();
+    listeners.forEach(listener => listener());
   };
   const cancel = () => {
     if (raf !== null) cancelAnimationFrame(raf);

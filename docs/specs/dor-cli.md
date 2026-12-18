@@ -39,7 +39,7 @@ The CLI also reads `DORMOUSE_AGENT_BROWSER_BIN` and `DORMOUSE_PLAYWRIGHT_BIN`, t
 
 **Must compare discovery and reuse cwds with the same normalization:** MSYS drive paths (including bare drive roots), Windows slash direction, and drive-letter case are equivalent; case and spaces in directory names remain significant. Missing cwds never match.
 
-Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, `withoutInheritedMsysOriginalPath` in `standalone/sidecar/pty-core.js`, `callerWorkingDirectory` in `dor/src/commands/shared.ts`, `cwdPathsEqual` in `dor/src/commands/cwd.ts`.
+Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, `paneEnvironment` in `standalone/sidecar/pty-core.js`, `callerWorkingDirectory` in `dor/src/commands/shared.ts`, `cwdPathsEqual` in `dor/src/commands/cwd.ts`.
 
 ### WSL interop
 
@@ -68,7 +68,7 @@ Source of truth: `WSL_CLI_ENV` in `standalone/sidecar/pty-core.js`, `dor/bin/dor
 
 **Must release captured stdout/stderr pipes when the result settles**, including the exit-grace fallback, without terminating descendants (rationale).
 
-**An optional `timeoutMs` must kill the child and resolve `{ ok: false }` with `SPAWN_TIMEOUT_CODE`** (`ETIMEDOUT`), without waiting for the kill; an aborted `signal` likewise, with `ABORT_ERR`. **On Windows it must end the whole tree**, since a `.cmd` shim's child is `cmd.exe` and the real CLI is its descendant.
+**Must skip launch for an already aborted signal** and return `ABORT_ERR`. **An optional `timeoutMs` must kill the child and resolve `{ ok: false }` with `SPAWN_TIMEOUT_CODE`** (`ETIMEDOUT`), without waiting for the kill; an aborted `signal` likewise, with `ABORT_ERR`. **On Windows it must end the whole tree**, since a `.cmd` shim's child is `cmd.exe` and the real CLI is its descendant.
 
 **Must run a `.cmd`/`.bat` shim's own target, never `cmd.exe`, in a UNC cwd** (a WSL caller's), since `cmd.exe` falls back to `%SystemRoot%` there; a shim of no known shape keeps `cmd.exe`.
 
@@ -127,7 +127,7 @@ One extension host can hold multiple Dormouse webviews, so the request carries `
 
 **Must answer a malformed control request with an error before forwarding it, and keep serving later connections** (`standalone/sidecar/dor-control-server.test.js`).
 
-**Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires** — nothing it responds with afterwards can reach the client.
+**Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires**, and **the webview must drop its late answer, even once a new request reuses the id**.
 
 **Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; before its command is typed it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
 
@@ -198,9 +198,9 @@ Implemented commands call private `surface.*` control methods, **enumerated once
 
 **A command that operates on existing Surfaces takes them as required positional handles** (`read` / `send` / `await` / `kill`, one each; `set`, one or more); **a command that creates or places a Surface keeps `--from` as an optional *reference* Surface** (`split`, `ensure`, `iframe`, `webview`, browser creation). `--from` controls placement; `--surface` selects the browser operated on by [`dor agent-browser` and `dor playwright`](#browser-surface-addressing), whose positional space belongs to the provider's CLI. **Must reject browser `--from` with `--surface`**, and resolve a managed key in the Workspace selected by its placement reference before invoking the provider.
 
-Where `stricli` cannot express a shape, a command may declare narrow, snapshot-tested help patches, never a general docs renderer. **Must rewrite a leading `o` to `open` before parsing**; the takeover gate resolves the same alias through `canonicalDorVerb` in `dor/src/protocol.ts`. **Must accept only the full browser command names**, with no `ab` or `pw` compatibility aliases. Behavior help does not carry:
+Where `stricli` cannot express a shape, a command may declare narrow, snapshot-tested help patches, never a general docs renderer. **Must resolve `o` to `open` before parsing both `dor o` and `dor help o`**; the takeover gate resolves the same alias through `canonicalDorVerb` in `dor/src/protocol.ts`. **Must accept only the full browser command names**, with no `ab` or `pw` compatibility aliases. Behavior help does not carry:
 
-- `read` returns clean, ANSI-free rendered lines; line limits count rendered lines.
+- `read` returns clean, ANSI-free rendered lines; **must reject a supplied line limit unless it is a positive integer counting rendered lines**.
 - `kill` accepts browser Surfaces.
 - `ensure` answers `created` only once it typed its command; an unintegrated shell closes the temporary Surface, cmd at its first prompt and another at the timeout, unless the user typed into it first (`docs/specs/dor-tool.md` → Lifecycle).
 - `list` **owns every Workspace read**.
@@ -219,7 +219,7 @@ A successful request or approval-pending response never promises later execution
 
 ## dor send
 
-**Must validate the complete event batch before reading stdin or sending any event.** Text has no CLI-specific escaping or newline conversion. The renderer encodes named keys against the target terminal’s cursor-key mode and preserves event kinds through the host boundary. Program completion remains `dor await`’s concern. Delivery receipts and cancellation follow `docs/specs/transport.md` → "Paced input".
+**Must validate the complete event batch before reading stdin or sending any event.** **Must preserve input order across `--stdin`, `--text`, and `--key`**, with no CLI escaping or newline conversion. The renderer encodes named keys against the target terminal’s cursor-key mode and preserves event kinds through the host boundary. Program completion remains `dor await`’s concern. Delivery receipts and cancellation follow `docs/specs/transport.md` → "Paced input".
 
 Source of truth: `dor/src/commands/send.ts`; `dor/src/input-events.ts`; `useDorControl` in `lib/src/components/wall/use-dor-control.ts`.
 
@@ -247,7 +247,7 @@ Source of truth: `arrangeCommand` in `dor/src/commands/arrange.ts`; `parseLayout
 
 **Must set only properties `dor list` reports, by its names and values** — `view`, `title`, `todo`, `ringing`, `preview` — plus focus.
 
-- **Must validate every Surface and property before applying any**; a property already in the asked state is left alone. The first Surface routes the request ([Handle Model](#handle-model)), and every other one resolves in the Workspace answering it. Aux terminals and closing Surfaces are refused, and so is any `surface.set` while the Workspace is being closed.
+- **Must validate all Surfaces and properties before applying any change.** Leave properties already in the requested state alone. The first Surface routes the request ([Handle Model](#handle-model)), and every other one resolves in the Workspace answering it. Aux terminals and closing Surfaces are refused, and so is any `surface.set` while the Workspace is being closed.
 - **Must minimize and restore focus-neutrally**: a pane becomes a Door, a Door reattaches by its restore token, a zoomed pane unzooms (`docs/specs/layout.md` → "Minimize and reattach"). The focused Surface follows [Focus intent](#focus-intent).
 - **Must refuse a zoom without focus**, since zoom belongs to the selected pane (`docs/specs/layout.md` → "Zoom (elevated expansion)"). Focus reveals and enters the Surface as the creating commands' `--focus` does. Focus, zoom, and a title take one Surface.
 - **Never acknowledge the Session by showing or hiding it.** `todo` and `ringing` apply one verb each of `docs/specs/alert.md` → "Clearing And TODO".
@@ -345,7 +345,7 @@ Neither gate covers a Surface without a session ([dor-browser.md](dor-browser.md
 
 For a project-scoped provider: **must pass the bound cwd through `spawnAndCapture`'s optional cwd argument**; **never spawn a bound executable the provider's allowlist refuses**, since the binding comes back off persisted params — run the caller's own resolution instead; **must run the caller's own executable, with a stderr warning, when the bound one is gone**, and **must fail naming a bound cwd that no longer exists** rather than report the CLI missing.
 
-Source of truth: `runBrowserCli` in `dor/src/commands/browser-cli.ts`; `BROWSER_PROVIDERS` in `dor-lib-common/src/browser-providers.ts`; `requireBrowserSurface` in `lib/src/components/wall/use-dor-control.ts`.
+Source of truth: `runBrowserCli` in `dor/src/commands/browser-cli.ts`; `BROWSER_PROVIDERS` in `dor-lib-common/src/browser-providers.ts`; `requireListedSurface` in `lib/src/components/wall/use-dor-control.ts`.
 
 ## Agent Workflows
 

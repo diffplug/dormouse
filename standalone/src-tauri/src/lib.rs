@@ -299,6 +299,14 @@ impl WindowState {
         guard(&self.routing).owned_by(label)
     }
 
+    /// What `label` shows: its own PTYs minus every id an in-flight arrival
+    /// claims (`routing::boot_list_ids`). Takes `routing`, releases it, then
+    /// `arrivals`, so it never nests the two.
+    fn shown_by(&self, label: &str) -> Vec<String> {
+        let owned = self.owned_by(label);
+        routing::boot_list_ids(owned, &guard(&self.arrivals))
+    }
+
     /// A window spawned a PTY: it owns it until a transfer moves it.
     ///
     /// Clears any suppression left under this id. A spawn reusing an id whose
@@ -373,8 +381,7 @@ impl WindowState {
     /// a transfer's marking phase**: the sidecar marks an exited id like a live
     /// one, and that `pty:marked` belongs to the source serializing the pane.
     fn exited_pty(&self, id: &str) {
-        let mut routing = guard(&self.routing);
-        routing.awaiting_replay.remove(id);
+        guard(&self.routing).awaiting_replay.remove(id);
     }
 
     /// Drop any suppression on `ids`, leaving ownership alone. What settles an
@@ -550,11 +557,8 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
         // The source has been sent everything before the mark; from here the
         // id is silent until the target's replay of everything after it.
         "pty:marked" => {
-            if let Some(id) = id() {
-                let mut routing = guard(&state.routing);
-                if let Some(mark) = data.get("mark").and_then(JsonValue::as_u64) {
-                    routing.mark_transfer(id, mark);
-                }
+            if let (Some(id), Some(mark)) = (id(), data.get("mark").and_then(JsonValue::as_u64)) {
+                guard(&state.routing).mark_transfer(id, mark);
             }
         }
         "pty:replay" => {
@@ -578,20 +582,17 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
         // reached, and only Rust knows this one reached exactly its Surface's
         // owner (docs/specs/standalone.md -> "Burrow service").
         "burrow:ask" => {
-            if let (Some(label), Some(sidecar)) =
-                (delivered, app.try_state::<SidecarState>())
+            let burrow_request_id = data.get("burrowRequestId").and_then(JsonValue::as_str);
+            if let (Some(label), Some(burrow_request_id), Some(sidecar)) =
+                (delivered, burrow_request_id, app.try_state::<SidecarState>())
             {
-                if let Some(burrow_request_id) =
-                    data.get("burrowRequestId").and_then(JsonValue::as_str)
-                {
-                    send_to_sidecar(
-                        &sidecar,
-                        sidecar_line(
-                            "burrow:askDelivered",
-                            serde_json::json!({ "burrowRequestId": burrow_request_id, "windows": [label] }),
-                        ),
-                    );
-                }
+                send_to_sidecar(
+                    &sidecar,
+                    sidecar_line(
+                        "burrow:askDelivered",
+                        serde_json::json!({ "burrowRequestId": burrow_request_id, "windows": [label] }),
+                    ),
+                );
             }
         }
         _ => {}
@@ -1009,10 +1010,6 @@ fn log_location() -> &'static LogLocation {
     LOCATION.get_or_init(default_log_location)
 }
 
-fn log_path() -> &'static Path {
-    &log_location().path
-}
-
 /// Create the log's directory; one that is Dormouse's own is also tightened to
 /// owner-only, and `false` (log nothing) when that fails.
 fn prepare_log_dir(path: &Path, own_dir: bool) -> bool {
@@ -1065,23 +1062,6 @@ fn open_log(path: &Path, options: &mut OpenOptions) -> std::io::Result<File> {
     }
 }
 
-// `append_log` runs per stdout/stderr line from the sidecar; reopening
-// the file each call costs a syscall + dir-walk per chatty subprocess
-// log line. Cache an append handle for the life of the process.
-fn log_file() -> Option<&'static Mutex<File>> {
-    static FILE: OnceLock<Option<Mutex<File>>> = OnceLock::new();
-    FILE.get_or_init(|| {
-        let location = log_location();
-        if !prepare_log_dir(&location.path, location.own_dir) {
-            return None;
-        }
-        open_log(&location.path, OpenOptions::new().create(true).append(true))
-            .ok()
-            .map(Mutex::new)
-    })
-    .as_ref()
-}
-
 fn init_log() {
     let location = log_location();
     let path = location.path.as_path();
@@ -1116,7 +1096,16 @@ fn unparseable_stdout_message(line: &str) -> String {
 }
 
 fn append_log(message: impl AsRef<str>) {
-    let Some(file) = log_file() else { return };
+    // One append handle for the process: this runs per sidecar stdout/stderr
+    // line, and reopening would cost a syscall and a path walk each time.
+    static FILE: OnceLock<Option<Mutex<File>>> = OnceLock::new();
+    let Some(file) = FILE.get_or_init(|| {
+        let location = log_location();
+        if !prepare_log_dir(&location.path, location.own_dir) {
+            return None;
+        }
+        open_log(&location.path, OpenOptions::new().create(true).append(true)).ok().map(Mutex::new)
+    }) else { return };
     if let Ok(mut file) = file.lock() {
         let _ = writeln!(file, "[{}] {}", log_timestamp(), message.as_ref());
     }
@@ -1244,7 +1233,6 @@ fn deliver_sidecar_exit(app: &AppHandle) {
 /// pane that never appeared. `(async)` moves the same blocking body onto a
 /// runtime worker, so the UI keeps rendering while the sidecar works. Long
 /// delivery waits such as `pty_send_input` must use the blocking pool instead.
-
 fn request_from_sidecar_timeout(
     state: &SidecarState,
     event: &str,
@@ -1267,24 +1255,17 @@ fn request_from_sidecar_timeout(
 
     send_to_sidecar(state, sidecar_line(event, JsonValue::Object(payload)));
 
-    match rx.recv_timeout(timeout) {
-        Ok(response) => Ok(response),
-        Err(err) => {
-            if let Ok(mut pending) = state.pending_requests.lock() {
-                pending.remove(&request_id);
-            }
-            // Disconnected means the reaper cleared pending_requests because
-            // the sidecar exited — surface that distinctly from a real timeout.
-            match err {
-                mpsc::RecvTimeoutError::Timeout => {
-                    Err(format!("timed out waiting for {event}"))
-                }
-                mpsc::RecvTimeoutError::Disconnected => {
-                    Err(format!("sidecar exited before responding to {event}"))
-                }
-            }
+    rx.recv_timeout(timeout).map_err(|err| {
+        if let Ok(mut pending) = state.pending_requests.lock() {
+            pending.remove(&request_id);
         }
-    }
+        // Disconnected means the reaper cleared pending_requests because the
+        // sidecar exited — surface that distinctly from a real timeout.
+        match err {
+            mpsc::RecvTimeoutError::Timeout => format!("timed out waiting for {event}"),
+            mpsc::RecvTimeoutError::Disconnected => format!("sidecar exited before responding to {event}"),
+        }
+    })
 }
 
 // ── Tauri commands ──────────────────────────────────────────────────────────
@@ -1494,13 +1475,9 @@ fn pty_request_init(
     windows: tauri::State<'_, WindowState>,
     request_id: Option<String>,
 ) {
-    let ids = routing::boot_list_ids(
-        windows.owned_by(window.label()),
-        &guard(&windows.arrivals),
-    );
     let msg = sidecar_line("pty:requestInit", serde_json::json!({
         "forWindow": window.label(),
-        "ids": ids,
+        "ids": windows.shown_by(window.label()),
         "requestId": request_id,
     }));
     send_to_sidecar(&state, msg);
@@ -1562,16 +1539,13 @@ fn pty_get_cwds(
     state: tauri::State<'_, SidecarState>,
     ids: Vec<String>,
 ) -> Result<JsonValue, String> {
-    let response = request_from_sidecar_timeout(
+    let mut response = request_from_sidecar_timeout(
         &state,
         "pty:getCwds",
         serde_json::json!({ "ids": ids }),
         Duration::from_secs(2),
     )?;
-    Ok(response
-        .get("cwds")
-        .cloned()
-        .unwrap_or_else(|| JsonValue::Object(JsonMap::new())))
+    Ok(response.get_mut("cwds").map_or_else(|| JsonValue::Object(JsonMap::new()), JsonValue::take))
 }
 
 // Mirrors `OPEN_PORT_TIMEOUT_MS` in `lib/src/lib/platform/types.ts` — pinned by
@@ -1603,16 +1577,13 @@ fn pty_get_open_ports_many(
     ids: Vec<String>,
 ) -> Result<JsonValue, String> {
     let timeout = open_ports_many_timeout(ids.len());
-    let response = request_from_sidecar_timeout(
+    let mut response = request_from_sidecar_timeout(
         &state,
         "pty:getOpenPortsMany",
         serde_json::json!({ "ids": ids }),
         timeout,
     )?;
-    Ok(response
-        .get("ports")
-        .cloned()
-        .unwrap_or_else(|| JsonValue::Object(JsonMap::new())))
+    Ok(response.get_mut("ports").map_or_else(|| JsonValue::Object(JsonMap::new()), JsonValue::take))
 }
 
 // Wait for PTY exits and their final output before shutdown. Async: waits up to
@@ -1634,10 +1605,7 @@ async fn pty_graceful_kill(
     // so those shells are still shown by the window that sent them
     // (`pty_request_init` filters the same set). Bound here so the arrivals
     // guard is released before the blocking round trip below.
-    let ids = routing::boot_list_ids(
-        windows.owned_by(window.label()),
-        &guard(&windows.arrivals),
-    );
+    let ids = windows.shown_by(window.label());
     request_from_sidecar_timeout(
         &state,
         "pty:gracefulKill",
@@ -1665,6 +1633,18 @@ fn sidecar_error(response: &JsonValue) -> Result<(), String> {
     }
 }
 
+// Move the result out of its envelope, including large captures and voice audio.
+fn request_from_sidecar_result(
+    state: &SidecarState,
+    event: &str,
+    data: JsonValue,
+    timeout: Duration,
+) -> Result<JsonValue, String> {
+    let mut response = request_from_sidecar_timeout(state, event, data, timeout)?;
+    sidecar_error(&response)?;
+    Ok(response.get_mut("result").map(JsonValue::take).unwrap_or(JsonValue::Null))
+}
+
 /// Interrupt the live PTYs and let the sidecar detect and record each agent's
 /// resume invocation. First step of the quit teardown: the hint exists only
 /// between the interrupt and the kill.
@@ -1680,10 +1660,7 @@ fn capture_agent_recovery(
     // sibling is about to capture. An arriving Workspace's shells are the
     // source's until it adopts them, and Ctrl-C there would hit agents the
     // source is still showing (`pty_graceful_kill` filters the same set).
-    let ids = routing::boot_list_ids(
-        windows.owned_by(window.label()),
-        &guard(&windows.arrivals),
-    );
+    let ids = windows.shown_by(window.label());
     let response = request_from_sidecar_timeout(
         &state,
         "pty:captureRecovery",
@@ -1702,17 +1679,14 @@ fn take_recovery_commands(
     state: tauri::State<'_, SidecarState>,
     pane_ids: Vec<String>,
 ) -> Result<JsonValue, String> {
-    let response = request_from_sidecar_timeout(
+    let mut response = request_from_sidecar_timeout(
         &state,
         "recovery:take",
         serde_json::json!({ "paneIds": pane_ids }),
         Duration::from_secs(5),
     )?;
     sidecar_error(&response)?;
-    Ok(response
-        .get("commands")
-        .cloned()
-        .unwrap_or_else(|| JsonValue::Object(JsonMap::new())))
+    Ok(response.get_mut("commands").map_or_else(|| JsonValue::Object(JsonMap::new()), JsonValue::take))
 }
 
 // Stands up the loopback iframe proxy in the sidecar and returns the
@@ -1738,10 +1712,7 @@ fn iframe_create_proxy_url(
     if let Some(id) = lease {
         data["lease"] = serde_json::json!({ "owner": window.label(), "id": id });
     }
-    let response =
-        request_from_sidecar_timeout(&state, "iframe:createProxyUrl", data, Duration::from_secs(5))?;
-    sidecar_error(&response)?;
-    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+    request_from_sidecar_result(&state, "iframe:createProxyUrl", data, Duration::from_secs(5))
 }
 
 // Ends this window's lease `lease`, or every lease it holds — what a webview
@@ -1770,14 +1741,7 @@ fn git_info(
     state: tauri::State<'_, SidecarState>,
     paths: JsonValue,
 ) -> Result<JsonValue, String> {
-    let response = request_from_sidecar_timeout(
-        &state,
-        "git:info",
-        serde_json::json!({ "paths": paths }),
-        Duration::from_secs(5),
-    )?;
-    sidecar_error(&response)?;
-    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+    request_from_sidecar_result(&state, "git:info", serde_json::json!({ "paths": paths }), Duration::from_secs(5))
 }
 
 // Resolves a `dor tool <name>` against the nearest dormouse.yml, or records a
@@ -1789,14 +1753,7 @@ fn tool_control(
     state: tauri::State<'_, SidecarState>,
     request: JsonValue,
 ) -> Result<JsonValue, String> {
-    let response = request_from_sidecar_timeout(
-        &state,
-        "tool:control",
-        serde_json::json!({ "request": request }),
-        Duration::from_secs(5),
-    )?;
-    sidecar_error(&response)?;
-    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+    request_from_sidecar_result(&state, "tool:control", serde_json::json!({ "request": request }), Duration::from_secs(5))
 }
 
 /// With `open_ports_many_timeout(1)`, `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
@@ -1816,14 +1773,10 @@ fn tool_save(
     if owner.as_deref() != Some(window.label()) {
         return Ok(serde_json::json!({ "saved": false, "error": "This window no longer owns the Tool." }));
     }
-    let response = request_from_sidecar_timeout(
-        &state,
-        "tool:save",
-        serde_json::json!({ "request": request }),
+    request_from_sidecar_result(
+        &state, "tool:save", serde_json::json!({ "request": request }),
         open_ports_many_timeout(1) + TOOL_SAVE_EXCHANGE_AND_IPC,
-    )?;
-    sidecar_error(&response)?;
-    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+    )
 }
 
 // ── Managed voice (docs/specs/transport.md -> "Managed voice"): one
@@ -1839,10 +1792,7 @@ fn managed_voice(
     state: tauri::State<'_, SidecarState>,
     payload: JsonValue,
 ) -> Result<JsonValue, String> {
-    let mut response =
-        request_from_sidecar_timeout(&state, "voice:command", payload, MANAGED_VOICE_TIMEOUT)?;
-    sidecar_error(&response)?;
-    Ok(response.get_mut("result").map(JsonValue::take).unwrap_or(JsonValue::Null))
+    request_from_sidecar_result(&state, "voice:command", payload, MANAGED_VOICE_TIMEOUT)
 }
 
 // ── Browser automation (docs/specs/dor-browser.md → "Browser Host").
@@ -1862,14 +1812,7 @@ fn browser_request(
     state: tauri::State<'_, SidecarState>,
     request: JsonValue,
 ) -> Result<JsonValue, String> {
-    let response = request_from_sidecar_timeout(
-        &state,
-        "browser:request",
-        serde_json::json!({ "request": request }),
-        BROWSER_REQUEST_TIMEOUT,
-    )?;
-    sidecar_error(&response)?;
-    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+    request_from_sidecar_result(&state, "browser:request", serde_json::json!({ "request": request }), BROWSER_REQUEST_TIMEOUT)
 }
 
 // Clipboard reads run natively on Windows (see clipboard_win) to avoid the
@@ -2109,7 +2052,7 @@ fn restart_hung_webviews(app: &AppHandle, labels: &[String]) {
 
 #[tauri::command(async)]
 fn read_update_log() -> Result<String, String> {
-    read_log_tail(log_path(), 10_000)
+    read_log_tail(&log_location().path, 10_000)
 }
 
 // --- Per-window session persistence (docs/specs/standalone.md §Persistence) ---
@@ -4001,10 +3944,8 @@ fn hover_workspace_target(
     y: f64,
 ) {
     let mut current = guard(&windows.hover_target);
-    if current.as_deref() != label.as_deref() {
-        if let Some(previous) = current.as_deref() {
-            let _ = app.emit_to(previous, "dormouse://workspace-drop-hover", JsonValue::Null);
-        }
+    if let Some(previous) = current.as_deref().filter(|previous| Some(*previous) != label.as_deref()) {
+        let _ = app.emit_to(previous, "dormouse://workspace-drop-hover", JsonValue::Null);
     }
     *current = label.clone();
     if let Some(label) = label {
@@ -4282,12 +4223,11 @@ struct ShellInfo {
 
 #[tauri::command(async)]
 fn get_available_shells(state: tauri::State<'_, SidecarState>) -> Result<Vec<ShellInfo>, String> {
-    let response = request_from_sidecar_timeout(&state, "pty:getShells", serde_json::json!({}), Duration::from_secs(10))?;
-    let shells: Vec<ShellInfo> = response
-        .get("shells")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-    Ok(shells)
+    let mut response = request_from_sidecar_timeout(&state, "pty:getShells", serde_json::json!({}), Duration::from_secs(10))?;
+    Ok(response
+        .get_mut("shells")
+        .and_then(|shells| serde_json::from_value(shells.take()).ok())
+        .unwrap_or_default())
 }
 
 fn resolve_sidecar_path(resource_dir: Option<PathBuf>, manifest_dir: &Path) -> PathBuf {
@@ -7270,13 +7210,15 @@ mod tests {
         assert_eq!(super::sidecar_error(&answered), Ok(()));
         // Every bridge that reads a sidecar answer checks it first.
         let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
+        let body = |name: &str| src.split(name).nth(1).unwrap().split("\n}\n").next().unwrap();
+        for command in ["fn capture_agent_recovery(", "fn take_recovery_commands(", "fn request_from_sidecar_result("] {
+            assert!(body(command).contains("sidecar_error(&response)"), "{command} ignores a sidecar error");
+        }
         for command in [
-            "fn capture_agent_recovery(", "fn take_recovery_commands(", "fn iframe_create_proxy_url(",
-            "fn git_info(", "fn tool_control(", "fn tool_save(", "fn managed_voice(",
-            "fn browser_request(",
+            "fn iframe_create_proxy_url(", "fn git_info(", "fn tool_control(",
+            "fn tool_save(", "fn managed_voice(", "fn browser_request(",
         ] {
-            let body = src.split(command).nth(1).unwrap().split("\n}\n").next().unwrap();
-            assert!(body.contains("sidecar_error(&response)"), "{command} ignores a sidecar error");
+            assert!(body(command).contains("request_from_sidecar_result("), "{command} bypasses result handling");
         }
     }
 

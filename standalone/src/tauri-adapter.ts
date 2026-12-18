@@ -46,7 +46,6 @@ import {
   BURROW_EVENT_EVENT,
   BURROW_RESULT_EVENT,
   type BurrowAsk,
-  type BurrowCommand,
   type BurrowResult,
 } from "dormouse-lib/host/remote/service-protocol";
 import { embedderOrigins } from "dormouse-lib/lib/embedder-origins";
@@ -125,9 +124,9 @@ export class TauriAdapter implements PlatformAdapter {
   // commands, and correlation is `burrowRequestId` — never `requestId`, which Rust
   // swallows on any sidecar line that carries it.
   private readonly burrowClient = createBurrowLinkClient({
-    sendCommand: (command) => this.sendBurrowCommand(command),
-    answerAsk: (askId, results) => this.sendBurrowCommand(answerAskCommand(askId, results)),
-    notify: () => this.sendBurrowCommand(notifyCommand()),
+    sendCommand: (payload) => invoke("burrow_command", { payload }),
+    answerAsk: (askId, results) => invoke("burrow_command", { payload: answerAskCommand(askId, results) }),
+    notify: () => invoke("burrow_command", { payload: notifyCommand() }),
   });
 
   readonly burrow: BurrowLink = this.burrowClient.link;
@@ -235,14 +234,7 @@ export class TauriAdapter implements PlatformAdapter {
       listenToWindow<DorControlRequestPayload>("dor:controlRequest", (event) => {
         const payload = event.payload;
         dispatchDorControlRequest(payload, (response) => {
-          rawInvoke("dor_control_response", {
-            response: {
-              requestId: payload.requestId,
-              ...response,
-            },
-          }).catch((err) =>
-            console.error("[tauri-adapter] dor_control_response failed:", err),
-          );
+          invoke("dor_control_response", { response: { requestId: payload.requestId, ...response } });
         });
       }),
 
@@ -499,10 +491,7 @@ export class TauriAdapter implements PlatformAdapter {
       return;
     }
     // The host watches a focused view's keys for the gesture itself.
-    const sendGesture = () => {
-      rawInvoke("pane_webview_leader_gesture", { gesture: getLeaderGesture() })
-        .catch((err) => console.error("[tauri-adapter] pane_webview_leader_gesture failed:", err));
-    };
+    const sendGesture = () => invoke("pane_webview_leader_gesture", { gesture: getLeaderGesture() });
     sendGesture();
     subscribeToCommandModeGesture(sendGesture);
     // One view's commands go out one at a time: WebView2 delivers invokes
@@ -691,12 +680,6 @@ export class TauriAdapter implements PlatformAdapter {
       this.sessionStore.drain(),
       timeoutMs,
       "[tauri-adapter] drainSessionSaves timed out; proceeding with quit",
-    );
-  }
-
-  private sendBurrowCommand(command: BurrowCommand): void {
-    rawInvoke("burrow_command", { payload: command }).catch((err) =>
-      console.error("[tauri-adapter] burrow_command failed:", err),
     );
   }
 

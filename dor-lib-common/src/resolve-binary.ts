@@ -35,8 +35,7 @@ const WINDOWS_BIN_EXTS = ['.EXE', '.CMD', '.BAT', '.COM'];
 export function isExecutableFile(candidate: string, isWindows: boolean): boolean {
   try {
     if (!statSync(candidate).isFile()) return false;
-    if (isWindows) return true;
-    accessSync(candidate, constants.X_OK);
+    if (!isWindows) accessSync(candidate, constants.X_OK);
     return true;
   } catch {
     return false;
@@ -70,11 +69,6 @@ function isExplicitPath(binary: string): boolean {
   return binary.includes('/') || binary.includes('\\');
 }
 
-/** Whether `candidate` names the same file whatever the caller's cwd is. */
-function isAbsolutePath(candidate: string, isWindows: boolean): boolean {
-  return isWindows ? path.win32.isAbsolute(candidate) : path.posix.isAbsolute(candidate);
-}
-
 /**
  * The absolute path `binary` resolves to on `env.PATH`, or undefined when no
  * `PATH` directory holds it. An absolute explicit path comes back verbatim,
@@ -83,16 +77,17 @@ function isAbsolutePath(candidate: string, isWindows: boolean): boolean {
  * and every relative `PATH` entry (`.`, `bin`, `node_modules\.bin`) are skipped.
  */
 export function resolveBinaryPath(binary: string, env: BinaryEnv, isWindows = process.platform === 'win32'): string | undefined {
-  if (isExplicitPath(binary)) return isAbsolutePath(binary, isWindows) ? binary : undefined;
+  const { isAbsolute, delimiter, sep } = isWindows ? path.win32 : path.posix;
+  if (isExplicitPath(binary)) return isAbsolute(binary) ? binary : undefined;
   const pathVar = envValue(env, 'PATH', isWindows);
   if (!pathVar) return undefined;
   const names = binaryCandidateNames(binary, env, isWindows);
-  for (const entry of pathVar.split(isWindows ? ';' : ':')) {
+  for (const entry of pathVar.split(delimiter)) {
     // Drop one pair of quotes around an entry, as cmd.exe does.
     const dir = isWindows && /^".*"$/.test(entry) ? entry.slice(1, -1) : entry;
-    if (!dir || !isAbsolutePath(dir, isWindows)) continue;
+    if (!isAbsolute(dir)) continue;
     for (const name of names) {
-      const candidate = `${dir}${isWindows ? '\\' : '/'}${name}`;
+      const candidate = `${dir}${sep}${name}`;
       if (isExecutableFile(candidate, isWindows)) return candidate;
     }
   }
@@ -108,23 +103,10 @@ export function resolveBinaryPath(binary: string, env: BinaryEnv, isWindows = pr
 export function browserBinaryIsMissing(
   binary: string, env: BinaryEnv, resolvedPath: string | undefined, isWindows = process.platform === 'win32',
 ): boolean {
-  // Explicit path (e.g. a DORMOUSE_AGENT_BROWSER_BIN override): resolveBinaryPath
-  // hands an absolute one back verbatim without touching disk, so check it (and
-  // Windows launcher extensions) directly. A relative one it refused.
-  if (isExplicitPath(binary)) {
-    return resolvedPath === undefined || !existsCandidate(binary, isWindows);
-  }
-  // Bare name: resolvedPath is the PATH walk's result. With no PATH to search
-  // there is nowhere the binary could legitimately be, and falling through to
-  // the spawn would hand cross-spawn a bare name, which searches the
-  // cwd first on Windows, the one thing spawning the resolved path exists to
-  // prevent. So an absent PATH is "missing", not "ambiguous".
-  if (!envValue(env, 'PATH', isWindows)) return true;
-  return resolvedPath === undefined;
-}
-
-function existsCandidate(path: string, isWindows: boolean): boolean {
-  if (existsSync(path)) return true;
-  if (!isWindows) return false;
-  return WINDOWS_BIN_EXTS.some((ext) => existsSync(`${path}${ext}`));
+  if (resolvedPath === undefined) return true;
+  // A bare name needs a PATH match. Falling back to cross-spawn would
+  // search the cwd first on Windows.
+  if (!isExplicitPath(binary)) return !envValue(env, 'PATH', isWindows);
+  // Explicit absolute paths come back verbatim without a disk check.
+  return !existsSync(binary) && !(isWindows && WINDOWS_BIN_EXTS.some(ext => existsSync(binary + ext)));
 }

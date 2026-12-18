@@ -72,11 +72,6 @@ function normalizeRepositoryUrl(repository) {
     .replace(/\.git$/, "");
 }
 
-function getHomepage(pkg) {
-  if (pkg.homepage) return pkg.homepage;
-  return normalizeRepositoryUrl(pkg.repository);
-}
-
 const workspacePackages = getWorkspacePackages(repoRoot);
 assertWorkspaceCoverage(workspacePackages, productDependencyFilters, excludedWorkspacePackages);
 const workspacePackagesByName = new Map(workspacePackages.map((workspacePackage) => [
@@ -113,19 +108,6 @@ function describeLater(packageName, siblings, version) {
 }
 /** Each package's `contributors` (or `authors`), the last resort for its author. */
 const listedPeople = new Map();
-
-function addExternalPackage(pkg) {
-  const people = formatPeople(pkg.contributors) ?? formatPeople(pkg.authors);
-  if (people) listedPeople.set(pkg.name, people);
-  externalReleases.push({
-    section: currentSection.id,
-    name: pkg.name,
-    version: pkg.version,
-    license: normalizeLicense(pkg.license),
-    author: formatAuthor(pkg.author),
-    homepage: getHomepage(pkg),
-  });
-}
 
 function scanWorkspacePackage(name) {
   if (visitedWorkspacePackageNames.has(name)) return;
@@ -167,7 +149,16 @@ function scanDependency(fromDir, packageName, declaredBy) {
   for (const sibling of externalPlatformSiblings(declaredBy, pkg, productRootOptionals)) {
     describeLater(sibling, [pkg.name], pkg.version);
   }
-  addExternalPackage(pkg);
+  const people = formatPeople(pkg.contributors) ?? formatPeople(pkg.authors);
+  if (people) listedPeople.set(pkg.name, people);
+  externalReleases.push({
+    section: currentSection.id,
+    name: pkg.name,
+    version: pkg.version,
+    license: normalizeLicense(pkg.license),
+    author: formatAuthor(pkg.author),
+    homepage: pkg.homepage || normalizeRepositoryUrl(pkg.repository),
+  });
   scanDependencies(pkg, dirname(realPackageJsonPath));
 }
 
@@ -495,25 +486,17 @@ const cargoMissingHomepage = {
   "libappindicator-sys": "https://github.com/tauri-apps/libappindicator-rs",
 };
 
-function getCargoHomepage(pkg) {
-  return getCargoGitRepository(pkg.source) || pkg.homepage || pkg.repository || pkg.documentation || null;
-}
-
-function formatCargoAuthor(authors) {
-  if (!authors || authors.length === 0) return null;
-  return authors.join(", ");
-}
-
 function cargoPackageEntry(pkg) {
   return {
     name: pkg.name,
     version: pkg.version,
     license: normalizeLicense(pkg.license),
-    author: formatCargoAuthor(pkg.authors)
+    author: (pkg.authors?.length ? pkg.authors.join(", ") : null)
       ?? cargoMissingAuthor[pkg.name]
       ?? byPrefix(cargoMissingAuthorPrefixes, pkg.name)
       ?? null,
-    homepage: getCargoHomepage(pkg) ?? cargoMissingHomepage[pkg.name] ?? null,
+    homepage: (getCargoGitRepository(pkg.source) || pkg.homepage || pkg.repository || pkg.documentation || null)
+      ?? cargoMissingHomepage[pkg.name] ?? null,
   };
 }
 
@@ -538,10 +521,6 @@ function getCargoMetadata() {
   );
 }
 
-function getManifestDependencyByName(manifestDependencies, name) {
-  return manifestDependencies.find((dep) => (dep.rename || dep.name).replaceAll("-", "_") === name);
-}
-
 function getCargoDependencies() {
   const metadata = getCargoMetadata();
   const packagesById = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
@@ -552,14 +531,19 @@ function getCargoDependencies() {
   const { directDeps, shippedIds } = getShippedCargoGraph(metadata);
   const directIds = new Set(directDeps.map((dep) => dep.pkg));
 
+  const declaredNames = new Map();
+  for (const { name, rename } of rootPackage.dependencies) {
+    const declared = rename || name;
+    const key = declared.replaceAll("-", "_");
+    if (!declaredNames.has(key)) declaredNames.set(key, declared);
+  }
   const direct = mergeReleases(directDeps.map((dep) => {
     const pkg = packagesById.get(dep.pkg);
     if (!pkg) throw new Error(`Could not find Cargo package ${dep.pkg}`);
 
-    const manifestDep = getManifestDependencyByName(rootPackage.dependencies, dep.name);
     return {
       ...cargoPackageEntry(pkg),
-      declaredName: manifestDep?.rename || manifestDep?.name || dep.name.replaceAll("_", "-"),
+      declaredName: declaredNames.get(dep.name) || dep.name.replaceAll("_", "-"),
     };
   }), ["declaredName"]).sort(compareDependencyEntries);
 

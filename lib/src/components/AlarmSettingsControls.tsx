@@ -48,8 +48,8 @@ export function SecondsField({
   const [draft, setDraft] = useState<string | null>(null);
 
   const commit = (): void => {
-    const seconds = Number(draft ?? '');
     setDraft(null);
+    const seconds = Number(draft);
     if (draft === null || !Number.isFinite(seconds) || seconds <= 0) return;
     onCommit?.(clampAlertDelayMs(seconds * 1000));
   };

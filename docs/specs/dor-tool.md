@@ -43,7 +43,7 @@ Source of truth: `surfaceKindFromParams` in `lib/src/components/wall/browser-sur
 - **Must resolve an import as a user Tool under its local name, needing no grant**, its lookup path the imported file.
 - **Must fail a broken import (missing, unreadable, or malformed file or entry) only in its own lookup and the opens selecting it, without fallback**, naming both files; so does a rule selecting an import whose `run` is a string.
 
-**Must pass named-tool inputs as argument values, never substitute them into a shell-command string.** String `run` accepts no arguments and remains literal shell syntax. List `run` expands `$TARGET`, `$CWD`, and `$HERE` within elements; a whole `$ARGS` element expands all input arguments; without `$ARGS` or `$TARGET` the inputs are appended. **Must quote argv for the destination Session's shell**, using the current default only for new Sessions; takeover stores that quoted command for restarts. A cmd or PowerShell take-over caller or navigation source gets the Windows-portable form (`docs/specs/dor-cli.md` -> "Current Implemented Commands"): another Windows shell may be at its prompt.
+**Must pass named-tool inputs as argument values, never substitute them into a shell-command string.** String `run` accepts no arguments and remains literal shell syntax. List `run` expands `$TARGET`, `$CWD`, and `$HERE` within elements, preserving surrounding text verbatim; a whole `$ARGS` element expands all input arguments; without `$ARGS` or `$TARGET` the inputs are appended. **Must quote argv for the destination Session's shell**, using the default only for new Sessions; takeover stores that quoted command for restarts. A cmd or PowerShell take-over caller or navigation source gets the Windows-portable form (`docs/specs/dor-cli.md` -> "Current Implemented Commands"): another Windows shell may be at its prompt.
 
 **Must require exactly one existing local regular file or directory when `$TARGET` appears in the run list or dedupe key**, resolving a relative path against the invocation CWD and following symlinks, never to a UNC or device path, to a canonical absolute path before substitution and reuse. **Must accept a `file:` URL only when its host is empty, `localhost`, or this machine's name** (case-insensitive, either side in its short form before the first dot); reject other URLs, missing paths, and every other file kind (fifo, socket, device). Run and key inputs are validated before approval shows. **Must record that canonical path as the Surface's target, whichever of `dor tool` and `dor open` launched it.**
 
@@ -121,7 +121,7 @@ Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.t
 | Designated run ends | The Surface becomes a plain terminal ([Run end](#run-end)) |
 | Host replaces the run | Same Surface serves the successor ([Run end](#run-end)) |
 
-**Must show the full terminal before serving**, except while a preview slot switch holds a browser ghost ([Switching the slot](#switching-the-slot)). A serving Tool shows its browser, kept mounted while Terminal Context reveals the same primary terminal (`docs/specs/terminal-context.md` → Tool context; rationale); a port conflict's explanation takes the browser half. Pending approval mounts neither capability.
+**Must show the full terminal before serving**, except during a preview switch with a browser ghost ([Switching the slot](#switching-the-slot)). While serving, Terminal Context reveals the primary terminal without unmounting the browser (`docs/specs/terminal-context.md` → Tool context; rationale). Port conflicts occupy the browser half. **Never mount either capability pending approval.**
 
 **Must hide Tools in hidden Workspaces and minimized leaves without unmounting.**
 
@@ -244,7 +244,7 @@ Source of truth: `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 
 - **Must list the files under the resolved CWD as git does in a work tree** — tracked and untracked, less ignored and deleted. Outside one, a walk lists each work tree it reaches likewise and skips dot-entries, `node_modules`, and the macOS home `Library`.
 - **Must offer the highlighted file's `tool.openHandlers` answer in order**: what [Opening local files](#opening-local-files) selects, then later matching rules' `tool` and `preview`, then each built-in offered for it (`offered` in `BUILTIN_HANDLERS`, `dor-tools/suite/src/file-viewer-format.ts`) — each once, with what it runs and the rule or built-in that offers it.
-- **Both pickers must apply navigation after query edits in the same read and preserve the selection and query across resizes.**
+- **Must apply query edits before navigation in the same read and retain query and selection across resizes.** **Must break ties by shorter path or name, then listing order.**
 
 Source of truth: `runFilePicker` in `dor/src/commands/open-picker.ts`; `listOpenHandlers` in `lib/src/host/tool-open.ts`.
 

@@ -62,11 +62,11 @@ Source of truth: `closeWorkspaceWithSurfaces` in `lib/src/components/wall/worksp
 - **Must reopen it as a new active tab at the end of its Surface's strip**; a gesture brings the pane into view as a click does.
 - **Must drop a tab record Reopen reaches once its Surface opens no tab in this Window** (closed, moved, swapped to `iframe`), going on to the next candidate; that Surface's own record holds its tabs.
 
-Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reopenTab` in `lib/src/components/wall/reopen.ts`.
+Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reopenClosed` in `lib/src/components/wall/reopen.ts`.
 
 ## Labs: No-confirm delayed kill
 
-**Offer No-confirm delayed kill only in Standalone and the desktop playground**, under Settings → Labs. It defaults off and syncs across windows. A **pending kill** removes the Surface immediately and keeps its process alive until the countdown ends.
+**Must restrict Settings → Labs → No-confirm delayed kill to Standalone and desktop playground.** It defaults off and syncs across windows. A **pending kill** immediately removes the Surface but keeps its process until its countdown expires.
 
 | Confirmation | With the toggle on |
 |---|---|

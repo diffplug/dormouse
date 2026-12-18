@@ -99,22 +99,11 @@ export function isEnrollment(value: unknown): value is BurrowEnrollment {
     // still a rejection: a store that round-trips `"false"` as truthy would be
     // the silent disagreement this field exists to prevent.
     (v.requireUserVerification === undefined || typeof v.requireUserVerification === 'boolean') &&
-    hasValidNoiseStatic(v)
+    // A truncated store can have just one half of the static.
+    typeof v.noiseStaticPrivateKey === 'string' &&
+    typeof v.noiseStaticPublicKey === 'string' &&
+    isNoiseStaticMaterial(v.noiseStaticPublicKey, v.noiseStaticPrivateKey)
   );
-}
-
-/**
- * **Both halves of the Noise static, well-formed.** A missing half is a
- * truncated write or a hand-edited file, and accepting it would leave a Burrow
- * that believes it has an identity it cannot use. What a well-formed half looks
- * like is `isNoiseStaticMaterial`'s to say — the value goes straight to
- * `importKey` from a file writable by anything running as this user.
- */
-function hasValidNoiseStatic(v: Record<string, unknown>): boolean {
-  const privateKey = v.noiseStaticPrivateKey;
-  const publicKey = v.noiseStaticPublicKey;
-  if (typeof privateKey !== 'string' || typeof publicKey !== 'string') return false;
-  return isNoiseStaticMaterial(publicKey, privateKey);
 }
 
 /**
@@ -130,12 +119,6 @@ export type BurrowEnrollCredential = { password: string } | { enrollToken: strin
  * a whole HTML document, and the settings dialog's error slot is one sentence.
  */
 const REFUSAL_DETAIL_LIMIT = 120;
-
-/** The refusal's first line, bounded — never the whole body (see the limit). */
-function boundedDetail(detail: string): string {
-  const line = detail.split('\n', 1)[0]!.trim();
-  return line.length > REFUSAL_DETAIL_LIMIT ? `${line.slice(0, REFUSAL_DETAIL_LIMIT)}…` : line;
-}
 
 /**
  * What the settings form shows for a refused enrollment.
@@ -168,7 +151,8 @@ function refusalMessage(status: number, detail: string, relayOrigin: string): st
       return 'This machine’s enrollment offer is no longer valid. Enroll with the setup password instead.';
     }
   }
-  const shown = boundedDetail(detail);
+  const line = detail.split('\n', 1)[0]!.trim();
+  const shown = line.length > REFUSAL_DETAIL_LIMIT ? `${line.slice(0, REFUSAL_DETAIL_LIMIT)}…` : line;
   return `The Relay refused the enrollment (HTTP ${status})${shown ? `: ${shown}` : ''}`;
 }
 

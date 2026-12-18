@@ -154,20 +154,13 @@ export function toolPendingFromParams(params: unknown): ToolPending | null {
  */
 export type ToolFace = 'terminal' | 'browser' | 'port-conflict' | 'pending-approval';
 
-/** What occupies the tool's second half, or null when it has none yet.
- *  `toolFace` reads the conflict/browser mutual exclusion from this one place. */
-function toolSecondFace(params: unknown): 'browser' | 'port-conflict' | null {
-  if (!isToolParams(params)) return null;
-  if (toolPortConflictFromParams(params) !== null) return 'port-conflict';
-  return browserUrlFromParams(params) !== null ? 'browser' : null;
-}
-
 export function toolFace(params: unknown): ToolFace {
   if (!isToolParams(params)) return 'terminal';
   // Checked before everything: until the human
   // approves, there is no terminal to show — nothing has spawned.
   if (toolPendingFromParams(params) !== null) return 'pending-approval';
-  return toolSecondFace(params) ?? 'terminal';
+  if (toolPortConflictFromParams(params) !== null) return 'port-conflict';
+  return browserUrlFromParams(params) !== null ? 'browser' : 'terminal';
 }
 
 /** Whether a tool Surface's params carry `key`. A null or absent key never
@@ -378,8 +371,11 @@ export function tabsToParams(pages: BrowserTabPages | null): { tabs: string[] | 
  *  one, and the active one's index among them — a blank active tab's left
  *  neighbour; null below two such pages. */
 export function tabPages(tabs: readonly { url: string; active: boolean }[]): BrowserTabPages | null {
-  const urls = tabs.map((tab) => tab.url).filter(isBrowsableUrl);
-  if (urls.length < 2) return null;
-  const through = tabs.slice(0, tabs.findIndex((tab) => tab.active) + 1);
-  return { urls, active: Math.max(0, through.filter((tab) => isBrowsableUrl(tab.url)).length - 1) };
+  const urls: string[] = [];
+  let active: number | undefined;
+  for (const tab of tabs) {
+    if (isBrowsableUrl(tab.url)) urls.push(tab.url);
+    if (tab.active) active ??= Math.max(0, urls.length - 1);
+  }
+  return urls.length < 2 ? null : { urls, active: active ?? 0 };
 }

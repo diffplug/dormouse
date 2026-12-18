@@ -37,7 +37,6 @@ import { versionCommand } from './commands/version.js';
 import { workspaceCommand } from './commands/workspace.js';
 import { canonicalDorVerb } from './protocol.js';
 import type {
-  CliEnv,
   CliOptions,
   CliResult,
   Command,
@@ -69,24 +68,25 @@ const COMMANDS = [
   workspaceCommand,
   appCommand,
 ] as const satisfies readonly Command[];
-
+const byName = new Map(COMMANDS.map(command => [command.name, command]));
+const isHelp = (arg: string) => arg === '--help' || arg === '-h';
 
 /** `dor <rawArgv>` on `options.host`: every command, help, and the built-in
  * Tools' private entries. The Node CLI (`cli.ts`) and the website playground
  * both run it. */
 export async function runCli(rawArgv: string[], options: CliOptions): Promise<CliResult> {
   // `dor o` is `dor open` from here on, so preParse, help patches, and the
-  // command lookup see one name; so is `dor help o`.
-  const [verb, ...rest] = normalizeVersionAlias(rawArgv);
-  let argv = verb === undefined ? [] : [canonicalDorVerb(verb), ...rest];
+  // command lookup see one name; `dor help o` resolves the same way below.
+  let argv = rawArgv.slice();
+  if (argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v')) argv[0] = 'version';
+  else if (argv.length) argv[0] = canonicalDorVerb(argv[0]);
   try { argv = readViewerArgs(argv); }
   catch { return fail('Invalid encoded viewer arguments'); }
-  if (argv[0] === 'help' && argv[1] !== undefined) argv[1] = canonicalDorVerb(argv[1]);
   // `dor agent-browser <args...>` and `dor playwright <args...>` forward args verbatim to the
   // provider's CLI, so they must never reach stricli's flag parser. Only a bare
   // `--help`/`-h` falls through to stricli; `dor help agent-browser` starts with
   // `help`, so it never matches here and is rewritten below.
-  if (isBrowserProvider(argv[0]) && !isPassthroughHelpInvocation(argv)) {
+  if (isBrowserProvider(argv[0]) && !(argv.length === 2 && isHelp(argv[1]))) {
     return options.host.runBrowserCli(argv[0], argv.slice(1), options);
   }
   // `dor __tool-key <launch>`: how a Tool's launch line redeems its launch for
@@ -120,56 +120,15 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
     return { stdout: '', stderr: '', exitCode: 0 };
   }
 
-  const [commandName, ...rawArgs] = rewriteHelpArgv(argv);
-  const command = COMMANDS.find((entry) => entry.name === commandName);
-  const { args, scannerArgs, flagValues } = prepareFlagValues(rawArgs, command);
-  const helpTarget = getHelpTarget(commandName ? [commandName, ...args] : []);
-  const boundary = args.indexOf('--');
-  const json = helpTarget === undefined && (boundary < 0 ? args : args.slice(0, boundary)).some(arg => arg === '--json' || /^--json=true$/i.test(arg));
-  let failure: CliFailure | undefined;
-  const reportFailure = (value: CliFailure) => { failure = value; };
-  const finish = (result: CliResult): CliResult => !json || result.exitCode === 0 ? result : {
-    ...result,
-    stdout: renderPrintableJson({ error: failure ?? { code: 'COMMAND_FAILED', message: 'command failed' } }),
-  };
-
-
-  // Some commands need argv validated *before* stricli parses it (the `--` command
-  // tail in `dor ensure`, `dor send`'s removed `--raw`). Each owns that check
-  // as `Command.preParse`, defined next to its flags in the command module; here we
-  // just dispatch it. A help invocation never runs the command func, so it skips it.
-  if (command?.preParse && helpTarget === undefined) {
-    const check = command.preParse(args);
-    if (!check.ok) {
-      reportFailure({ code: 'INVALID_ARGUMENT', message: check.message });
-      return finish(fail(printableExact(check.message)));
-    }
+  if (argv[0] === 'help') {
+    const subject = argv[1] && canonicalDorVerb(argv[1]);
+    argv = subject && byName.has(subject) ? [subject, '--help'] : ['--help'];
   }
+  const [commandName, ...raw] = argv;
+  const command = byName.get(commandName);
 
-  const capture = createCaptureProcess(options.env);
-  await runStricli(createApplication(flagValues, reportFailure), commandName ? [commandName, ...scannerArgs] : [], {
-    process: capture.process,
-    forCommand: (): DorCommandContext => ({
-      process: capture.process,
-      options,
-      commandArgs: args,
-      reportFailure,
-    }),
-  });
-
-  return finish({
-    exitCode: normalizeExitCode(capture.process.exitCode),
-    stdout: applyHelpPatches(capture.stdout(), helpTarget),
-    stderr: capture.stderr(),
-  });
-}
-
-
-/** Consume option values before detecting help or delimiters. stricli's inline
- * value scanner rejects empty/multiline strings, so only its private input uses
- * tokens. The command's validators and parsers still see the original values.
- * Tokens are invocation-local and only generated for declared valued flags. */
-function prepareFlagValues(raw: string[], command: Command | undefined) {
+  // Consume values before looking for help, JSON or the forwarding delimiter.
+  // Only stricli sees tokens, since its scanner rejects empty or multiline values.
   const valued = new Set(Object.entries(command?.command.parameters.flags ?? {})
     .filter(([, flag]) => flag.kind === 'parsed')
     .flatMap(([name]) => [`--${name}`, `--${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`]));
@@ -179,8 +138,9 @@ function prepareFlagValues(raw: string[], command: Command | undefined) {
   for (let index = 0; index < raw.length; index++) {
     const arg = raw[index];
     if (arg === '--') {
-      args.push(...raw.slice(index));
-      scannerArgs.push(...raw.slice(index));
+      const tail = raw.slice(index);
+      args.push(...tail);
+      scannerArgs.push(...tail);
       break;
     }
     const equals = arg.indexOf('=');
@@ -196,171 +156,32 @@ function prepareFlagValues(raw: string[], command: Command | undefined) {
       scannerArgs.push(arg);
     }
   }
-  return { args, scannerArgs, flagValues };
-}
+  const boundary = args.indexOf('--');
+  const flags = boundary < 0 ? args : args.slice(0, boundary);
+  const showHelp = !commandName || (isHelp(commandName) && !args.length) || (command && flags.some(isHelp));
+  const json = !showHelp && flags.some(arg => arg === '--json' || /^--json=true$/i.test(arg));
+  let failure: CliFailure | undefined;
+  const reportFailure = (value: CliFailure) => { failure = value; };
+  const finish = (result: CliResult): CliResult => !json || result.exitCode === 0 ? result : {
+    ...result,
+    stdout: renderPrintableJson({ error: failure ?? { code: 'COMMAND_FAILED', message: 'command failed' } }),
+  };
 
-
-/** Map a bare top-level `--version`/`-v` to the `version` command, as most CLIs
- * accept it (dor has no conflicting `-v`). Only the sole-argument form is
- * rewritten; a trailing `--version` on a subcommand stays that command's concern. */
-function normalizeVersionAlias(argv: string[]): string[] {
-  if (argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v')) {
-    return ['version'];
-  }
-  return argv;
-}
-
-/** A browser provider's own `--help`, the only argument of its passthrough dor reads. */
-function isPassthroughHelpInvocation(argv: string[]): boolean {
-  return argv.length === 2 && (argv[1] === '--help' || argv[1] === '-h');
-}
-
-type HelpTarget =
-  | { scope: 'root' }
-  | { scope: 'command'; commandName: string };
-
-function getHelpTarget(argv: string[]): HelpTarget | undefined {
-  if (argv[0] === 'help') {
-    const subject = argv[1];
-    return subject && isCommandName(subject)
-      ? { scope: 'command', commandName: subject }
-      : { scope: 'root' };
-  }
-  if (argv.length === 0 || (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h'))) {
-    return { scope: 'root' };
-  }
-
-  // Past `--` stricli reads no flag: a `-h` there belongs to the command it runs.
-  const commandName = argv[0];
-  const end = argv.indexOf('--');
-  const flags = end === -1 ? argv : argv.slice(0, end);
-  if (commandName && isCommandName(commandName) && flags.some((arg) => arg === '--help' || arg === '-h')) {
-    return { scope: 'command', commandName };
-  }
-
-  return undefined;
-}
-
-function rewriteHelpArgv(argv: string[]): string[] {
-  if (argv[0] !== 'help') return argv;
-  const subject = argv[1];
-  return subject && isCommandName(subject) ? [subject, '--help'] : ['--help'];
-}
-
-function isCommandName(value: string): boolean {
-  return COMMANDS.some((command) => command.name === value);
-}
-
-function applyHelpPatches(stdout: string, target: HelpTarget | undefined): string {
-  if (!target) return stdout;
-
-  if (target.scope === 'command') {
-    const [usage, detail] = splitCommandHelp(stdout);
-    return `${applyScopedHelpPatches(usage, target, 'command-usage')}${applyScopedHelpPatches(detail, target, 'command-detail')}`;
-  }
-
-  return applyScopedHelpPatches(stdout, target, 'root');
-}
-
-function applyScopedHelpPatches(stdout: string, target: HelpTarget, scope: HelpPatch['scope']): string {
-  let patched = stdout;
-  for (const command of COMMANDS) {
-    if (target.scope === 'command' && command.name !== target.commandName) {
-      continue;
-    }
-    for (const patch of command.helpPatches ?? []) {
-      if (patch.scope === scope) {
-        patched = applyHelpPatch(patched, patch.findReplace, patch.remove);
-      }
-    }
-  }
-  return patched;
-}
-
-function splitCommandHelp(stdout: string): [usage: string, detail: string] {
-  const usageEnd = stdout.indexOf('\n\n');
-  if (usageEnd === -1) {
-    return [stdout, ''];
-  }
-  return [stdout.slice(0, usageEnd), stdout.slice(usageEnd)];
-}
-
-function applyHelpPatch(stdout: string, findReplace: readonly string[] | undefined, remove: readonly string[] | undefined): string {
-  let patched = stdout;
-
-  if (findReplace) {
-    if (findReplace.length % 2 !== 0) {
-      throw new Error('help patch findReplace must contain find/replace pairs');
-    }
-    for (let index = 0; index < findReplace.length; index += 2) {
-      const find = findReplace[index] ?? '';
-      if (!find) {
-        throw new Error('help patch findReplace must not use an empty find pattern');
-      }
-      patched = applyHelpPattern(patched, find, findReplace[index + 1] ?? '');
+  if (command?.preParse && !showHelp) {
+    const check = command.preParse(args);
+    if (!check.ok) {
+      reportFailure({ code: 'INVALID_ARGUMENT', message: check.message });
+      return finish(fail(printableExact(check.message)));
     }
   }
 
-  for (const find of remove ?? []) {
-    if (!find) {
-      throw new Error('help patch remove must not use an empty find pattern');
-    }
-    patched = applyHelpPattern(patched, find, '');
-  }
-
-  return patched;
-}
-
-function applyHelpPattern(stdout: string, findPattern: string, replace: string): string {
-  const regex = compileHelpPattern(findPattern);
-  return stdout.replace(regex, () => replace);
-}
-
-const HELP_PATTERN_TOKENS: Readonly<Record<string, string>> = {
-  LS: '^[ \\t]*',
-  'TO-EOL': '[^\\n]*(?:\\n|$)',
-  WS: '[ \\t]+',
-};
-
-function compileHelpPattern(pattern: string): RegExp {
-  let source = '';
-  let index = 0;
-
-  while (index < pattern.length) {
-    const tokenStart = pattern.indexOf('<', index);
-    if (tokenStart === -1) {
-      source += escapeRegExp(pattern.slice(index));
-      break;
-    }
-
-    source += escapeRegExp(pattern.slice(index, tokenStart));
-    const tokenEnd = pattern.indexOf('>', tokenStart + 1);
-    if (tokenEnd === -1) {
-      throw new Error(`help patch pattern has unterminated token starting at offset ${tokenStart}`);
-    }
-
-    const token = pattern.slice(tokenStart + 1, tokenEnd);
-    const tokenSource = HELP_PATTERN_TOKENS[token];
-    if (!tokenSource) {
-      throw new Error(`unknown help patch token <${token}>`);
-    }
-    source += tokenSource;
-    index = tokenEnd + 1;
-  }
-
-  return new RegExp(source, 'gm');
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-}
-
-function createApplication(flagValues: ReadonlyMap<string, string>, reportFailure: (failure: CliFailure) => void) {
+  const value = (input: string) => flagValues.get(input) ?? input;
   const record = (code: CliFailure['code'], message: string) => {
     reportFailure({ code, message });
     return errorLine(printableExact(message));
   };
-  return buildApplication(
+  const failed = (error: unknown) => record('COMMAND_FAILED', errorMessage(error));
+  const app = buildApplication(
     buildRouteMap({
       routes: Object.fromEntries(COMMANDS.map(({ name, command }) => [name, {
         ...command,
@@ -370,7 +191,7 @@ function createApplication(flagValues: ReadonlyMap<string, string>, reportFailur
             flag.kind !== 'parsed' ? flag : {
               ...flag,
               parse(this: CommandContext, input: string) {
-                return flag.parse.call(this, flagValues.get(input) ?? input);
+                return flag.parse.call(this, value(input));
               },
             },
           ])),
@@ -396,12 +217,11 @@ First-party --json prints one result object on stdout. Failures print {"error":{
         text: {
           ...text_en,
           commandErrorResult: error => record(errorCode(error), error.message),
-          exceptionWhileLoadingCommandContext: error => record('COMMAND_FAILED', errorMessage(error)),
-          exceptionWhileLoadingCommandFunction: error => record('COMMAND_FAILED', errorMessage(error)),
-          exceptionWhileRunningCommand: error => record('COMMAND_FAILED', errorMessage(error)),
+          exceptionWhileLoadingCommandContext: failed,
+          exceptionWhileLoadingCommandFunction: failed,
+          exceptionWhileRunningCommand: failed,
           noCommandRegisteredForInput: ({ input }) => record('INVALID_ARGUMENT', `unknown command '${input}'`),
           exceptionWhileParsingArguments(error) {
-            const value = (input: string) => flagValues.get(input) ?? input;
             if (error instanceof ArgumentParseError && error.exception instanceof MissingValueError) {
               return record('INVALID_ARGUMENT', `--${error.externalFlagNameOrPlaceholder} requires a value`);
             } else if (error instanceof ArgumentParseError) {
@@ -415,7 +235,7 @@ First-party --json prints one result object on stdout. Failures print {"error":{
       },
     },
     // Replaces stricli's default integration set, which also registers
-    // `--help-all`/`-H`. That flag bypasses the `helpPatches` in `applyHelpPatches`
+    // `--help-all`/`-H`. That flag bypasses the `helpPatches` below
     // (which only fire for `--help`/`-h`), so it printed raw generated usage lines
     // that contradict what the commands accept — `dor ensure ... <command>...`
     // without the `--` that `validateEnsureDelimiter` requires, and the
@@ -437,67 +257,72 @@ First-party --json prints one result object on stdout. Failures print {"error":{
       }),
     },
   );
-}
 
-interface CaptureProcess extends StricliProcess {
-  readonly stdout: {
-    write(chunk: string): void;
-  };
-  readonly stderr: {
-    write(chunk: string): void;
-  };
-}
-
-function createCaptureProcess(env: CliEnv | undefined): {
-  process: CaptureProcess;
-  stdout(): string;
-  stderr(): string;
-} {
   let stdout = '';
   let stderr = '';
-  const process: CaptureProcess = {
-    stdout: {
-      write(chunk) {
-        stdout += chunk;
-      },
-    },
-    stderr: {
-      write(chunk) {
-        stderr += chunk;
-      },
-    },
-    env: sanitizeEnv(env),
-  };
-
-  return {
-    process,
-    stdout: () => stdout,
-    stderr: () => stderr,
-  };
-}
-
-function sanitizeEnv(env: CliEnv | undefined): Readonly<Partial<Record<string, string>>> {
-  const sanitized: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env ?? {})) {
-    if (typeof value === 'string') {
-      sanitized[key] = value;
-    }
+  const env: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(options.env ?? {})) {
+    if (typeof entry === 'string') env[key] = entry;
   }
-  return sanitized;
-}
+  const process: StricliProcess = {
+    stdout: { write(chunk) { stdout += chunk; } },
+    stderr: { write(chunk) { stderr += chunk; } },
+    env,
+  };
+  await runStricli(app, commandName ? [commandName, ...scannerArgs] : [], {
+    process,
+    forCommand: (): DorCommandContext => ({ process, options, commandArgs: args, reportFailure }),
+  });
 
-function normalizeExitCode(exitCode: number | string | null | undefined): number {
-  const numeric = typeof exitCode === 'number'
-    ? exitCode
-    : typeof exitCode === 'string'
-      ? Number(exitCode)
-      : 0;
-  if (numeric === 0) return 0;
+  if (showHelp && command) {
+    const end = stdout.indexOf('\n\n');
+    const split = end < 0 ? stdout.length : end;
+    stdout = patchHelp(stdout.slice(0, split), command, 'command-usage')
+      + patchHelp(stdout.slice(split), command, 'command-detail');
+  } else if (showHelp) {
+    for (const entry of COMMANDS) stdout = patchHelp(stdout, entry, 'root');
+  }
+
   // Commands that need a verdict richer than pass/fail set `process.exitCode`
   // themselves and return void — stricli assigns its own with `??=`, so theirs
   // survives (`dor await`: 2 for a timeout, 3 for a dead surface). Pass such a
   // code through, and collapse everything else to 1: stricli's own codes are all
   // negative and all mean "usage or target error", as does any other shape that
   // could not be a deliberate verdict (NaN, fractional, shell-reserved).
-  return Number.isInteger(numeric) && numeric > 0 && numeric < 126 ? numeric : 1;
+  const code = Number(process.exitCode ?? 0);
+  const exitCode = Number.isInteger(code) && code >= 0 && code < 126 ? code : 1;
+  return finish({ exitCode, stdout, stderr });
+}
+
+function patchHelp(text: string, command: Command, scope: HelpPatch['scope']): string {
+  for (const { scope: target, findReplace = [], remove = [] } of command.helpPatches ?? []) {
+    if (target !== scope) continue;
+    if (findReplace.length % 2) throw new Error('help patch findReplace must contain find/replace pairs');
+    for (let i = 0; i < findReplace.length; i += 2) {
+      text = text.replace(compileHelpPattern(findReplace[i]), () => findReplace[i + 1]);
+    }
+    for (const find of remove) text = text.replace(compileHelpPattern(find), '');
+  }
+  return text;
+}
+
+const HELP_PATTERN_TOKENS: Readonly<Record<string, string>> = {
+  LS: '^[ \\t]*',
+  'TO-EOL': '[^\\n]*(?:\\n|$)',
+  WS: '[ \\t]+',
+};
+
+/** A literal find pattern with `<TOKEN>`s. Odd parts of the split are token
+ *  names; a `<` left in a literal part has no `>` after it. */
+function compileHelpPattern(pattern: string): RegExp {
+  if (!pattern) throw new Error('help patch must not use an empty find pattern');
+  return new RegExp(pattern.split(/<([^>]*)>/).map((part, index) => {
+    if (index % 2) {
+      const token = HELP_PATTERN_TOKENS[part];
+      if (!token) throw new Error(`unknown help patch token <${part}>`);
+      return token;
+    }
+    if (part.includes('<')) throw new Error(`help patch pattern has an unterminated token: ${pattern}`);
+    return part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+  }).join(''), 'gm');
 }

@@ -113,7 +113,7 @@ export function restoreSession(platform: PlatformAdapter, sources: RestoreSource
   const saved = readPersistedSession(sources.savedSession !== undefined
     ? sources.savedSession
     : platform.getState());
-  if (!saved || !saved.panes || saved.panes.length === 0) return null;
+  if (!saved?.panes.length) return null;
   const panes = saved.panes.map(requoteToolCommand);
   const panesById = new Map(panes.map(pane => [pane.id, pane]));
   const doors = (saved.doors ?? []).map(door => {

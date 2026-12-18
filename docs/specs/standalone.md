@@ -32,7 +32,7 @@ Source of truth: `bootstrap` in `standalone/src/main.tsx`, whose comments carry 
 
 Source of truth: `standalone/src-tauri/src/lib.rs` (`SidecarState`, the `#[tauri::command]` set) and `standalone/sidecar/main.js` (the dispatch table); `TauriAdapter` in `standalone/src/tauri-adapter.ts`.
 
-**stdout is the protocol**: sidecar diagnostics go to stderr. Invokes on Rust-owned state and the in-Rust clipboard calls (`docs/specs/mouse-and-clipboard.md` §8.6) never reach the sidecar; the rest are thin forwarders.
+**Must reserve stdout for protocol and stderr for diagnostics.** Rust state and native clipboard invokes bypass the sidecar (`docs/specs/mouse-and-clipboard.md` §8.6). **Must reject a `result` invoke on a sidecar `error`** (`request_from_sidecar_result`).
 
 **Managed-voice audio is the one byte payload that rides the pipe**, as base64 in its `voice:result` line (rationale; `docs/specs/transport.md` → "Managed voice").
 
@@ -92,7 +92,7 @@ Source of truth: `standalone/src-tauri/src/pe_subsystem.rs`; `withoutGuiNodeDir`
 
 Source of truth: `standalone/sidecar/main.js`. Browser cleanup is pinned by `standalone/sidecar/shutdown.test.js`.
 
-**Shutdown** (`sidecar:shutdown`, stdin EOF, or SIGTERM) **is idempotent**, and **its browser-host cleanup and the Burrow's last revocation save must finish inside Rust's `shutdown_sidecar_and_wait` grace**, after which Rust kills the process group (`docs/specs/dor-browser.md` owns the teardown contract). **The grace and the crash reaper wait for the Node process, never its Windows job**: the agent-browser daemon outlives Node.
+**Shutdown** (`sidecar:shutdown`, stdin EOF, SIGTERM, or SIGINT) **is idempotent**, and **its browser-host cleanup and the Burrow's last revocation save must finish inside Rust's `shutdown_sidecar_and_wait` grace**, after which Rust kills the process group (`docs/specs/dor-browser.md` owns the teardown contract). **The grace and the crash reaper wait for the Node process, never its Windows job**: the agent-browser daemon outlives Node.
 
 **A parent-PID watchdog self-triggers shutdown if the Tauri process disappears**: stdin EOF is not always delivered on a force-kill, and an orphaned sidecar blocks the NSIS installer (`docs/specs/auto-update.md` → "Sidecar teardown on Windows").
 
@@ -492,7 +492,7 @@ Source of truth: `standalone/package.json`, `standalone/src-tauri/tauri.conf.jso
 - **Must open through `dor agent-browser` when `DORMOUSE_SURFACE_ID` is set**, otherwise `agent-browser`, and print the app URL, the bridge token, the browser identity, and the command to drive it. **Must print a `--key` as a key, never as a session** (`docs/specs/dor-browser.md` → "Managed identity"). **Must leave the browser to the Tool when its own terminal is a Tool** and no session is pinned, printing the Tool's handle.
 - **Must give its sidecar a private `AGENT_BROWSER_SOCKET_DIR`**, since the inner app names managed sessions as the installed app does; the harness's own browser keeps the caller's. **Must stop the daemons and browsers that directory names before removing it on exit**: nothing can reach them once it is gone.
 
-The bridge is a transport shim over the same sidecar protocol, not a second PTY implementation, and mirrors the page's console output to the harness's terminal. The Burrow rides it too, against a per-run temp state directory.
+The bridge carries the sidecar protocol and mirrors the page console to the harness terminal. The Burrow uses a fresh temporary state directory for each run.
 
 **The bridge is authenticated**: its gates are `docs/specs/security-local.md` -> "Loopback Listeners". The token is per-run, attached by `BrowserSidecarHost.url()` alone, and **never the `dor` control-API `controlToken`** (rationale); **the CORS origin is never `*`** (rationale). **A CORS preflight is the one carve-out**: `OPTIONS` answers `204` with the CORS headers before the token check.
 

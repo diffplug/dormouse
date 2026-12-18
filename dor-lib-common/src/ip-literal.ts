@@ -4,39 +4,28 @@
  * Pure string parsing: nothing here resolves a name.
  */
 
-// Parse one dotted-quad component with inet_aton semantics: hex (0x…), octal
-// (leading 0), or decimal. Returns null for anything else.
-function parseIPv4Part(part: string): number | null {
-  if (/^0x[0-9a-f]+$/.test(part)) return parseInt(part.slice(2), 16);
-  if (/^0[0-7]+$/.test(part)) return parseInt(part, 8);
-  if (/^(0|[1-9][0-9]*)$/.test(part)) return parseInt(part, 10);
-  return null;
-}
-
 // Parse a hostname as an IPv4 literal the way the OS resolver (getaddrinfo /
 // inet_aton) would — including short forms and non-decimal encodings — so that
 // 2852039166, 0xA9FEA9FE, 0251.0376.0251.0376 and 169.254.169.254 all collapse
 // to the same 32-bit value. Returns null when the string isn't a numeric IPv4.
 function parseIPv4(host: string): number | null {
   const parts = host.split('.');
-  if (parts.length === 0 || parts.length > 4) return null;
-  const nums: number[] = [];
-  for (const part of parts) {
-    const n = parseIPv4Part(part);
-    if (n === null) return null;
-    nums.push(n);
+  if (parts.length > 4) return null;
+  let value = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    // inet_aton accepts hex, octal and decimal, but never a partial parse.
+    let n: number;
+    if (/^0x[0-9a-f]+$/.test(part)) n = parseInt(part, 16);
+    else if (/^0[0-7]+$/.test(part)) n = parseInt(part, 8);
+    else if (/^(0|[1-9][0-9]*)$/.test(part)) n = parseInt(part, 10);
+    else return null;
+    // Every part but the last is a single byte; the last fills the remainder.
+    if (i === parts.length - 1) return n < 256 ** (4 - i) ? value + n : null;
+    if (n > 0xff) return null;
+    value += n * 256 ** (3 - i);
   }
-  // Every part but the last is a single byte; the last fills the remainder.
-  for (let i = 0; i < nums.length - 1; i++) {
-    if (nums[i] > 0xff) return null;
-  }
-  const last = nums[nums.length - 1];
-  if (last > Math.pow(256, 5 - nums.length) - 1) return null;
-  let value = last;
-  for (let i = 0; i < nums.length - 1; i++) {
-    value += nums[i] * Math.pow(256, 3 - i);
-  }
-  return value >>> 0 === value ? value : null;
+  return null;
 }
 
 /** An address without brackets or a zone, lowercased. */
@@ -85,16 +74,6 @@ const u32 = (b: readonly number[], at: number): number =>
 
 const high64Zero = (b: readonly number[]): boolean => u32(b, 0) === 0 && u32(b, 4) === 0;
 
-// The 32-bit IPv4 address an IPv4-mapped or IPv4-compatible IPv6 literal names
-// (::ffff:169.254.169.254, ::ffff:a9fe:a9fe, ::169.254.169.254), or null if this
-// isn't such an address. `::` and `::1` are themselves, not IPv4 compatible.
-function embeddedIPv4(h: string): number | null {
-  const b = ipv6Bytes(h);
-  if (!b || !high64Zero(b)) return null;
-  const [iid, v4] = [u32(b, 8), u32(b, 12)];
-  return iid === 0xffff || (iid === 0 && v4 > 0xffff) ? v4 : null;
-}
-
 /**
  * Every IPv4 address an IPv6 literal's bytes name or hand to a translator, where
  * an IPv6 connection ends at an IPv4 service. For a guard: a literal may match a
@@ -122,7 +101,12 @@ export function ipv4sCarriedByIPv6(b: readonly number[]): number[] {
  *  spelling, so a literal match would miss it. */
 export function ipv4Value(hostname: string): number | null {
   const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  return h.includes(':') ? embeddedIPv4(h) : parseIPv4(h);
+  if (!h.includes(':')) return parseIPv4(h);
+  // IPv4-mapped or compatible. :: and ::1 are themselves.
+  const b = ipv6Bytes(h);
+  if (!b || !high64Zero(b)) return null;
+  const [iid, v4] = [u32(b, 8), u32(b, 12)];
+  return iid === 0xffff || (iid === 0 && v4 > 0xffff) ? v4 : null;
 }
 
 /** Whether a hostname names this machine: `localhost`, `*.localhost` (browsers

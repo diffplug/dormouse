@@ -62,10 +62,10 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 ## Tabs
 
-The screencasts and `webview` are tabbed, `webview` with a pane webview per tab (`docs/specs/webview-pane.md` -> "Lifetime"); `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names. A `webview` tab drags to a new place, which its params keep.
+Screencasts and `webview` support tabs (`docs/specs/webview-pane.md` -> "Lifetime"). An `iframe` shows one page ([Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs in params. **Must persist `webview` tab order after a drag.**
 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
-- **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
+- **Never close the last tab from the pane.** Next and previous wrap. A position past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
 - **Must offer on a tab's right-click Reload, Duplicate, Close, Close other tabs, and Close tabs to the right**, a row that does not apply disabled with its reason (`docs/specs/layout.md` -> "Menus"). Reload keeps the selection, but a screencast's CLI reloads only the active tab. Duplicate opens the page in a new active tab, after the original where tabs move. Every close is the strip's, run right to left so Reopen restores strip order.
 - **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, its header included, so none reaches the page; a pane webview's host reports them instead (`docs/specs/webview-pane.md` -> "Keyboard and pointer").
@@ -225,7 +225,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 ### Viewer Socket
 
-**Must reach a browser from the webview only through its host's viewer socket**, never a daemon's stream or CDP: one loopback listener in the host serves a socket per Surface onto the browser at the stream `view` names. Its upgrade gate and upstream dials are `docs/specs/security-local.md` → "Loopback Listeners".
+**Must reach a browser from the webview only through the host's viewer socket**. One loopback listener serves a socket per Surface for the requested stream (`docs/specs/security-local.md` → "Loopback Listeners").
 
 - **Must send state only on change, and current state to a connecting socket**, except `sync`, which answers each size sent, and agent-browser's `url`, a commit edge sent even when unchanged, since a reload commits the same URL (rationale).
 - **Must report a browser that goes on its own as `status { connected: false }` before its socket closes**, ending a headless pane and auto-reverting a headed one seen connected; a headed browser left with no page is gone after a grace (rationale). A launch or close of the browser ends every socket on it.
@@ -298,7 +298,7 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must connect with the validated installation's own Playwright client**, accepting only a unique registry entry matching session, workspace and library, with a local pipe endpoint and Chromium engine. **Never load modules from the registry's library path.** `attach` relaunches at the page only when the registry lists no browser for the session. **Must apply a host-reported headedness before the new stream**, so sync never sizes a headed window. Native CLI tabs and the pane share the selected tab. **Must name a tab by a key its page keeps for life (`pageKey`), translated to the CLI's index when an operation runs**, since an index shifts when an earlier tab closes (rationale).
 
-**Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. A viewer disconnect leaves the CLI browser alive; a browser that disconnects on its own is reported gone to its viewers.
+**Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. **Must leave the CLI browser alive when a viewer disconnects** and notify remaining viewers when the browser disconnects.
 
 **Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must add new-headless Chrome's frame to the page's window after a viewport write that left the window at the viewport's height** (rationale). **Must warn below playwright-cli 0.1.24** as [agent-browser](#agent-browser) warns below its floor (rationale).
 
@@ -368,8 +368,8 @@ Source of truth: `mintGrant`, `offMachineRefusal`, and `offOriginRedirect` in `l
 **Must mint every grant under a lease**, refusing a request without one; each mounted `IframePanel` mints its own, held under an owner the host transport names (VS Code router, standalone window label), never the webview. A remote session's frame holds its own lease under that session, which no window's end releases, whose upstream is on this machine, and whose pages carry a socket shim (`docs/specs/remote-api.md` -> "Frames").
 
 - **Never give a grant an idle TTL or evict it.** It ends, with every connection and upgraded pipe, when its lease is released (unmount), its owner reinitializes or ends, or the lease moves to another upstream origin (rationale).
-- The same lease, upstream origin and embedder chain reuse the grant, so Reload, Back and Forward keep the page's origin and storage.
-- **Must bound leases by `MAX_IFRAME_LEASES`**; past it a new one is refused, never made room for.
+- **Must reuse a grant for the same lease, origin and embedder chain while policy permits.** Release during a policy check ends the request.
+- **Must refuse new leases at `MAX_IFRAME_LEASES`.**
 
 Source of truth: `createIframeProxyUrl` and `releaseIframeProxyLease` in `lib/src/host/iframe-proxy.ts`, `attachRouter` in `vscode-ext/src/message-router.ts`, `iframe_release_proxy` in `standalone/src-tauri/src/lib.rs`.
 

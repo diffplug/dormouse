@@ -35,6 +35,16 @@ function runPowerShell(script, runtime) {
   );
 }
 
+/** A Linux clipboard's `[cmd, args]` attempts: the Wayland tool first under
+ *  Wayland, else the X11 one. */
+function linuxAttempts(runtime, wayland, x11) {
+  return (runtime.env || process.env).WAYLAND_DISPLAY ? [wayland, x11] : [x11, wayland];
+}
+
+function splitNonEmptyLines(stdout) {
+  return stdout.split(/\r?\n/).filter((s) => s.length > 0);
+}
+
 const MAC_FILE_PATHS_SCRIPT = [
   'use framework "AppKit"',
   'use framework "Foundation"',
@@ -85,7 +95,6 @@ function parseUriList(stdout) {
   return stdout
     .split(/\r?\n/)
     .map((s) => s.trim())
-    .filter((s) => s && !s.startsWith('#'))
     .filter((s) => s.startsWith('file://'))
     .map((uri) => {
       try { return decodeURIComponent(uri.slice('file://'.length)); }
@@ -95,13 +104,9 @@ function parseUriList(stdout) {
 }
 
 async function readFilePathsLinux(runtime) {
-  const env = runtime.env || process.env;
   const exec = runtime.exec || execFileP;
-  const wayland = Boolean(env.WAYLAND_DISPLAY);
-  const attempts = wayland
-    ? [['wl-paste', ['--type', 'text/uri-list', '--no-newline']], ['xclip', ['-selection', 'clipboard', '-o', '-t', 'text/uri-list']]]
-    : [['xclip', ['-selection', 'clipboard', '-o', '-t', 'text/uri-list']], ['wl-paste', ['--type', 'text/uri-list', '--no-newline']]];
-
+  const attempts = linuxAttempts(runtime,
+    ['wl-paste', ['--type', 'text/uri-list', '--no-newline']], ['xclip', ['-selection', 'clipboard', '-o', '-t', 'text/uri-list']]);
   for (const [cmd, args] of attempts) {
     try {
       const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
@@ -147,13 +152,8 @@ async function readTextWindows(runtime) {
 }
 
 async function readTextLinux(runtime) {
-  const env = runtime.env || process.env;
   const exec = runtime.exec || execFileP;
-  const wayland = Boolean(env.WAYLAND_DISPLAY);
-  const attempts = wayland
-    ? [['wl-paste', ['--no-newline']], ['xclip', ['-selection', 'clipboard', '-o']]]
-    : [['xclip', ['-selection', 'clipboard', '-o']], ['wl-paste', ['--no-newline']]];
-
+  const attempts = linuxAttempts(runtime, ['wl-paste', ['--no-newline']], ['xclip', ['-selection', 'clipboard', '-o']]);
   for (const [cmd, args] of attempts) {
     try {
       const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
@@ -218,13 +218,9 @@ async function readImageWindows(out, runtime) {
 }
 
 async function readImageLinux(out, runtime, fsp) {
-  const env = runtime.env || process.env;
   const exec = runtime.exec || execFileP;
-  const wayland = Boolean(env.WAYLAND_DISPLAY);
-  const attempts = wayland
-    ? [['wl-paste', ['--type', 'image/png']], ['xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o']]]
-    : [['xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o']], ['wl-paste', ['--type', 'image/png']]];
-
+  const attempts = linuxAttempts(runtime,
+    ['wl-paste', ['--type', 'image/png']], ['xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o']]);
   for (const [cmd, args] of attempts) {
     try {
       const { stdout } = await exec(cmd, args, { encoding: 'buffer', maxBuffer: MAX_BUFFER });
@@ -250,7 +246,7 @@ function scheduleDropCleanup(filePath, fsp, setTimeoutFn) {
       .then(() => fsp.unlink(filePath).catch(() => {}))
       .then(() => fsp.rmdir(path.dirname(filePath)).catch(() => {}));
   }, DROP_TTL_MS);
-  if (timer && typeof timer.unref === 'function') timer.unref();
+  timer?.unref?.();
 }
 
 async function readClipboardImageAsFilePath(runtime = {}) {
@@ -329,12 +325,8 @@ async function writeClipboardText(text, runtime = {}) {
   // encoding and garbles a lone non-ASCII character. PowerShell decodes the
   // UTF-8 bytes itself; `$null` clears the clipboard for an empty copy.
   if (platform === 'win32') return writeViaStdin(windowsPowerShellPath(env), ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_WRITE_SCRIPT], Buffer.from(text, 'utf8'), runtime);
-  const wayland = Boolean(env.WAYLAND_DISPLAY);
-  const attempts = wayland
-    ? [['wl-copy', []], ['xclip', ['-selection', 'clipboard']]]
-    : [['xclip', ['-selection', 'clipboard']], ['wl-copy', []]];
   let lastErr;
-  for (const [cmd, args] of attempts) {
+  for (const [cmd, args] of linuxAttempts(runtime, ['wl-copy', []], ['xclip', ['-selection', 'clipboard']])) {
     try { return await writeViaStdin(cmd, args, text, runtime); }
     catch (err) { lastErr = err; }
   }
@@ -349,6 +341,3 @@ module.exports = {
   parseUriList,
   splitNonEmptyLines,
 };
-function splitNonEmptyLines(stdout) {
-  return stdout.split(/\r?\n/).filter((s) => s.length > 0);
-}

@@ -137,24 +137,14 @@ export function reduceTerminalState(
 
   switch (event.type) {
     case 'cwd':
-      if (state.cwd && sameCwd(state.cwd, event.cwd)) return state;
-      return { ...state, cwd: event.cwd };
+      return state.cwd && state.cwd.source === event.cwd.source && cwdIdentity(state.cwd) === cwdIdentity(event.cwd)
+        ? state : { ...state, cwd: event.cwd };
     case 'promptStart':
-      if (state.activity.kind === 'prompt' && state.pendingCommandLine === null && state.currentCommand === null) return state;
-      return {
-        ...state,
-        activity: { kind: 'prompt' },
-        currentCommand: null,
-        pendingCommandLine: null,
-      };
-    case 'promptEnd':
-      if (state.activity.kind === 'editing' && state.pendingCommandLine === null && state.currentCommand === null) return state;
-      return {
-        ...state,
-        activity: { kind: 'editing' },
-        currentCommand: null,
-        pendingCommandLine: null,
-      };
+    case 'promptEnd': {
+      const kind = event.type === 'promptStart' ? 'prompt' : 'editing';
+      if (state.activity.kind === kind && state.pendingCommandLine === null && state.currentCommand === null) return state;
+      return { ...state, activity: { kind }, currentCommand: null, pendingCommandLine: null };
+    }
     case 'commandLine':
       if (state.pendingCommandLine === event.commandLine) return state;
       return { ...state, pendingCommandLine: event.commandLine };
@@ -176,9 +166,8 @@ export function reduceTerminalState(
     }
     case 'commandFinish': {
       if (!state.currentCommand) {
-        const next = finishedActivity(event.exitCode);
-        if (sameActivity(state.activity, next)) return state;
-        return { ...state, activity: next };
+        if (state.activity.kind === 'finished' && state.activity.exitCode === event.exitCode) return state;
+        return { ...state, activity: finishedActivity(event.exitCode) };
       }
       const finishedAt = event.finishedAt ?? now();
       const finalTerminalTitle = findInRunTerminalTitle(state, { ...state.currentCommand, finishedAt });
@@ -196,31 +185,12 @@ export function reduceTerminalState(
       };
     }
     case 'title': {
-      const existing = state.titleCandidates[event.title.source];
-      if (existing && sameTitle(existing, event.title)) return state;
-      return {
-        ...state,
-        titleCandidates: {
-          ...state.titleCandidates,
-          [event.title.source]: event.title,
-        },
-      };
+      const { title } = event;
+      const existing = state.titleCandidates[title.source];
+      if (existing && existing.title === title.title && existing.source === title.source && existing.updatedAt === title.updatedAt) return state;
+      return { ...state, titleCandidates: { ...state.titleCandidates, [title.source]: title } };
     }
   }
-}
-
-function sameCwd(a: CwdState, b: CwdState): boolean {
-  return cwdIdentity(a) === cwdIdentity(b) && a.source === b.source;
-}
-
-function sameTitle(a: TerminalTitle, b: TerminalTitle): boolean {
-  return a.title === b.title && a.source === b.source && a.updatedAt === b.updatedAt;
-}
-
-function sameActivity(a: ShellActivity, b: ShellActivity): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'finished' && b.kind === 'finished') return a.exitCode === b.exitCode;
-  return true;
 }
 
 /** Whether `host` names the machine called `own`, both lowercased: the empty
@@ -430,8 +400,8 @@ export interface ResolvedCommandStart {
 }
 
 /**
- * Turn a `commandStart` event plus the command line staged by the preceding
- * `commandLine` event into the fields a command run needs. Shared by the
+ * Turn a `commandStart` event plus `raw`, the command line staged by the
+ * preceding `commandLine` event, into the fields a command run needs. Shared by the
  * terminal-state reducer and the alert manager's command-exit alerting so the
  * source resolution and display summarization exist in one place.
  *
@@ -439,11 +409,10 @@ export interface ResolvedCommandStart {
  * line (`OSC 133;C` carries none); it defaults to `DEFAULT_COMMAND_TITLE`.
  */
 export function resolveCommandStart(
-  pendingCommandLine: string | null,
+  raw: string | null,
   event: Extract<TerminalSemanticEvent, { type: 'commandStart' }>,
   options: { now?: () => number; fallbackTitle?: () => string } = {},
 ): ResolvedCommandStart {
-  const raw = pendingCommandLine;
   return {
     rawCommandLine: raw,
     displayCommand: raw
@@ -476,10 +445,15 @@ export function surfaceRunsCommand(
 }
 
 export function deriveFallbackCommandTitle(state?: TerminalPaneState | null): string {
-  const candidate = latestTerminalTitleCandidate(state);
+  if (!state) return DEFAULT_COMMAND_TITLE;
+  // The newest app title; a tie keeps the key `titleCandidates` lists first.
+  const candidate = Object.values(state.titleCandidates).reduce<TerminalTitle | null>(
+    (latest, title) => title && HEADER_APP_TITLE_SOURCES.includes(title.source) && (!latest || title.updatedAt > latest.updatedAt) ? title : latest,
+    null,
+  );
   // A title from before the last command finished is that command's, and a
   // shell's own name or path names no command.
-  const finishedAt = state?.lastCommand?.finishedAt;
+  const finishedAt = state.lastCommand?.finishedAt;
   const fresh = candidate && (finishedAt === undefined || candidate.updatedAt > finishedAt);
   return (fresh && meaningfulTerminalTitle(candidate.title)) || DEFAULT_COMMAND_TITLE;
 }
@@ -488,11 +462,10 @@ export function resolveDisplayPrimary(
   derivedPrimary: string,
   fallbackTitle: string | null | undefined,
 ): string {
-  if (derivedPrimary === DEFAULT_IDLE_TITLE) return derivedPrimary;
+  // Only the generic command label yields; `<idle>` never does.
   if (derivedPrimary !== DEFAULT_COMMAND_TITLE) return derivedPrimary;
   const trimmed = fallbackTitle?.trim();
-  if (trimmed && trimmed !== UNNAMED_PANEL_TITLE) return trimmed;
-  return derivedPrimary;
+  return trimmed && trimmed !== UNNAMED_PANEL_TITLE ? trimmed : derivedPrimary;
 }
 
 export function deriveHeader(
@@ -504,14 +477,11 @@ export function deriveHeader(
   const samePrimary = visiblePanes.filter((candidate) => headerPrimary(candidate).text === primary.text);
   const cwd = effectiveCwd(pane);
   let secondary: string | undefined;
-
   if (samePrimary.length > 1) {
-    const candidateCwds = samePrimary.map(effectiveCwd).filter((value): value is CwdState => !!value);
-    if (cwd) {
-      secondary = shortestUniqueCwdLabels(candidateCwds).get(cwdIdentity(cwd)) ?? cwdDisplay(cwd, options);
-    } else {
-      secondary = DEFAULT_DIRECTORY_LABEL;
-    }
+    secondary = cwd
+      ? shortestUniqueCwdLabels(samePrimary.map(effectiveCwd).filter((value): value is CwdState => !!value))
+        .get(cwdIdentity(cwd)) ?? cwdDisplay(cwd, options)
+      : DEFAULT_DIRECTORY_LABEL;
   }
 
   return { primary: primary.text, secondary, lastCommandFailed: primary.failed || undefined };
@@ -595,19 +565,12 @@ export function normalizeFileUriPath(pathname: string): string {
  * reads as remote and splits its pane from the real one in the same directory.
  */
 function fileUriHost(uri: string, parsedHostname: string): string {
-  const sliced = extractFileUriHost(uri);
-  if (!sliced) return parsedHostname;
-  if (sliced.toLowerCase() === parsedHostname) return sliced;
-  if (!parsedHostname && sliced.toLowerCase() === 'localhost') return sliced;
-  return parsedHostname;
-}
-
-function extractFileUriHost(uri: string): string | undefined {
-  // Anchored at the delimiters `new URL` honours: an unanchored `[^/]*` swallows
-  // a `?`/`#` tail into the host, which then reads as remote and skews grouping.
-  const match = uri.match(/^file:\/\/([^/?#]*)(?:[/?#]|$)/i);
-  if (!match || !match[1]) return undefined;
-  return safeDecodeURIComponent(match[1]);
+  // A ? or # ends the authority too. Including either tail would skew grouping.
+  const encoded = /^file:\/\/([^/?#]*)/i.exec(uri)?.[1];
+  if (!encoded) return parsedHostname;
+  const host = safeDecodeURIComponent(encoded);
+  const lower = host.toLowerCase();
+  return lower === parsedHostname || (!parsedHostname && lower === 'localhost') ? host : parsedHostname;
 }
 
 function safeDecodeURIComponent(value: string): string {
@@ -1190,21 +1153,15 @@ function wrappedCommandIndex(words: readonly string[], index: number): { index: 
  *  substitution is a word, not one. */
 const REDIRECTION = /^\d*(?:&>>?|[<>]&|>\||<>|>>?|<<<|<<-?|<)(?!\()/;
 
-/** `words` without their redirections, each with its target. */
-function withoutRedirections(words: readonly string[]): string[] {
-  const kept: string[] = [];
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i]!;
-    const operator = REDIRECTION.exec(word)?.[0];
-    if (operator === undefined) kept.push(word);
-    else if (operator === word) i += 1;
-  }
-  return kept;
-}
-
 /** One simple command's key: redirections, wrappers and assignments skipped, runners keyed by script. */
 function commandKeyOf(command: readonly string[]): string | null {
-  const words = withoutRedirections(command);
+  const words: string[] = [];
+  for (let i = 0; i < command.length; i++) {
+    const word = command[i]!;
+    const operator = REDIRECTION.exec(word)?.[0];
+    if (!operator) words.push(word);
+    else if (operator === word) i++; // Separate target.
+  }
   let index = 0;
   let packageSpec = false;
   for (;;) {
@@ -1288,27 +1245,27 @@ function truncateCommandTitle(title: string): string {
 }
 
 function headerPrimary(pane: TerminalPaneState): { text: string; failed: boolean } {
-  const userTitle = titleCandidateForSource(pane, 'user')?.title.trim();
+  const userTitle = pane.titleCandidates.user?.title.trim();
   if (userTitle) return { text: userTitle, failed: false };
   if (pane.currentCommand) return { text: commandHeaderLabel(pane, pane.currentCommand), failed: false };
-  if (pane.lastCommand) {
-    const idle = `${DEFAULT_IDLE_TITLE} ${commandHeaderLabel(pane, pane.lastCommand)}`;
-    const failed = lastCommandFailed(pane.lastCommand);
-    return { text: failed ? `${idle} ${COMMAND_FAIL_GLYPH}` : idle, failed };
-  }
-  return { text: DEFAULT_IDLE_TITLE, failed: false };
-}
-
-// A finished command "failed" only when we have a real non-zero exit code. The
-// keystroke fallback never sets exitCode, so it shows no glyph either way.
-function lastCommandFailed(command: CommandRun): boolean {
-  return typeof command.exitCode === 'number' && command.exitCode !== 0;
+  const last = pane.lastCommand;
+  if (!last) return { text: DEFAULT_IDLE_TITLE, failed: false };
+  const idle = `${DEFAULT_IDLE_TITLE} ${commandHeaderLabel(pane, last)}`;
+  // A finished command "failed" only when we have a real non-zero exit code. The
+  // keystroke fallback never sets exitCode, so it shows no glyph either way.
+  const failed = typeof last.exitCode === 'number' && last.exitCode !== 0;
+  return { text: failed ? `${idle} ${COMMAND_FAIL_GLYPH}` : idle, failed };
 }
 
 function commandHeaderLabel(pane: TerminalPaneState, command: CommandRun): string {
-  const terminalTitle = terminalTitleForCommand(pane, command);
-  if (terminalTitle) return terminalTitle;
-  return command.displayCommand;
+  // For finished commands the live `titleCandidates` map may have been overwritten by post-finish
+  // events (e.g. the shell resetting OSC 0 to `zsh`), so trust the snapshot taken at commandFinish.
+  const snapshot = command.finishedAt !== undefined && command.finalTerminalTitle
+    ? meaningfulTerminalTitle(command.finalTerminalTitle.title)
+    : null;
+  if (snapshot) return snapshot;
+  const inRun = findInRunTerminalTitle(pane, command)?.title;
+  return (inRun && meaningfulTerminalTitle(inRun)) || command.displayCommand;
 }
 
 const HEADER_APP_TITLE_SOURCES: TerminalTitleSource[] = ['osc0', 'osc2', 'osc9'];
@@ -1354,17 +1311,6 @@ function meaningfulTerminalTitle(title: string): string | null {
   return trimmed;
 }
 
-function terminalTitleForCommand(pane: TerminalPaneState, command: CommandRun): string | null {
-  // For finished commands the live `titleCandidates` map may have been overwritten by post-finish
-  // events (e.g. the shell resetting OSC 0 to `zsh`), so trust the snapshot taken at commandFinish.
-  if (command.finishedAt !== undefined && command.finalTerminalTitle) {
-    const snapshot = meaningfulTerminalTitle(command.finalTerminalTitle.title);
-    if (snapshot) return snapshot;
-  }
-  const inRun = findInRunTerminalTitle(pane, command)?.title;
-  return inRun ? meaningfulTerminalTitle(inRun) : null;
-}
-
 function findInRunTerminalTitle(pane: TerminalPaneState, command: CommandRun): TerminalTitle | null {
   let best: TerminalTitle | null = null;
   for (const source of HEADER_APP_TITLE_SOURCES) {
@@ -1382,21 +1328,3 @@ function findInRunTerminalTitle(pane: TerminalPaneState, command: CommandRun): T
 export function effectiveCwd(pane: TerminalPaneState): CwdState | null {
   return pane.currentCommand?.cwdAtStart ?? pane.cwd;
 }
-
-function latestTerminalTitleCandidate(state: TerminalPaneState | null | undefined): TerminalTitle | null {
-  if (!state) return null;
-  let latest: TerminalTitle | null = null;
-  for (const candidate of Object.values(state.titleCandidates)) {
-    if (!candidate || !HEADER_APP_TITLE_SOURCES.includes(candidate.source)) continue;
-    if (!latest || candidate.updatedAt > latest.updatedAt) latest = candidate;
-  }
-  return latest;
-}
-
-function titleCandidateForSource(
-  pane: TerminalPaneState,
-  source: TerminalTitleSource,
-): TerminalTitle | null {
-  return pane.titleCandidates[source] ?? null;
-}
-

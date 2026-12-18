@@ -1,5 +1,5 @@
 /**
- * The file picker's matcher (`docs/specs/dor-tool.md` -> Choosing a file): fzf's
+ * The pickers' matcher (`docs/specs/dor-tool.md` -> Choosing a file): fzf's
  * v1 shape — find a subsequence, tighten it from the right, score it by the
  * boundaries it starts words on and the runs it keeps contiguous.
  */
@@ -30,55 +30,62 @@ function compile(query: string): Term[] {
 
 /** Every term must match; an empty query matches everything with score 0. */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  return matchTerms(compile(query), text, []);
+  const positions: number[] = [];
+  const score = matchTerms(compile(query), text, positions);
+  return score === null ? null : { score, positions };
 }
 
 /** The score, filling `positions` when given; null when a term misses. */
-function matchTerms(terms: readonly Term[], text: string, positions: number[] | null): FuzzyMatch | null {
-  const folded = terms.some(term => term.fold) ? foldCase(text) : text;
+function matchTerms(terms: readonly Term[], text: string, positions: number[] | null): number | null {
+  let folded: string | undefined;
   const base = text.lastIndexOf('/') + 1;
   let score = 0;
   for (const term of terms) {
-    const haystack = term.fold ? folded : text;
-    const whole = matchRange(term.text, haystack, text, 0, positions && []);
-    if (!whole) return null;
-    const inBase = base > 0 ? matchRange(term.text, haystack, text, base, positions && []) : null;
-    const best = inBase && inBase.score + BASENAME > whole.score ? inBase : whole;
-    score += best.score + (best === inBase || base === 0 ? BASENAME : 0);
-    if (positions) positions.push(...best.positions);
+    if (term.fold && folded === undefined) {
+      folded = text.toLowerCase();
+      if (folded.length !== text.length) {
+        // Keep UTF-16 offsets stable when lowercasing expands a character like İ.
+        folded = '';
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i].toLowerCase();
+          folded += char.length === 1 ? char : text[i];
+        }
+      }
+    }
+    const haystack = term.fold ? folded! : text;
+    const start = positions?.length ?? 0;
+    const whole = matchRange(term.text, haystack, text, 0, positions);
+    if (whole === null) return null;
+    // A whole-path hit starting in the basename already has its earliest possible end.
+    if (base === 0 || (positions && positions[start] >= base)) {
+      score += whole + BASENAME;
+      continue;
+    }
+    const baseHits = positions ? [] : null;
+    const inBase = matchRange(term.text, haystack, text, base, baseHits);
+    if (inBase !== null && inBase + BASENAME > whole) {
+      score += inBase + BASENAME;
+      if (baseHits && positions) positions.splice(start, positions.length - start, ...baseHits);
+    } else score += whole;
   }
   if (positions && terms.length > 1) {
     const unique = [...new Set(positions)].sort((a, b) => a - b);
     positions.splice(0, positions.length, ...unique);
   }
-  return { score, positions: positions ?? [] };
-}
-
-/** Lowercase with indices unchanged: a character whose lowercase is longer
- *  (`İ`) keeps its case. */
-function foldCase(text: string): string {
-  const lower = text.toLowerCase();
-  if (lower.length === text.length) return lower;
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i].toLowerCase();
-    out += char.length === 1 ? char : text[i];
-  }
-  return out;
+  return score;
 }
 
 /** The tightest window in `haystack[from..]` holding `term` as a subsequence. */
-function matchRange(term: string, haystack: string, text: string, from: number, positions: number[] | null): FuzzyMatch | null {
-  let t = 0;
-  let end = -1;
-  for (let i = from; i < haystack.length; i++) {
-    if (haystack[i] === term[t] && ++t === term.length) { end = i; break; }
+function matchRange(term: string, haystack: string, text: string, from: number, positions: number[] | null): number | null {
+  let end = from - 1;
+  for (let k = 0; k < term.length; k++) {
+    end = haystack.indexOf(term[k], end + 1);
+    if (end < 0) return null;
   }
-  if (end < 0) return null;
-  // Walk back from the end so the window starts as late as it can.
+  // The forward match guarantees the remaining characters occur before the end.
   let start = end;
-  for (let i = end, k = term.length - 1; i >= from; i--) {
-    if (haystack[i] === term[k]) { start = i; if (--k < 0) break; }
+  for (let k = term.length - 2; k >= 0; k--) {
+    do { start--; } while (haystack[start] !== term[k]);
   }
   let score = 0;
   let previous = -2;
@@ -86,23 +93,19 @@ function matchRange(term: string, haystack: string, text: string, from: number, 
   for (let i = start, k = 0; i <= end && k < term.length; i++) {
     if (haystack[i] !== term[k]) continue;
     const bonus = boundaryBonus(text, i);
-    if (previous === i - 1) {
-      runBonus = Math.max(runBonus, bonus, CONSECUTIVE);
-      score += MATCH + runBonus;
-    } else {
+    if (previous === i - 1) runBonus = Math.max(runBonus, bonus, CONSECUTIVE);
+    else {
       if (previous >= 0) score += GAP_START + GAP_EXTENSION * (i - previous - 2);
       runBonus = bonus;
-      score += MATCH + bonus;
     }
+    score += MATCH + runBonus;
     positions?.push(i);
     previous = i;
     k++;
   }
-  return { score, positions: positions ?? [] };
+  return score;
 }
 
-const isLower = (code: number) => (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
-const isUpper = (code: number) => code >= 65 && code <= 90;
 /** `setImmediate` where Node has it; the website playground's picker has only timers. */
 const defer: (fn: () => void) => void = globalThis.setImmediate ?? ((fn) => { setTimeout(fn, 0); });
 
@@ -111,7 +114,9 @@ function boundaryBonus(text: string, i: number): number {
   const before = text.charCodeAt(i - 1);
   if (before === 47 /* / */ || before === 92 /* \ */) return BOUNDARY_PATH;
   if (before === 95 /* _ */ || before === 45 /* - */ || before === 46 /* . */ || before === 32) return BOUNDARY_WORD;
-  return isLower(before) && isUpper(text.charCodeAt(i)) ? BOUNDARY_CAMEL : 0;
+  const current = text.charCodeAt(i);
+  const lowerOrDigit = (before >= 97 && before <= 122) || (before >= 48 && before <= 57);
+  return lowerOrDigit && current >= 65 && current <= 90 ? BOUNDARY_CAMEL : 0;
 }
 
 interface Entry { index: number; score: number }
@@ -150,6 +155,14 @@ export class Ranker {
   get count(): number { return this.terms.length ? this.ranked.length + this.pending.length : this.items.length; }
   /** Whether matches may still arrive for the items listed so far. */
   get scanning(): boolean { return this.terms.length > 0 && this.next < this.scanLength(); }
+
+  /** Where the current query hits `text`, for a painted row; the scan skips
+   *  positions, so only visible rows pay for them. */
+  highlights(text: string): number[] {
+    const positions: number[] = [];
+    if (this.terms.length) matchTerms(this.terms, text, positions);
+    return positions;
+  }
 
   at(position: number): string | undefined {
     const index = this.indexAt(position);
@@ -200,8 +213,11 @@ export class Ranker {
     // A longer query matches a subset of what the shorter one matched (smart
     // case included), so only those and the unscanned rest need testing.
     if (this.terms.length && query.startsWith(this.query)) {
-      const remaining = this.queue ? this.queue.slice(this.next) : range(this.next, this.items.length);
-      this.queue = [...this.ranked, ...this.pending].map(entry => entry.index).concat(remaining);
+      const queue = this.ranked.map(entry => entry.index);
+      for (const entry of this.pending) queue.push(entry.index);
+      const end = this.scanLength();
+      for (let i = this.next; i < end; i++) queue.push(this.queue ? this.queue[i] : i);
+      this.queue = queue;
     } else {
       this.queue = null;
     }
@@ -221,7 +237,7 @@ export class Ranker {
 
   /** Ranks everything listed so far, now: Enter opens what is best. */
   flush(): void {
-    this.step(Infinity);
+    if (this.scanning) this.step(Infinity);
   }
 
   dispose(): void {
@@ -245,39 +261,33 @@ export class Ranker {
   }
 
   private step(sliceMs: number): void {
+    if (!this.terms.length) return;
     const deadline = performance.now() + sliceMs;
     const end = this.scanLength();
     while (this.next < end) {
       const index = this.queue ? this.queue[this.next] : this.next;
       this.next++;
-      const match = matchTerms(this.terms, this.items[index], null);
-      if (match) this.pending.push({ index, score: match.score });
+      const score = matchTerms(this.terms, this.items[index], null);
+      if (score !== null) this.pending.push({ index, score });
       if ((this.next & 1023) === 0 && performance.now() > deadline) break;
     }
   }
 
   private settle(): void {
     if (!this.pending.length) return;
-    this.ranked = merge(this.ranked, this.pending.sort(this.compare), this.compare);
+    const a = this.ranked;
+    const b = this.pending.sort(this.compare);
+    const out: Entry[] = new Array(a.length + b.length);
+    let i = 0;
+    let j = 0;
+    let k = 0;
+    while (i < a.length && j < b.length) out[k++] = this.compare(a[i], b[j]) <= 0 ? a[i++] : b[j++];
+    while (i < a.length) out[k++] = a[i++];
+    while (j < b.length) out[k++] = b[j++];
+    this.ranked = out;
     this.pending = [];
   }
 
   private readonly compare = (a: Entry, b: Entry): number =>
     b.score - a.score || this.items[a.index].length - this.items[b.index].length || a.index - b.index;
-}
-
-function range(start: number, end: number): number[] {
-  return Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i);
-}
-
-/** Two arrays sorted by `compare`, as one, in linear time. */
-function merge(a: Entry[], b: Entry[], compare: (x: Entry, y: Entry) => number): Entry[] {
-  const out: Entry[] = new Array(a.length + b.length);
-  let i = 0;
-  let j = 0;
-  let k = 0;
-  while (i < a.length && j < b.length) out[k++] = compare(a[i], b[j]) <= 0 ? a[i++] : b[j++];
-  while (i < a.length) out[k++] = a[i++];
-  while (j < b.length) out[k++] = b[j++];
-  return out;
 }

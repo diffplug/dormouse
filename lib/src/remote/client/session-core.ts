@@ -24,7 +24,6 @@ import {
   utf8Encode,
   type DirectPath,
   type DirectRelayCause,
-  type DirectSignalV1,
   type DirectoryEntry,
   type DirectorySnapshot,
   type E2eBurrowStep,
@@ -347,10 +346,34 @@ export class ClientSessionCore<R extends CeremonyRoute> implements RemoteAdapter
     // After the outcome and never before, and nowhere else: a peer connection
     // that existed ahead of authorization would be one an unauthorized party
     // had steered.
-    const direct = this.#directEndpoint(() => established, route);
+    const direct = new DirectEndpoint('offerer', {
+      // A Client holds no path policy: the Burrow checks the path.
+      peering: { createPeer: this.#createDirectPeer },
+      sendSignal: (signal) => {
+        try {
+          this.#sendFrame(route, 'transport', session.sendControl({ ...signal }));
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      sendRelay: (ciphertext) => this.#sendFrame(route, 'transport', ciphertext),
+      receive: (ciphertext) => this.#receiveOnSession(established, ciphertext),
+      // Reported exactly as a `burrow-gone` frame is: from here they are the
+      // same event, and the app must leave the wall either way.
+      fatal: (reason) => this.loseBurrow(reason),
+      isCurrent: () => this.#established === established,
+      onTransportChanged: (path, cause) => {
+        if (path === 'direct') this.#settleDirect(null);
+        else if (cause !== null) this.#settleDirect(cause);
+        this.#onTransportChanged?.(path, cause);
+      },
+      setTimer: this.#setTimer,
+    });
     established = { session, route, direct, lastSentAt: this.#now() };
     this.#established = established;
-    this.#startKeepalives();
+    this.#watchVisibility();
+    this.#armKeepalive();
     void direct.offer();
   }
 
@@ -471,33 +494,6 @@ export class ClientSessionCore<R extends CeremonyRoute> implements RemoteAdapter
   // --- The direct path -----------------------------------------------------
 
   /**
-   * This session's direct path, as the offerer runs it
-   * (`docs/specs/remote-api.md` → Transport → "Direct path"). Every rule about
-   * the attempt, the channel, and the cutover is
-   * {@link DirectEndpoint}'s; what is injected here is how this Client puts a
-   * signal on the relay, decrypts a channel frame, and reports the session gone.
-   */
-  #directEndpoint(current: () => EstablishedSession<R>, route: R): DirectEndpoint {
-    return new DirectEndpoint('offerer', {
-      // A Client holds no path policy: the Burrow checks the path.
-      peering: { createPeer: this.#createDirectPeer },
-      sendSignal: (signal) => this.#sendDirectSignal(current(), signal),
-      sendRelay: (ciphertext) => this.#sendFrame(route, 'transport', ciphertext),
-      receive: (ciphertext) => this.#receiveOnSession(current(), ciphertext),
-      // Reported exactly as a `burrow-gone` frame is: from here they are the
-      // same event, and the app must leave the wall either way.
-      fatal: (reason) => this.loseBurrow(reason),
-      isCurrent: () => this.#established === current(),
-      onTransportChanged: (path, cause) => {
-        if (path === 'direct') this.#settleDirect(null);
-        else if (cause !== null) this.#settleDirect(cause);
-        this.#onTransportChanged?.(path, cause);
-      },
-      setTimer: this.#setTimer,
-    });
-  }
-
-  /**
    * Wait for the established session's direct path to carry both directions
    * within `timeoutMs`: `null` once it does, else why not
    * ({@link DirectWaitFailure}) — at once with no session, or with an attempt
@@ -527,19 +523,6 @@ export class ClientSessionCore<R extends CeremonyRoute> implements RemoteAdapter
     const waiter = this.#directWaiter;
     this.#directWaiter = null;
     waiter?.(failure);
-  }
-
-  /**
-   * One signal on the relay — the path that carries them until the switch. A
-   * poisoned session has nothing to say; whatever poisoned it ends it.
-   */
-  #sendDirectSignal(established: EstablishedSession<R>, signal: DirectSignalV1): boolean {
-    try {
-      this.#sendFrame(established.route, 'transport', established.session.sendControl({ ...signal }));
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   /**
@@ -599,17 +582,6 @@ export class ClientSessionCore<R extends CeremonyRoute> implements RemoteAdapter
     if (this.#now() - established.lastSentAt < ESTABLISHED_E2E_IDLE_TIMEOUT_MS) return false;
     this.loseBurrow(this.#messages.reaped);
     return true;
-  }
-
-  /**
-   * Keepalives run **only while the page is visible**, and returning to the
-   * foreground sends one immediately — a tab hidden for less than the idle
-   * timeout still has a session worth keeping
-   * ([pocket-app.md](../../../../docs/specs/pocket-app.md)).
-   */
-  #startKeepalives(): void {
-    this.#watchVisibility();
-    this.#armKeepalive();
   }
 
   /**
@@ -756,25 +728,19 @@ export class ClientSessionCore<R extends CeremonyRoute> implements RemoteAdapter
       } catch {
         continue;
       }
-      this.#onMsg(payload);
+      const response = payload as RemoteResponse;
+      if (response && typeof response.requestId === 'string') {
+        const pending = this.#pending.get(response.requestId);
+        if (!pending) continue;
+        this.#pending.delete(response.requestId);
+        if (response.ok) pending.resolve(response.result);
+        else pending.reject(new Error(response.error ?? 'request failed'));
+        continue;
+      }
+      const event = payload as RemoteEventMsg;
+      if (event && typeof event.subId === 'string') this.#events.get(event.subId)?.(event);
     }
     return receipt;
-  }
-
-  #onMsg(data: unknown): void {
-    const response = data as RemoteResponse;
-    if (response && typeof response.requestId === 'string') {
-      const pending = this.#pending.get(response.requestId);
-      if (!pending) return;
-      this.#pending.delete(response.requestId);
-      if (response.ok) pending.resolve(response.result);
-      else pending.reject(new Error(response.error ?? 'request failed'));
-      return;
-    }
-    const event = data as RemoteEventMsg;
-    if (event && typeof event.subId === 'string') {
-      this.#events.get(event.subId)?.(event);
-    }
   }
 
   // --- Endings -------------------------------------------------------------

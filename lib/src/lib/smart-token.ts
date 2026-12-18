@@ -51,26 +51,6 @@ function isBalanced(text: string, open: string, close: string): boolean {
   return depth === 0;
 }
 
-function stripTrailing(token: string): string {
-  let out = token;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    const afterPunct = out.replace(TRAILING_PUNCT, '');
-    if (afterPunct !== out) {
-      out = afterPunct;
-      changed = true;
-    }
-    for (const [open, close] of PAIRS) {
-      if (out.endsWith(close) && !isBalanced(out, open, close)) {
-        out = out.slice(0, -1);
-        changed = true;
-      }
-    }
-  }
-  return out;
-}
-
 function isWhitespace(ch: string): boolean {
   return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
 }
@@ -93,12 +73,18 @@ export function detectTokenAt(line: string, col: number): DetectedToken | null {
   const raw = line.slice(start, end);
   if (!raw) return null;
 
-  // Strip trailing punctuation once, then test all patterns against the
-  // cleaned token. This ensures error-location patterns like `file:42` are
-  // found even when the original token had a trailing period (e.g. in
-  // compiler output "Error at src/foo.ts:42.").
-  const cleaned = stripTrailing(raw);
-  if (!cleaned) return null;
+  // Strip before matching, so `src/foo.ts:42.` is still an error location. A
+  // closer can expose more punctuation, as in "(src/foo.ts:42.)".
+  let cleaned = raw;
+  for (;;) {
+    const before = cleaned;
+    cleaned = cleaned.replace(TRAILING_PUNCT, '');
+    for (const [open, close] of PAIRS) {
+      if (cleaned.endsWith(close) && !isBalanced(cleaned, open, close)) cleaned = cleaned.slice(0, -1);
+    }
+    if (!cleaned) return null;
+    if (cleaned === before) break;
+  }
 
   for (const { kind, re } of PATTERNS) {
     if (!re.test(cleaned)) continue;

@@ -21,7 +21,7 @@ export function managedVoicePortForBuild(invoke: Invoke): ManagedVoicePortClient
   return bakedRelayMode() === "hosted" ? createManagedVoicePort(invoke) : undefined;
 }
 
-/** The port over Tauri's `managed_voice` command. */
+/** The port over the host's `managed_voice` command. */
 export function createManagedVoicePort(invoke: Invoke): ManagedVoicePortClient {
   return createManagedVoicePortClient((payload) => invoke("managed_voice", { payload }));
 }

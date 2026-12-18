@@ -133,7 +133,7 @@ A Workspace's name is auto, derived from its terminals, until a user renames it;
 - One vote per member terminal, Doored ones included, with `cwdAtStart` while a command runs, else `cwd`; browsers do not vote.
 - Any vote inside a git repository wins: the name is the most common `<repo> @ <branch>`, and directories outside a repository are ignored. `<repo>` is origin's repository name, else the main checkout's folder, so every worktree shares it; a detached HEAD shows a short hash.
 - Otherwise the most common directory, counted by `cwdIdentity` and shown by basename: `~` for local home, a remote one with its host.
-- A tie keeps the current name when it is among the tied, else takes the earliest member's (Lath leaf order, then Doors).
+- **Must keep the current name on a tie** when it is among the tied, else take the earliest member's (Lath leaf order, then Doors).
 - **Must hold the current name for a never-answered path through a bounded run of unanswered lookups** (rationale), then vote "no repository"; `Workspace N` until a terminal reports a directory.
 - **Never ask git about a remote cwd.** **Must re-ask after a command finishes** (rationale). A host without `gitInfo` names by directory.
 - **Never treat a path absent from a `gitInfo` answer, or any path of a rejected request, as "no repository"**: it is unanswered. **A host failure must reject**, never answer `{}`. An unanswered path keeps its last answer, else holds the name, and is re-asked later.
@@ -242,8 +242,8 @@ One capture-phase `keydown` listener on `window` delegates in a fixed order; a h
 ```mermaid
 flowchart TD
   K["window keydown, capture phase"] --> A{"Wall active, key unanswered?"}
-  A -- yes --> X{"target inside data-terminal-context?"}
-  X -- yes --> X1["diagnostic copy → field clipboard → selection keys (context terminal)"]
+  A -- yes --> S["sidebar chord"] --> X{"target inside data-terminal-context?"}
+  X -- yes --> X1["gesture completion → diagnostic copy → field clipboard → selection keys (context terminal)"]
   X -- no --> D["dual-tap → editable-field clipboard → mouse-selection keys"]
   D --> P{"passthrough?"}
   P -- no --> R{"pane rename or chrome lease?"}
@@ -310,7 +310,7 @@ Command-mode `Ctrl+C`, without Shift, Meta, or Alt and on every platform, charge
 
 - **Never route it through the kill confirmation or a Labs pending kill**: the charge is its confirmation.
 
-Source of truth: `handleInterrupt` in `lib/src/components/wall/keyboard/handle-interrupt.ts`; `interruptSurface` in `lib/src/components/Wall.tsx`.
+Source of truth: `handleInterrupt` in `lib/src/components/wall/keyboard/handle-interrupt.ts`; `pressInterrupt` in `lib/src/components/Wall.tsx`.
 
 ## Selection overlay
 
@@ -420,7 +420,7 @@ On cold restore, a terminal pane with a host-captured recovery invocation runs i
 
 - **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a size-held pane acquires them without it; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release; a reattach loads a fresh addon without resizing.
 - **Must fit a mounted pane from its own task, never inside an animation-frame callback** (rationale).
-- **Must first fit a mount that will attempt WebGL on the GPU's narrower cell, and refit if it falls back to DOM** (rationale).
+- **Must size the first fit for WebGL using the GPU cell width and refit on fallback to DOM** (rationale).
 - **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until remounted (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
 - **Must preserve the addon's shared atlas cache** across compatible mounted terminals (rationale).
 - **Must align the rendered grid with mouse selection** even under device-pixel-ratio emulation (rationale).

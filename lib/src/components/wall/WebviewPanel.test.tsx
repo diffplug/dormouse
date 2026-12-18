@@ -578,6 +578,18 @@ describe('WebviewPanel', () => {
       expect(still()).toBeNull();
     });
 
+    it('rejects a late still from a closed view even after reopening the same URL', async () => {
+      const answer = deferSnapshot();
+      await show();
+      moved();
+      act(() => pane.emit({ id: VIEW, kind: 'pointerleave' }));
+      act(() => pane.emit({ ...page(''), loading: false }));
+      await act(async () => getAgentBrowserScreenController(ID)!.chromeActions.reload());
+      await show({ extra: <Occluder /> });
+      await answer(`data:image/jpeg;base64,${btoa('stale')}`);
+      expect(still()).toBeNull();
+    });
+
     it('drops the still when the view closes', async () => {
       await show();
       moved();

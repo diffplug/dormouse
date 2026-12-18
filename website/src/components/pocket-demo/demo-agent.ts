@@ -67,8 +67,10 @@ export class DemoAgent {
 
   handleInput(data: string): void {
     if (this.phase === "asking") {
-      if (DOWN.test(data)) this.moveDown();
-      else if (data.includes("\r")) this.answer();
+      if (DOWN.test(data)) {
+        this.choice = Math.min(CHOICES.length - 1, this.choice + 1);
+        this.send(`\x1b[${CHOICES.length - 1}A\r${this.choices()}`);
+      } else if (data.includes("\r")) this.answer();
     } else if (this.phase === "prompt") {
       if (data.includes("\r")) this.read();
       else this.send(data);
@@ -105,11 +107,6 @@ export class DemoAgent {
         ? `${CLEAR_LINE}${ACCENT}❯ ${index + 1}. ${label}${RESET}`
         : `${CLEAR_LINE}  ${DIM}${index + 1}.${RESET} ${label}`
     )).join("\r\n");
-  }
-
-  private moveDown(): void {
-    this.choice = Math.min(CHOICES.length - 1, this.choice + 1);
-    this.send(`\x1b[${CHOICES.length - 1}A\r${this.choices()}`);
   }
 
   private answer(): void {

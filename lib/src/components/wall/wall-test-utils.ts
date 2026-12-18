@@ -303,11 +303,6 @@ export type BrowserAnswers = {
  * mints for its launches and attaches and a close's `cancels` of them — fresh
  * UUIDs no test can predict (`browser`'s calls keep them).
  */
-function withoutIds(request: BrowserRequest): BrowserRequest {
-  const { requestId: _id, cancels: _cancels, ...rest } = request as BrowserRequest & { requestId?: string; cancels?: string[] };
-  return rest as BrowserRequest;
-}
-
 export function installBrowserHost(
   answers: BrowserAnswers = {},
   providers: readonly BrowserAutomationProvider[] = BROWSER_PROVIDER_IDS,
@@ -319,8 +314,15 @@ export function installBrowserHost(
   });
   const platform = Object.assign(new FakePtyAdapter(), { browserProviders: providers, browser });
   setPlatform(platform);
-  const requests = <K extends BrowserOp['op']>(op: K): Extract<BrowserRequest, { op: K }>[] =>
-    browser.mock.calls.map(([request]) => withoutIds(request)).filter((request): request is Extract<BrowserRequest, { op: K }> => request.op === op);
+  function requests<K extends BrowserOp['op']>(op: K): Extract<BrowserRequest, { op: K }>[] {
+    const matches: Extract<BrowserRequest, { op: K }>[] = [];
+    for (const [request] of browser.mock.calls) {
+      if (request.op !== op) continue;
+      const { requestId, cancels, ...rest } = request as BrowserRequest & { requestId?: string; cancels?: string[] };
+      matches.push(rest as Extract<BrowserRequest, { op: K }>);
+    }
+    return matches;
+  }
   return { platform, browser, answers, requests };
 }
 

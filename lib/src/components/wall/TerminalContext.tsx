@@ -57,8 +57,9 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   // A serving Tool's browser, which the context can swap among the renders this host offers, or Break. Its panel registers a screen before there is a page.
   const controller = useAgentBrowserScreenController(id);
   const screen = toolFace(params) === 'browser' ? controller : null;
-  const showing = useAgentBrowserScreenSnapshot(screen)?.renderMode;
-  const size = useScreencastSize(screen, showing, context.close);
+  const snapshot = useAgentBrowserScreenSnapshot(screen);
+  const showing = snapshot?.renderMode;
+  const size = useScreencastSize(screen, showing, !!snapshot?.syncEngaged, context.close);
   const display = (location: CwdState) => cwdDisplay(location, { style: 'full', homePath: home });
   const auxMode = contextMode === 'aux';
   // Each focus request focuses the terminal once it shows; the aux terminal may still be starting.
@@ -102,18 +103,21 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const mismatch = !!aux && !!cwd && !!auxCwd && (cwd.path !== auxCwd.path || cwd.isRemote !== auxCwd.isRemote || (cwd.isRemote && cwd.host !== auxCwd.host));
   const source = wallHandleOwning(id);
   // A path and its label are the Tool's text: shown exactly, and acted on only by the user's press.
-  const target = typeof params?.toolTarget === 'string' ? params.toolTarget : undefined;
+  const target = typeof params?.toolTarget === 'string' ? params.toolTarget.replace(/[\\/]$/, '') : undefined;
   const files = !tool ? [] : announced.map(({ path, label }): ContextFile => ({
     path, label: label && printableExact(label), display: printableExact(formatFullPath(path, home)),
     canReveal: !!platform.terminalContext && canOpenDirectory(cwdFromManualPath(path)!, IS_WINDOWS),
-    shownHere: target !== undefined && path.replace(/[\\/]$/, '') === target.replace(/[\\/]$/, ''),
+    shownHere: target !== undefined && path.replace(/[\\/]$/, '') === target,
   }));
   const onFile = async ({ path }: ContextFile, action: ContextFileAction) => {
+    if (action === 'copy') return writeTextOrThrow(path);
     // A folder's path ends with its separator.
     const folder = /[\\/]$/.test(path);
+    if (action === 'reveal') {
+      await platform.terminalContext?.({ op: folder ? 'openDirectory' : 'revealFile', id, path });
+      return;
+    }
     const directory = folder ? path : directoryOf(path);
-    if (action === 'copy') return writeTextOrThrow(path);
-    if (action === 'reveal') { await platform.terminalContext?.({ op: folder ? 'openDirectory' : 'revealFile', id, path }); return; }
     if (action === 'terminal') actions.onSplitH(id, 'mouse', directory);
     // As the Tool's own untrusted `open`: a page that runs its own script asks first.
     else await requestDorControl('context-file', { method: SURFACE_CONTROL_METHODS.tool, surfaceId: id, params: { file: path, cwd: getInheritableCwd(id) ?? directory, focus: true } }, 'Could not open the file.', { oscOpen: true });

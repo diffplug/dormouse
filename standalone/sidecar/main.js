@@ -354,7 +354,7 @@ process.on('SIGINT', shutdown);
 // always delivered (esp. on Windows), leaving us as an orphan that locks
 // the install directory. Poll the parent PID and self-exit when it's gone.
 const parentPid = process.ppid;
-if (parentPid && parentPid > 0) {
+if (parentPid > 0) {
   setInterval(() => {
     try {
       process.kill(parentPid, 0);
