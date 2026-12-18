@@ -17,14 +17,10 @@ export function builtinOpenResult(
   const builtin = builtinHandler('tool', name);
   if (!builtin) return null;
   const kind = directory ? 'folder' : 'file';
-  const userTool = `add an open rule to ${config} naming a user Tool`;
-  if (builtin.opens !== kind) {
-    const fits = builtinsFor(target, directory)[0];
-    return { status: 'error', message: `${name} cannot open the ${kind} '${request.target}'; ${fits ? `use ${fits.tool}` : userTool}` };
-  }
-  if (!directory && !builtin.format(target)) {
-    return { status: 'error', message: `${name} does not support '${viewerTitle(target)}'; ${userTool}` };
-  }
+  const fits = builtinsFor(target, directory)[0];
+  const remedy = fits ? `use ${fits.tool}` : `add an open rule to ${config} naming a user Tool`;
+  if (builtin.opens !== kind) return { status: 'error', message: `${name} cannot open the ${kind} '${request.target}'; ${remedy}` };
+  if (!directory && !builtin.format(target)) return { status: 'error', message: `${name} does not support '${viewerTitle(target)}'; ${remedy}` };
   return {
     status: 'ok', projectRoot: request.cwd, path: '<built-in>', name: builtin.kind, scope: 'builtin',
     run: ['dor', builtin.argv, target], key: [target], render: 'iframe', port: 'announced', warnings, target,

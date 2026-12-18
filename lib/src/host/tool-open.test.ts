@@ -185,7 +185,7 @@ describe('builtin:code', () => {
     const image = join(root, 'a.png');
     await writeFile(image, 'png');
     expect(await host().handle({ op: 'open', target: image, cwd: root, tool: 'builtin:code' }))
-      .toMatchObject({ status: 'error', message: expect.stringContaining("builtin:code does not support 'a.png'") });
+      .toMatchObject({ status: 'error', message: "builtin:code does not support 'a.png'; use builtin:image" });
     expect(await host().handle({ op: 'open', target: 'docs', cwd: root, tool: 'builtin:code' }))
       .toEqual({ status: 'error', message: "builtin:code cannot open the folder 'docs'; use builtin:folder" });
   });
