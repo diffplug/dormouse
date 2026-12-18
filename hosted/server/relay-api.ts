@@ -147,10 +147,6 @@ const EXPIRING_TABLES = [
 ];
 
 
-/** A `timestamptz` column as epoch milliseconds. */
-const epochMs = (column: string) =>
-  `floor(extract(epoch from ${column}) * 1000)::float8`;
-
 /**
  * `clock_timestamp()` plus `$n` milliseconds. Not `now()`, the transaction's
  * start: a capped insert takes its lock inside the transaction, so a write
@@ -175,20 +171,6 @@ const perAddress =
  * a Burrow, passkey, nonce or token is scoped to the caller's account.
  * Register before the `/api/*` tail.
  */
-/**
- * The `{ credentialIds }` a desktop from v2.0.0 to v2.1.0 asks with, or `null`:
- * Hosted serves it until the floor passes those releases (`docs/specs/hosted.md`
- * -> "Desktop compatibility").
- */
-function legacyPasskeyQueryIds(body: unknown): string[] | null {
-  const ids = (body as { credentialIds?: unknown } | null)?.credentialIds;
-  return Array.isArray(ids) &&
-    ids.length <= MAX_PASSKEY_QUERY_IDS &&
-    ids.every((id) => isBoundedString(id, CEREMONY_FIELD_LIMIT))
-    ? ids
-    : null;
-}
-
 export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
   // The unauthenticated routes that reach Postgres, ahead of the body limit
   // so an oversized request spends from the same budget.
@@ -264,11 +246,26 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
     const token = setupTokenOf(body);
     if (!token) return invalidSetup(c);
     return database(c, async (db) => {
-      // Claimed here, before any check below: of two finishes racing one token
-      // only one can register. Every later failure puts it back, unless a
-      // retire killed it meanwhile.
-      const spent = await claimSetupToken(db, token);
+      // Claim before validation so only one racing finish can register. An
+      // ineligible owner spends the token. Later failures restore a live claim.
+      const tokenHash = digest(token);
+      const { rows: [spent] } = await db.query<SpentSetupToken & OwnerRow>(
+        `WITH claimed AS (
+          UPDATE dormouse_relay_setup_tokens t SET claimed = true
+          FROM dormouse_relay_burrows b
+          WHERE t."tokenHash" = $1 AND NOT t.claimed AND t."expiresAt" > now()
+            AND b."burrowId" = t."burrowId"
+          RETURNING t."burrowId", b."userId"
+        )
+        SELECT s."burrowId", s."userId", ${OWNER_COLUMNS}
+        FROM claimed s JOIN "user" u ON u.id = s."userId"`,
+        [tokenHash],
+      );
       if (!spent) return invalidSetup(c);
+      if (!ownerOf(spent).entitled) {
+        await db.query(`DELETE FROM dormouse_relay_setup_tokens WHERE "tokenHash" = $1`, [tokenHash]);
+        return invalidSetup(c);
+      }
       let registered = false;
       try {
         // Only a challenge this token's own Burrow began redeems here.
@@ -287,7 +284,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
             rows: [held],
           } = await db.query(
             `SELECT 1 FROM dormouse_relay_setup_tokens WHERE "tokenHash" = $1 AND claimed AND "expiresAt" > ${LOCKED_NOW} FOR UPDATE`,
-            [digest(token)],
+            [tokenHash],
           );
           if (!held) return "retired";
           const {
@@ -305,9 +302,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
             [credentialId, spent.userId, publicKey, label, spent.burrowId],
           );
           if (!inserted.rowCount) return "duplicate";
-          await db.query(`DELETE FROM dormouse_relay_setup_tokens WHERE "tokenHash" = $1`, [
-            digest(token),
-          ]);
+          await db.query(`DELETE FROM dormouse_relay_setup_tokens WHERE "tokenHash" = $1`, [tokenHash]);
           return "registered";
         });
         if (outcome === "retired") return invalidSetup(c);
@@ -320,8 +315,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
             409,
           );
         registered = true;
-        // Registering signs in too; `claimSetupToken` refused an owner not
-        // entitled, so no session is minted for one.
+        // Registration also signs in. Claiming the token already checked entitlement.
         const res: SetupFinishResponse = {
           ...(await mintSession(db, spent.userId, credentialId)),
           accountId: spent.userId,
@@ -474,8 +468,19 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
     const { db, burrow } = c.var;
     const body = await readJson(c);
     const asked = passkeyQuery(body);
-    const ids = asked?.map(({ credentialId }) => credentialId) ?? legacyPasskeyQueryIds(body);
-    if (!ids) return c.json({ error: MALFORMED_PASSKEY_QUERY_ERROR }, 400);
+    let ids: string[];
+    if (asked) {
+      ids = asked.map(({ credentialId }) => credentialId);
+    } else {
+      // v2.0.0 and v2.1.0 send IDs without keys. Keep this until the floor passes both releases.
+      // See docs/specs/hosted.md -> "Desktop compatibility".
+      const legacy = (body as { credentialIds?: unknown } | null)?.credentialIds;
+      if (!Array.isArray(legacy) || legacy.length > MAX_PASSKEY_QUERY_IDS ||
+          !legacy.every((id) => isBoundedString(id, CEREMONY_FIELD_LIMIT))) {
+        return c.json({ error: MALFORMED_PASSKEY_QUERY_ERROR }, 400);
+      }
+      ids = legacy;
+    }
     const { rows } = await db.query<{ credentialId: string; publicKey: string }>(
       `SELECT "credentialId", "publicKey" FROM dormouse_relay_passkeys
       WHERE "userId" = $1 AND "credentialId" = ANY($2::text[])`,
@@ -700,35 +705,6 @@ interface SpentSetupToken {
 }
 
 /**
- * Claims `token` for a `finish` in one statement, so of two racing redeemers
- * only one wins, and answers it only while live and its owner entitled; a
- * claimed token of an owner not entitled is spent. The finish then deletes it
- * on registering or clears the claim with {@link restoreSetupToken}.
- */
-async function claimSetupToken(db: Client, token: string): Promise<SpentSetupToken | null> {
-  const {
-    rows: [spent],
-  } = await db.query<SpentSetupToken & OwnerRow>(
-    `WITH claimed AS (
-      UPDATE dormouse_relay_setup_tokens t SET claimed = true
-      FROM dormouse_relay_burrows b
-      WHERE t."tokenHash" = $1 AND NOT t.claimed AND t."expiresAt" > now()
-        AND b."burrowId" = t."burrowId"
-      RETURNING t."burrowId", b."userId"
-    )
-    SELECT s."burrowId", s."userId", ${OWNER_COLUMNS}
-    FROM claimed s JOIN "user" u ON u.id = s."userId"`,
-    [digest(token)],
-  );
-  if (!spent) return null;
-  if (!ownerOf(spent).entitled) {
-    await db.query(`DELETE FROM dormouse_relay_setup_tokens WHERE "tokenHash" = $1`, [digest(token)]);
-    return null;
-  }
-  return { burrowId: spent.burrowId, userId: spent.userId };
-}
-
-/**
  * Hands a token a refused `finish` claimed back, on its original expiry, so a
  * retry never buys time. A token killed meanwhile — retired, evicted by its
  * Burrow's cap, or swept — has no row left, so it stays dead.
@@ -804,7 +780,7 @@ export async function admit(
       INSERT INTO ${table} (${columns.map((column) => `"${column}"`).join(", ")}, "expiresAt")
       SELECT ${columns.map((_, i) => `$${i + 3}`).join(", ")}, ${expiresAt}
       ON CONFLICT (${pk}) DO NOTHING
-      RETURNING ${epochMs('"expiresAt"')} AS "expiresAt"`,
+      RETURNING floor(extract(epoch from "expiresAt") * 1000)::float8 AS "expiresAt"`,
       [ownerValue, cap - 1, ...values, ttlMs],
     );
     return rows[0]?.expiresAt;
