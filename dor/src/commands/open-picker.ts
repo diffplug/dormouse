@@ -43,6 +43,8 @@ const HANDLER_DEBOUNCE_MS = 30;
 const REDRAW_MS = 50;
 
 const NUMBER = new Intl.NumberFormat('en-US');
+const FILE_HINTS = ['Select [↑↓]', 'Open [Enter]'];
+const HANDLER_HINTS = [...FILE_HINTS, 'Handler [Tab]'];
 
 export function runFilePicker(options: PickerOptions): Promise<PickerChoice | null> {
   const { terminal } = options;
@@ -78,14 +80,7 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
     const list = new PickerList(ranker);
 
     const current = (): string | undefined => ranker.at(ranker.cursor);
-    const handlerState = (): HandlerState | undefined => {
-      const file = current();
-      return file === undefined ? undefined : handlerCache.get(file);
-    };
-    const handlerList = () => {
-      const state = handlerState();
-      return state?.status === 'ok' ? state.response.handlers : [];
-    };
+    const handlersOf = (state?: HandlerState) => state?.status === 'ok' ? state.response.handlers : [];
 
     /** At most one read in flight: holding an arrow key asks only about where it stops. */
     const requestHandlers = () => {
@@ -118,7 +113,9 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
       ranker.select(ranker.cursor);
     };
     const cycleHandler = (delta: number) => {
-      const count = handlerList().length;
+      const file = current();
+      if (file === undefined) return;
+      const count = handlersOf(handlerCache.get(file)).length;
       if (count > 1) chooseHandler((handlerIndex + delta + count) % count);
     };
 
@@ -130,7 +127,7 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
       // input chunk as Enter can change the file before a render resets it.
       // The first handler is the default and opens without `--tool`, so a host
       // refusing the handler read still leaves the file openable.
-      const handler = handlerIndex > 0 && file === handlerFile ? handlerList()[handlerIndex] : undefined;
+      const handler = handlerIndex > 0 && file === handlerFile ? handlersOf(handlerCache.get(file))[handlerIndex] : undefined;
       finish(handler ? { file, tool: handler.tool } : { file });
     };
 
@@ -165,9 +162,42 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
       const frame = list.layout(terminal, count);
       const { columns, rows, panel, width, cursor, lines } = frame;
 
-      if (current() !== handlerFile) requestHandlers();
+      const file = current();
+      if (file !== handlerFile) requestHandlers();
       handlerRows.clear();
-      const panelLines = panel ? renderPanel(columns - width - 3) : [];
+      const state = file === undefined ? undefined : handlerCache.get(file);
+      const handlers = handlersOf(state);
+      const hints = handlers.length > 1 ? HANDLER_HINTS : FILE_HINTS;
+      const fixed = options.fixedTool;
+      const panelLines: Line[] = [];
+      if (panel) {
+        const side = columns - width - 3;
+        for (const hint of packHints(hints, side)) panelLines.push({ text: dim(hint) });
+        panelLines.push({ text: '' }, { text: `${SGR.bold}Opens with${SGR.reset}` });
+        const plain = (text: string) => {
+          for (const line of wrap(text, side)) panelLines.push({ text: dim(line) });
+        };
+        if (fixed !== undefined) {
+          panelLines.push({ text: `${SGR.accent}›${SGR.reset} ${SGR.bold}${clip(printable(fixed), side - 2)}${SGR.reset}` },
+            { text: dim('    chosen by --tool') });
+        } else if (state?.status === 'error') {
+          plain(`Unknown: ${printable(state.message)}`);
+          panelLines.push({ text: '' });
+          plain('Enter opens it as dor open would.');
+        } else if (state?.status === 'ok') {
+          const config = shortPath(state.response.config, options.home);
+          handlers.forEach((handler, index) => {
+            const chosen = index === handlerIndex;
+            const name = clip(printable(handler.tool), side - 4 - (index === 0 ? 10 : 0));
+            panelLines.push({ handler: index, text: `${chosen ? `${SGR.accent}›${SGR.reset} ${SGR.bold}` : '  '}${name}${SGR.reset}${index === 0 ? dim('  default') : ''}` });
+            for (const detail of [handler.description, handler.reason]) {
+              for (const line of wrap(printable(detail), side - 4)) panelLines.push({ handler: index, text: `    ${dim(line)}` });
+            }
+          });
+          if (!handlers.length) plain(`Nothing opens this file. Add an open rule to ${config}.`);
+          else panelLines.push({ text: '' }, { text: dim(clip(`rules: ${config}`, side)) });
+        } else if (file !== undefined) panelLines.push({ text: dim('  …') });
+      }
       for (let row = 0; row < list.rows; row++) {
         const index = list.scroll + row;
         const item = ranker.at(index);
@@ -185,53 +215,23 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
         lines.push(line);
       }
       if (!panel) {
-        lines.push(renderStatus(columns));
-        if (handlerList().length > 1) handlerRows.set(rows - 2, -1);
-        lines.push(dim(clip(hints().join('  '), columns)));
+        if (fixed !== undefined) lines.push(clip(`→ ${printable(fixed)} (--tool)`, columns));
+        else if (!state || state.status === 'loading') lines.push(dim('→ …'));
+        else if (state.status === 'error') lines.push(dim(clip(`→ unknown: ${printable(state.message)}`, columns)));
+        else if (!handlers.length) lines.push(dim(clip('→ nothing opens this file', columns)));
+        else {
+          const handler = handlers[handlerIndex];
+          const position = handlers.length > 1 ? ` (${handlerIndex + 1}/${handlers.length})` : '';
+          const head = `→ ${printable(handler.tool)}${position}`;
+          lines.push(statusLine(head, ` · ${printable(handler.description)} · ${printable(handler.reason)}`, columns));
+          if (handlers.length > 1) handlerRows.set(rows - 2, -1);
+        }
+        lines.push(dim(clip(hints.join('  '), columns)));
       }
 
       // Handler replies and ranking ticks often change nothing visible.
       screen.paint(frame);
     };
-
-    const renderPanel = (width: number): Line[] => {
-      const lines: Line[] = [...packHints(hints(), width).map(text => ({ text: dim(text) })), { text: '' }, { text: `${SGR.bold}Opens with${SGR.reset}` }];
-      const plain = (text: string) => wrap(text, width).map(line => ({ text: dim(line) }));
-      if (options.fixedTool !== undefined) {
-        return [...lines, { text: `${SGR.accent}›${SGR.reset} ${SGR.bold}${clip(printable(options.fixedTool), width - 2)}${SGR.reset}` },
-          { text: dim('    chosen by --tool') }];
-      }
-      const state = handlerState();
-      if (current() === undefined) return lines;
-      if (!state || state.status === 'loading') return [...lines, { text: dim('  …') }];
-      if (state.status === 'error') return [...lines, ...plain(`Unknown: ${printable(state.message)}`), { text: '' }, ...plain('Enter opens it as dor open would.')];
-      const { handlers, config } = state.response;
-      if (handlers.length === 0) return [...lines, ...plain(`Nothing opens this file. Add an open rule to ${shortPath(config, options.home)}.`)];
-      handlers.forEach((handler, index) => {
-        const chosen = index === handlerIndex;
-        const name = clip(printable(handler.tool), width - 4 - (index === 0 ? 10 : 0));
-        lines.push({ handler: index, text: `${chosen ? `${SGR.accent}›${SGR.reset} ${SGR.bold}` : '  '}${name}${SGR.reset}${index === 0 ? dim('  default') : ''}` });
-        for (const detail of [handler.description, handler.reason]) {
-          for (const line of wrap(printable(detail), width - 4)) lines.push({ handler: index, text: `    ${dim(line)}` });
-        }
-      });
-      return [...lines, { text: '' }, { text: dim(clip(`rules: ${shortPath(config, options.home)}`, width)) }];
-    };
-
-    const renderStatus = (columns: number): string => {
-      if (options.fixedTool !== undefined) return clip(`→ ${printable(options.fixedTool)} (--tool)`, columns);
-      const state = handlerState();
-      if (!state || state.status === 'loading') return dim('→ …');
-      if (state.status === 'error') return dim(clip(`→ unknown: ${printable(state.message)}`, columns));
-      const { handlers } = state.response;
-      if (handlers.length === 0) return dim(clip('→ nothing opens this file', columns));
-      const handler = handlers[handlerIndex];
-      const position = handlers.length > 1 ? ` (${handlerIndex + 1}/${handlers.length})` : '';
-      const head = `→ ${printable(handler.tool)}${position}`;
-      return statusLine(head, ` · ${printable(handler.description)} · ${printable(handler.reason)}`, columns);
-    };
-
-    const hints = () => ['Select [↑↓]', 'Open [Enter]', ...(handlerList().length > 1 ? ['Handler [Tab]'] : [])];
 
     const screen = openPickerScreen(terminal, onKeys, () => { if (!done) render(); });
     render();
