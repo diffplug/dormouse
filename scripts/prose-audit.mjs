@@ -92,7 +92,6 @@ const proseOnly = (text) => proseLines(text).join('\n');
 // code unless a peer must agree with it. A bare `s` after three or more digits
 // is a plural (`404s`, `1990s`), not a duration.
 const PRESENTATION_RE = /(?<![\w.])(?!\d{3,}s(?!\w))\d+(?:\.\d+)?\s?(?:px|ms|%|s|rem|em|fps)(?!\w)/g;
-const presentationValues = (line) => line.replace(/`[^`\n]*`/g, '').match(PRESENTATION_RE) ?? [];
 
 function proseCandidates(path, text) {
   const prose = proseOnly(text);
@@ -120,7 +119,7 @@ function proseCandidates(path, text) {
   }
   if (!path.endsWith('.rationale.md')) {
     prose.split('\n').forEach((line, index) => {
-      const values = presentationValues(line);
+      const values = line.replace(/`[^`\n]*`/g, '').match(PRESENTATION_RE) ?? [];
       if (values.length > 0) {
         candidates.push({ kind: 'PRESENTATION', line: index + 1, words: wordCount(line), detail: `presentation value(s) ${values.join(', ')}` });
       }
@@ -187,9 +186,8 @@ function commentBlocks(rel, text) {
   return blocks.map((block) => ({ ...block, words: wordCount(block.text) })).filter((block) => block.words > 0);
 }
 
-const terms = (text) => text.toLowerCase().match(/[a-z0-9][a-z0-9_-]+/g) ?? [];
 function shingles(text, size = 7) {
-  const words = terms(text);
+  const words = text.toLowerCase().match(/[a-z0-9][a-z0-9_-]+/g) ?? [];
   const out = new Set();
   for (let index = 0; index <= words.length - size; index += 1) out.add(words.slice(index, index + size).join(' '));
   return out;
