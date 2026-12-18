@@ -207,9 +207,9 @@ function toolMetadataFromParams(params: Record<string, unknown> | undefined): Pe
   };
 }
 
-/** Only a user's rename of a Tool persists: a restored title is a user title,
- *  and the URL its browser layer last showed would hide the title its program
- *  announces again when it reruns. */
+/** Persist user renames for Tools and minimized panes. Only a minimized browser
+ *  falls back to its shown title. A Tool's last URL would hide the title its
+ *  program announces when it reruns. */
 function persistedUserTitle(id: string, fallback?: string): string {
   return getTerminalPaneState(id).titleCandidates.user?.title.trim() || fallback?.trim() || UNNAMED_PANEL_TITLE;
 }
