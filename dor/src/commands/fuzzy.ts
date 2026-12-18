@@ -37,20 +37,36 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
 
 /** The score, filling `positions` when given; null when a term misses. */
 function matchTerms(terms: readonly Term[], text: string, positions: number[] | null): number | null {
-  const folded = terms.some(term => term.fold) ? foldCase(text) : text;
+  let folded: string | undefined;
   const base = text.lastIndexOf('/') + 1;
   let score = 0;
   for (const term of terms) {
-    const haystack = term.fold ? folded : text;
+    if (term.fold && folded === undefined) {
+      folded = text.toLowerCase();
+      if (folded.length !== text.length) {
+        // Keep UTF-16 offsets stable when lowercasing expands a character like İ.
+        folded = '';
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i].toLowerCase();
+          folded += char.length === 1 ? char : text[i];
+        }
+      }
+    }
+    const haystack = term.fold ? folded! : text;
     const start = positions?.length ?? 0;
     const whole = matchRange(term.text, haystack, text, 0, positions);
     if (whole === null) return null;
-    const baseHits = positions && base > 0 ? [] : null;
-    const inBase = base > 0 ? matchRange(term.text, haystack, text, base, baseHits) : null;
+    // A whole-path hit starting in the basename already has its earliest possible end.
+    if (base === 0 || (positions && positions[start] >= base)) {
+      score += whole + BASENAME;
+      continue;
+    }
+    const baseHits = positions ? [] : null;
+    const inBase = matchRange(term.text, haystack, text, base, baseHits);
     if (inBase !== null && inBase + BASENAME > whole) {
       score += inBase + BASENAME;
       if (baseHits && positions) positions.splice(start, positions.length - start, ...baseHits);
-    } else score += whole + (base === 0 ? BASENAME : 0);
+    } else score += whole;
   }
   if (positions && terms.length > 1) {
     const unique = [...new Set(positions)].sort((a, b) => a - b);
@@ -59,31 +75,17 @@ function matchTerms(terms: readonly Term[], text: string, positions: number[] | 
   return score;
 }
 
-/** Lowercase with indices unchanged: a character whose lowercase is longer
- *  (`İ`) keeps its case. */
-function foldCase(text: string): string {
-  const lower = text.toLowerCase();
-  if (lower.length === text.length) return lower;
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i].toLowerCase();
-    out += char.length === 1 ? char : text[i];
-  }
-  return out;
-}
-
 /** The tightest window in `haystack[from..]` holding `term` as a subsequence. */
 function matchRange(term: string, haystack: string, text: string, from: number, positions: number[] | null): number | null {
-  let t = 0;
-  let end = -1;
-  for (let i = from; i < haystack.length; i++) {
-    if (haystack[i] === term[t] && ++t === term.length) { end = i; break; }
+  let end = from - 1;
+  for (let k = 0; k < term.length; k++) {
+    end = haystack.indexOf(term[k], end + 1);
+    if (end < 0) return null;
   }
-  if (end < 0) return null;
-  // Walk back from the end so the window starts as late as it can.
+  // The forward match guarantees the remaining characters occur before the end.
   let start = end;
-  for (let i = end, k = term.length - 1; i >= from; i--) {
-    if (haystack[i] === term[k]) { start = i; if (--k < 0) break; }
+  for (let k = term.length - 2; k >= 0; k--) {
+    do { start--; } while (haystack[start] !== term[k]);
   }
   let score = 0;
   let previous = -2;
@@ -104,8 +106,6 @@ function matchRange(term: string, haystack: string, text: string, from: number, 
   return score;
 }
 
-const isLower = (code: number) => (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
-const isUpper = (code: number) => code >= 65 && code <= 90;
 /** `setImmediate` where Node has it; the website playground's picker has only timers. */
 const defer: (fn: () => void) => void = globalThis.setImmediate ?? ((fn) => { setTimeout(fn, 0); });
 
@@ -114,7 +114,9 @@ function boundaryBonus(text: string, i: number): number {
   const before = text.charCodeAt(i - 1);
   if (before === 47 /* / */ || before === 92 /* \ */) return BOUNDARY_PATH;
   if (before === 95 /* _ */ || before === 45 /* - */ || before === 46 /* . */ || before === 32) return BOUNDARY_WORD;
-  return isLower(before) && isUpper(text.charCodeAt(i)) ? BOUNDARY_CAMEL : 0;
+  const current = text.charCodeAt(i);
+  const lowerOrDigit = (before >= 97 && before <= 122) || (before >= 48 && before <= 57);
+  return lowerOrDigit && current >= 65 && current <= 90 ? BOUNDARY_CAMEL : 0;
 }
 
 interface Entry { index: number; score: number }
