@@ -71,14 +71,8 @@ function copyWithExecCommand(text: string, attempt: ClipboardAttempt): boolean {
   } finally {
     document.removeEventListener('copy', onCopy, { capture: true });
   }
-  const copied = copyFromTextarea(text);
-  noteClipboardStep(attempt, `textarea execCommand('copy'): ${copied}`);
-  return copied;
-}
-
-/** Copy `text` from a hidden textarea, putting focus back after; a field
- *  keeps its own selection through the blur. */
-function copyFromTextarea(text: string): boolean {
+  // A field keeps its selection while the fallback textarea borrows focus.
+  let copied = false;
   const previous = document.activeElement;
   const textarea = document.createElement('textarea');
   textarea.value = text;
@@ -91,11 +85,13 @@ function copyFromTextarea(text: string): boolean {
   try {
     textarea.focus({ preventScroll: true });
     textarea.setSelectionRange(0, text.length);
-    return document.execCommand('copy');
+    copied = document.execCommand('copy');
   } catch {
-    return false;
+    // Record a failed fallback below.
   } finally {
     textarea.remove();
     if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
   }
+  noteClipboardStep(attempt, `textarea execCommand('copy'): ${copied}`);
+  return copied;
 }

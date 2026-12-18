@@ -51,10 +51,6 @@ const FORMAT_BLURBS: Record<EditorFormat, string> = {
   program: 'the text the program itself copied',
 };
 
-/** The running program, wrappers and earlier commands skipped, for its own
- *  copy's label (spec §4.6). */
-const programName = (terminalId: string) => getRunningCommandWatchKey(terminalId) ?? 'program';
-
 const MARK_GLYPH: Record<BreakKind, string> = { keep: '⏎', space: '␣', none: '⌁' };
 const MARK_TITLE: Record<BreakKind, string> = {
   keep: 'Line break kept',
@@ -190,7 +186,11 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
   const renderings = useMemo(() => formatRenderings(editor, programCopy), [editor.buffer, scope, programCopy]);
   const sameAs = useMemo(() => duplicateFormats(renderings), [renderings]);
   const onFlip = useCallback((index: number, kind: BreakKind) => flipCopyBreak(terminalId, index, kind), [terminalId]);
-  const most = useMemo(() => mostCounted(renderings), [renderings]);
+  // The most lines and characters any format's text has.
+  const most = useMemo(() => {
+    const texts = Object.values(renderings).map((r) => r.text);
+    return { lines: Math.max(...texts.map(lineCount)), ch: Math.max(...texts.map((t) => t.length)) };
+  }, [renderings]);
 
   const edited = isEdited(editor);
   const lines = lineCount(rendering.text);
@@ -198,7 +198,7 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
   const expanded = editor.scope > 0;
   const nudgeable = selection.shape !== 'block';
   const formats = editorFormats(programCopy);
-  const program = programCopy === null ? null : programName(terminalId);
+  const program = programCopy === null ? null : getRunningCommandWatchKey(terminalId) ?? 'program';
   const formatName = (f: EditorFormat) => (f === 'program' ? `From ${program}` : FORMAT_NAMES[f]);
   // The widest count any format, or a flipped mark past them, gives.
   const widestCount = `${Math.max(most.lines, lines)} lines · ${Math.max(most.ch, rendering.text.length)} ch`;
@@ -561,12 +561,6 @@ function Mark({ index, kind, auto, onFlip }: { index: number; kind: BreakKind; a
 /** The clipboard lines in `text`, as the footer counts them. */
 const lineCount = (text: string) => (text ? text.split('\n').length : 0);
 
-/** The most lines and characters any format's text has. */
-function mostCounted(renderings: FormatRenderings): { lines: number; ch: number } {
-  const texts = Object.values(renderings).map((r) => r.text);
-  return { lines: Math.max(...texts.map(lineCount)), ch: Math.max(...texts.map((t) => t.length)) };
-}
-
 /** One run of pieces per clipboard line, a kept break ending its line, and
  *  the gutter's width in digits. */
 function previewLines(rendering: Rendering): { lines: Piece[][]; gutterCh: number } {
@@ -647,16 +641,12 @@ function cutToCells(pieces: Piece[], cells: number): Piece[] {
   return cut;
 }
 
-/** The cells a probed line keeps: the widest the window could grow to, which
- *  the screen bounds, and a margin. Past that the editor is capped anyway. */
-const probeCells = () => (typeof window === 'undefined'
-  ? Infinity
-  : Math.ceil(Math.max(window.innerWidth, window.screen.width) / PROBE_MIN_CELL_PX) + PROBE_MARGIN_CELLS);
-
 /** Each format's few longest lines, each beside its own gutter, unwrapped in
  *  the `w-max` probe: the widest of them is the editor's natural width. */
 const WidthProbe = memo(function WidthProbe({ renderings }: { renderings: FormatRenderings }) {
-  const cells = probeCells();
+  // Beyond the widest window plus a margin the editor is capped anyway.
+  const cells = typeof window === 'undefined' ? Infinity
+    : Math.ceil(Math.max(window.innerWidth, window.screen.width) / PROBE_MIN_CELL_PX) + PROBE_MARGIN_CELLS;
   return Object.entries(renderings).map(([format, rendering]) => {
     const { lines, gutterCh } = previewLines(rendering);
     return (
