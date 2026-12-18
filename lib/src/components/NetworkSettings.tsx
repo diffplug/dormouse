@@ -20,7 +20,6 @@ import { relayRefuses, type BurrowConsoleStatus } from '../host/remote/service-p
 import { HOSTED_VOICE_ORIGIN } from '../host/relay-origin';
 import { getPlatform } from '../lib/platform';
 import { CLOUDFLARE_STUN_HOST } from '../remote/direct/ice-servers';
-import type { UpdatesPort, UpdatesSnapshot } from '../lib/platform/types';
 import { getBurrowStatusSnapshot, subscribeToBurrowStatus } from '../remote/burrow/burrow-status-store';
 import type { PathRefusal } from '../remote/direct/path-refusal';
 import {
@@ -42,8 +41,6 @@ import {
   opensOneTimeLinks,
   phoneOnAnyNetwork,
   runsBurrow,
-  type NetworkInterfaceInfo,
-  type NetworkLevel,
   type NetworkPolicy,
   type NetworkPolicyResult,
   withAllowedNetworks,
@@ -116,12 +113,6 @@ const RESTRICT_LABEL = 'Phones connect only from allowed networks';
 const setNetworking = (on: boolean): NetworkChange => ({ policy, levels }) => {
   const next = on ? networkingTurnedOn(policy, levels) : networkingTurnedOff(policy);
   return next === policy ? null : next;
-};
-
-/** The change the phone restriction makes, under networking on alone. */
-const setRestricted = (restricted: boolean): NetworkChange => ({ policy, levels }) => {
-  const level: NetworkLevel = restricted ? 'local' : networkingOnLevel(levels);
-  return policy.level === 'nothing' || policy.level === level ? null : { ...policy, level };
 };
 
 interface ConnectionRow {
@@ -287,7 +278,10 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
             label={RESTRICT_LABEL}
             on={restricted}
             disabled={!on}
-            onChange={(next) => void save(setRestricted(next))}
+            onChange={(next) => void save(({ policy: latest, levels }) => {
+              const level = next ? 'local' : networkingOnLevel(levels);
+              return latest.level === 'nothing' || latest.level === level ? null : { ...latest, level };
+            })}
           />
           <div className={HINT}>
             {restricted
@@ -311,11 +305,6 @@ function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean })
   const [open, setOpen] = useState<number | null>(null);
   const latest = useRef(0);
   const details = useRef<HTMLButtonElement>(null);
-  const closed = (shown: number) => {
-    if (latest.current !== shown) return;
-    setOpen(null);
-    details.current?.focus();
-  };
   return (
     <div className="mt-2 text-sm leading-relaxed text-muted">
       {rows.length === 0 ? `Connects to nothing on its own${on ? '' : ', so phones can’t reach this computer'}.` : (
@@ -334,7 +323,11 @@ function ConnectionSummary({ rows, on }: { rows: ConnectionRow[]; on: boolean })
         Details
       </button>
       {open !== null ? (
-        <ConnectionDetails key={open} rows={rows} anchorRef={details} onClosed={() => closed(open)} />
+        <ConnectionDetails key={open} rows={rows} anchorRef={details} onClosed={() => {
+          if (latest.current !== open) return;
+          setOpen(null);
+          details.current?.focus();
+        }} />
       ) : null}
     </div>
   );
@@ -390,11 +383,6 @@ function looksLikeCidr(text: string): boolean {
   return /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(text) || /^[0-9a-f:]+\/\d{1,3}$/i.test(text);
 }
 
-/** Whether every prefix of `item` is allowed, which is when its switch reads On. */
-function allOn(item: NetworkInterfaceInfo, allowed: readonly string[]): boolean {
-  return item.prefixes.every((cidr) => allowed.includes(cidr));
-}
-
 /**
  * `phones`: the allowed networks also hold phones, now or once networking is
  * on; `on`: networking is on, so the list is in force.
@@ -404,20 +392,19 @@ function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult
   const [adding, setAdding] = useState(false);
   const { error, save } = useSave();
   const { interfaces, policy: { allowed } } = network;
-  // **Every allowed range is shown**: one no switch reading On covers — typed,
-  // or part of an interface only partly allowed — gets a row of its own.
-  const covered = new Set(interfaces.filter((item) => allOn(item, allowed)).flatMap((item) => item.prefixes));
+  // Only switches reading On cover ranges. Shared prefixes go away with
+  // either switch, so a partly enabled interface may leave individual rows.
+  const covered = new Set<string>();
+  const enabled = interfaces.map(({ prefixes }) => {
+    if (!prefixes.every((cidr) => allowed.includes(cidr))) return false;
+    for (const cidr of prefixes) covered.add(cidr);
+    return true;
+  });
   const listed = allowed.filter((cidr) => !covered.has(cidr));
-  // Each against the service's latest answer, so quick clicks compose.
-  const change = (next: (allowed: string[]) => string[]) =>
-    save(({ policy: latest }) => ({ ...latest, allowed: next(latest.allowed) }));
-  const add = (cidrs: string[]) => save(({ policy: latest }) => withAllowedNetworks(latest, cidrs));
-  const remove = (cidr: string) => change((now) => now.filter((other) => other !== cidr));
-  // Off removes every range of its interface, one another interface shares
-  // included, so the switch always reads Off after; the other then reads as
-  // partly allowed. Two interfaces on one LAN report the same ranges.
-  const switchOff = (item: NetworkInterfaceInfo) =>
-    change((now) => now.filter((cidr) => !item.prefixes.includes(cidr)));
+  const add = (cidrs: string[]) => save(({ policy }) => withAllowedNetworks(policy, cidrs));
+  const remove = (cidrs: string[]) => save(({ policy }) => ({
+    ...policy, allowed: policy.allowed.filter((cidr) => !cidrs.includes(cidr)),
+  }));
   const range = draft.trim().toLowerCase();
 
   return (
@@ -431,14 +418,14 @@ function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult
       </div>
       {on && phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
       <div className="mt-2 flex flex-col gap-1.5">
-        {interfaces.map((item) => (
+        {interfaces.map((item, index) => (
           <NetworkRow
             key={item.id}
             control={<OnOffSwitch
-              on={allOn(item, allowed)}
+              on={enabled[index]}
               label={`Allow ${item.label} ${item.id}`}
               onEnable={() => void add(item.prefixes)}
-              onDisable={() => void switchOff(item)}
+              onDisable={() => void remove(item.prefixes)}
             />}
             name={`${item.label} · ${item.id}`}
             prefixes={item.prefixes}
@@ -453,7 +440,7 @@ function AllowedNetworks({ network, on, phones }: { network: NetworkPolicyResult
                 type="button"
                 aria-label={`Remove ${cidr}`}
                 className={clsx('h-6 w-15 shrink-0 rounded px-1 text-left text-sm', SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS)}
-                onClick={() => void remove(cidr)}
+                onClick={() => void remove([cidr])}
               >
                 Remove
               </button>}
@@ -565,13 +552,6 @@ export function RemoteControlSettings({ onShowNetwork }: { onShowNetwork?: () =>
   );
 }
 
-/** The updater's snapshot, or `null` where this window has no port. */
-function useUpdates(port: UpdatesPort | undefined): UpdatesSnapshot | null {
-  const subscribe = useCallback((listener: () => void) => port?.subscribe(listener) ?? (() => {}), [port]);
-  const snapshot = useCallback(() => port?.getSnapshot() ?? null, [port]);
-  return useSyncExternalStore(subscribe, snapshot);
-}
-
 /** What About shows of update checks: controls beside the version, and a note under it. */
 export interface UpdateChecks {
   controls: ReactNode;
@@ -588,7 +568,10 @@ export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null
   const view = useNetworkView();
   const { error, save } = useSave();
   const port = getPlatform().updates;
-  const updates = useUpdates(port);
+  const updates = useSyncExternalStore(
+    useCallback((listener: () => void) => port?.subscribe(listener) ?? (() => {}), [port]),
+    useCallback(() => port?.getSnapshot() ?? null, [port]),
+  );
   if (view.kind !== 'ready' || view.status.relayMode === 'self-host') return null;
   if (!updatesItself(view.status)) {
     return {
@@ -598,6 +581,11 @@ export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null
   }
   const { policy } = view.network;
   const off = policy.level === 'nothing';
+  let lastCheck = 'Never checked on this computer.';
+  if (port && updates && updates.checkedAt !== null) {
+    const days = Math.floor((Date.now() - updates.checkedAt) / 86_400_000);
+    lastCheck = `Last checked ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}.`;
+  }
   return {
     controls: (
       <div className="ml-auto flex shrink-0 items-center gap-3">
@@ -626,7 +614,7 @@ export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null
         {off ? <>Networking is off in <NetworkTopicLink onShow={onShowNetwork} />, so updates are checked only when you ask. </> : null}
         {port && updates ? (
           <>
-            {updates.checkedAt === null ? 'Never checked on this computer.' : `Last checked ${daysAgo(updates.checkedAt)}.`}{' '}
+            {lastCheck}{' '}
             The bottom bar reminds you after a week without a successful check.
           </>
         ) : null}
@@ -637,8 +625,3 @@ export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null
 }
 
 export const AUTO_CHECK_LABEL = 'Check automatically';
-
-function daysAgo(at: number): string {
-  const days = Math.floor((Date.now() - at) / 86_400_000);
-  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
-}
