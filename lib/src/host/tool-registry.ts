@@ -50,7 +50,7 @@ export interface ToolEntry {
 
 /** A user-file entry naming one Tool in another `dormouse.yml` rather than
  * declaring a command (`docs/specs/dor-tool.md` -> Declaring tools). Parsing
- * reads no file: `resolveToolImports` in `tool-user-config.ts` does. */
+ * leaves file access to `readUserToolFile` in `tool-user-config.ts`. */
 export interface ToolImport {
   /** Its name in the user file, which keys and dedupes it. */
   readonly name: string;
