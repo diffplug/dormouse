@@ -276,9 +276,16 @@ function isPersistedSession(value: unknown): value is PersistedSessionInput {
 export function readPersistedSession(raw: unknown): PersistedSession | null {
   if (isEmptyState(raw)) return null;
   const value = parseJsonString(raw);
-  if (isPersistedSession(value)) return normalizeSession(value);
-  logDiscard(value, PERSISTED_SESSION_VERSION, 'session');
-  return null;
+  if (!isPersistedSession(value)) {
+    logDiscard(value, PERSISTED_SESSION_VERSION, 'session');
+    return null;
+  }
+  const { alertDelivery: rawDelivery, ...snapshot } = value;
+  const session: PersistedSession = snapshot;
+  session.panes = value.panes.map(pane => pane.alert ? { ...pane, alert: normalizePersistedAlert(pane.alert) } : pane);
+  const delivery = normalizeAlertDeliveryOverrides(rawDelivery);
+  if (Object.keys(delivery).length) session.alertDelivery = delivery;
+  return session;
 }
 
 /** Say why a present blob starts fresh: another build's version is expected
@@ -291,17 +298,6 @@ function logDiscard(value: unknown, current: number, kind: 'session' | 'window')
   } else {
     console.warn(`[dormouse] Ignoring unreadable persisted ${kind}; starting fresh.`);
   }
-}
-
-function normalizeSession(session: PersistedSessionInput): PersistedSession {
-  const alertDelivery = normalizeAlertDeliveryOverrides(session.alertDelivery);
-  const { alertDelivery: _rawDelivery, ...rest } = session;
-  const panes = session.panes.map((pane) => pane.alert ? { ...pane, alert: normalizePersistedAlert(pane.alert) } : pane);
-  return {
-    ...rest,
-    panes,
-    ...(Object.keys(alertDelivery).length ? { alertDelivery } : {}),
-  };
 }
 
 function parseJsonString(raw: unknown): unknown {
