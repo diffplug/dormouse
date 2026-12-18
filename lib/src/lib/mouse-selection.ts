@@ -51,7 +51,6 @@ export interface CopyEditorState {
   overrides: Readonly<Record<number, BreakKind>>;
 }
 
-
 export interface MouseSelectionState {
   mouseReporting: MouseTrackingMode;
   bracketedPaste: boolean;
@@ -130,9 +129,7 @@ export function subscribeToMouseSelection(listener: () => void): () => void {
 }
 
 export function getMouseSelectionSnapshot(): Map<string, MouseSelectionState> {
-  if (cachedSnapshot) return cachedSnapshot;
-  cachedSnapshot = new Map(states);
-  return cachedSnapshot;
+  return cachedSnapshot ??= new Map(states);
 }
 
 export function getMouseSelectionState(id: string): MouseSelectionState {
@@ -143,12 +140,12 @@ export function setMouseReporting(id: string, mode: MouseTrackingMode): void {
   const s = ensure(id);
   if (s.mouseReporting === mode) return;
   s.mouseReporting = mode;
-  // Spec §2 (auto-clear on reporting off): with nothing left to override, end it.
-  if (mode === 'none' && s.override !== 'off') {
+  if (mode === 'none') {
+    // Spec §2 (auto-clear on reporting off): with nothing left to override, end it.
     s.override = 'off';
+    // A shadowed drag (§3.8) belonged to the program that just stopped reporting.
+    if (s.selection?.owner === 'program') clearSelection(s);
   }
-  // A shadowed drag (§3.8) belonged to the program that just stopped reporting.
-  if (mode === 'none' && s.selection?.owner === 'program') clearSelection(s);
   notify();
 }
 
@@ -249,7 +246,7 @@ export function updateDrag(
 ): void {
   const s = ensure(id);
   const sel = s.selection;
-  if (!sel || !sel.dragging) return;
+  if (!sel?.dragging) return;
   const shape = dragShape(args.altKey, sel.blockLatched);
   const startRow = args.anchor?.row ?? sel.startRow;
   const startCol = args.anchor?.col ?? sel.startCol;
@@ -266,15 +263,14 @@ export function updateDrag(
 export function endDrag(id: string): void {
   const s = ensure(id);
   const sel = s.selection;
-  if (!sel || !sel.dragging) return;
+  if (!sel?.dragging) return;
   s.selection = { ...sel, dragging: false };
   notify();
 }
 
 /** True if a drag is currently in progress. */
 export function isDragging(id: string): boolean {
-  const s = states.get(id);
-  return !!s?.selection?.dragging;
+  return !!states.get(id)?.selection?.dragging;
 }
 
 /**
@@ -331,22 +327,19 @@ export function failCopy(id: string): void {
   if (s?.selection) showCopyOutcome(id, s, 'failed', COPY_FAILED_MS);
 }
 
-const sameToken = (a: BufferToken | null, b: BufferToken | null) => a === b || (!!a && !!b
-  && a.kind === b.kind && a.text === b.text && comparePos(a.start, b.start) === 0 && comparePos(a.end, b.end) === 0);
-
 /** Set the drag's token hint. Every drag move sets it, and a write rebuilds
  *  every pane's snapshot, so the same token writes nothing. */
 export function setHintToken(id: string, hint: BufferToken | null): void {
   const s = ensure(id);
-  if (sameToken(s.hintToken, hint)) return;
+  const current = s.hintToken;
+  if (current === hint || (current && hint && current.kind === hint.kind && current.text === hint.text
+    && comparePos(current.start, hint.start) === 0 && comparePos(current.end, hint.end) === 0)) return;
   s.hintToken = hint;
   notify();
 }
 
 export function removeMouseSelectionState(id: string): void {
-  if (!states.has(id)) return;
-  states.delete(id);
-  notify();
+  if (states.delete(id)) notify();
 }
 
 // --- Render tick ---

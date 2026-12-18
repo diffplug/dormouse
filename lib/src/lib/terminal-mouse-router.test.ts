@@ -624,6 +624,23 @@ describe('terminal-mouse-router: override suppression', () => {
     cleanup();
   });
 
+  it('does not finish a replacement drag after the old router detaches', () => {
+    vi.useFakeTimers();
+    const old = createHarness(windowHost);
+    startMouseDrag(old.element);
+    windowHost.emit('pointerup', mousePointer({ clientX: 500, clientY: 500 }));
+    old.cleanup();
+    const next = createHarness(windowHost);
+    try {
+      startMouseDrag(next.element);
+      vi.runAllTimers();
+      expect(getMouseSelectionState('t1').selection).toMatchObject({ dragging: true });
+    } finally {
+      next.cleanup();
+      vi.useRealTimers();
+    }
+  });
+
   it('lets the inside mouseup finalize and no-ops the deferred pointerup finalize', () => {
     vi.useFakeTimers();
     const { cleanup, element } = createHarness(windowHost);
