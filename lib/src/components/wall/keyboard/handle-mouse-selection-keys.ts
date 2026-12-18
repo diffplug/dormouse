@@ -40,38 +40,29 @@ export function handleMouseSelectionKeys(e: KeyboardEvent, ctx: WallKeyboardCtx)
   // Non-terminal surfaces (agent-browser, iframe) own their clipboard keys —
   // e.g. AgentBrowserPanel forwards cmd-V to the embedded page — so yield.
   const contextTerminal = tgt?.closest?.<HTMLElement>('[data-context-terminal]');
-  if (contextTerminal?.dataset.contextTerminal !== sid && !hasActiveTerminal(ctx, sid)) return false;
+  if (contextTerminal?.dataset.contextTerminal !== sid) {
+    // The store also has minimized Surfaces. Only a Tool's terminal face has an active xterm.
+    const params = ctx.nav.paneParams(sid);
+    const kind = surfaceKindFromParams(params);
+    if (!hasTerminal(kind) || (kind === 'tool' && toolFace(params) !== 'terminal')) return false;
+  }
 
   const mouseState = getMouseSelectionState(sid);
   const sel = mouseState.selection;
-
-  if (sel?.dragging) {
-    if (e.key === 'e' && mouseState.hintToken) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      extendSelectionToToken(sid, mouseState.hintToken);
-      return true;
-    }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      setMouseSelection(sid, null);
-      return true;
-    }
-    if (e.key !== 'Alt') {
-      // Swallow everything except Alt during a drag — Alt is the
-      // block-selection modifier and must reach the OS.
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
-    return true;
-  }
 
   const consume = () => {
     e.preventDefault();
     e.stopImmediatePropagation();
     return true;
   };
+  if (sel?.dragging) {
+    if (e.key === 'e' && mouseState.hintToken) extendSelectionToToken(sid, mouseState.hintToken);
+    else if (e.key === 'Escape') setMouseSelection(sid, null);
+    // Alt is the block-selection modifier and must reach the OS; every other key is swallowed.
+    else if (e.key === 'Alt') return true;
+    return consume();
+  }
+
   // The copy chord copies from an open editor, or opens one over a shadowed
   // program drag (spec §3.8), in either mode. Any other key the terminal
   // receives closes either one (`writeUserInput`).
@@ -109,16 +100,4 @@ export function handleCopyEditorKey(e: KeyboardEvent, sid: string): boolean {
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') nudgeCopyEdge(sid, e.shiftKey ? 'start' : 'end', e.key === 'ArrowRight' ? 1 : -1);
   else return false;
   return true;
-}
-
-/** `paneParams` reads the store, which holds a Surface's params whether it is a pane
- *  or a Door, so a minimized Surface needs no separate lookup. */
-function hasActiveTerminal(ctx: WallKeyboardCtx, id: string): boolean {
-  const params = ctx.nav.paneParams(id);
-  const kind = surfaceKindFromParams(params);
-  if (!hasTerminal(kind)) return false;
-  // A tool owns both capabilities, so only its forward half owns keyboard
-  // clipboard/selection handling. Pending approval and the second half have no
-  // active xterm even though the Surface kind is terminal-capable.
-  return kind !== 'tool' || toolFace(params) === 'terminal';
 }

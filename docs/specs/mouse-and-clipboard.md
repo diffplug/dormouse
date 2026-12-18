@@ -110,13 +110,13 @@ A primary mouse drag that reaches the inside program (§6.1) is **shadowed**: it
 
 Source of truth: `finishProgramDrag` in `lib/src/lib/terminal-mouse-router.ts`, pinned by `lib/src/lib/terminal-mouse-router.test.ts`.
 
----
-
 ### 3.9 Select All
 
 **Must keep macOS ⌘A from selecting Dormouse's UI or a terminal's buffer**; text fields, Tool iframes, and browser panes keep it.
 
 Source of truth: `isMacSelectAll` in `lib/src/lib/select-all.ts`.
+
+---
 
 ## 4. Copy Editor
 

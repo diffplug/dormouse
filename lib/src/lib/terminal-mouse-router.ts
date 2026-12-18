@@ -36,6 +36,10 @@ function consumePointerEvent(ev: MouseEvent | PointerEvent, stopImmediate = fals
   if (stopImmediate) ev.stopImmediatePropagation();
 }
 
+function releaseCapture(target: HTMLElement, pointerId: number): void {
+  try { target.releasePointerCapture(pointerId); } catch { /* already released */ }
+}
+
 function isNonMousePointerEvent(ev: MouseEvent | PointerEvent): ev is PointerEvent {
   return 'pointerType' in ev && ev.pointerType !== 'mouse';
 }
@@ -455,46 +459,30 @@ export function attachTerminalMouseRouter({
   };
 
   const onWindowPointerMove = (ev: PointerEvent) => {
-    if (ev.pointerType === 'mouse') return;
-    if (activePointerId !== ev.pointerId) return;
-    updatePendingOrActiveDrag(ev);
+    if (ev.pointerType !== 'mouse' && activePointerId === ev.pointerId) updatePendingOrActiveDrag(ev);
   };
 
   const onWindowPointerUp = (ev: PointerEvent) => {
     if (ev.pointerType === 'mouse') {
       if (mouseDragPointerId !== ev.pointerId) return;
       mouseDragPointerId = null;
-      // Capture auto-releases on pointerup, but be explicit.
-      try {
-        mouseCaptureElement.releasePointerCapture(ev.pointerId);
-      } catch {
-        // already released
-      }
+      releaseCapture(mouseCaptureElement, ev.pointerId);
       if (!(pendingDrag || isDragging(id))) return;
-      // Defer to a macrotask, not a microtask: the compatibility mouseup for an
-      // inside release is dispatched in this same task (right after this
-      // pointerup), and a microtask would run before it. If that mouseup
-      // arrives, onWindowMouseUp finalizes through the established path and
-      // clears this flag; only when it doesn't — the button was released outside
-      // the iframe, where Chromium still delivers this captured pointerup — do we
-      // finalize here.
+      // Defer to a macrotask: an inside release's compatibility mouseup comes
+      // later in this same task, after microtasks, and finalizes through
+      // onWindowMouseUp. Only an outside release finalizes here.
       awaitingOutsideMouseUp = true;
-      const releaseEvent = ev;
       setTimeout(() => {
         if (!awaitingOutsideMouseUp) return;
         awaitingOutsideMouseUp = false;
-        finishPendingOrActiveDrag(releaseEvent);
+        finishPendingOrActiveDrag(ev);
       }, 0);
       return;
     }
     if (activePointerId !== ev.pointerId) return;
     finishPendingOrActiveDrag(ev);
     activePointerId = null;
-    try {
-      element.releasePointerCapture(ev.pointerId);
-    } catch {
-      // See setPointerCapture comment above.
-    }
+    releaseCapture(element, ev.pointerId);
   };
 
   const onWindowPointerCancel = (ev: PointerEvent) => {
@@ -509,17 +497,13 @@ export function attachTerminalMouseRouter({
     setSelection(id, null);
     setHintToken(id, null);
     consumePointerEvent(ev, true);
-    try {
-      element.releasePointerCapture(ev.pointerId);
-    } catch {
-      // See setPointerCapture comment above.
-    }
+    releaseCapture(element, ev.pointerId);
   };
 
   const onAltChange = (ev: KeyboardEvent) => {
     const sel = getMouseSelectionState(id).selection;
     if (!sel?.dragging) return;
-    // Unrelated keys must keep the edge e extended (§5.3).
+    // Reapply only on a shape change: an unrelated key must keep the end `e` extended (§5.3).
     if (sel.shape !== dragShape(ev.altKey, sel.blockLatched)) applyDrag(ev.altKey);
   };
 
