@@ -104,12 +104,6 @@ export interface HostedPageProps {
 
 const idle = () => {};
 
-/** The sign-in method this browser last used: pgstencil's readable hint, never an identity. */
-function lastUsed(): string | undefined {
-  const name = `${location.protocol === "https:" ? "__Host-" : ""}pgstencil.last_login_method=`;
-  return document.cookie.split("; ").find((each) => each.startsWith(name))?.slice(name.length);
-}
-
 const LAST_USED = <span className={`text-xs ${MUTED_TEXT_CLASS}`}>Last used</span>;
 
 export function HostedPage({
@@ -178,7 +172,9 @@ export function HostedPage({
     ) : billingUnread);
   // An account with no plan, sent to approve a computer, is offered the plans.
   const offering = !!(enrolling?.code && session && noPlan);
-  const last = lastUsed();
+  // pgstencil's readable sign-in hint, never an identity.
+  const name = `${location.protocol === "https:" ? "__Host-" : ""}pgstencil.last_login_method=`;
+  const last = document.cookie.split("; ").find((each) => each.startsWith(name))?.slice(name.length);
   const checking = <p role="status">Checking your account…</p>;
 
   /** The page's error and notice, above whatever it shows. */
