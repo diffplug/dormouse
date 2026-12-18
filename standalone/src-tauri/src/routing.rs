@@ -124,26 +124,19 @@ pub fn route<'a>(event: &str, data: &'a JsonValue, view: &RouteView<'a>) -> Rout
             None => Route::Broadcast,
         },
         // The split point itself goes to the window still consuming; the
-        // caller then turns the id's suppression on behind it.
-        "pty:marked" => match str_field(data, "id") {
+        // caller then turns the id's suppression on behind it. An exit is never
+        // suppressed: no replay carries one — the list ahead of it does. Before
+        // the mark it goes to the source, which serializes the pane it holds.
+        "pty:marked" | "pty:exit" => match str_field(data, "id") {
             Some(id) => showing(view, id),
             None => Route::Broadcast,
         },
         // Never suppressed: a replay is exactly what the suppression is waiting
         // for, and the caller lifts the suppression after this emit.
-        "pty:replay" if str_field(data, "forWindow").is_some() => {
-            Route::EmitTo(str_field(data, "forWindow").unwrap())
-        }
-        "pty:replay" => match str_field(data, "id") {
-            Some(id) => owner(view.owners, id),
-            None => Route::Broadcast,
-        },
-        // Never suppressed either: no replay carries an exit — the list ahead
-        // of it does. Before the mark it goes to the source, which serializes
-        // the pane it holds.
-        "pty:exit" => match str_field(data, "id") {
-            Some(id) => showing(view, id),
-            None => Route::Broadcast,
+        "pty:replay" => match (str_field(data, "forWindow"), str_field(data, "id")) {
+            (Some(label), _) => Route::EmitTo(label),
+            (None, Some(id)) => owner(view.owners, id),
+            (None, None) => Route::Broadcast,
         },
         // A Client's input clears the `untouched` flag the window showing the
         // Session holds; no replay carries it, so it is never suppressed.
@@ -163,24 +156,15 @@ pub fn route<'a>(event: &str, data: &'a JsonValue, view: &RouteView<'a>) -> Rout
         // window, which resolves it locally or refuses it by name
         // (docs/specs/dor-cli.md -> "Standalone").
         "dor:controlRequest" => {
-            let params = data.get("params");
-            if let Some(target) = params
-                .and_then(|params| params.get("workspace"))
-                .and_then(JsonValue::as_str)
-            {
-                if let Some(label) = crate::workspaces::window_of(view.registry, target) {
-                    return Route::EmitTo(label);
-                }
+            let param = move |key: &str| data.get("params").and_then(|params| params.get(key)).and_then(JsonValue::as_str);
+            if let Some(label) = param("workspace").and_then(|target| crate::workspaces::window_of(view.registry, target)) {
+                return Route::EmitTo(label);
             }
-            if let Some(target) = params
-                .and_then(|params| params.get("window"))
-                .and_then(JsonValue::as_str)
+            if let Some((label, _)) = param("window")
+                .and_then(|target| target.strip_prefix("window:"))
+                .and_then(|label| view.registry.windows.get_key_value(label))
             {
-                if let Some(label) = target.strip_prefix("window:") {
-                    if let Some((label, _)) = view.registry.windows.get_key_value(label) {
-                        return Route::EmitTo(label.as_str());
-                    }
-                }
+                return Route::EmitTo(label.as_str());
             }
             let Some(surface_id) = str_field(data, "surfaceId") else {
                 return Route::Focused;
@@ -319,15 +303,8 @@ pub fn expire_arrival(
 
 /// Every arrival `label` will never take, removed: its window is gone.
 pub fn take_arrivals_to(arrivals: &mut Arrivals, label: &str) -> Vec<Arrival> {
-    let mut lost = Vec::new();
-    arrivals.retain(|arrival| {
-        if arrival.to == label {
-            lost.push(arrival.clone());
-            false
-        } else {
-            true
-        }
-    });
+    let (lost, kept): (Arrivals, Arrivals) = std::mem::take(arrivals).into_iter().partition(|arrival| arrival.to == label);
+    *arrivals = kept;
     lost
 }
 
