@@ -7,7 +7,7 @@ import type { OpenHandlersResponse, PickerTerminal } from './types.js';
 import { Ranker } from './fuzzy.js';
 import { printable } from './terminal-text.js';
 import {
-  besidePanel, clip, dim, fitCells, listWidth, openPickerScreen, packHints, PickerList, renderRow, SGR, shortPath, statusLine,
+  besidePanel, clip, dim, listWidth, openPickerScreen, packHints, PickerList, renderRow, SGR, shortPath, statusLine,
   textCells, wrap, type Key,
 } from './picker-core.js';
 
@@ -171,12 +171,15 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
 
       const panelLines = panel ? renderPanel(columns - width - 3) : [];
       for (let row = 0; row < list.rows; row++) {
-        let line: string;
+        const index = list.scroll + row;
+        const item = ranker.at(index);
+        let line = '';
         if (ranker.size === 0 && row === 0) line = dim(listed ? '  No files here' : '  Listing files…');
-        else {
-          const index = list.scroll + row;
-          const item = ranker.at(index);
-          line = item === undefined ? '' : renderItem(item, ranker.highlights(item), index === cursor, width);
+        else if (item !== undefined) {
+          const matched = new Set(ranker.highlights(item));
+          const base = item.lastIndexOf('/') + 1;
+          const cells = textCells(item, i => matched.has(i) ? SGR.match : i < base ? SGR.dim : '');
+          line = renderRow(cells, index === cursor, width, 'start');
         }
         if (panel) {
           const side = panelLines[row];
@@ -241,13 +244,4 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
       () => { listed = { truncated: false }; },
     ).finally(() => { if (!done) render(); });
   });
-}
-
-/** A list row: the directory dim, the basename plain, matched characters
- *  bright; a path too wide loses its leading characters. */
-function renderItem(item: string, positions: readonly number[], selected: boolean, width: number): string {
-  const matched = new Set(positions);
-  const base = item.lastIndexOf('/') + 1;
-  const cells = textCells(item, index => (matched.has(index) ? SGR.match : index < base ? SGR.dim : ''));
-  return renderRow(fitCells(cells, width - 2, 'start'), selected);
 }

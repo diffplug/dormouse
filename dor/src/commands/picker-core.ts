@@ -179,16 +179,6 @@ export const parseKeys = (chunk: string): Key[] => keyParser()(chunk);
  *  parameters after it, or `ESC O`. */
 const UNFINISHED_SEQUENCE = /^\x1b(?:\[[0-9;<]*|O)$/;
 
-/** The longest end of `text` that begins `PASTE_END`. */
-function pasteEndPrefix(text: string): number {
-  for (let length = Math.min(PASTE_END.length - 1, text.length); length > 0; length--) {
-    if (PASTE_END.startsWith(text.slice(-length))) return length;
-  }
-  return 0;
-}
-
-const pasteText = (text: string): Key => ({ kind: 'text', text: stripControls(text.replace(/[\r\n\t]+/g, ' ')) });
-
 /**
  * Raw terminal input as picker keys, one stdin read at a time. A paste and an
  * escape sequence may span reads: the parser stays inside a paste until its
@@ -209,10 +199,12 @@ export function keyParser(): (chunk: string) => Key[] {
         const end = chunk.indexOf(PASTE_END, i);
         let stop = end;
         if (end < 0) {
-          stop = chunk.length - pasteEndPrefix(chunk.slice(i));
+          // Keep only the suffix that can still become a paste terminator.
+          stop = Math.max(i, chunk.length - PASTE_END.length + 1);
+          while (!PASTE_END.startsWith(chunk.slice(stop))) stop++;
           held = chunk.slice(stop);
         }
-        if (stop > i) keys.push(pasteText(chunk.slice(i, stop)));
+        if (stop > i) keys.push({ kind: 'text', text: stripControls(chunk.slice(i, stop).replace(/[\r\n\t]+/g, ' ')) });
         if (end < 0) break;
         inPaste = false;
         i = end + PASTE_END.length;
@@ -284,22 +276,20 @@ export function textCells(text: string, styleAt: (index: number) => string, esca
   return cells;
 }
 
-/** `cells` cut to `width` columns, losing their `cut` end to a `…`. */
-export function fitCells(cells: readonly Cell[], width: number, cut: 'start' | 'end'): Cell[] {
+/** Reserve two columns for the pointer. A clipped row loses its `cut` end to an ellipsis. */
+export function renderRow(cells: readonly Cell[], selected: boolean, columns: number, cut: 'start' | 'end'): string {
+  const width = columns - 2;
   let total = cells.reduce((sum, cell) => sum + cell.width, 0);
-  if (total <= width) return cells.slice();
-  const ellipsis: Cell = { text: '…', style: SGR.dim, width: 1 };
-  let start = 0;
-  let end = cells.length;
-  while (start < end && total > width - 1) {
-    total -= (cut === 'start' ? cells[start++] : cells[--end]).width;
+  if (total > width) {
+    let start = 0;
+    let end = cells.length;
+    while (start < end && total > width - 1) {
+      total -= (cut === 'start' ? cells[start++] : cells[--end]).width;
+    }
+    const ellipsis = { text: '…', style: SGR.dim, width: 1 };
+    const kept = cells.slice(start, end);
+    cells = cut === 'start' ? [ellipsis, ...kept] : [...kept, ellipsis];
   }
-  const kept = cells.slice(start, end);
-  return cut === 'start' ? [ellipsis, ...kept] : [...kept, ellipsis];
-}
-
-/** A list row: the pointer when selected, then the cells, bold when selected. */
-export function renderRow(cells: readonly Cell[], selected: boolean): string {
   const pointer = selected ? `${SGR.accent}›${SGR.reset} ` : '  ';
   let body = '';
   let style: string | undefined;
@@ -338,13 +328,11 @@ export function clusterWidth(cluster: string): number {
 
 /** Columns `text` fills, its SGR escapes taking none. */
 export function displayWidth(text: string): number {
+  if (text.length === 1) return clusterWidth(text);
+  const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
   let width = 0;
-  for (const cluster of clusters(stripSgr(text))) width += clusterWidth(cluster);
+  for (const { segment } of graphemes.segment(plain)) width += clusterWidth(segment);
   return width;
-}
-
-function stripSgr(text: string): string {
-  return text.replace(/\x1b\[[0-9;]*m/g, '');
 }
 
 /** Plain text cut to `width` columns, ending in `…` when cut. */
@@ -353,7 +341,7 @@ export function clip(text: string, width: number): string {
   if (displayWidth(text) <= width) return text;
   let out = '';
   let used = 0;
-  for (const cluster of clusters(text)) {
+  for (const { segment: cluster } of graphemes.segment(text)) {
     const next = clusterWidth(cluster);
     if (used + next > width - 1) break;
     out += cluster;
