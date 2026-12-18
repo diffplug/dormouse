@@ -238,7 +238,7 @@ export class TerminalProtocolParser {
         // The chunk ends in ground text, so hold back a trailing partial
         // `CSI > q` for the next one rather than emitting it.
         const tail = readGround(text.slice(index), events);
-        this.pending = takeDeviceAttributePendingSuffix(tail);
+        this.pending = DEVICE_ATTRIBUTE_PENDING_SUFFIXES.find((suffix) => tail.endsWith(suffix)) ?? '';
         const ground = answerDeviceAttributeQueries(this.pending ? tail.slice(0, -this.pending.length) : tail, events);
         visibleData += ground;
         textData += ground;
@@ -372,13 +372,8 @@ export class TerminalProtocolParser {
     if (content === '99' || content.startsWith('99;')) return this.parseOsc99(content);
     if (content === '777' || content.startsWith('777;')) return this.parseOsc777(content);
     if (content === '52' || content.startsWith('52;')) return parseOsc52(content);
-    const colorResponse = this.parseColorQuery(content);
-    if (colorResponse) return colorResponse;
-    if (isKnownUnsupportedIterm2Osc(content)) return [];
-    return null;
-  }
-
-  private parseColorQuery(content: string): TerminalProtocolEvent[] | null {
+    // Security-sensitive, so consumed rather than forwarded: OSC 50 sets the font.
+    if (content === '50' || content.startsWith('50;')) return [];
     // Intercept only the `?` report form; sets and unresolved colors pass through.
     const match = /^(10|11|12);\?$/.exec(content);
     if (!match || !this.colorProvider) return null;
@@ -481,46 +476,49 @@ export class TerminalProtocolParser {
    * buffers capped as it appends.
    */
   private parseOsc99(content: string): TerminalProtocolEvent[] {
-    this.expireOsc99Pending();
+    const cutoff = Date.now() - OSC99_PENDING_TTL_MS;
+    for (const [id, pending] of this.osc99Pending) {
+      if (pending.updatedAt < cutoff) this.osc99Pending.delete(id);
+    }
 
     if (!content.startsWith('99;')) return [];
     const afterProtocol = content.slice(3);
     const payloadSeparator = afterProtocol.indexOf(';');
     const rawMetadata = payloadSeparator === -1 ? afterProtocol : afterProtocol.slice(0, payloadSeparator);
     const rawPayload = payloadSeparator === -1 ? '' : afterProtocol.slice(payloadSeparator + 1);
-    const metadata = parseOsc99Metadata(rawMetadata);
+    const metadata = new Map<string, string>();
+    for (const part of rawMetadata.split(':')) {
+      if (/^[A-Za-z]=/.test(part)) metadata.set(part[0], part.slice(2));
+    }
+    const rawId = metadata.get('i');
     const payloadType = metadata.get('p') ?? 'title';
 
     if (payloadType === '?') {
-      return [{ kind: 'response', data: formatOsc99SupportResponse(metadata.get('i') ?? null) }];
+      const query = rawId && OSC99_RESPONSE_ID_RE.test(rawId) ? `i=${rawId}:p=?` : 'p=?';
+      return [{ kind: 'response', data: `\x1b]99;${query};${OSC99_SUPPORT_PAYLOAD}\x1b\\` }];
     }
     if (payloadType === 'close' || payloadType === 'alive') return [];
 
-    const id = sanitizeOsc99Id(metadata.get('i') ?? null);
+    const id = rawId ? sanitizeText(rawId, TITLE_LIMIT) : null;
     const done = metadata.get('d') !== '0';
     const encoding = metadata.get('e') ?? '0';
-    const decodedPayload = encoding === '1'
-      ? decodeBase64(rawPayload)
-      : encoding === '0'
-        ? rawPayload
-        : null;
+    const decodedPayload = encoding === '1' ? decodeBase64(rawPayload) : encoding === '0' ? rawPayload : null;
     if (decodedPayload === null) return [];
 
-    let pending = id ? this.osc99Pending.get(id) : null;
-    if (id && !pending) {
-      pending = { title: '', body: '', updatedAt: Date.now() };
-      this.osc99Pending.set(id, pending);
-      this.enforceOsc99PendingCap();
+    let target = id ? this.osc99Pending.get(id) : undefined;
+    if (!target) {
+      target = { title: '', body: '', updatedAt: Date.now() };
+      if (id) {
+        this.osc99Pending.set(id, target);
+        if (this.osc99Pending.size > OSC99_MAX_PENDING_IDS) {
+          this.osc99Pending.delete(this.osc99Pending.keys().next().value!);
+        }
+      }
     }
-
-    const target = pending ?? { title: '', body: '', updatedAt: Date.now() };
     if (payloadType === 'title') {
       target.title = appendLimited(target.title, decodedPayload, OSC99_PENDING_TITLE_LIMIT);
     } else if (payloadType === 'body') {
       target.body = appendLimited(target.body, decodedPayload, OSC99_PENDING_BODY_LIMIT);
-    } else if (!done) {
-      if (pending) pending.updatedAt = Date.now();
-      return [];
     }
 
     target.updatedAt = Date.now();
@@ -532,21 +530,6 @@ export class TerminalProtocolParser {
     const body = sanitizeText(target.body, BODY_LIMIT);
     if (!title && !body) return [];
     return [{ kind: 'notification', notification: { source: 'OSC 99', title, body } }];
-  }
-
-  private expireOsc99Pending(): void {
-    const cutoff = Date.now() - OSC99_PENDING_TTL_MS;
-    for (const [id, pending] of this.osc99Pending) {
-      if (pending.updatedAt < cutoff) this.osc99Pending.delete(id);
-    }
-  }
-
-  private enforceOsc99PendingCap(): void {
-    while (this.osc99Pending.size > OSC99_MAX_PENDING_IDS) {
-      const oldest = this.osc99Pending.keys().next().value;
-      if (oldest === undefined) break;
-      this.osc99Pending.delete(oldest);
-    }
   }
 }
 
@@ -842,7 +825,12 @@ function parseOsc633(content: string): TerminalProtocolEvent[] {
     return commandLineEvents(rawCommand, 4, decodeOsc633Value);
   }
   if (fields[1] === 'P') {
-    return parseOsc633Property(content.slice('633;P;'.length));
+    // P carries one property; semicolons are literal path characters. Unlike E,
+    // Cwd is emitted verbatim, so splitting it would change directory identity.
+    const rawProperties = content.slice('633;P;'.length);
+    if (!rawProperties.startsWith('Cwd=')) return [];
+    const cwd = cwdFromOsc633(rawProperties.slice('Cwd='.length));
+    return cwd ? [{ kind: 'semantic', event: { type: 'cwd', cwd } }] : [];
   }
   return parsePromptBoundary(fields, 'osc633_boundaries');
 }
@@ -854,20 +842,14 @@ function parsePromptBoundary(fields: string[], commandStartSource: CommandRunSou
     case 'B':
       return [{ kind: 'semantic', event: { type: 'promptEnd' } }];
     case 'C':
-      return [commandStartEvent(commandStartSource)];
-    case 'D':
-      return [{ kind: 'semantic', event: { type: 'commandFinish', exitCode: parseExitCode(fields[2]) } }];
+      return [{ kind: 'semantic', event: { type: 'commandStart', source: commandStartSource } }];
+    case 'D': {
+      const code = fields[2] ? Number(fields[2]) : NaN;
+      return [{ kind: 'semantic', event: { type: 'commandFinish', exitCode: Number.isInteger(code) ? code : undefined } }];
+    }
     default:
       return [];
   }
-}
-
-function parseOsc633Property(rawProperties: string): TerminalProtocolEvent[] {
-  // P carries one property; semicolons are literal path characters. Unlike E,
-  // Cwd is emitted verbatim, so splitting it would change directory identity.
-  if (!rawProperties.startsWith('Cwd=')) return [];
-  const cwd = cwdFromOsc633(rawProperties.slice('Cwd='.length));
-  return cwd ? [{ kind: 'semantic', event: { type: 'cwd', cwd } }] : [];
 }
 
 /**
@@ -891,17 +873,10 @@ function osc1337DispositionAt(text: string, from: number): 'consume' | 'forward'
   let partial = false;
   for (const command of OSC1337_FORWARDED) {
     if (text.startsWith(command, from)) return 'forward';
-    if (text.length - from < command.length && matchesPrefix(text, from, command)) partial = true;
+    // The bytes so far are a (possibly empty) leading slice of `command`.
+    if (text.length - from < command.length && command.startsWith(text.slice(from))) partial = true;
   }
   return partial ? null : 'consume';
-}
-
-/** True when `text` from `from` is a (possibly empty) leading slice of `command`. */
-function matchesPrefix(text: string, from: number, command: string): boolean {
-  for (let k = 0; from + k < text.length; k += 1) {
-    if (text[from + k] !== command[k]) return false;
-  }
-  return true;
 }
 
 function parseOscTitle(content: string, source: TerminalTitle['source']): TerminalProtocolEvent[] {
@@ -915,12 +890,6 @@ function parseOscTitle(content: string, source: TerminalTitle['source']): Termin
     const title = sanitizeText(raw, TITLE_LIMIT);
     return title ? { type: 'title', title: { title, source, updatedAt: 0 } } : null;
   });
-}
-
-function isKnownUnsupportedIterm2Osc(content: string): boolean {
-  // Security-sensitive iTerm2 compatibility OSCs are consumed rather than
-  // forwarded to xterm.js: OSC 50 sets the font.
-  return content === '50' || content.startsWith('50;');
 }
 
 /**
@@ -969,8 +938,14 @@ const UTF8_ENCODER = new TextEncoder();
 /** Strict base64 decoded as strict UTF-8, or null when either fails, the
  *  bytes exceed `maxBytes`, or the text carries a control character. */
 export function decodeReportText(encoded: string, maxBytes = Infinity): string | null {
-  const bytes = decodeBase64Strict(encoded);
-  if (bytes === null || bytes.length > maxBytes) return null;
+  // Standard base64 with optional but exact padding.
+  const data = encoded.replace(/={1,2}$/, '');
+  if (!/^[A-Za-z0-9+/]*$/.test(data) || data.length % 4 === 1) return null;
+  if (data.length !== encoded.length && encoded.length % 4 !== 0) return null;
+  const binary = atob(data);
+  if (binary.length > maxBytes) return null;
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   let text: string;
   try {
     text = STRICT_UTF8_DECODER.decode(bytes);
@@ -992,7 +967,7 @@ export function decodeReportText(encoded: string, maxBytes = Infinity): string |
  */
 function parseOsc7501(content: string, sequence: string): TerminalProtocolEvent[] {
   // First, before any other work, the probe included: past it, nothing is read.
-  if (sequence.length > OSC7501_SEQUENCE_LIMIT || utf8Length(sequence) > OSC7501_SEQUENCE_LIMIT) return [];
+  if (sequence.length > OSC7501_SEQUENCE_LIMIT || UTF8_ENCODER.encode(sequence).length > OSC7501_SEQUENCE_LIMIT) return [];
   const body = trimPairSpace(content.slice('7501;'.length));
   if (body === '?') return [{ kind: 'response', data: OSC7501_PROBE_RESPONSE }];
 
@@ -1067,21 +1042,6 @@ function trimPairSpace(text: string): string {
   return text.slice(start, end);
 }
 
-/** Standard-alphabet base64, padding optional but, when present, exact. */
-function decodeBase64Strict(input: string): Uint8Array | null {
-  const data = input.replace(/={1,2}$/, '');
-  if (!/^[A-Za-z0-9+/]*$/.test(data) || data.length % 4 === 1) return null;
-  if (data.length !== input.length && input.length % 4 !== 0) return null;
-  const binary = atob(data);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
-function utf8Length(text: string): number {
-  return UTF8_ENCODER.encode(text).length;
-}
-
 /**
  * Build the reply to an OSC 10/11/12 color query: `ESC ] <code> ; rgb:RRRR/GGGG/BBBB ST`,
  * matching the 16-bit-per-channel shape xterm/Windows Terminal emit (each 8-bit
@@ -1095,44 +1055,9 @@ export function formatOscColorResponse(code: string, color: string | null): stri
   return `\x1b]${code};rgb:${channel(rgb.r)}/${channel(rgb.g)}/${channel(rgb.b)}\x1b\\`;
 }
 
-function commandStartEvent(source: CommandRunSource): TerminalProtocolEvent {
-  return { kind: 'semantic', event: { type: 'commandStart', source } };
-}
-
-function parseExitCode(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw === '') return undefined;
-  const value = Number(raw);
-  return Number.isInteger(value) ? value : undefined;
-}
-
 function decodeOsc633Value(value: string): string {
-  return value.replace(/\\\\|\\x([0-9a-fA-F]{2})/g, (match, hex: string | undefined) => {
-    if (match === '\\\\') return '\\';
-    return String.fromCharCode(Number.parseInt(hex ?? '00', 16));
-  });
-}
-
-function parseOsc99Metadata(rawMetadata: string): Map<string, string> {
-  const result = new Map<string, string>();
-  for (const part of rawMetadata.split(':')) {
-    const separator = part.indexOf('=');
-    if (separator <= 0) continue;
-    const key = part.slice(0, separator);
-    if (!/^[A-Za-z]$/.test(key)) continue;
-    result.set(key, part.slice(separator + 1));
-  }
-  return result;
-}
-
-function sanitizeOsc99Id(id: string | null): string | null {
-  if (!id) return null;
-  const sanitized = sanitizeText(id, TITLE_LIMIT);
-  return sanitized || null;
-}
-
-function formatOsc99SupportResponse(id: string | null): string {
-  const metadata = id && OSC99_RESPONSE_ID_RE.test(id) ? `i=${id}:p=?` : 'p=?';
-  return `\x1b]99;${metadata};${OSC99_SUPPORT_PAYLOAD}\x1b\\`;
+  return value.replace(/\\\\|\\x([0-9a-fA-F]{2})/g, (_match, hex: string | undefined) =>
+    hex === undefined ? '\\' : String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
 function decodeBase64(input: string): string | null {
@@ -1183,8 +1108,4 @@ function readGround(ground: string, events: TerminalProtocolEvent[]): string {
     events.push(match === '\x07' ? TERMINAL_BELL_EVENT : { kind: 'terminalReset' });
   }
   return ground.replace(/\x07/g, '');
-}
-
-function takeDeviceAttributePendingSuffix(visibleData: string): string {
-  return DEVICE_ATTRIBUTE_PENDING_SUFFIXES.find((suffix) => visibleData.endsWith(suffix)) ?? '';
 }
