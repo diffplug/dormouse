@@ -123,6 +123,8 @@ Mouse-up over a terminal-handled drag opens the **copy editor**, as does the cop
 
 ### 4.1 Formats
 
+**Must compare formats in cycling order before per-break edits.** A duplicate still selects and refers to the first format with that text.
+
 | Format | Clipboard text |
 |---|---|
 | **Auto** (opens here) | Decoration stripped, each break judged on its own (§4.1.1). |
