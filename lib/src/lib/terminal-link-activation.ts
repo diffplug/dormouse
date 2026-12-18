@@ -4,6 +4,7 @@ import { requestExternalLinkConfirmation } from './external-link-confirmation';
 import { classifyDisplayMatch, decodeFileLink, localFileLinkPreviewPath, namesForgeReference } from './external-links';
 import { getPlatform } from './platform';
 import { dispatchDorControlRequest } from './platform/dor-control-dispatch';
+import { directoryOf } from './tool-open-requests';
 import { normalizeFileUriPath } from './terminal-state';
 import { getInheritableCwd } from './terminal-state-store';
 
@@ -39,11 +40,7 @@ export function activateTerminalLink(
   let cwd = getInheritableCwd(id);
   if (cwd === undefined) {
     const file = path ?? decodeFileLink(uri)?.path;
-    if (file !== undefined) {
-      const native = normalizeFileUriPath(file);
-      const dir = native.slice(0, native.lastIndexOf('/'));
-      cwd = /^([A-Za-z]:)?$/.test(dir) ? `${dir}/` : dir;
-    }
+    if (file !== undefined) cwd = directoryOf(normalizeFileUriPath(file), 'uri');
   }
   const source = { surfaceId: id, cwd };
   // Only a host that resolves open rules can answer.
