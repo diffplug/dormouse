@@ -126,7 +126,8 @@ Source of truth: `DormouseTheme` in `lib/src/lib/themes/types.ts`; build importe
 **Every host that lets the user pick a theme does it in the Settings dialog**, or on the mobile composition's Settings page (`docs/specs/mobile-terminal-ui.md` -> "Sessions screen"); **host chrome — the standalone titlebar, the website playground navbar — carries none**. Pages with neither — the docs pages — use the free-floating `compact` picker.
 
 - **VS Code offers none at all** (rationale). `VSCodeAdapter` sets the optional `hostOwnsTheme` capability and the dialog hides its Theme row (`docs/specs/transport.md` → Adapter model).
-- **Only the website offers installing a theme from OpenVSX**, a fetch from the page that no network policy governs (`docs/specs/remote-network.md` -> "Policy"). **Never offer it in Standalone**, whose content policy blocks open-vsx.org.
+- **Offer OpenVSX installs only on the website.** Its page fetch falls outside `docs/specs/remote-network.md` -> "Policy". Standalone blocks open-vsx.org.
+- **Remove all the extension’s themes**, including those installed since the search.
 - **Each host restores at boot**, since the picker mounts only when the dialog opens.
 - **The host's fallback theme is module state, not a prop.** `setDefaultThemeId()` holds it and `restoreActiveTheme()` takes no argument, so every path re-resolving the active theme gets the same answer (rationale).
 - **Every candidate previews in its own palette**, resolved through `resolveThemeVars` — the path `applyTheme` paints (rationale). Omissions resolve from the candidate's polarity, never the document's, and **previewing neither applies a theme nor writes storage**.
