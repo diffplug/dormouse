@@ -52,12 +52,12 @@ function canonicalUrl(raw: string, hash: boolean): string {
 
 /** Whether two URLs are equal once parsed. */
 export function sameUrl(a: string, b: string): boolean {
-  return canonicalUrl(a, true) === canonicalUrl(b, true);
+  return a === b || canonicalUrl(a, true) === canonicalUrl(b, true);
 }
 
 /** Whether two URLs name the same page: equal once parsed, ignoring any `#fragment`. */
 export function samePage(a: string, b: string): boolean {
-  return canonicalUrl(a, false) === canonicalUrl(b, false);
+  return a === b || canonicalUrl(a, false) === canonicalUrl(b, false);
 }
 
 /** Path only (e.g. `/app`), used when a dev-server chip already shows the
@@ -89,7 +89,12 @@ export function normalizeNavUrl(raw: string): string {
   // A bare `:port` is localhost, as the CLI reads it.
   if (/^:\d{1,5}(?:[/?#].*)?$/.test(trimmed)) return `http://localhost${trimmed}`;
   const authority = trimmed.split(/[/?#]/, 1)[0];
-  const hostname = authorityHostname(authority);
+  // Keep the brackets around IPv6 literals when stripping the port.
+  let hostname = authority;
+  if (authority.startsWith('[')) {
+    const close = authority.indexOf(']');
+    if (close >= 0) hostname = authority.slice(0, close + 1);
+  } else hostname = authority.split(':', 1)[0];
   const scheme = /:\d+$/.test(authority) || isLoopbackHostname(hostname) ? 'http' : 'https';
   return `${scheme}://${trimmed}`;
 }
@@ -129,16 +134,6 @@ export function iframeRefusal(url: string): string | null {
   return new URL(framed).protocol === 'https:' && getPlatformOrNull()?.createIframeProxyUrl ? IFRAME_HTTP_ONLY : null;
 }
 
-/** The host part of a schemeless authority, minus any `:port`. An IPv6 literal
- *  is bracketed and full of colons, so splitting on the first `:` would yield
- *  `[` — take everything through the closing bracket instead, which keeps the
- *  form `isLoopbackHostname` recognizes. */
-function authorityHostname(authority: string): string {
-  if (!authority.startsWith('[')) return authority.split(':', 1)[0];
-  const close = authority.indexOf(']');
-  return close === -1 ? authority : authority.slice(0, close + 1);
-}
-
 /** The TCP port of a loopback URL, or null if the URL is not loopback / has no
  *  resolvable port. Defaults the port from the scheme (http→80, https→443) so a
  *  bare `http://localhost` still correlates. */
@@ -146,14 +141,8 @@ export function loopbackPort(rawUrl: string): number | null {
   try {
     const parsed = new URL(rawUrl);
     if (!isLoopbackHostname(parsed.hostname)) return null;
-    const port = parsed.port
-      ? Number(parsed.port)
-      : parsed.protocol === 'https:'
-        ? 443
-        : parsed.protocol === 'http:'
-          ? 80
-          : NaN;
-    return Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
+    if (parsed.port) return Number(parsed.port) || null;
+    return parsed.protocol === 'https:' ? 443 : parsed.protocol === 'http:' ? 80 : null;
   } catch {
     return null;
   }

@@ -140,17 +140,13 @@ export function browserHandle(provider: BrowserAutomationProvider, binding: Omit
     ...(binding.cwd !== undefined ? { cwd: binding.cwd } : {}),
     ...(isAllowedBinaryFor(provider, binding.binaryPath) ? { binaryPath: binding.binaryPath } : {}),
   };
-  const send = (op: BrowserOp): Promise<BrowserResult> => {
-    let answer: Promise<BrowserResult>;
+  const send = async (op: BrowserOp): Promise<BrowserResult> => {
     try {
-      answer = platform.browser!({ provider, binding: sent, ...op } as BrowserRequest);
+      const result = await platform.browser!({ provider, binding: sent, ...op } as BrowserRequest);
+      return result ?? { ok: false, error: 'no answer from the browser host' };
     } catch (error) {
-      answer = Promise.reject(error);
+      return { ok: false, error: messageOf(error) };
     }
-    return answer.then(
-      (result) => result ?? { ok: false, error: 'no answer from the browser host' },
-      (error: unknown) => ({ ok: false, error: messageOf(error) }),
-    );
   };
   return {
     provider,

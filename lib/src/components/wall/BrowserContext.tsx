@@ -17,8 +17,7 @@ import { wallHandleOwning } from './wall-handles';
 
 /** A screencast's size row, for a browser's context and a serving Tool's: Resize with pane, or a preset of the
  *  browser configuration the Display modal reads, whose `custom…` closes the context and opens that modal. */
-export function useScreencastSize(screen: ScreenController | null, current: RenderMode | undefined, close: () => void): BrowserContextSize | undefined {
-  const snapshot = useAgentBrowserScreenSnapshot(screen);
+export function useScreencastSize(screen: ScreenController | null, current: RenderMode | undefined, syncEngaged: boolean, close: () => void): BrowserContextSize | undefined {
   const { provider, presentation } = current ? parseRenderMode(current) : { provider: null, presentation: null };
   const screencast = provider !== null && presentation === 'screencast';
   const [config, setConfig] = useState<BrowserViewportConfig>(defaultBrowserViewportConfig);
@@ -35,7 +34,7 @@ export function useScreencastSize(screen: ScreenController | null, current: Rend
   const setting = screen.viewportSetting?.();
   const preset = matchingBrowserViewportPreset(config, setting);
   return {
-    resize: !!snapshot?.syncEngaged, preset, presets: config.viewports,
+    resize: syncEngaged, preset, presets: config.viewports,
     custom: setting?.mode === 'fixed' && !preset ? setting : undefined,
     onResize: () => screen.actions.engageSync(),
     onPreset: name => screen.actions.applyViewportSetting?.(resolveBrowserViewport(config, name)),
@@ -58,7 +57,7 @@ export function BrowserContext({ id, closing, origin, title, params, placement }
   const match = useDevServerMatch(port);
   const current = snapshot?.renderMode ?? resolveRenderMode(params);
   const { provider } = parseRenderMode(current);
-  const size = useScreencastSize(screen, current, context.close);
+  const size = useScreencastSize(screen, current, !!snapshot?.syncEngaged, context.close);
   const source = wallHandleOwning(id);
   const key = chrome?.key;
   return <BrowserContextView surfaceId={id} title={chrome?.title || title || url} url={url} closing={closing} origin={origin} placement={placement}
