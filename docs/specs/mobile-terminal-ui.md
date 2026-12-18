@@ -97,7 +97,7 @@ Source of truth: `MobileTerminalUi` and `Composer` in `lib/src/components/Mobile
 
 **While the composer is closed, `Paste` is not confirming, and the terminal is showing, a physical keyboard types straight into the terminal**, except the keys an open copy editor takes (`docs/specs/mouse-and-clipboard.md` → "4.3 Keys"). **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. **Never take the page's keys or pastes while the composition is inert.** **While `Paste` confirms, `Esc` must cancel it and `Enter` confirm it, each on the release of a press made while it shows; every other key, `⌃C` included, does nothing** (rationale).
 
-Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/components/MobileTerminalUi.tsx`.
+Source of truth: `isHardwareKeyTarget` and `HARDWARE_KEYS` in `lib/src/components/MobileTerminalUi.tsx`.
 
 ## Sessions screen
 

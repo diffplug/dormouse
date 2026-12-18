@@ -309,15 +309,6 @@ function advanceOptionOrigin(
   };
 }
 
-function optionIndexForDirection(
-  groupDirection: MobileGestureDirection,
-  direction: MobileGestureDirection | null,
-): MobileGestureOptionIndex | undefined {
-  if (!direction) return undefined;
-  const index = MOBILE_GESTURE_OPTION_DIRECTIONS[groupDirection].indexOf(direction);
-  return index === -1 ? undefined : index as MobileGestureOptionIndex;
-}
-
 function candidateForOptions(
   phase: 'options' | 'quit',
   groupDirection: MobileGestureDirection,
@@ -326,14 +317,15 @@ function candidateForOptions(
   point: MobileGesturePoint,
 ): MobileGestureOptionState {
   const dist = distance(origin, point);
-  const direction = dist >= RADIUS_HIGHLIGHT
-    ? directionFromVector(point.x - origin.x, point.y - origin.y)
-    : null;
-  const highlightedOptionIndex = optionIndexForDirection(groupDirection, direction);
-  if (highlightedOptionIndex === undefined) return {};
+  if (dist < RADIUS_HIGHLIGHT) return {};
+  const direction = directionFromVector(point.x - origin.x, point.y - origin.y);
+  if (!direction) return {};
+  const index = MOBILE_GESTURE_OPTION_DIRECTIONS[groupDirection].indexOf(direction);
+  if (index < 0) return {};
+  const highlightedOptionIndex = index as MobileGestureOptionIndex;
   const option = options[highlightedOptionIndex];
   const result: MobileGestureOptionState = { highlightedOptionIndex };
-  if (dist >= RADIUS_SELECT && direction) {
+  if (dist >= RADIUS_SELECT) {
     result.candidate = {
       phase,
       groupDirection,
