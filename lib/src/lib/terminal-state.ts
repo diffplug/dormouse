@@ -363,8 +363,6 @@ export function shortestUniqueCwdLabels(cwds: CwdState[]): Map<string, string> {
 
 export function summarizeCommandLine(raw: string): string {
   const tokens = tokenizeCommand(raw.trim());
-  if (tokens.length === 0) return DEFAULT_COMMAND_TITLE;
-
   const commandTokens = takePrimaryCommandTokens(tokens);
   if (commandTokens.length === 0) return DEFAULT_COMMAND_TITLE;
 
@@ -372,10 +370,17 @@ export function summarizeCommandLine(raw: string): string {
   // A lone `&` backgrounds the line, or leading it is PowerShell's call
   // operator; neither makes a second command worth the ` ...`.
   const hasCompound = tokens.some((token) => token !== '&' && LIST_SEPARATORS.has(token));
-  const visibleTokens = commandTitleTokens(commandTokens);
+  const program = commandProgramName(commandTokens[0]!);
+  let count = 3;
+  if (program === 'cargo' && commandTokens[1] === 'watch') count = 4;
+  else if (program === 'ssh') count = 2;
+  else if (program === 'vim' || program === 'nvim' || program === 'vi' || program === 'pytest') count = 1;
+  const visible = commandTokens[0] ? [program, ...commandTokens.slice(1, count)].join(' ') : '';
   const suffix = hasPipeline ? ' | ...' : hasCompound ? ' ...' : '';
   // One line, though a quoted argument or a substitution may span several.
-  return truncateCommandTitle(`${visibleTokens.join(' ')}${suffix}`.replace(/\s*\n\s*/g, ' '));
+  const title = (visible + suffix).replace(/\s*\n\s*/g, ' ');
+  if (title.length <= COMMAND_TITLE_LIMIT) return title;
+  return `${Array.from(title).slice(0, COMMAND_TITLE_LIMIT - 3).join('').trimEnd()}...`;
 }
 
 /**
@@ -396,23 +401,121 @@ export function summarizeCommandLine(raw: string): string {
  * and shell grammar; tests pin these in terminal-state.test.ts.
  */
 export function commandWatchKey(raw: string): string | null {
-  const commands = listCommands(tokenizeCommand(raw.trim()));
-  const words = commands[commands.length - 1] ?? [];
-  const pipe = words.indexOf('|');
-  return commandKeyOf(pipe === -1 ? words : words.slice(0, pipe));
-}
+  let command: string[] = [];
+  /** The next command starts with a case item's `pattern)`, or — after a line
+   *  `case WORD` — maybe with the `in` POSIX lets it put there. */
+  let caseNext: 'pattern' | 'in' | null = null;
+  let segment: string[] = [];
 
-/**
- * Whether `name` is a key some command line can produce: a bare
- * program name, or exactly `<runner> <script>`. Neither part holds a path
- * separator, and the program never starts with a Windows drive prefix or ends
- * in a launcher suffix — `commandProgramName` strips those. A script may look
- * like a drive prefix (`npm run b:dev`).
- */
-function isCommandKey(name: string): boolean {
-  const parts = name.split(' ');
-  if (parts.length > 2 || parts.some((part) => !part || /[\\/\s]/.test(part))) return false;
-  return !/^[A-Za-z]:/.test(parts[0]!) && !WINDOWS_EXECUTABLE_SUFFIX.test(parts[0]!);
+  const end = (): void => {
+    let words = segment;
+    segment = [];
+    if (words.length === 0) return;
+    if (CLOSING_WORDS.has(words[0]!)) {
+      if (words[0] === 'esac') caseNext = null;
+      return;
+    }
+    for (;;) {
+      if (words.length === 0) return;
+      const first = words[0]!;
+      if (caseNext === 'in') {
+        // Without it, the line was fish's `case PATTERN…`: patterns alone.
+        caseNext = first === 'in' ? 'pattern' : null;
+        if (caseNext !== null) words = words.slice(1);
+      } else if (OPENING_WORDS.has(first)) {
+        words = words.slice(1);
+      } else if (caseNext === 'pattern') {
+        caseNext = null;
+        const close = words.indexOf(')');
+        if (close === -1) break;
+        words = words.slice(close + 1);
+      } else if (first === 'case') {
+        // `case WORD in`, then the first item's pattern.
+        const inAt = words.indexOf('in', 2);
+        caseNext = inAt === -1 ? 'in' : 'pattern';
+        words = inAt === -1 ? [] : words.slice(inAt + 1);
+      } else if (LOOP_HEADERS.has(first)) {
+        return;
+      } else {
+        break;
+      }
+    }
+    const simple = words.filter((token) => !GROUPING_TOKENS.has(token));
+    if (simple.length) command = simple;
+  };
+
+  for (const token of tokenizeCommand(raw.trim())) {
+    if (!LIST_SEPARATORS.has(token)) {
+      segment.push(token);
+      continue;
+    }
+    end();
+    if (CASE_ITEM_ENDS.has(token)) caseNext = 'pattern';
+  }
+  end();
+
+  const words: string[] = [];
+  for (let i = 0; i < command.length && command[i] !== '|'; i++) {
+    const word = command[i]!;
+    const operator = REDIRECTION.exec(word)?.[0];
+    if (!operator) words.push(word);
+    else if (operator === word) {
+      if (command[i + 1] === '|') break;
+      i++; // Separate target.
+    }
+  }
+
+  // Commit to skipping a wrapper only after all its flags are understood.
+  let index = 0;
+  let packageSpec = false;
+  wrappers: for (;;) {
+    while (isEnvAssignment(words[index])) index++;
+    const program = commandProgramName(words[index] ?? '');
+    const launcher = TRANSPARENT_WRAPPERS.get(`${program} ${words[index + 1] ?? ''}`);
+    const spec = launcher ?? TRANSPARENT_WRAPPERS.get(program);
+    if (!spec) break;
+    let i = index + (launcher ? 2 : 1);
+    for (; i < words.length; i++) {
+      const word = words[i]!;
+      if (word === '--') { i++; break; }
+      if (spec.assignments && isEnvAssignment(word)) continue;
+      if (!word.startsWith('-')) break;
+      if (spec.bool?.includes(word) || spec.boolPattern?.test(word)) continue;
+      if (spec.value?.includes(word)) { i++; continue; }
+      if (word.startsWith('--')) {
+        const equals = word.indexOf('=');
+        const name = word.slice(0, equals);
+        if (equals > 0 && (spec.value?.includes(name) || spec.bool?.includes(name))) continue;
+      } else if (word.length > 2) {
+        if (spec.value?.includes(word.slice(0, 2))) continue;
+        if ([...word.slice(1)].every((letter) => spec.bool?.includes(`-${letter}`))) continue;
+      }
+      break wrappers;
+    }
+    i += spec.operands ?? 0;
+    if (i >= words.length) break;
+    index = i;
+    packageSpec = spec.packageSpec === true;
+  }
+  let program = commandProgramName(words[index] ?? '');
+  // `claude@latest`, but not a scope's leading `@`.
+  if (packageSpec) program = program.replace(/^(.+?)@[^@]*$/, '$1');
+  if (!program || /[\\/\s]/.test(program) || /^[A-Za-z]:/.test(program) || WINDOWS_EXECUTABLE_SUFFIX.test(program)) return null;
+  const spec = SCRIPT_RUNNERS.get(program);
+  if (!spec) return program;
+
+  let i = index + 1;
+  if (spec.toolchain && words[i]?.startsWith('+')) i++;
+  let dropped = false;
+  for (; i < words.length; i++) {
+    const word = words[i]!;
+    if (word.startsWith('-') && word !== '-') {
+      if (spec.value?.includes(word) || (spec.numeric?.includes(word) && /^\d+(?:\.\d+)?$/.test(words[i + 1] ?? ''))) i++;
+    } else if (spec.assignments && isEnvAssignment(word)) continue;
+    else if (!dropped && spec.drop?.includes(word)) dropped = true;
+    else return word && !/[\\/\s]/.test(word) ? `${program} ${word}` : program;
+  }
+  return program;
 }
 
 /**
@@ -921,69 +1024,6 @@ const OPENING_WORDS = new Set(['if', 'elif', 'then', 'else', 'while', 'until', '
 /** Loop headers: a name and a word list, never a command. */
 const LOOP_HEADERS = new Set(['for', 'select']);
 
-/**
- * The simple commands of a list, in order, with the shell's grammar around them
- * taken out: separators, grouping, a compound command's reserved words (POSIX
- * and fish), a loop header, and a case item's pattern; a pipeline stays in one
- * piece. Lexical, like the tokenizer, and a reserved word counts only where a
- * command starts, so `for f in *; do make; done`, `if x; then make; fi` and
- * fish's `while x; make; end` run `make`.
- */
-function listCommands(tokens: readonly string[]): string[][] {
-  const commands: string[][] = [];
-  /** The next command starts with a case item's `pattern)`, or — after a line
-   *  `case WORD` — maybe with the `in` POSIX lets it put there. */
-  let caseNext: 'pattern' | 'in' | null = null;
-  let segment: string[] = [];
-
-  const end = (): void => {
-    let words = segment;
-    segment = [];
-    if (words.length === 0) return;
-    if (CLOSING_WORDS.has(words[0]!)) {
-      if (words[0] === 'esac') caseNext = null;
-      return;
-    }
-    for (;;) {
-      if (words.length === 0) return;
-      const first = words[0]!;
-      if (caseNext === 'in') {
-        // Without it, the line was fish's `case PATTERN…`: patterns alone.
-        caseNext = first === 'in' ? 'pattern' : null;
-        if (caseNext !== null) words = words.slice(1);
-      } else if (OPENING_WORDS.has(first)) {
-        words = words.slice(1);
-      } else if (caseNext === 'pattern') {
-        caseNext = null;
-        const close = words.indexOf(')');
-        if (close === -1) break;
-        words = words.slice(close + 1);
-      } else if (first === 'case') {
-        // `case WORD in`, then the first item's pattern.
-        const inAt = words.indexOf('in', 2);
-        caseNext = inAt === -1 ? 'in' : 'pattern';
-        words = inAt === -1 ? [] : words.slice(inAt + 1);
-      } else if (LOOP_HEADERS.has(first)) {
-        return;
-      } else {
-        break;
-      }
-    }
-    commands.push(words.filter((token) => !GROUPING_TOKENS.has(token)));
-  };
-
-  for (const token of tokens) {
-    if (!LIST_SEPARATORS.has(token)) {
-      segment.push(token);
-      continue;
-    }
-    end();
-    if (CASE_ITEM_ENDS.has(token)) caseNext = 'pattern';
-  }
-  end();
-  return commands.filter((words) => words.length > 0);
-}
-
 interface FlagSpec {
   /** Flags that take the next word as their value. */
   value?: readonly string[];
@@ -1068,108 +1108,10 @@ const SCRIPT_RUNNERS: ReadonlyMap<string, RunnerSpec> = new Map(Object.entries({
   just: { value: ['-f', '--justfile', '-d', '--working-directory', '--shell', '--dotenv-path', '--dotenv-filename', '--color'], assignments: true },
 } satisfies Record<string, RunnerSpec>));
 
-/** How many words a wrapper flag occupies under `spec`: 0 when it is not one it knows. */
-function flagWidth(words: readonly string[], index: number, spec: WrapperSpec): number {
-  const word = words[index]!;
-  if (spec.bool?.includes(word) || spec.boolPattern?.test(word)) return 1;
-  if (spec.value?.includes(word)) return 2;
-  const equals = word.indexOf('=');
-  if (word.startsWith('--')) {
-    const name = equals > 0 ? word.slice(0, equals) : null;
-    return name !== null && [spec.value, spec.bool].some((list) => list?.includes(name)) ? 1 : 0;
-  }
-  if (word.length > 2) {
-    if (spec.value?.includes(word.slice(0, 2))) return 1;
-    if ([...word.slice(1)].every((letter) => spec.bool?.includes(`-${letter}`))) return 1;
-  }
-  return 0;
-}
-
-/**
- * Where the command a wrapper at `index` runs starts, and whether that command
- * is a package spec; null when `words` holds no wrapper there, or one whose
- * flags are not understood.
- */
-function wrappedCommandIndex(words: readonly string[], index: number): { index: number; packageSpec: boolean } | null {
-  const program = commandProgramName(words[index] ?? '');
-  const launcher = TRANSPARENT_WRAPPERS.get(`${program} ${words[index + 1] ?? ''}`);
-  const spec = launcher ?? TRANSPARENT_WRAPPERS.get(program);
-  if (!spec) return null;
-  let i = index + (launcher ? 2 : 1);
-  while (i < words.length) {
-    const word = words[i]!;
-    if (word === '--') {
-      i += 1;
-      break;
-    }
-    if (spec.assignments && isEnvAssignment(word)) {
-      i += 1;
-      continue;
-    }
-    if (!word.startsWith('-')) break;
-    const width = flagWidth(words, i, spec);
-    if (width === 0) return null;
-    i += width;
-  }
-  i += spec.operands ?? 0;
-  return i < words.length ? { index: i, packageSpec: spec.packageSpec === true } : null;
-}
-
 /** A redirection word: its operator after an optional fd (`2>&1`, `>log`), or
  *  the operator alone, its target the next word. A `<(…)` / `>(…)`
  *  substitution is a word, not one. */
 const REDIRECTION = /^\d*(?:&>>?|[<>]&|>\||<>|>>?|<<<|<<-?|<)(?!\()/;
-
-/** One simple command's key: redirections, wrappers and assignments skipped, runners keyed by script. */
-function commandKeyOf(command: readonly string[]): string | null {
-  const words: string[] = [];
-  for (let i = 0; i < command.length; i++) {
-    const word = command[i]!;
-    const operator = REDIRECTION.exec(word)?.[0];
-    if (!operator) words.push(word);
-    else if (operator === word) i++; // Separate target.
-  }
-  let index = 0;
-  let packageSpec = false;
-  for (;;) {
-    while (isEnvAssignment(words[index])) index += 1;
-    const wrapped = wrappedCommandIndex(words, index);
-    if (!wrapped) break;
-    ({ index, packageSpec } = wrapped);
-  }
-  let program = commandProgramName(words[index] ?? '');
-  // `claude@latest`, but not a scope's leading `@`.
-  if (packageSpec) program = program.replace(/^(.+?)@[^@]*$/, '$1');
-  // A name with a space in it would read back as `<runner> <script>`.
-  if (program.includes(' ') || !isCommandKey(program)) return null;
-  const runner = SCRIPT_RUNNERS.get(program);
-  if (!runner) return program;
-  const script = runnerScript(words, index + 1, runner);
-  return script !== null && isCommandKey(`${program} ${script}`) ? `${program} ${script}` : program;
-}
-
-/** The first word after a runner's own flags (and its shared verb): its script or target. */
-function runnerScript(words: readonly string[], from: number, spec: RunnerSpec): string | null {
-  let i = from;
-  if (spec.toolchain && words[i]?.startsWith('+')) i += 1;
-  let dropped = false;
-  while (i < words.length) {
-    const word = words[i]!;
-    if (word.startsWith('-') && word !== '-') {
-      // Any flag it does not list as taking a word stands alone.
-      const takesWord = spec.value?.includes(word) || (spec.numeric?.includes(word) && /^\d+(?:\.\d+)?$/.test(words[i + 1] ?? ''));
-      i += takesWord ? 2 : 1;
-    } else if (spec.assignments && isEnvAssignment(word)) {
-      i += 1;
-    } else if (!dropped && spec.drop?.includes(word)) {
-      dropped = true;
-      i += 1;
-    } else {
-      return word;
-    }
-  }
-  return null;
-}
 
 /** A path reduced to its last segment, in either dialect. */
 function commandBasename(command: string): string {
@@ -1192,23 +1134,6 @@ const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com|ps1)$/i;
  */
 export function commandProgramName(command: string): string {
   return commandBasename(command).replace(WINDOWS_EXECUTABLE_SUFFIX, '');
-}
-
-function commandTitleTokens(tokens: string[]): string[] {
-  const command = tokens[0];
-  if (!command) return [];
-  const program = commandProgramName(command);
-  const rest = tokens.slice(1);
-
-  if (program === 'cargo' && rest[0] === 'watch') return [program, ...rest.slice(0, 3)];
-  if (program === 'ssh') return [program, ...rest.slice(0, 1)];
-  if (program === 'vim' || program === 'nvim' || program === 'vi' || program === 'pytest') return [program];
-  return [program, ...rest.slice(0, 2)];
-}
-
-function truncateCommandTitle(title: string): string {
-  if (title.length <= COMMAND_TITLE_LIMIT) return title;
-  return `${Array.from(title).slice(0, COMMAND_TITLE_LIMIT - 3).join('').trimEnd()}...`;
 }
 
 function headerPrimary(pane: TerminalPaneState): { text: string; failed: boolean } {
