@@ -6,7 +6,7 @@
 
 ## Host capability
 
-A host offers the mode by setting `PlatformAdapter.paneWebview` before the first render; standalone sets it on macOS 14 and later and on Windows (rationale). **Must send one view's commands to the host one at a time, in order**, a still request aside (rationale). On Windows `open` answers before the view exists, and its page follows as events (rationale). **Must render a `webview` Surface with the iframe renderer on a host without it, keeping `renderMode` stored**, so the Surface returns to its mode on a host that has it.
+A host offers the mode by setting `PlatformAdapter.paneWebview` before the first render; standalone sets it on macOS 14 and later and on Windows (rationale). **Must serialize commands per view in issue order**, except still requests (rationale). On Windows `open` answers before the view exists, and its page follows as events (rationale). **Must render a `webview` Surface with the iframe renderer on a host without it, keeping `renderMode` stored**, so the Surface returns to its mode on a host that has it.
 
 Every pane webview is built with wry on the app window, in one Rust file, never through Tauri's `unstable` multiwebview (`docs/specs/security-local.md` -> "Webview panes"; rationale).
 

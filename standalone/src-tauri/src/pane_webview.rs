@@ -112,6 +112,21 @@ fn is_web(url: &str) -> bool {
     matches!(scheme(url).as_deref(), Some("http" | "https"))
 }
 
+#[cfg(any(target_os = "macos", windows))]
+fn web_only(url: &str) -> Result<(), String> {
+    is_web(url).then_some(()).ok_or_else(|| format!("not an http(s) URL: {url}"))
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn history_action(dir: &str) -> Result<fn(&wry::WebView) -> wry::Result<()>, String> {
+    match dir {
+        "back" => Ok(wry::WebView::go_back),
+        "forward" => Ok(wry::WebView::go_forward),
+        "reload" => Ok(wry::WebView::reload),
+        _ => Err(format!("unknown history direction: {dir}")),
+    }
+}
+
 /// What a page may load, in any frame: pages frame their own `about:`,
 /// `blob:` and `data:` documents. Anything else would leave the engine: a
 /// file, or a scheme another app answers.
@@ -545,10 +560,6 @@ mod imp {
     ];
     const POLL: Duration = Duration::from_millis(250);
 
-    fn web_only(url: &str) -> Result<(), String> {
-        is_web(url).then_some(()).ok_or_else(|| format!("not an http(s) URL: {url}"))
-    }
-
     struct Pane {
         /// Before `view`, so a pending one is answered while its view lives.
         dialog: Option<Dialog>,
@@ -886,15 +897,7 @@ mod imp {
     }
 
     pub fn history(webview: Webview, id: String, dir: String) -> Result<(), String> {
-        on_view(webview, id, true, move |view, _| {
-            match dir.as_str() {
-                "back" => view.go_back(),
-                "forward" => view.go_forward(),
-                "reload" => view.reload(),
-                _ => return Err(format!("unknown history direction: {dir}")),
-            }
-            .map_err(|e| e.to_string())
-        })
+        on_view(webview, id, true, move |view, _| history_action(&dir)?(view).map_err(|e| e.to_string()))
     }
 
     pub fn focus(webview: Webview, id: Option<String>, from: Option<String>) -> Result<(), String> {
@@ -1518,9 +1521,7 @@ mod imp {
         })
         .flatten();
         let Some((view, from, was_shown, loading, page, _dialog)) = existing else {
-            if !is_web(&url) {
-                return Err(format!("not an http(s) URL: {url}"));
-            }
+            web_only(&url)?;
             let (page, loading) = (no_page(true), Rc::new(Cell::new(Some(FIRST_LOAD))));
             let pane = Pane {
                 view: None, owner, url, page, focused: false, rect: None, shown: false, want_focus: false, loading,
@@ -1933,9 +1934,7 @@ mod imp {
     }
 
     pub fn navigate(webview: Webview, id: String, url: String) -> Result<(), String> {
-        if !is_web(&url) {
-            return Err(format!("not an http(s) URL: {url}"));
-        }
+        web_only(&url)?;
         let view = owned(&webview, &id, |pane| {
             pane.url = url.clone();
             pane.view.clone()
@@ -1945,12 +1944,7 @@ mod imp {
 
     pub fn history(webview: Webview, id: String, dir: String) -> Result<(), String> {
         let Some(view) = owned(&webview, &id, |pane| pane.view.clone()) else { return Ok(()) };
-        let go: fn(&WebView) -> wry::Result<()> = match dir.as_str() {
-            "back" => WebView::go_back,
-            "forward" => WebView::go_forward,
-            "reload" => WebView::reload,
-            _ => return Err(format!("unknown history direction: {dir}")),
-        };
+        let go = history_action(&dir)?;
         view.map_or(Ok(()), |view| go(&view).map_err(|e| e.to_string()))
     }
 
