@@ -6,7 +6,7 @@ import { isReplaceableShell } from './close-kind';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
 import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, setSidebarCollapsed, unpinSidebar } from '../../lib/workspace-store';
-import { addPendingKill } from '../../lib/pending-kills';
+import { addPendingKill, getPendingKills, isOwnPendingKill } from '../../lib/pending-kills';
 import { getAux, auxHasWork } from '../../lib/aux-terminal';
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { workspaceRecord, type PersistedSession, type WorkspaceId } from '../../lib/session-types';
@@ -310,6 +310,9 @@ function pendWorkspace(id: WorkspaceId): void {
     const workspace = getWorkspace(replacement);
     const wall = getWallHandle(replacement);
     if (!workspace?.nameIsAuto || workspace.alertDelivery || !wall) return;
+    // A pending kill out of its layout is still the user's, and closing the
+    // replacement would drain it early.
+    if (getPendingKills().some(kill => isOwnPendingKill(kill, replacement))) return;
     const members = wall.surfaceIds();
     const [shell] = members;
     if (members.length === 1 && isReplaceableShell(shell, wall.surfaceMeta(shell)?.params)) {
