@@ -376,7 +376,7 @@ open:
   it('opens through a rule naming an import, from the imported file', async () => {
     const { target, result } = await open('a.view');
     expect(result).toMatchObject({ status: 'ok', scope: 'user', name: 'viewer', path: join(root, 'viewer', 'dormouse.yml'),
-      run: ['view', join(root, 'viewer', 'main.js'), target], target, importedBy: config });
+      run: ['view', `${join(root, 'viewer')}/main.js`, target], target, importedBy: config });
     expect(result).not.toHaveProperty('entry');
   });
 

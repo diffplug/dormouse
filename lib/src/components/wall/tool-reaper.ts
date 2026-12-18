@@ -84,18 +84,6 @@ export function toolRunUnvouched(id: string, params: Record<string, unknown>): s
   return null;
 }
 
-/** Resolves once `done()` holds after a pane-state change, or at the deadline. */
-function waitFor(id: string, done: () => boolean, timeoutMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    const finish = () => { clearTimeout(timer); unsubscribe(); resolve(); };
-    const timer = setTimeout(finish, timeoutMs);
-    const unsubscribe = subscribeToTerminalPaneState((changed) => {
-      if ((changed === undefined || changed === id) && done()) finish();
-    });
-    if (done()) finish();
-  });
-}
-
 /**
  * Stop `id` with the graceful-stop signal and kill its PTY: Ctrl+C, then the
  * prompt or the grace, whichever comes first. Keeps the state of the last
@@ -111,7 +99,16 @@ export async function stopTool(lath: LathWallEngine, id: string): Promise<boolea
     // The stop is the host's own doing: never a command-exit ring or a push.
     holdForHostInterrupt(id);
     getPlatform().writePty(id, '\x03');
-    await waitFor(id, () => !registry.has(id) || getTerminalPaneState(id).currentCommand === null, TOOL_STOP_GRACE_MS);
+    await new Promise<void>(resolve => {
+      const finish = () => { clearTimeout(timer); unsubscribe(); resolve(); };
+      const timer = setTimeout(finish, TOOL_STOP_GRACE_MS);
+      const check = (changed?: string) => {
+        if (changed !== undefined && changed !== id) return;
+        if (!registry.has(id) || getTerminalPaneState(id).currentCommand === null) finish();
+      };
+      const unsubscribe = subscribeToTerminalPaneState(check);
+      check();
+    });
     await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
   } finally {
     kept = endToolStop(id);

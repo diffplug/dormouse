@@ -136,14 +136,8 @@ export function useToolServing({
       const leaves = toolLeaves(lath, doorsRef.current);
       // A killed tool never reaches the exit branch below, so prune by absence.
       const live = new Set(leaves.map((leaf) => leaf.id));
-      for (const id of seenPorts.current.keys()) {
-        if (!live.has(id)) seenPorts.current.delete(id);
-      }
-      for (const id of observedRuns.current.keys()) {
-        if (!live.has(id)) observedRuns.current.delete(id);
-      }
-      for (const id of quiet.current.keys()) {
-        if (!live.has(id)) quiet.current.delete(id);
+      for (const records of [seenPorts.current, observedRuns.current, quiet.current]) {
+        for (const id of records.keys()) if (!live.has(id)) records.delete(id);
       }
 
       // Pass one, synchronous: fold in whatever the running commands announced
@@ -154,43 +148,29 @@ export function useToolServing({
         if (only && !only.has(leaf.id)) continue;
         const run = getTerminalPaneState(leaf.id).currentCommand;
         const runId = run?.id ?? null;
-        const runChanged = observedRuns.current.has(leaf.id) && observedRuns.current.get(leaf.id) !== runId;
+        const previousRun = observedRuns.current.get(leaf.id);
+        const runChanged = previousRun !== undefined && previousRun !== runId;
         observedRuns.current.set(leaf.id, runId);
         const running = run !== null && isReportedCommandLine(run.rawCommandLine, leaf.params.command);
-        const announce = running ? getToolAnnounce(leaf.id) : null;
         // A held state is for the run that starts next: that run claims it, and
         // once it is gone without serving (a Tool with no page), nothing keeps it.
         const held = leaf.params.toolRehydrate as { run?: unknown } | undefined;
         if (held && typeof held === 'object') {
-          if (held.run === undefined) { if (running) lath.store.updateParams(leaf.id, { toolRehydrate: { ...held, run: runId } }); }
-          else if (!running || held.run !== runId) lath.store.updateParams(leaf.id, { toolRehydrate: undefined });
+          if (held.run === undefined && running) lath.store.updateParams(leaf.id, { toolRehydrate: { ...held, run: runId } });
+          if (held.run !== undefined && (!running || held.run !== runId)) lath.store.updateParams(leaf.id, { toolRehydrate: undefined });
         }
 
-        const hasUrl = browserUrlFromParams(leaf.params) !== null;
-        const hasConflict = toolPortConflictFromParams(leaf.params) !== null;
-
-        // Command exit retires the browser and the pane flips back to a prompt
-        // above the tool's dying words. Re-running revives it on the same
-        // Surface, because the params, not the id, changed. A conflict is
-        // derived the same way and retires with it, so a re-run gets a fresh
-        // verdict rather than the last run's.
-        // Drop the settle memory on *any* exit, not only one that committed: a
-        // command that died mid-settle would otherwise leave its port list
-        // behind, and the next run's first tick would compare equal to it and
-        // commit immediately — framing whichever port bound earliest, which is
-        // the regression the settle window exists to prevent.
+        // Retire the previous browser and conflict on exit. Clear settle memory
+        // even if it never committed: a new run must not count the old run's
+        // last scan as its own first scan and frame whichever port bound first.
         if (!running || runChanged) {
           seenPorts.current.delete(leaf.id);
           quiet.current.delete(leaf.id);
+          if (retireToolBrowser(lath, leaf.id, leaf.params) || !running) continue;
         }
-
-        if ((!running || runChanged) && retireToolBrowser(lath, leaf.id, leaf.params)) continue;
-        // An announcement outranks whatever autobind decided, framed or
-        // refused: a conflict is a verdict about *guessing*, not a final state,
-        // so a tool that names its port after autobind refused must still be
-        // framed rather than be told to announce a port it just announced.
-        // Only a changed port/path re-points a live browser. Compare the
-        // applied announcement params, not params.url, to preserve navigation.
+        // An announcement can override an autobind conflict. Compare it to
+        // the last one applied, not params.url, so navigation survives.
+        const announce = getToolAnnounce(leaf.id);
         const announcedPort = announce?.port ?? null;
         // Transfer content bypasses the parser; reject authority-bearing paths
         // here too before resolving the path against the scanned listener.
@@ -198,8 +178,7 @@ export function useToolServing({
         const appliedPath = validToolServePath(leaf.params.toolAnnouncedPath) ? leaf.params.toolAnnouncedPath : '/';
         const announcementChanged = announcedPort !== null
           && (leaf.params.toolAnnouncedPort !== announcedPort || appliedPath !== announcedPath);
-        if (!running) continue;
-        if ((hasUrl || hasConflict) && !announcementChanged) continue;
+        if (!announcementChanged && (browserUrlFromParams(leaf.params) !== null || toolPortConflictFromParams(leaf.params) !== null)) continue;
         // `announced` never guesses: no announcement, nothing to scan for. An
         // announcement's own scan never counts as an autobind settle tick,
         // which two scans milliseconds apart would make meaningless.
@@ -218,9 +197,8 @@ export function useToolServing({
       // Pass two: apply each verdict, re-checking the state every scan was
       // decided against — the awaits above gave the Surface time to be killed,
       // moved, or handed a different command.
-      for (let index = 0; index < scanning.length; index += 1) {
+      for (const { leaf, run, announcedPort, announcedPath } of scanning) {
         if (cancelled || paused()) return;
-        const { leaf, run, announcedPort, announcedPath } = scanning[index];
         if (!isToolParams(lath.getMeta(leaf.id)?.params) || getTerminalPaneState(leaf.id).currentCommand?.id !== run.id) continue;
         // A scan that fails is a scan that finds nothing yet.
         const ports = portsById[leaf.id];

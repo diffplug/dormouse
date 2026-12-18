@@ -81,20 +81,19 @@ export function toolEditorLabel(id: string): string {
 export async function decideEditorClose(choice: 'save' | 'discard' | 'cancel'): Promise<void> {
   const current = prompt;
   if (!current || current.saving) return;
-  if (choice === 'save') {
-    // Only a cancel or a newer prompt replaces this one while it saves.
-    const busy = { ...current, saving: true, error: undefined };
-    prompt = busy; emit();
-    try {
-      for (const { id } of current.items) {
-        await saveEditor(id);
-        if (prompt !== busy) return;
-      }
-      if (current.items.some(({ id }) => getToolDirty(id) === true)) throw new Error(NEWER_EDITS);
-    } catch (error) {
+  if (choice !== 'save') return finish(choice === 'discard');
+  // Only a cancel or a newer prompt replaces this one while it saves.
+  const busy = { ...current, saving: true, error: undefined };
+  prompt = busy; emit();
+  try {
+    for (const { id } of current.items) {
+      await saveEditor(id);
       if (prompt !== busy) return;
-      prompt = { ...current, saving: false, error: messageOf(error) }; emit(); return;
     }
+    if (current.items.some(({ id }) => getToolDirty(id) === true)) throw new Error(NEWER_EDITS);
+  } catch (error) {
+    if (prompt !== busy) return;
+    prompt = { ...current, saving: false, error: messageOf(error) }; emit(); return;
   }
-  finish(choice !== 'cancel');
+  finish(true);
 }
