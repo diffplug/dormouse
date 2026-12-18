@@ -81,15 +81,14 @@ const MAC_FILE_PATHS_SCRIPT = [
 const MAC_CLIPBOARD_TYPES_SCRIPT = 'clipboard info';
 
 function parseUriList(stdout) {
-  return stdout
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter((s) => s.startsWith('file://'))
-    .map((uri) => {
-      try { return decodeURIComponent(uri.slice('file://'.length)); }
-      catch { return null; }
-    })
-    .filter(Boolean);
+  const paths = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const uri = line.trim();
+    if (!uri.startsWith('file://') || uri === 'file://') continue;
+    try { paths.push(decodeURIComponent(uri.slice('file://'.length))); }
+    catch { /* A malformed URI doesn't invalidate its neighbors. */ }
+  }
+  return paths;
 }
 
 async function readClipboardFilePaths(runtime = {}) {
