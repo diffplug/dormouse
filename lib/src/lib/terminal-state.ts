@@ -223,10 +223,17 @@ export function cwdFromOsc7(rawUriInput: string, now = Date.now(), localHost?: s
   if (parsed.protocol !== 'file:') return null;
 
   const decodedPath = boundedCwdValue(normalizeFileUriPath(safeDecodeURIComponent(parsed.pathname)));
-  // Bounded the same way `decodedPath` is. The host is retained, rendered, and
-  // part of `cwdIdentity`, so it is sanitized where it is built rather than on
-  // the URL parser rejecting every control character a host could decode to.
-  const host = reportedHost(fileUriHost(rawUri, parsed.hostname), localHost);
+  // Keep the authority's original case and literal localhost. For every other
+  // difference (including IDNA and invisible characters) use the URL parser's
+  // mapped hostname. reportedHost bounds and sanitizes either spelling.
+  const encoded = /^file:\/\/([^/?#]*)/i.exec(rawUri)?.[1];
+  let hostname = parsed.hostname;
+  if (encoded) {
+    const original = safeDecodeURIComponent(encoded);
+    const lower = original.toLowerCase();
+    if (lower === hostname || (!hostname && lower === 'localhost')) hostname = original;
+  }
+  const host = reportedHost(hostname, localHost);
   return {
     uri: rawUri,
     path: decodedPath,
@@ -301,15 +308,41 @@ export function cwdDisplay(cwd: CwdState, options: DirectoryDisplayOptions = {})
   const style = options.style ?? 'short';
   const pathLabel = style === 'full'
     ? formatFullPath(cwd.path, options.homePath)
-    : formatTrailingPath(cwd.path, cwd.pathKind, style === 'basename' ? 1 : 2);
+    : formatTrailingPath(cwd, style === 'basename' ? 1 : 2);
   return cwd.isRemote && cwd.host ? `${cwd.host}:${pathLabel}` : pathLabel;
 }
 
 export function shortestUniqueCwdLabels(cwds: CwdState[]): Map<string, string> {
-  const unique = uniqueByIdentity(cwds);
-  const maxDepth = Math.max(...unique.map((cwd) => pathParts(cwd.path, cwd.pathKind).segments.length), 1);
-  for (let depth = 1; ; depth += 1) {
-    const labels = withRequiredHostPrefixes(unique, depth);
+  // Keep the first report for each identity, in input order. A deeper suffix
+  // can reuse both the normalized path and the identity from the first pass.
+  type Entry = { id: string; cwd: CwdState; parts: ReturnType<typeof pathParts> };
+  const unique = new Map<string, Entry>();
+  let maxDepth = 1;
+  for (const cwd of cwds) {
+    const id = cwdIdentity(cwd);
+    if (unique.has(id)) continue;
+    const parts = pathParts(cwd.path, cwd.pathKind);
+    maxDepth = Math.max(maxDepth, parts.segments.length);
+    unique.set(id, { id, cwd, parts });
+  }
+  const labels = new Map<string, string>();
+  for (let depth = 1; ; depth++) {
+    const groups = new Map<string, Entry[]>();
+    for (const entry of unique.values()) {
+      const label = formatTrailingPath(entry.cwd, depth, entry.parts);
+      labels.set(entry.id, label);
+      const group = groups.get(label);
+      if (group) group.push(entry);
+      else groups.set(label, [entry]);
+    }
+    for (const [label, group] of groups) {
+      const needHost = group.length > 1 &&
+        new Set(group.map(({ cwd }) => cwd.path)).size < group.length &&
+        new Set(group.map(({ cwd }) => cwd.host ?? '')).size > 1;
+      for (const { id, cwd } of group) {
+        if (cwd.host && (cwd.isRemote || needHost)) labels.set(id, `${cwd.host}:${label}`);
+      }
+    }
     const seen = new Set<string>();
     const collisions = new Set<string>();
     for (const label of labels.values()) {
@@ -321,8 +354,7 @@ export function shortestUniqueCwdLabels(cwds: CwdState[]): Map<string, string> {
 
     // Suffixes lose repeated and trailing separators. Use the reported
     // spelling for just those collisions, starting from the unprefixed path.
-    for (const cwd of unique) {
-      const id = cwdIdentity(cwd);
+    for (const { id, cwd } of unique.values()) {
       if (collisions.has(labels.get(id)!)) labels.set(id, cwd.host ? `${cwd.host}:${cwd.path}` : cwd.path);
     }
     return labels;
@@ -487,17 +519,12 @@ export function deriveHeader(
   return { primary: primary.text, secondary, lastCommandFailed: primary.failed || undefined };
 }
 
-/** A single surface's display label: the derived header primary, with the
- *  saved/fallback title substituted when the primary is the generic command
- *  title. The one place to compose `deriveHeader` + `resolveDisplayPrimary` for
- *  one pane. **Takes no sibling set**: only `deriveHeader`'s `secondary`
- *  disambiguates against siblings, and this drops it — callers that need
- *  `secondary`/`lastCommandFailed` use `deriveHeader` directly. */
+/** One Surface needs only its primary title, without sibling disambiguation. */
 export function deriveSurfaceLabel(
   pane: TerminalPaneState,
   fallbackTitle: string | null | undefined,
 ): string {
-  return resolveDisplayPrimary(deriveHeader(pane, []).primary, fallbackTitle);
+  return resolveDisplayPrimary(headerPrimary(pane).text, fallbackTitle);
 }
 
 export function terminalTitleFromNotification(
@@ -545,32 +572,6 @@ function finishedActivity(exitCode: number | undefined): ShellActivity {
 export function normalizeFileUriPath(pathname: string): string {
   if (/^\/[A-Za-z]:\//.test(pathname)) return pathname.slice(1);
   return pathname;
-}
-
-/**
- * The OSC 7 host, taken from the URL parser except where the raw slice is the
- * only place a distinction the header and `cwdIdentity` need survives.
- *
- * `parsed.hostname` is the mapped host: lowercased, IDNA-mapped (ignorable code
- * points removed, non-ASCII punycoded), and — for the file scheme alone —
- * `localhost` flattened to the empty string. Two of those erase something
- * worth keeping, so the raw slice wins for them and only them:
- *
- * - case, which is why the slice exists at all (`Prod-Box`, not `prod-box`);
- * - the literal `localhost` spelling, which the parser drops.
- *
- * Every other divergence is the parser normalizing input the slice reproduces
- * verbatim, and the mapped answer is the truthful one: `file://loc<ZWSP>alhost`
- * is localhost, so taking the slice would render a zero-width `localhost` that
- * reads as remote and splits its pane from the real one in the same directory.
- */
-function fileUriHost(uri: string, parsedHostname: string): string {
-  // A ? or # ends the authority too. Including either tail would skew grouping.
-  const encoded = /^file:\/\/([^/?#]*)/i.exec(uri)?.[1];
-  if (!encoded) return parsedHostname;
-  const host = safeDecodeURIComponent(encoded);
-  const lower = host.toLowerCase();
-  return lower === parsedHostname || (!parsedHostname && lower === 'localhost') ? host : parsedHostname;
 }
 
 function safeDecodeURIComponent(value: string): string {
@@ -633,10 +634,9 @@ export function formatFullPath(path: string, homePath?: string): string {
   return candidate === home || candidate.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-function formatTrailingPath(path: string, kind: PathKind, depth: number): string {
-  const parts = pathParts(path, kind);
+function formatTrailingPath({ path, pathKind: kind }: CwdState, depth: number, parts = pathParts(path, kind)): string {
   if (parts.segments.length === 0) return parts.root || path || DEFAULT_DIRECTORY_LABEL;
-  const tail = parts.segments.slice(-Math.max(1, depth)).join(parts.separator);
+  const tail = parts.segments.slice(-depth).join(parts.separator);
   if (kind === 'windows' && parts.root && depth >= parts.segments.length) {
     return `${parts.root}${tail}`;
   }
@@ -663,39 +663,6 @@ function pathParts(path: string, kind: PathKind): { root: string; segments: stri
     segments: path.split('/').filter(Boolean),
     separator: '/',
   };
-}
-
-function uniqueByIdentity(cwds: CwdState[]): CwdState[] {
-  const result = new Map<string, CwdState>();
-  for (const cwd of cwds) {
-    const id = cwdIdentity(cwd);
-    if (!result.has(id)) result.set(id, cwd);
-  }
-  return [...result.values()];
-}
-
-function withRequiredHostPrefixes(cwds: CwdState[], depth: number): Map<string, string> {
-  const result = new Map<string, string>();
-  const groups = new Map<string, CwdState[]>();
-  for (const cwd of cwds) {
-    const label = formatTrailingPath(cwd.path, cwd.pathKind, depth);
-    result.set(cwdIdentity(cwd), label);
-    const group = groups.get(label) ?? [];
-    group.push(cwd);
-    groups.set(label, group);
-  }
-
-  for (const [label, group] of groups) {
-    const samePathDifferentHosts = new Set(group.map((cwd) => cwd.path)).size < group.length &&
-      new Set(group.map((cwd) => cwd.host ?? '')).size > 1;
-    for (const cwd of group) {
-      if (cwd.host && (cwd.isRemote || samePathDifferentHosts)) {
-        result.set(cwdIdentity(cwd), `${cwd.host}:${label}`);
-      }
-    }
-  }
-
-  return result;
 }
 
 /**

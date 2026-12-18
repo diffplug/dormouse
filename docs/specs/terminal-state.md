@@ -64,7 +64,7 @@ Titles:
 
 **Supported-but-malformed semantic OSCs are consumed without changing state.**
 
-Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/terminal-protocol.ts`; `fileUriHost` / `cwdFromManualPath` / `boundedCwdValue` in `lib/src/lib/terminal-state.ts`; `seedTerminalManualCwd` and `seedLaunchedCommand` in `lib/src/lib/terminal-state-store.ts`.
+Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/terminal-protocol.ts`; `cwdFromOsc7` / `cwdFromManualPath` / `boundedCwdValue` in `lib/src/lib/terminal-state.ts`; `seedTerminalManualCwd` and `seedLaunchedCommand` in `lib/src/lib/terminal-state-store.ts`.
 
 ## Shell-integration injection
 
@@ -167,7 +167,7 @@ Header priority — first match wins:
 
 **`<idle> ${LAST_TITLE}` persists across prompt/editing transitions** until a new `commandStart` replaces it, keeping visible which program just exited; only a pane with no `lastCommand` shows plain `<idle>`.
 
-Callers showing one Session's label use `deriveSurfaceLabel()` = `deriveHeader` + `resolveDisplayPrimary()`, which substitutes the Session's saved/fallback title when the derived primary is the generic `shell` label. **`<idle>` is never substituted**, so an idle pane is not mislabeled with a stale saved title.
+**Must use `deriveSurfaceLabel()` for a single Session.** Only the generic `shell` primary yields to the saved or fallback title. **Never substitute for `<idle>`.**
 
 **Must distinguish duplicate primary labels by the shortest unique directory suffix**, from `currentCommand.cwdAtStart` while a command runs, else `pane.cwd`. Where suffixes still collide, keep the reported path and show its host at most once.
 
