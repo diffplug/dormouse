@@ -239,10 +239,8 @@ function marksFor(ids: readonly string[], requestId: string): Promise<Map<string
   const wanted = new Set(ids);
   if (wanted.size === 0 || !movePlatform?.onPtyMarked) return Promise.resolve(marks);
   return new Promise((resolve) => {
-    let done = false;
+    // Runs once: the last mark clears the timer, and the timer unsubscribes.
     const finish = () => {
-      if (done) return;
-      done = true;
       clearTimeout(timer);
       unsubscribe();
       resolve(marks);
@@ -340,13 +338,6 @@ function handleArrivalFailed(workspaceId: WorkspaceId, reason: string, replayIds
   move.settle({ moved: false, reason });
 }
 
-/** A hand-back's replay is one since-mark slice per id over the sidecar's
- *  stdio; the same room an arrival gets. */
-const HAND_BACK_REPLAY_TIMEOUT_MS = ARRIVAL_TIMEOUT_MS;
-
-/** The token Rust echoes on a hand-back's replay. */
-const handBackRequestId = (workspaceId: WorkspaceId): string => `handback-${workspaceId}`;
-
 /**
  * Catch the replay Rust requests for a handed-back Workspace: every byte from
  * each id's mark to the hand-back went to the target, or nowhere, and its xterm
@@ -358,7 +349,8 @@ const handBackRequestId = (workspaceId: WorkspaceId): string => `handback-${work
 function acceptHandBackReplay(workspaceId: WorkspaceId, ids: readonly string[]): void {
   const platform = movePlatform;
   if (!platform) return;
-  const requestId = handBackRequestId(workspaceId);
+  // The token Rust's hand-back stamps on this replay.
+  const requestId = `handback-${workspaceId}`;
   const wanted = new Set(ids);
   const exited = new Map<string, number>();
   const onList = (detail: { ptys: PtyInfo[]; requestId?: string }) => {
@@ -390,7 +382,8 @@ function acceptHandBackReplay(workspaceId: WorkspaceId, ids: readonly string[]):
   };
   platform.onPtyList(onList);
   platform.onPtyReplay(onReplay);
-  const timer = setTimeout(finish, HAND_BACK_REPLAY_TIMEOUT_MS);
+  // One since-mark slice per id over the sidecar's stdio: an arrival's room.
+  const timer = setTimeout(finish, ARRIVAL_TIMEOUT_MS);
 }
 
 // --- Target ------------------------------------------------------------------
@@ -589,9 +582,7 @@ export function initWorkspaceMoves(platform: PlatformAdapter): void {
   void listenToWindow("dormouse://workspace-arriving", () => {
     void adoptQueued();
   });
-  void listenToWindow<{ workspaceId: WorkspaceId }>("dormouse://workspace-departed", (event) => {
-    return handleDeparted(event.payload.workspaceId);
-  });
+  void listenToWindow<{ workspaceId: WorkspaceId }>("dormouse://workspace-departed", (event) => handleDeparted(event.payload.workspaceId));
   void listenToWindow<{ workspaceId: WorkspaceId; reason?: string; replayIds?: string[] }>(
     "dormouse://workspace-arrival-failed",
     (event) => handleArrivalFailed(event.payload.workspaceId, event.payload.reason ?? "no reason given", event.payload.replayIds ?? []),
