@@ -7,6 +7,8 @@ USAGE
   dor chat list [--all] [--owner claude|codex] [--cwd path] [--live] [--limit n] [--json]
   dor chat show <chat|surface> [--json]
   dor chat read <chat|surface> [--turns n|--full] [--json]
+  dor chat open <chat> [--no-start] [--workspace ref] [--json]
+  dor chat fork <chat|surface> [--workspace ref] [--json]
   dor chat --help
 
 A chat is one agent conversation (Claude Code or Codex), named chat:<owner>_<id> by the agent's own session id, so the handle outlives every Surface that shows it and Dormouse itself. dor list names the chat each terminal runs. Chats are read from the agents' own files, never written.
@@ -19,19 +21,25 @@ show prints a chat's owner, id, name, cwd, last update, transcript file, parent 
 
 read prints the chat's latest 10 turns (--turns n, or --full for all): each person's message, then the agent's replies, with one line per tool call. Tool output and reasoning are left out; the transcript file has them. read on a Surface that shows no chat prints its screen and scrollback instead (the last 200 lines, or all with --full), its first line saying so, so "read surface:N" works whatever runs there.
 
-JSON output: list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.
+open reveals a Surface showing the chat; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent; the original is left as it was.
+
+Surface verbs (read, send, await, kill, set, move) take a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
+
+JSON output: open and fork give { status (revealed, opened, or forked), surface_id, chat }; list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.
 
 FLAGS
-     [--json]   Print a JSON result or error object.
-     [--all]    list: include chats no person started.
-     [--owner]  list: only this owner's chats.
-     [--cwd]    list: only chats started in this directory.
-     [--live]   list: only chats a Surface shows.
-     [--limit]  list: at most this many chats.
-     [--turns]  read: this many of the latest turns.
-     [--full]   read: the whole chat.
-  -h  --help    Print help information and exit
-      --        All subsequent inputs should be interpreted as arguments
+     [--json]       Print a JSON result or error object.
+     [--all]        list: include chats no person started.
+     [--owner]      list: only this owner's chats.
+     [--cwd]        list: only chats started in this directory.
+     [--live]       list: only chats a Surface shows.
+     [--limit]      list: at most this many chats.
+     [--turns]      read: this many of the latest turns.
+     [--full]       read: the whole chat.
+     [--no-start]   open: only reveal a Surface already showing the chat.
+     [--workspace]  open, fork: the Workspace a new Surface goes in.
+  -h  --help        Print help information and exit
+      --            All subsequent inputs should be interpreted as arguments
 
 ARGUMENTS
   args...  Action, then its target.

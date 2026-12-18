@@ -165,3 +165,62 @@ test('handles are refused without an owner, and never reach outside the store', 
     assert.equal(await code('chat', 'list', '--turns', '2'), 'COMMAND_FAILED');
   });
 });
+
+/** A client that records what `open`, `fork`, and the Surface verbs ask of the host. */
+function recordingClient(surfaces) {
+  const calls = [];
+  return {
+    calls,
+    ...client(surfaces),
+    async setSurface(request) {
+      calls.push(['set', request]);
+      return { workspaceId: 'workspace:1', surfaces: request.surfaces.map((surfaceId) => ({ surfaceId })) };
+    },
+    async splitSurface(request) {
+      calls.push(['split', request]);
+      return { status: 'created', commandState: 'unconfirmed', surfaceId: 'surface:9', direction: 'right', minimized: false, command: request.command };
+    },
+    async readSurface(request) {
+      calls.push(['read', request.surface]);
+      return { workspaceId: 'workspace:1', surfaceId: request.surface, text: 'screen' };
+    },
+  };
+}
+
+test('open reveals the Surface showing a chat, else resumes it where it started; fork always branches', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'c1' }));
+    const host = recordingClient([terminal('surface:3', { owner: 'claude', pid: 42 })]);
+    const run = async (...args) => JSON.parse((await runCli([...args, '--json'], { host: NODE_HOST, env, client: host })).stdout);
+
+    assert.deepEqual(await run('chat', 'open', 'chat:claude_c1'), { status: 'revealed', surface_id: 'surface:3', chat: 'chat:claude_c1' });
+    assert.deepEqual(host.calls.pop(), ['set', { surfaces: ['surface:3'], focus: true }]);
+
+    assert.deepEqual(await run('chat', 'open', 'chat:codex_x1'), { status: 'opened', surface_id: 'surface:9', chat: 'chat:codex_x1' });
+    const [, opened] = host.calls.pop();
+    assert.deepEqual([opened.command, opened.cwd], [['codex', 'resume', 'x1'], '/other']);
+
+    assert.equal((await run('chat', 'open', 'chat:codex_x1', '--no-start')).error.code, 'COMMAND_FAILED');
+
+    assert.equal((await run('chat', 'fork', 'surface:3')).status, 'forked');
+    const [, forked] = host.calls.pop();
+    assert.deepEqual([forked.command, forked.cwd], [['claude', '--resume', 'c1', '--fork-session'], '/repo']);
+  });
+});
+
+test('Surface verbs read a chat handle as the one Surface showing it', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'c1' }));
+    await writeFile(join(claude, 'sessions', '43.json'), JSON.stringify({ pid: 43, sessionId: 'c1' }));
+    const one = recordingClient([terminal('surface:3', { owner: 'claude', pid: 42 })]);
+    await runCli(['read', 'chat:claude_c1'], { host: NODE_HOST, env, client: one });
+    assert.deepEqual(one.calls.pop(), ['read', 'surface:3']);
+
+    const error = async (surfaces, target) => JSON.parse((await runCli(['read', target, '--json'], { host: NODE_HOST, env, client: recordingClient(surfaces) })).stdout).error.message;
+    assert.match(await error([], 'chat:claude_c1'), /no Surface shows chat:claude_c1; dor chat open/);
+    const two = [terminal('surface:3', { owner: 'claude', pid: 42 }), terminal('surface:4', { owner: 'claude', pid: 43 })];
+    assert.match(await error(two, 'chat:claude_c1'), /several Surfaces show chat:claude_c1: surface:3, surface:4/);
+  });
+});

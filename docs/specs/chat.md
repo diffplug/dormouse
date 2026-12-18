@@ -51,20 +51,32 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 | `list` | User chats of every owner, newest first, each with the Surfaces showing it; `--all` adds the rest, and `--owner`, `--cwd`, `--live` filter |
 | `show` | Owner, id, name, cwd, last update, transcript, parent chat, the Surfaces showing it |
 | `read` | The latest turns, `--full` for all: each person's message, the agent's replies, one line per tool call |
+| `open` | Reveals a Surface showing the chat; else resumes it in a new terminal Surface. `--no-start` only reveals |
+| `fork` | A new terminal Surface on a branch of the chat, same agent |
 
 - Each verb takes a chat handle or a Surface target (`docs/specs/dor-cli.md` -> "Handle Model"); a Surface target means the chat it shows. **A Surface showing none fails with `NO_CHAT`, `read` excepted.**
 - **`read` on a Surface showing no chat returns its screen and scrollback**, its first line saying so, so "read surface:N" is one command whatever runs there (rationale).
 - **Must refuse a chat handle whose owner is missing or unknown**, naming the `chat:<owner>_<id>` form.
+- `open` and `fork` place their Surface as `dor split` does, beside the caller, and take `--workspace`. **Must start a resumed or forked chat in its recorded cwd**: Claude finds a session only from the directory that made it.
+
+| Owner | Resume | Fork |
+| --- | --- | --- |
+| `claude` | `claude --resume <id>` | `claude --resume <id> --fork-session` |
+| `codex` | `codex resume <id>` | `codex fork <id>` |
 
 Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 
+### One live place
+
+- **Never give a live chat's history a second process**: `open` reveals a Surface already showing the chat (the first listed, when several do) instead of resuming it again, and Dormouse never resumes a chat headless.
+
+### Handles in Surface verbs
+
+`dor read`, `send`, `await`, `kill`, `set`, and `move` take a chat handle as the Surface showing it, resolved by `dor` before the request: **a chat no Surface shows fails, naming `dor chat open`; a chat several Surfaces show fails, listing them.**
+
+Source of truth: `surfaceTarget` in `dor/src/commands/chat.ts`.
+
 ## Future
-
-**Scope: chat-wave-1** — in order:
-
-1. `dor chat open` and `fork` ([Verbs](#verbs)).
-2. Chat handles in Surface verbs ([Handles](#handles)).
-3. The bundled agent skill: "read surface:N", "continue its work", and "bring back that chat" become `dor chat read`, `fork`, and `open`.
 
 **Scope: chat-wave-2** — in order:
 
@@ -86,49 +98,29 @@ Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 - Claude subagent transcripts by handle: `dor chat read --subagent`.
 - A chat's other branches: `read` follows a transcript's file order, not the branch a rewind left current.
 
-### Owner commands
-
-| Owner | Resume | Fork |
-| --- | --- | --- |
-| `claude` | `claude --resume <id>`, in the chat's cwd | plus `--fork-session` |
-| `codex` | `codex resume <id>` | `codex fork <id>` |
-
-- A transcript T3 made belongs to a `t3` chat, never to an agent owner: a Claude transcript whose `entrypoint` is `t3-code` is not a `claude` chat.
-
 ### Ownership
 
 - The owner is the program that drives the chat, not the model behind it. A chat T3 drives is `chat:t3_…` while its turns run on Claude or Codex, and every verb on it goes through T3 (rationale).
+- A transcript T3 made belongs to a `t3` chat, never to an agent owner: a Claude transcript whose `entrypoint` is `t3-code` is not a `claude` chat.
 - Ownership changes only by `adopt` or `eject`. A T3 chat's Claude session resumed by hand in a terminal is a separate chat, `chat:claude_…`, whose `show` names the T3 chat it came from.
 - A Tool Surface shows the chat its run last reported over OSC 367 (`docs/specs/dor-tool.md` -> "OSC 367"); a Tool showing several chats, such as a thread list, reports none.
-
-### Handles
-
-Extends `docs/specs/dor-cli.md` -> "Handle Model".
-
-- Every Surface verb takes a chat handle as the Surface showing it, so `dor kill chat:…`, `dor move chat:…`, and `dor set chat:… --focus` work. A chat no Surface shows fails, naming `dor chat open`; a chat several Surfaces show fails, listing their ids.
 
 ### Verbs
 
 | Verb | Does | Needs |
 | --- | --- | --- |
-| `open` | Reveals a Surface showing the chat; else resumes it in a new Surface. `--no-start` only reveals | T3, for `t3` |
-| `fork` | A new Surface on a branch of the chat, same agent | T3, for `t3` |
 | `send` | Submits a message to the chat | a live chat |
 | `await` | Waits until the chat's turn finishes or blocks | a live chat |
 | `interrupt` | Stops the chat's turn, leaving it open | a live chat |
 | `adopt` / `eject` | Moves a chat into T3 / out of T3 ([T3](#t3)) | T3 |
 
-- `open` and `fork` place their Surface as `dor split` does, beside the caller, and take `--workspace`. `open` resumes a chat in its recorded cwd: Claude finds a session only from the directory that made it.
+- `open` and `fork` of a `t3` chat go through T3.
 - `send` to a terminal chat types the message into the Surface showing it and submits it; to a `t3` chat it goes through T3.
 - `await` on a terminal chat ends on the conditions of `dor await --until rest` and keeps `dor await`'s exit codes.
+- A live chat is driven through the one Surface or owner running it: when several Surfaces show one chat, `send`, `await`, and `interrupt` fail, listing them.
 - No `dor chat` verb approves or denies an owner's permission request. A blocked chat waits for a person.
 - No verb deletes or archives a chat. Closing its Surface stops its process; `open` brings it back.
 - Failures add two codes to `dor`'s set: `NOT_LIVE` (`send`, `await`, or `interrupt` on a chat nothing is running), and `OWNER_UNAVAILABLE` (a `t3` verb other than `read` while T3 is not running).
-
-### One live place
-
-- A live chat's history never gets a second process: `open` reveals a Surface already showing the chat instead of resuming it again, and Dormouse never resumes a chat headless.
-- A live chat is driven through the one Surface or owner running it. When several Surfaces show one chat, `open` reveals the most recently focused, and `send`, `await`, and `interrupt` fail, listing them.
 
 ### T3
 

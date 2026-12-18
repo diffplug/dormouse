@@ -31,7 +31,7 @@ USAGE
   dor list --workspaces [--window ref] [--json]
   dor workspace new|rename|close|switch|move [args...] [flags...]
   dor app restart [--json]
-  dor chat list|show|read [args...] [flags...]
+  dor chat list|show|read|open|fork [args...] [flags...]
   dor --help
 
 Dormouse bundles the dor CLI into every terminal it launches.
@@ -64,6 +64,6 @@ COMMANDS
   list           List Dormouse Surfaces.
   workspace      Create, rename, close, switch, or move Workspaces.
   app            Restart Dormouse Standalone, resuming supported agent sessions.
-  chat           List, show, or read agent chats.
+  chat           List, show, read, open, or fork agent chats.
 
 ```

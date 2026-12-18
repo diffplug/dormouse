@@ -16,6 +16,7 @@ import {
   workspaceParam,
   writeStdout,
 } from './shared.js';
+import { surfaceTarget } from './chat.js';
 
 interface ReadFlags extends WorkspaceScopedFlags {
   readonly json?: boolean;
@@ -71,7 +72,7 @@ JSON output:
         const { workspaceId, surfaceId, text } = await client.readSurface({
           ...(flags.lines !== undefined ? { lines: flags.lines } : {}),
           scrollback: flags.scrollback === true,
-          surface,
+          surface: await surfaceTarget(surface, this.options, client),
           ...workspaceParam(flags.workspace),
         });
         // Restore the stripped newline so the next shell prompt starts on its own line.
