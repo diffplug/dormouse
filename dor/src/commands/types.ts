@@ -843,6 +843,45 @@ export interface CliHost {
 export interface ChatHost {
   /** The handle of the chat a running agent process is in, or null when its files do not say. */
   liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
+  /** The chat an owner's id names, or null when its store holds none. */
+  find(owner: ChatOwner, id: string, env: CliEnv): Promise<ChatRecord | null>;
+  /** Chats newest first: those a person started, or all of them with `all`;
+   *  only `owner`'s, and only those started in `cwd`, when given. */
+  list(env: CliEnv, options: ChatListOptions): AsyncIterable<ChatRecord>;
+  /** The chat's messages, oldest first, without the entries it does not recognize. */
+  read(chat: ChatRecord): Promise<ChatMessage[]>;
+}
+
+export type ChatOwner = SurfaceAgent['owner'];
+
+export interface ChatListOptions {
+  all: boolean;
+  owner?: ChatOwner;
+  /** An absolute directory, compared as `dor list --cwd` compares. */
+  cwd?: string;
+}
+
+export interface ChatRecord {
+  handle: string;
+  owner: ChatOwner;
+  id: string;
+  cwd: string | null;
+  /** The title the agent or its user gave the chat. */
+  name: string | null;
+  /** The owner's history file. */
+  transcript: string;
+  /** When the history last changed, as ISO 8601. */
+  updated: string;
+  /** A person started it, rather than an SDK, a headless run, or another agent. */
+  user: boolean;
+  /** The handle of the chat that spawned it, when the owner records one. */
+  parent: string | null;
+}
+
+export interface ChatMessage {
+  /** `tool` is one line per tool call; `summary` is a compaction's recap of what came before. */
+  role: 'user' | 'assistant' | 'tool' | 'summary';
+  text: string;
 }
 
 /** `@dor-tools/suite/runtime`: each entry starts its viewer, which tells the

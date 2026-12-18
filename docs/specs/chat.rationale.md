@@ -23,11 +23,13 @@ A lookup needing no host was tried first: every process in a Dormouse terminal i
 
 A plain `dor list` runs the scan, unlike `dor list --ports`, because it reads the process table only for a terminal whose command is an agent with chats, and at most once per run of that command, found or not. A miss has to be kept too: Claude installed with npm runs as `node` (`node.exe` on Windows), so its lookup never succeeds, and an uncached miss would cost a `ps`, or on Windows a PowerShell start of about 0.3 s, on every listing. The pid is stable for an agent's life, but its chat is not: Claude's `/clear` and `/resume` change the session inside one process, and the per-process record follows it, so the chat is read at listing time from the pid.
 
-## Verbs
+## dor chat
 
 `dor chat` has verbs of its own because the existing ones already mean something else on the same Surface: `dor read surface:N` is its screen and `dor send` types raw keys, while a chat's `read` is its history and `send` submits a message. Choosing by handle type would serve only chat handles and leave "read surface:N", the common request, ambiguous; changing what `dor read` returns would break scripts.
 
 `read` falls back to the screen so an agent told "read surface:N" has one command for every case: an agent with no owner fields yet, or one running over SSH whose process is not on this machine.
+
+## Verbs
 
 Approvals stay with a person because one agent approving another's permission request would bypass the permission model each agent enforces.
 

@@ -1,5 +1,5 @@
 /** Stable first-party CLI error categories. Host messages remain explanatory text. */
-export type CliErrorCode = 'INVALID_ARGUMENT' | 'COMMAND_FAILED' | 'CONTROL_UNAVAILABLE' | 'TIMEOUT' | 'SURFACE_DIED' | 'CANCELLED';
+export type CliErrorCode = 'INVALID_ARGUMENT' | 'COMMAND_FAILED' | 'CONTROL_UNAVAILABLE' | 'TIMEOUT' | 'SURFACE_DIED' | 'CANCELLED' | 'NO_CHAT';
 
 export interface CliFailure {
   code: CliErrorCode;

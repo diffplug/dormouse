@@ -16,15 +16,16 @@ A *chat* is one agent conversation, named by its *owner*: the program that drive
 
 **Must name each agent's owner in the `chat` field of its `CODING_AGENTS` entry**; an agent without one has no chats, and a Surface running it shows `chat: null`. **Must read an owner's chats only in `dor`, through `CliHost.chats`**, since `cli-core` also loads in a browser.
 
-`<config>` is the `dor` process's `CLAUDE_CONFIG_DIR`, else `~/.claude`.
+`<config>` is the `dor` process's `CLAUDE_CONFIG_DIR`, else `~/.claude`; `<home>` is its `CODEX_HOME`, else `~/.codex`.
 
-| Owner | A process's live chat |
-| --- | --- |
-| `claude` | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches |
-| `codex` | the open rollout whose `session_meta` is newest and whose `source` is not a subagent; read by `lsof` on macOS and `/proc` on Linux, none elsewhere |
+| Owner | History | User chat | A process's live chat |
+| --- | --- | --- | --- |
+| `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is neither an SDK's (`sdk-*`) nor T3's (`t3-code`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches |
+| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open rollout whose `session_meta` is newest and whose `source` is not a subagent; read by `lsof` on macOS and `/proc` on Linux, none elsewhere |
 
 - **Never write to an owner's store.** Dormouse reads history and runs the agent's own commands; it never edits, moves, or deletes a transcript.
 - **Must skip transcript entries it does not recognize**, never fail on them: the formats are the agents' own and undocumented (rationale).
+- **Never resolve an id outside its owner's store**: an id is a file name, so one holding a path separator names no chat.
 
 Source of truth: `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `nodeChats` in `dor/src/chat.ts`.
 
@@ -43,18 +44,31 @@ Source of truth: `attachSurfaceAgents` in `lib/src/components/wall/surface-agent
 
 Source of truth: `withChats` in `dor/src/commands/list.ts`.
 
+## dor chat
+
+| Verb | Does |
+| --- | --- |
+| `list` | User chats of every owner, newest first, each with the Surfaces showing it; `--all` adds the rest, and `--owner`, `--cwd`, `--live` filter |
+| `show` | Owner, id, name, cwd, last update, transcript, parent chat, the Surfaces showing it |
+| `read` | The latest turns, `--full` for all: each person's message, the agent's replies, one line per tool call |
+
+- Each verb takes a chat handle or a Surface target (`docs/specs/dor-cli.md` -> "Handle Model"); a Surface target means the chat it shows. **A Surface showing none fails with `NO_CHAT`, `read` excepted.**
+- **`read` on a Surface showing no chat returns its screen and scrollback**, its first line saying so, so "read surface:N" is one command whatever runs there (rationale).
+- **Must refuse a chat handle whose owner is missing or unknown**, naming the `chat:<owner>_<id>` form.
+
+Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
+
 ## Future
 
 **Scope: chat-wave-1** — in order:
 
-1. `dor chat show`, `read`, and `list` ([Verbs](#verbs)), `read` with its screen fallback, and the [Owner history](#owner-history) they read.
-2. `dor chat open` and `fork`.
-3. Chat handles in Surface verbs ([Handles](#handles)).
-4. The bundled agent skill: "read surface:N", "continue its work", and "bring back that chat" become `dor chat read`, `fork`, and `open`.
+1. `dor chat open` and `fork` ([Verbs](#verbs)).
+2. Chat handles in Surface verbs ([Handles](#handles)).
+3. The bundled agent skill: "read surface:N", "continue its work", and "bring back that chat" become `dor chat read`, `fork`, and `open`.
 
 **Scope: chat-wave-2** — in order:
 
-1. Live status (working, blocked, idle) of terminal chats in `dor chat show` and `list`.
+1. Live status (working, blocked, idle) of terminal chats in `dor chat show` and `list`, and `read --json` with the owner's own entries.
 2. `dor chat await`, `send`, and `interrupt`.
 
 **Scope: chat-t3** — in order:
@@ -69,16 +83,15 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 - A chat id carried by an agent's `OSC 7577` report (`docs/compatible-agents.md` -> "Program resume reports"), replacing the process lookup for an agent that reports one.
 - Codex's live chat on Windows, where finding the rollout a process holds open needs another lookup.
 - An agent installed as a Node script, whose process is named `node`, not its command.
-- Subagent transcripts by handle: `dor chat read --subagent`.
+- Claude subagent transcripts by handle: `dor chat read --subagent`.
+- A chat's other branches: `read` follows a transcript's file order, not the branch a rewind left current.
 
-### Owner history
+### Owner commands
 
-`<home>` is `CODEX_HOME`, else `~/.codex`.
-
-| Owner | History | User chat | Resume / fork |
-| --- | --- | --- | --- |
-| `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is `cli` | `claude --resume <id>`, in the chat's cwd / plus `--fork-session` |
-| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl` | a rollout whose `source` is `cli` or `vscode` | `codex resume <id>` / `codex fork <id>` |
+| Owner | Resume | Fork |
+| --- | --- | --- |
+| `claude` | `claude --resume <id>`, in the chat's cwd | plus `--fork-session` |
+| `codex` | `codex resume <id>` | `codex fork <id>` |
 
 - A transcript T3 made belongs to a `t3` chat, never to an agent owner: a Claude transcript whose `entrypoint` is `t3-code` is not a `claude` chat.
 
@@ -92,17 +105,12 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 
 Extends `docs/specs/dor-cli.md` -> "Handle Model".
 
-- Every `dor chat` verb takes a chat handle or a Surface target; a Surface target means the chat that Surface shows. A Surface showing none fails with `NO_CHAT`, `read` excepted ([Verbs](#verbs)).
 - Every Surface verb takes a chat handle as the Surface showing it, so `dor kill chat:…`, `dor move chat:…`, and `dor set chat:… --focus` work. A chat no Surface shows fails, naming `dor chat open`; a chat several Surfaces show fails, listing their ids.
-- A chat id without its owner is refused, naming the `chat:<owner>_<id>` form.
 
 ### Verbs
 
 | Verb | Does | Needs |
 | --- | --- | --- |
-| `list` | User chats of every owner, newest first; `--all` adds subagents and headless runs; `--owner`, `--cwd`, `--live` filter | — |
-| `show` | Owner, id, cwd, name, live status, the Surfaces showing it, its parent, its last update | — |
-| `read` | The transcript: the latest turns by default, `--full` for all, `--json` for the owner's entries | — |
 | `open` | Reveals a Surface showing the chat; else resumes it in a new Surface. `--no-start` only reveals | T3, for `t3` |
 | `fork` | A new Surface on a branch of the chat, same agent | T3, for `t3` |
 | `send` | Submits a message to the chat | a live chat |
@@ -110,13 +118,12 @@ Extends `docs/specs/dor-cli.md` -> "Handle Model".
 | `interrupt` | Stops the chat's turn, leaving it open | a live chat |
 | `adopt` / `eject` | Moves a chat into T3 / out of T3 ([T3](#t3)) | T3 |
 
-- `read` on a Surface that shows no chat returns its screen text, its first line saying so, so "read surface:N" is one command whatever runs there (rationale).
 - `open` and `fork` place their Surface as `dor split` does, beside the caller, and take `--workspace`. `open` resumes a chat in its recorded cwd: Claude finds a session only from the directory that made it.
 - `send` to a terminal chat types the message into the Surface showing it and submits it; to a `t3` chat it goes through T3.
 - `await` on a terminal chat ends on the conditions of `dor await --until rest` and keeps `dor await`'s exit codes.
 - No `dor chat` verb approves or denies an owner's permission request. A blocked chat waits for a person.
 - No verb deletes or archives a chat. Closing its Surface stops its process; `open` brings it back.
-- Failures add three codes to `dor`'s set: `NO_CHAT` (the target shows no chat), `NOT_LIVE` (`send`, `await`, or `interrupt` on a chat nothing is running), and `OWNER_UNAVAILABLE` (a `t3` verb other than `read` while T3 is not running).
+- Failures add two codes to `dor`'s set: `NOT_LIVE` (`send`, `await`, or `interrupt` on a chat nothing is running), and `OWNER_UNAVAILABLE` (a `t3` verb other than `read` while T3 is not running).
 
 ### One live place
 
