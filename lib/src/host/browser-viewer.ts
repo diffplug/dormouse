@@ -557,8 +557,9 @@ export class BrowserView implements ViewerSink {
   }
 }
 
-let lagMonitor: ELDHistogram | null = null;
 /** The host's event-loop delay, sampled once any viewer logs its rates. */
+let lagMonitor: ELDHistogram | null = null;
+
 const MOUSE_EVENTS = new Set(['mouseMoved', 'mousePressed', 'mouseReleased', 'mouseWheel']);
 const MOUSE_BUTTONS = new Set(['left', 'right', 'middle', 'none']);
 /** An id the webview mints (`crypto.randomUUID()`): a request's, or a choice
