@@ -19,7 +19,7 @@ Source of truth: `dor-tools/suite/scripts/build.mjs`; `dor/scripts/stage-builtin
 
 ## File handlers
 
-The file handlers, in default order (`docs/specs/dor-tool.md` → Opening local files); fonts, PDFs, and unknown formats have none. Each runs as `dor __view-<name>` and keys apart under its result `name`, the handler's without `builtin:`.
+The file handlers, in default order (`docs/specs/dor-tool.md` → Opening local files); fonts and unknown formats have none. Each runs as `dor __view-<name>` and keys apart under its result `name`, the handler's without `builtin:`.
 
 | Handler | Opens | Edits |
 |---|---|---|
@@ -98,9 +98,7 @@ Source of truth: `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `imag
 
 ## Code editor
 
-`builtin:code` opens its file in the [Editing files](#editing-files) Monaco page, granting only that file.
-
-- **Must refuse binary formats and folders.**
+`builtin:code` opens its file in the [Editing files](#editing-files) Monaco page. **Must refuse binary formats.**
 
 ## Folder viewer
 

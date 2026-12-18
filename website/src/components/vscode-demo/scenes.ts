@@ -3,7 +3,7 @@ import { BOLD, DIM, OSC_COMMAND_START, OSC_PROMPT_END, OSC_PROMPT_START, RESET, 
 import type { LathPersistedLayout } from "dormouse-lib/lib/lath/persistence";
 import type { OpenPort } from "dormouse-lib/lib/platform/types";
 import type { PersistedDoor } from "dormouse-lib/lib/session-types";
-import { defaultBuiltin } from "@dor-tools/suite/file-viewer-format";
+import { builtinsFor } from "@dor-tools/suite/file-viewer-format";
 import { wrap } from "../../lib/wrap";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../../lib/youtube";
 
@@ -77,7 +77,7 @@ export const SUITE_DIR = "/Users/you/dor-tools/suite";
 /** A Tool pane's params for the built-in `target` opens with when no rule
  *  matches, as `dor open` lays one out (`builtinOpenResult`): run by `dor`. */
 export function builtinFileParams(target: string): Record<string, unknown> {
-  const builtin = defaultBuiltin(target, false)!;
+  const builtin = builtinsFor(target, false)[0]!;
   const run = ["dor", builtin.argv, target];
   return {
     surfaceType: "tool",
@@ -98,7 +98,7 @@ export function builtinFileParams(target: string): Record<string, unknown> {
  *  Tool" opens a terminal at. */
 function suiteFileParams(target: string): Record<string, unknown> {
   const builtin = builtinFileParams(target);
-  const run = ["node", `${SUITE_DIR}/dist/main.js`, builtin.toolName as string, target];
+  const run = ["node", `${SUITE_DIR}/dist/main.js`, builtinsFor(target, false)[0]!.kind, target];
   return {
     ...builtin,
     command: run.join(" "),

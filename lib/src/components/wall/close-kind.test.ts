@@ -94,7 +94,7 @@ describe('closeKind reopenable kinds', () => {
   };
 
   it.each([
-    ['builtin:markdown', builtin('file')],
+    ['builtin:markdown', builtin('markdown')],
     ['user Tool', user],
   ])('reopens a running %s that declared itself safe to stop, clean or unreported', (_label, params) => {
     running(params);
