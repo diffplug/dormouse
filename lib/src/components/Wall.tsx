@@ -379,7 +379,7 @@ export function Wall({
   // The Door being dragged out of the baseboard: the item + the press point LathHost
   // starts its threshold-gated external drag from. Non-null feeds LathHost's
   // external-drag hit-testing; the chip stays in `doors` until it lands on a target.
-  const [doorDrag, setDoorDrag] = useState<{ item: DooredItem; startX: number; startY: number } | null>(null);
+  const [doorDrag, setDoorDrag] = useState<{ item: DooredItem; startX: number; startY: number; pointerId: number } | null>(null);
   // Zoom is presentation state the store owns (`zoomedId`, cleared when a kill/replace
   // removes the zoomed leaf). Subscribe to the id (not only its boolean projection)
   // because focus policy needs to know whether a transition stays on that exact pane.
@@ -2690,8 +2690,8 @@ export function Wall({
 
   // A Door received a press in the baseboard — hand its item + press point to LathHost,
   // which starts an inactive external drag and applies the threshold.
-  const onDoorDragStart = useCallback((item: DooredItem, press: { clientX: number; clientY: number }) => {
-    setDoorDrag({ item, startX: press.clientX, startY: press.clientY });
+  const onDoorDragStart = useCallback((item: DooredItem, press: { clientX: number; clientY: number; pointerId: number }) => {
+    setDoorDrag({ item, startX: press.clientX, startY: press.clientY, pointerId: press.pointerId });
   }, []);
 
   // Drop of a dragged-out Door: `null` (sub-threshold press, cancel, or no candidate)
@@ -2742,7 +2742,7 @@ export function Wall({
                   onDragStart={selectPane}
                   onProposeMove={onProposeMove}
                   onProposeMinimize={minimizePane}
-                  externalDrag={doorDrag ? { id: doorDrag.item.id, startX: doorDrag.startX, startY: doorDrag.startY } : null}
+                  externalDrag={doorDrag ? { id: doorDrag.item.id, startX: doorDrag.startX, startY: doorDrag.startY, pointerId: doorDrag.pointerId } : null}
                   onExternalDrop={onExternalDrop}
                   workspaceDrag={workspaceId !== undefined ? surfaceWorkspaceDrag : undefined}
                   foreignDropRef={foreignDropRef}

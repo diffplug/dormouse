@@ -124,7 +124,7 @@ export interface BaseboardProps {
   /** A visible Door received a primary-button press (drag-out): the item + the press
    *  point, so the Wall can start LathHost's threshold-gated external drag. Absent
    *  (constrained embedders without a Wall) leaves Doors click-only. */
-  onDoorDragStart?: (item: DooredItem, press: { clientX: number; clientY: number }) => void;
+  onDoorDragStart?: (item: DooredItem, press: { clientX: number; clientY: number; pointerId: number }) => void;
 }
 
 type SettingsChoice = { dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | { dialog: 'improve' };

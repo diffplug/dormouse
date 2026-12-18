@@ -996,6 +996,27 @@ describe('LathHost — pane / Door drag', () => {
     expect(onProposeMove).toHaveBeenCalledWith('a', { kind: 'swap', leaf: 'b' });
   });
 
+  it('follows only the pressing pointer: another finger neither moves, drops, nor cancels the drag', () => {
+    const store = seeded(rowOf('a', 'b'), [['a', leafMeta()], ['b', leafMeta()]]);
+    const { onProposeMove } = mountDrag(store);
+    const p = (type: string, pointerId: number, clientX: number, clientY: number) =>
+      new PointerEvent(type, { pointerId, bubbles: true, clientX, clientY, button: 0 });
+    const bCenter = 601;
+    act(() => {
+      header('a').dispatchEvent(p('pointerdown', 1, 100, 15));
+      window.dispatchEvent(p('pointermove', 1, 300, 300)); // past the threshold, over a itself
+      window.dispatchEvent(p('pointermove', 2, bCenter, 300));
+      window.dispatchEvent(p('pointerup', 2, bCenter, 300));
+      window.dispatchEvent(p('pointercancel', 2, bCenter, 300));
+    });
+    expect(onProposeMove).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(p('pointermove', 1, bCenter, 300));
+      window.dispatchEvent(p('pointerup', 1, bCenter, 300));
+    });
+    expect(onProposeMove).toHaveBeenCalledWith('a', { kind: 'swap', leaf: 'b' });
+  });
+
   it('resolves a release against a store commit before React has rendered it', async () => {
     const store = seeded(rowOf('a', 'b', 'c'), [['a', leafMeta()], ['b', leafMeta()], ['c', leafMeta()]]);
     const { onProposeMove } = mountDrag(store);

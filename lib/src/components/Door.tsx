@@ -45,7 +45,7 @@ export interface DoorProps {
    *  an (inactive) LathHost drag — LathHost owns the threshold, click suppression, and
    *  hit-testing from there. A sub-threshold press-release still fires `onClick`
    *  (reattach). Absent → Door stays click-only. */
-  onDragPress?: (press: { clientX: number; clientY: number }) => void;
+  onDragPress?: (press: { clientX: number; clientY: number; pointerId: number }) => void;
 }
 
 /**
@@ -91,7 +91,7 @@ export function Door({
   const onPointerDown = onDragPress
     ? (e: ReactPointerEvent<HTMLDivElement>): void => {
         if (e.button !== 0) return;
-        onDragPress({ clientX: e.clientX, clientY: e.clientY });
+        onDragPress({ clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId });
       }
     : undefined;
 

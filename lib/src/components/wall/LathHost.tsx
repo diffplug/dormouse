@@ -297,7 +297,7 @@ export function LathHost({
    *  hit-tests with `dragged: null` (no ghost — the chip stays in the baseboard) and
    *  reports the drop. A sub-threshold release reports `null` so the Wall clears the
    *  transient state and the Door's own click-reattach stands. */
-  externalDrag?: { id: string; startX: number; startY: number } | null;
+  externalDrag?: { id: string; startX: number; startY: number; pointerId?: number } | null;
   /** Drop of an external (Door) drag: a hit-tested target, or `null` on cancel / a
    *  release over no candidate — the Wall leaves the Door where it is. */
   onExternalDrop?: (target: DropTarget | null) => void;
@@ -546,7 +546,7 @@ export function LathHost({
           if (e.button !== 0) return;
           const t = e.target as HTMLElement;
           if (t.closest('button, input, textarea, [contenteditable]')) return;
-          dragController.beginInternal(id, e.clientX, e.clientY);
+          dragController.beginInternal(id, e.clientX, e.clientY, e.pointerId);
         },
       };
       leafCallbacksRef.current.set(id, cb);
@@ -559,7 +559,7 @@ export function LathHost({
   // re-fires; the press coords are read from the render where the id became non-null.
   const externalDragId = externalDrag?.id ?? null;
   useEffect(() => {
-    if (externalDrag) dragController.beginExternal(externalDrag.id, externalDrag.startX, externalDrag.startY);
+    if (externalDrag) dragController.beginExternal(externalDrag.id, externalDrag.startX, externalDrag.startY, externalDrag.pointerId);
     else dragController.endExternal();
   }, [externalDragId]);
 

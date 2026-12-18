@@ -34,6 +34,9 @@ type PaneDragState = {
   /** The dragged leaf (internal) or the Door being dragged in (external). */
   id: string;
   external: boolean;
+  /** The pressing pointer, or null when the press carried none: only its moves,
+   *  release, and cancel drive the drag, so a second finger or pen cannot finish it. */
+  pointerId: number | null;
   /** Crossed the drag threshold. Both internal and external drags start INACTIVE and
    *  apply the same threshold before activating. */
   active: boolean;
@@ -54,10 +57,10 @@ type PaneDragState = {
 export type DragController = {
   /** Begin an internal pane drag from a header press. Starts INACTIVE — the threshold
    *  gate runs in `onMove`, so a sub-threshold press keeps its click behavior. */
-  beginInternal(id: string, clientX: number, clientY: number): void;
+  beginInternal(id: string, clientX: number, clientY: number, pointerId?: number): void;
   /** Begin an external Door drag from its baseboard press. Also starts INACTIVE and
    *  applies the same threshold before activating. */
-  beginExternal(id: string, startX: number, startY: number): void;
+  beginExternal(id: string, startX: number, startY: number, pointerId?: number): void;
   /** The Wall cleared `externalDrag` (drop handled elsewhere / teardown) — stop any
    *  in-flight external drag cleanly. */
   endExternal(): void;
@@ -151,9 +154,9 @@ export function createDragController(deps: DragControllerDeps): DragController {
   };
 
   /** Open an INACTIVE session from the press and take the window listeners. */
-  const start = (id: string, external: boolean, x: number, y: number): void => {
+  const start = (id: string, external: boolean, x: number, y: number, pointerId: number | undefined): void => {
     drag = {
-      id, external, active: false, startX: x, startY: y,
+      id, external, pointerId: pointerId ?? null, active: false, startX: x, startY: y,
       candidate: null, anchor: null, armTimer: null, lastX: x, lastY: y, rafId: null,
     };
     attach();
@@ -269,9 +272,12 @@ export function createDragController(deps: DragControllerDeps): DragController {
     if (chosen) deps.latestRef.current.onProposeMove?.(d.id, chosen.target);
   };
 
+  const isOtherPointer = (e: PointerEvent): boolean =>
+    drag !== null && drag.pointerId !== null && e.pointerId !== drag.pointerId;
+
   function onMove(e: PointerEvent): void {
     const d = drag;
-    if (!d) return;
+    if (!d || isOtherPointer(e)) return;
     d.lastX = e.clientX;
     d.lastY = e.clientY;
     if (!d.active) {
@@ -288,9 +294,12 @@ export function createDragController(deps: DragControllerDeps): DragController {
     d.armTimer = setTimeout(arm, SLIDE_ARM_MS);
   }
 
-  function onCancel(): void { finish(false); }
+  function onCancel(e: PointerEvent): void {
+    if (!isOtherPointer(e)) finish(false);
+  }
 
   function onUp(e: PointerEvent): void {
+    if (isOtherPointer(e)) return;
     if (drag) { drag.lastX = e.clientX; drag.lastY = e.clientY; }
     // A release can beat the queued rAF (or follow a background tree commit).
     // Resolve once synchronously so the proposal uses the latest pointer and tree.
@@ -299,13 +308,13 @@ export function createDragController(deps: DragControllerDeps): DragController {
   }
 
   return {
-    beginInternal(id, clientX, clientY) {
+    beginInternal(id, clientX, clientY, pointerId) {
       // One drag at a time; never during a sash drag or while a leaf is zoomed.
       if (drag || deps.sashDragRef.current) return;
       if (deps.getSnapshot().zoomedId !== null) return;
-      start(id, false, clientX, clientY);
+      start(id, false, clientX, clientY, pointerId);
     },
-    beginExternal(id, startX, startY) {
+    beginExternal(id, startX, startY, pointerId) {
       if (drag) return;
       // A zoomed leaf hides the layout a Door would drop into, so no drag starts,
       // as for a pane; the Wall still clears its transient Door drag.
@@ -313,7 +322,7 @@ export function createDragController(deps: DragControllerDeps): DragController {
         deps.latestRef.current.onExternalDrop?.(null);
         return;
       }
-      start(id, true, startX, startY);
+      start(id, true, startX, startY, pointerId);
     },
     endExternal() {
       if (drag?.external) {
