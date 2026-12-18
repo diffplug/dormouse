@@ -472,7 +472,8 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
     if (asked) {
       ids = asked.map(({ credentialId }) => credentialId);
     } else {
-      // v2.0.0 and v2.1.0 send IDs without keys (hosted.md, Desktop compatibility).
+      // v2.0.0 and v2.1.0 send IDs without keys. Keep this until the floor passes both releases.
+      // See docs/specs/hosted.md -> "Desktop compatibility".
       const legacy = (body as { credentialIds?: unknown } | null)?.credentialIds;
       if (!Array.isArray(legacy) || legacy.length > MAX_PASSKEY_QUERY_IDS ||
           !legacy.every((id) => isBoundedString(id, CEREMONY_FIELD_LIMIT))) {
