@@ -26,6 +26,19 @@ describe('pending kills', () => {
     expect(getPendingKills()).toEqual([]);
   });
 
+  it('keeps a replacement countdown started while another close is finalizing', () => {
+    const first = pend('a');
+    pend('b');
+    first.finalize.mockImplementation(() => {
+      restorePendingKill(pendingKillKey('surface', 'b'));
+      pend('b');
+    });
+    vi.advanceTimersByTime(PENDING_KILL_MS);
+    expect(getPendingKills().map(kill => kill.id)).toEqual(['b']);
+    vi.advanceTimersByTime(PENDING_KILL_MS);
+    expect(getPendingKills()).toEqual([]);
+  });
+
   it('hold their countdown while the pointer is over them', () => {
     const a = pend('a');
     vi.advanceTimersByTime(4_000);
