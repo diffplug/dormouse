@@ -33,24 +33,16 @@ export function statusLine(head: string, rest: string, columns: number): string 
   return `${SGR.bold}${clip(head, columns)}${SGR.reset}${dim(clip(rest, columns - displayWidth(head)))}`;
 }
 
-export interface PickerScreen {
-  /** Draws `lines` from the top row, then puts the cursor on the query row at
-   *  `cursorColumn` (1-based). */
-  paint(lines: readonly string[], columns: number, rows: number, cursorColumn: number): void;
-  /** Stops input and leaves the alternate screen. */
-  close(): void;
-}
-
 /** Takes the terminal over: the alternate screen, mouse and paste reporting,
  *  and raw input as picker keys, until `close`. */
-export function openPickerScreen(terminal: PickerTerminal, onKeys: (keys: Key[]) => void, onResize: () => void): PickerScreen {
+export function openPickerScreen(terminal: PickerTerminal, onKeys: (keys: Key[]) => void, onResize: () => void) {
   let previousLines: readonly string[] = [];
   let previousSize = '';
   terminal.write(ENTER_SCREEN);
   const parse = keyParser();
   const stop = terminal.listen(chunk => onKeys(parse(chunk)), onResize);
   return {
-    paint(lines, columns, rows, cursorColumn) {
+    paint({ lines, columns, rows, cursorColumn }: ReturnType<PickerList['layout']>) {
       // Frames that change nothing visible stay silent, and real updates leave
       // unchanged rows alone. A resize invalidates the cache because the
       // terminal may reflow rows. Erasing before writing keeps a character in
@@ -125,7 +117,7 @@ export class PickerList {
 
   /** Keep the selection visible. Narrow terminals reserve two rows for
    *  status and hints that would otherwise go in the side panel. */
-  layout(terminal: PickerTerminal) {
+  layout(terminal: PickerTerminal, count: string) {
     const available = terminal.columns();
     const columns = Math.max(20, available);
     const rows = Math.max(4, terminal.rows());
@@ -134,16 +126,9 @@ export class PickerList {
     const cursor = this.ranker.cursor;
     if (cursor < this.scroll) this.scroll = cursor;
     if (cursor >= this.scroll + this.rows) this.scroll = cursor - this.rows + 1;
-    return { columns, rows, panel, width: listWidth(available), cursor };
-  }
-
-  /** The query row: the prompt and query, the count right-aligned. */
-  queryRow(columns: number, count: string): { line: string; cursorColumn: number } {
     const shown = clip(printable(this.query), columns - 4 - count.length);
-    return {
-      line: padTo(`${SGR.accent}>${SGR.reset} ${shown}`, columns - count.length) + dim(count),
-      cursorColumn: 3 + displayWidth(shown),
-    };
+    const line = padTo(`${SGR.accent}>${SGR.reset} ${shown}`, columns - count.length) + dim(count);
+    return { columns, rows, panel, width: listWidth(available), cursor, lines: [line], cursorColumn: 3 + displayWidth(shown) };
   }
 
   private setQuery(next: string): void {
@@ -263,14 +248,18 @@ export function keyParser(): (chunk: string) => Key[] {
 /** One drawn character of a list row. */
 export interface Cell { text: string; style: string; width: number }
 
-/** `text` as cells, each character passed through `escape` and styled by
- *  `styleAt` with its UTF-16 index, as match positions count. */
-export function textCells(text: string, styleAt: (index: number) => string, escape: (char: string) => string = printable): Cell[] {
+/** Match positions and the prefix boundary use UTF-16 offsets. A match can
+ *  land inside a surrogate pair, so skip offsets the character loop passed. */
+export function textCells(text: string, matches: readonly number[], dimBefore = 0, escape: (char: string) => string = printable): Cell[] {
   const cells: Cell[] = [];
-  let index = 0;
+  let index = 0, next = 0;
   for (const char of text) {
     const shown = escape(char);
-    cells.push({ text: shown, style: styleAt(index), width: displayWidth(shown) });
+    while (next < matches.length && matches[next] < index) next++;
+    const style = matches[next] === index ? SGR.match : index < dimBefore ? SGR.dim : '';
+    // Unescaped input is already one code point, including a surrogate pair.
+    const width = shown === char ? clusterWidth(char) : displayWidth(shown);
+    cells.push({ text: shown, style, width });
     index += char.length;
   }
   return cells;

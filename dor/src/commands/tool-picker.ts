@@ -61,9 +61,8 @@ export function runToolPicker(options: ToolPickerOptions): Promise<ToolListEntry
     };
 
     const render = () => {
-      const { columns, rows, panel, width, cursor } = list.layout(terminal);
-      const head = list.queryRow(columns, `${ranker.count}${ranker.scanning ? '…' : ''}/${tools.length}`);
-      const lines = [head.line];
+      const frame = list.layout(terminal, `${ranker.count}${ranker.scanning ? '…' : ''}/${tools.length}`);
+      const { columns, panel, width, cursor, lines } = frame;
       const panelLines = panel ? renderPanel(columns - width - 3) : [];
       for (let row = 0; row < list.rows; row++) {
         const position = list.scroll + row;
@@ -71,14 +70,13 @@ export function runToolPicker(options: ToolPickerOptions): Promise<ToolListEntry
         let line = '';
         if (index !== undefined) {
           const tool = tools[index];
-          const matched = new Set(ranker.highlights(tool.name));
           const command = tool.broken === undefined ? JSON.stringify(tool.run) : `[broken: ${tool.broken}]`;
           const cells = [
-            ...textCells(tool.name, i => matched.has(i) ? SGR.match : '', printableExact),
+            ...textCells(tool.name, ranker.highlights(tool.name), 0, printableExact),
             GAP,
-            ...textCells(command, () => SGR.dim, printableExact),
+            ...textCells(command, [], command.length, printableExact),
           ];
-          if (tool.shadowed) cells.push(GAP, ...textCells('[shadowed]', () => SGR.dim));
+          if (tool.shadowed) cells.push(GAP, ...SHADOWED);
           line = renderRow(cells, position === cursor, width, 'end');
         } else if (ranker.count === 0 && row === 0 && !ranker.scanning) line = dim('  No Tool matches');
         if (panel) line = besidePanel(line, width, panelLines[row] ?? '');
@@ -90,7 +88,7 @@ export function runToolPicker(options: ToolPickerOptions): Promise<ToolListEntry
         lines.push(tool ? statusLine(`→ ${tags(tool, listing).join(' ')}`, summary ? ` · ${printableExact(summary)}` : '', columns) : '');
         lines.push(dim(clip(HINTS.join('  '), columns)));
       }
-      screen.paint(lines, columns, rows, head.cursorColumn);
+      screen.paint(frame);
     };
 
     /** The highlighted Tool in full: its file, tags, command, and description. */
@@ -128,3 +126,4 @@ function tags(tool: ToolListEntry, listing: ToolListResponse): string[] {
 }
 
 const GAP: Cell = { text: '  ', style: '', width: 2 };
+const SHADOWED = textCells('[shadowed]', [], '[shadowed]'.length);

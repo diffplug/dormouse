@@ -160,15 +160,13 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
     };
 
     const render = () => {
-      const { columns, rows, panel, width, cursor } = list.layout(terminal);
-      if (current() !== handlerFile) requestHandlers();
-      handlerRows.clear();
-
       const total = `${NUMBER.format(ranker.size)}${!listed ? '…' : listed.truncated ? '+ · capped, run from a subfolder' : ''}`;
       const count = `${NUMBER.format(ranker.count)}${ranker.scanning ? '…' : ''}/${total}`;
-      const head = list.queryRow(columns, count);
-      const lines = [head.line];
+      const frame = list.layout(terminal, count);
+      const { columns, rows, panel, width, cursor, lines } = frame;
 
+      if (current() !== handlerFile) requestHandlers();
+      handlerRows.clear();
       const panelLines = panel ? renderPanel(columns - width - 3) : [];
       for (let row = 0; row < list.rows; row++) {
         const index = list.scroll + row;
@@ -176,9 +174,7 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
         let line = '';
         if (ranker.size === 0 && row === 0) line = dim(listed ? '  No files here' : '  Listing files…');
         else if (item !== undefined) {
-          const matched = new Set(ranker.highlights(item));
-          const base = item.lastIndexOf('/') + 1;
-          const cells = textCells(item, i => matched.has(i) ? SGR.match : i < base ? SGR.dim : '');
+          const cells = textCells(item, ranker.highlights(item), item.lastIndexOf('/') + 1);
           line = renderRow(cells, index === cursor, width, 'start');
         }
         if (panel) {
@@ -195,7 +191,7 @@ export function runFilePicker(options: PickerOptions): Promise<PickerChoice | nu
       }
 
       // Handler replies and ranking ticks often change nothing visible.
-      screen.paint(lines, columns, rows, head.cursorColumn);
+      screen.paint(frame);
     };
 
     const renderPanel = (width: number): Line[] => {
