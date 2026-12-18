@@ -339,6 +339,21 @@ describe('resize', () => {
     expect(r.b).toEqual(R(50, 0, 50, 60));
     expect(r.c).toEqual(R(50, 60, 50, 40));
   });
+
+  it('leaves panes outside the resized split on their pixels', () => {
+    // Root weights summing to 1 ± ε once drifted on every resize below them,
+    // flipping b's rounded width between 794 and 793.
+    const o: LayoutOpts = { gap: 7, minLeaf: { width: 100, height: 60 } };
+    const box = R(0, 0, 1164, 707);
+    let t = tree(mk('row', [leaf('a'), 0.18], [leaf('b'), 0.69], [mk('col', [leaf('c'), 0.5], [leaf('d'), 0.5]), 0.13]));
+    const before = rects(t, box, o);
+    for (const delta of [10, -10, 10, -10]) {
+      t = resize(t, [2], 0, delta, box, o).tree;
+      const after = rects(t, box, o);
+      expect([after.a, after.b]).toEqual([before.a, before.b]);
+      expect([after.c.x, after.c.width, after.d.x, after.d.width]).toEqual([before.c.x, before.c.width, before.d.x, before.d.width]);
+    }
+  });
 });
 
 describe('restore', () => {
