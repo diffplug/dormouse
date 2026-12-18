@@ -6,7 +6,7 @@
 import { buildCommand } from '@stricli/core';
 import { APP_CONTROL_METHODS, unsupportedControlMethodMessage } from '../protocol.js';
 import { commandError } from './errors.js';
-import type { AppRestartResponse, Command, DorCommandContext } from './types.js';
+import type { Command, DorCommandContext } from './types.js';
 import { errorMessage, renderJson, requireControlClient, stringParser, writeStdout } from './shared.js';
 
 interface AppFlags {
@@ -49,42 +49,33 @@ JSON output:
         parameter: { parse: stringParser, brief: 'Action.', placeholder: 'args' },
       },
     },
-    func: runAppCommand,
+    async func(flags, ...args) {
+      if (args[0] !== 'restart') {
+        return new Error(args[0] === undefined
+          ? 'dor app requires an action: restart'
+          : `unknown dor app action '${args[0]}' (expected restart)`);
+      }
+      if (args.length > 1) return new Error('dor app restart takes no arguments');
+
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
+
+      try {
+        if (!(await client.restartApp()).relaunch) {
+          return new Error('a quit is already in progress; Dormouse will quit without relaunching');
+        }
+      } catch (error) {
+        const message = errorMessage(error);
+        // VS Code refuses with the same text, and there the hint would be wrong.
+        if (message === unsupportedControlMethodMessage(APP_CONTROL_METHODS.restart)
+          && this.options.env?.DORMOUSE_HOST === 'standalone') {
+          return new Error('this Dormouse predates dor app restart; quit it and reopen it instead');
+        }
+        return commandError(error);
+      }
+      writeStdout(this, flags.json === true
+        ? renderJson({ status: 'requested' })
+        : `${RESTART_REQUESTED}\n`);
+    },
   }),
 };
-
-async function runAppCommand(
-  this: DorCommandContext,
-  flags: AppFlags,
-  ...args: string[]
-): Promise<void | Error> {
-  if (args[0] !== 'restart') {
-    return new Error(args[0] === undefined
-      ? 'dor app requires an action: restart'
-      : `unknown dor app action '${args[0]}' (expected restart)`);
-  }
-  if (args.length > 1) return new Error('dor app restart takes no arguments');
-
-  const client = requireControlClient(this.options);
-  if (client instanceof Error) return client;
-
-  let response: AppRestartResponse;
-  try {
-    response = await client.restartApp();
-  } catch (error) {
-    const message = errorMessage(error);
-    // VS Code refuses with the same text, and there the hint would be wrong.
-    if (message === unsupportedControlMethodMessage(APP_CONTROL_METHODS.restart)
-      && this.options.env?.DORMOUSE_HOST === 'standalone') {
-      return new Error('this Dormouse predates dor app restart; quit it and reopen it instead');
-    }
-    return commandError(error);
-  }
-  if (!response.relaunch) {
-    return new Error('a quit is already in progress; Dormouse will quit without relaunching');
-  }
-  writeStdout(this, flags.json === true
-    ? renderJson({ status: 'requested' })
-    : `${RESTART_REQUESTED}\n`);
-  return undefined;
-}

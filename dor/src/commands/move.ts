@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { commandError } from './errors.js';
-import type { Command, DorCommandContext, MoveSurfaceRequest, MoveSurfaceResponse, WorkspaceScopedFlags } from './types.js';
+import type { Command, DorCommandContext, MoveSurfaceRequest, WorkspaceScopedFlags } from './types.js';
 import { renderJson, requireControlClient, stringParser, workspaceFlag, workspaceParam, workspaceRefParser, writeStdout } from './shared.js';
 
 interface MoveFlags extends WorkspaceScopedFlags {
@@ -42,7 +42,7 @@ Text output: moved surface:4 workspace:2`,
       positional: { kind: 'array', minimum: 1, parameter: { parse: stringParser, brief: 'Surface and destination Workspace.', placeholder: 'args' } },
     },
     func: async function(flags, ...args) {
-      if ((flags.newWorkspace === true && args.length !== 1) || (flags.newWorkspace !== true && args.length !== 2)) {
+      if (args.length !== (flags.newWorkspace ? 1 : 2)) {
         return new Error('dor move requires a surface and exactly one destination: <workspace> or --new-workspace');
       }
       let destination: MoveSurfaceRequest['destination'];
@@ -51,18 +51,15 @@ Text output: moved surface:4 workspace:2`,
       const client = requireControlClient(this.options);
       if (client instanceof Error) return client;
       try {
-        const result = await client.moveSurface({
+        const { status, surfaceId, workspaceId } = await client.moveSurface({
           surface: args[0], destination,
           focus: flags.focus === true, dangerouslyDestroyIframePageState: flags.dangerouslyDestroyIframePageState === true,
           ...workspaceParam(flags.workspace),
         });
-        writeStdout(this, renderMoveResponse(result, flags.json === true));
+        writeStdout(this, flags.json
+          ? renderJson({ status, surface_id: surfaceId, workspace_id: workspaceId })
+          : `${status} ${surfaceId} ${workspaceId}\n`);
       } catch (error) { return commandError(error); }
     },
   }),
 };
-
-function renderMoveResponse(result: MoveSurfaceResponse, json: boolean): string {
-  if (!json) return `${result.status} ${result.surfaceId} ${result.workspaceId}\n`;
-  return renderJson({ status: result.status, surface_id: result.surfaceId, workspace_id: result.workspaceId });
-}

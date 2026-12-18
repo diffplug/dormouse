@@ -37,36 +37,25 @@ JSON output:
       },
       positional: { kind: 'tuple', parameters: [] },
     },
-    func: runReopenCommand,
+    async func({ json }) {
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
+      let response: ReopenResponse;
+      try {
+        response = await client.reopenClosed();
+      } catch (error) {
+        const message = errorMessage(error);
+        if (message === unsupportedControlMethodMessage(WINDOW_CONTROL_METHODS.reopen)) {
+          return new Error('this Dormouse predates dor reopen');
+        }
+        return commandError(error);
+      }
+      const { status, kind } = response;
+      if (kind === 'surface' || kind === 'tab') {
+        writeStdout(this, json ? renderJson({ status, kind, surface_id: response.surfaceId }) : `reopened ${response.surfaceId}\n`);
+      } else if (kind === 'workspace') {
+        writeStdout(this, json ? renderJson({ status, kind, workspace_id: response.workspaceId }) : `reopened ${response.workspaceId}\n`);
+      } else writeStdout(this, json ? renderJson({ status, kind }) : 'reopened window\n');
+    },
   }),
 };
-
-async function runReopenCommand(this: DorCommandContext, flags: ReopenFlags): Promise<void | Error> {
-  const client = requireControlClient(this.options);
-  if (client instanceof Error) return client;
-  let response: ReopenResponse;
-  try {
-    response = await client.reopenClosed();
-  } catch (error) {
-    const message = errorMessage(error);
-    if (message === unsupportedControlMethodMessage(WINDOW_CONTROL_METHODS.reopen)) {
-      return new Error('this Dormouse predates dor reopen');
-    }
-    return commandError(error);
-  }
-  writeStdout(this, flags.json === true ? renderReopenJson(response) : `reopened ${reopenedId(response)}\n`);
-  return undefined;
-}
-
-function reopenedId(response: ReopenResponse): string {
-  if (response.kind === 'surface' || response.kind === 'tab') return response.surfaceId;
-  if (response.kind === 'workspace') return response.workspaceId;
-  return 'window';
-}
-
-function renderReopenJson(response: ReopenResponse): string {
-  const { status, kind } = response;
-  if (kind === 'surface' || kind === 'tab') return renderJson({ status, kind, surface_id: response.surfaceId });
-  if (kind === 'workspace') return renderJson({ status, kind, workspace_id: response.workspaceId });
-  return renderJson({ status, kind });
-}

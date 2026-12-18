@@ -30,34 +30,18 @@ export function encodeInputEvents(events: readonly SendInputEvent[], application
   });
 }
 
+const FIXED_KEYS = new Map([
+  ['enter', '\r'], ['escape', '\x1b'], ['esc', '\x1b'], ['tab', '\t'], ['backspace', '\x7f'], ['delete', '\x1b[3~'],
+]);
+const CURSOR_KEYS = new Map([['up', 'A'], ['down', 'B'], ['right', 'C'], ['left', 'D']]);
+
 export function encodeKey(input: string, applicationCursorKeys = false): ParseResult<string> {
   const key = input.trim().toLowerCase();
-  switch (key) {
-    case 'enter':
-      return { ok: true, value: '\r' };
-    case 'escape':
-    case 'esc':
-      return { ok: true, value: '\x1b' };
-    case 'tab':
-      return { ok: true, value: '\t' };
-    case 'backspace':
-      return { ok: true, value: '\x7f' };
-    case 'delete':
-      return { ok: true, value: '\x1b[3~' };
-    case 'up':
-      return { ok: true, value: `\x1b${applicationCursorKeys ? 'O' : '['}A` };
-    case 'down':
-      return { ok: true, value: `\x1b${applicationCursorKeys ? 'O' : '['}B` };
-    case 'right':
-      return { ok: true, value: `\x1b${applicationCursorKeys ? 'O' : '['}C` };
-    case 'left':
-      return { ok: true, value: `\x1b${applicationCursorKeys ? 'O' : '['}D` };
-  }
-
+  const fixed = FIXED_KEYS.get(key);
+  if (fixed !== undefined) return { ok: true, value: fixed };
+  const cursor = CURSOR_KEYS.get(key);
+  if (cursor !== undefined) return { ok: true, value: `\x1b${applicationCursorKeys ? 'O' : '['}${cursor}` };
   const ctrl = /^ctrl-([a-z])$/.exec(key);
-  if (ctrl) {
-    return { ok: true, value: String.fromCharCode(ctrl[1].charCodeAt(0) - 96) };
-  }
-
+  if (ctrl) return { ok: true, value: String.fromCharCode(ctrl[1].charCodeAt(0) - 96) };
   return { ok: false, message: `unsupported key '${input}'` };
 }
