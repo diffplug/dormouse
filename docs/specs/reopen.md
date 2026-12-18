@@ -66,7 +66,7 @@ Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reope
 
 ## Labs: No-confirm delayed kill
 
-**Must restrict Settings → Labs → No-confirm delayed kill to Standalone and desktop playground.** It defaults off and syncs across windows. A **pending kill** immediately removes the Surface but keeps its process until expiry. **Never expire a subsequent close.**
+**Must restrict Settings → Labs → No-confirm delayed kill to Standalone and desktop playground.** It defaults off and syncs across windows. A **pending kill** immediately removes the Surface but keeps its process until its countdown expires.
 
 | Confirmation | With the toggle on |
 |---|---|

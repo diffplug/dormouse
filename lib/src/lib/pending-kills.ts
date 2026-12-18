@@ -89,16 +89,10 @@ function arm(): void {
 function expire(): void {
   timer = null;
   const now = Date.now();
-  let expired = false;
-  for (const [key, entry] of [...entries]) {
-    // A preceding finalizer can restore, replace or hold the next entry.
-    const { kill } = entry;
-    if (kill.resumedAt !== null && timeLeft(kill, now) <= 0 && entries.get(key) === entry) {
-      finalizePendingKill(key);
-      expired = true;
-    }
+  for (const [key, { kill }] of entries) {
+    if (kill.resumedAt !== null && timeLeft(kill, now) <= 0) finalizePendingKill(key);
   }
-  if (!expired) arm(); // Each finalizer already re-arms.
+  if (timer === null && entries.size) arm(); // The timer may have fired early.
 }
 
 export function pendingKillKey(kind: PendingKillKind, id: string): string {
