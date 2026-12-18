@@ -254,10 +254,16 @@ export class RelayHub {
       return;
     }
     const { frame } = read;
-    const burrow = this.#resolveBurrow(client, frame.burrowId);
-    if (!burrow) return;
+    const burrow = this.#burrows.get(frame.burrowId);
+    if (!burrow) {
+      this.#toClient(client, offlineError(frame.burrowId));
+      return;
+    }
     if (frame.step === 'init') {
-      this.#bindClientToBurrow(client, frame.burrowId);
+      if (client.burrowId !== frame.burrowId) {
+        this.#notifyDeparture(client);
+        client.burrowId = frame.burrowId;
+      }
     } else if (client.burrowId !== frame.burrowId) {
       // Transport outside the binding: the client is talking to a Burrow it is
       // not bound to, so there is nothing to forward it to.
@@ -278,41 +284,13 @@ export class RelayHub {
   unregisterClient(client: ClientConn): void {
     if (this.#clients.get(client.clientId) !== client) return; // already torn down
     this.#clients.delete(client.clientId);
-    if (client.burrowId !== null) {
-      const burrow = this.#burrows.get(client.burrowId);
-      if (burrow) this.#toBurrow(burrow, { t: 'client-gone', clientId: client.clientId });
-    }
+    this.#notifyDeparture(client);
   }
 
-  /**
-   * Bind a client socket to `burrowId` — the one place that transition is
-   * written. A client holds at most one binding: moving to a new Burrow tells the
-   * old one the client is gone, so its Burrow-side ceremonies and sessions are
-   * disposed immediately.
-   */
-  #bindClientToBurrow(client: ClientConn, burrowId: string): void {
-    if (client.burrowId !== null && client.burrowId !== burrowId) {
-      const previousBurrow = this.#burrows.get(client.burrowId);
-      if (previousBurrow) {
-        this.#toBurrow(previousBurrow, { t: 'client-gone', clientId: client.clientId });
-      }
-    }
-    client.burrowId = burrowId;
-  }
-
-  /**
-   * Resolve the Burrow a client frame addresses, answering the one refusal
-   * (offline) itself. The shape is already proved — only `isE2eClientFrame`
-   * reaches here — so resolution is the whole job; binding is
-   * {@link RelayHub.#bindClientToBurrow}.
-   */
-  #resolveBurrow(client: ClientConn, burrowId: string): BurrowConn | null {
-    const burrow = this.#burrows.get(burrowId);
-    if (!burrow) {
-      this.#toClient(client, offlineError(burrowId));
-      return null;
-    }
-    return burrow;
+  #notifyDeparture(client: ClientConn): void {
+    if (client.burrowId === null) return;
+    const burrow = this.#burrows.get(client.burrowId);
+    if (burrow) this.#toBurrow(burrow, { t: 'client-gone', clientId: client.clientId });
   }
 
   // --- Sending -------------------------------------------------------------
