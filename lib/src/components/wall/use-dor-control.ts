@@ -2146,7 +2146,11 @@ export function useDorControl({
       if (auxId === null) return;
       const target = auxId ? { id: auxId } : requireListedSurface(params.surface, detail, 'terminal');
       if (!target) return;
-      const text = readSurfaceText(target.id, numberParam(params.lines), params.scrollback === true);
+      const lines = params.lines;
+      if (lines !== undefined && (typeof lines !== 'number' || !Number.isInteger(lines) || lines <= 0)) {
+        return refuse('lines must be a positive integer');
+      }
+      const text = readSurfaceText(target.id, lines, params.scrollback === true);
       return detail.respond({ ok: true, result: { workspaceId: answeringWorkspaceId, surfaceId: target.id, text } });
     }
 

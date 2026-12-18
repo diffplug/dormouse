@@ -200,7 +200,7 @@ Implemented commands call private `surface.*` control methods, **enumerated once
 
 Where `stricli` cannot express a shape, a command may declare narrow, snapshot-tested help patches, never a general docs renderer. **Must rewrite a leading `o` to `open` before parsing**; the takeover gate resolves the same alias through `canonicalDorVerb` in `dor/src/protocol.ts`. **Must accept only the full browser command names**, with no `ab` or `pw` compatibility aliases. Behavior help does not carry:
 
-- `read` returns clean, ANSI-free rendered lines; line limits count rendered lines.
+- `read` returns clean, ANSI-free rendered lines; **must reject a supplied line limit unless it is a positive integer counting rendered lines**.
 - `kill` accepts browser Surfaces.
 - `ensure` answers `created` only once it typed its command; an unintegrated shell closes the temporary Surface, cmd at its first prompt and another at the timeout, unless the user typed into it first (`docs/specs/dor-tool.md` → Lifecycle).
 - `list` **owns every Workspace read**.
