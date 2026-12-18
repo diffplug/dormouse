@@ -67,7 +67,7 @@ function installAux(aux: AuxTerminal): void {
 /** A live aux terminal PTY whose source did not survive becomes an ordinary Session:
  *  the host stops treating it as auxiliary, on the same handshake as promotion. */
 export function adoptOrphanedAux(id: string): void {
-  void getPlatform().terminalContext?.({ op: 'promote', id });
+  void releaseHostAux(id);
 }
 
 export async function auxHasWork(aux: AuxTerminal): Promise<boolean> {
@@ -206,19 +206,6 @@ function requireAuxMutable(parentId: string): void {
   if (auxTransferPending(parentId)) throw new Error('Workspace is transferring');
 }
 
-/**
- * Where a new aux terminal starts. The source's reported directory is whatever its
- * terminal last printed, so the host's read of the source PTY's process cwd wins;
- * `getCwd` answers null where it cannot read (Windows, a failed read), and a
- * reported directory then opens as a split there would. A remote parent reports
- * nothing here: the aux terminal takes the host default rather than claiming the ssh
- * path, which no terminal output chose.
- */
-async function auxDirectory(parentId: string): Promise<string | undefined> {
-  const processCwd = await getPlatform().getCwd(parentId).catch(() => null);
-  return processCwd || getInheritableCwd(parentId);
-}
-
 export async function openAux(parentId: string): Promise<AuxTerminal> {
   requireAuxMutable(parentId);
   // Concurrent openings share one creation, so a source never gets two aux terminals.
@@ -230,7 +217,9 @@ export async function openAux(parentId: string): Promise<AuxTerminal> {
     if (previous) forgetAux(parentId);
     const platform = getPlatform();
     if (!platform.terminalContext) throw new Error('Aux terminals are unavailable on this host');
-    const cwd = await auxDirectory(parentId);
+    // Prefer the live process directory. On Windows or a failed read, inherit
+    // the reported local directory as a split would, never a remote SSH path.
+    const cwd = await platform.getCwd(parentId).catch(() => null) || getInheritableCwd(parentId);
     requireAuxMutable(parentId);
     if (!parentIsOpen(parentId)) throw new Error('The parent terminal has closed');
     // A restore during the round trip put an aux terminal back; replacing it would
