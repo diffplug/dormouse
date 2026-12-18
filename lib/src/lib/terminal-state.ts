@@ -735,7 +735,7 @@ export function formatFullPath(path: string, homePath?: string): string {
 
 function formatTrailingPath({ path, pathKind: kind }: CwdState, depth: number, parts = pathParts(path, kind)): string {
   if (parts.segments.length === 0) return parts.root || path || DEFAULT_DIRECTORY_LABEL;
-  const tail = depth === 1 ? parts.segments[parts.segments.length - 1]! : parts.segments.slice(-depth).join(parts.separator);
+  const tail = parts.segments.slice(-depth).join(parts.separator);
   if (kind === 'windows' && parts.root && depth >= parts.segments.length) {
     return `${parts.root}${tail}`;
   }
