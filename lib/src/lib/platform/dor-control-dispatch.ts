@@ -53,6 +53,8 @@ export function dispatchDorControlRequest(
       ...(terminalLink ? { terminalLink: true } : {}),
       signal: controller.signal,
       respond: (response: DorControlResult) => {
+        // A cancelled handler can finish after its request id has been reused.
+        if (inFlight.get(requestId) !== controller) return;
         inFlight.delete(requestId);
         respond(response);
       },
