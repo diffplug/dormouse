@@ -244,7 +244,7 @@ Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone);
 
 **`PersistedSession.version` is 4 and `PersistedWindow.version` 2; a reader must discard any other version as a fresh start, never migrate it.** Every writer stamps both, pinned by `standalone/scripts/persisted-format.json`; the standalone Rust host's discard: `docs/specs/standalone.md` → Persistence.
 
-**A corrupt save must never block startup.** Every read goes through `readPersistedSession()` / `readPersistedWindow()`, which accept the canonical parsed object *or* a JSON-stringified blob and log-and-discard anything present but unreadable. `readPersistedWindow` also drops unreadable Workspace records and any `sidebar.width` but a positive finite number, restoring the default, and repairs a dangling `activeWorkspaceId` to the first Workspace; restoring repairs a dangling `sidebar` or `mainWorkspaceId` (`setWorkspaces` in `lib/src/lib/workspace-store.ts`).
+**A corrupt save must never block startup.** Every read goes through `readPersistedSession()` / `readPersistedWindow()`, which accept the canonical parsed object *or* a JSON-stringified blob and log-and-discard anything present but unreadable. **Must keep the first readable Workspace for each id in saved order** and fall back to the first survivor for a dangling `activeWorkspaceId`. Only positive finite `sidebar.width` values survive. `setWorkspaces` in `lib/src/lib/workspace-store.ts` repairs a dangling `sidebar` or `mainWorkspaceId`.
 
 **Must keep recovery commands outside `PersistedPane`.** Capture, records, and execution follow `docs/compatible-agents.md`.
 

@@ -317,72 +317,49 @@ function isEmptyState(raw: unknown): boolean {
 
 // --- Window container ---
 
-// Structural gate only: a current Window with a workspaces array and an active id.
-// Each Workspace element is validated (and dropped if bad) per-item in
-// readPersistedWindow, so malformed elements don't reject the whole Window.
-function isPersistedWindowShape(value: unknown): value is Record<string, unknown> {
-  return (
-    isRecord(value) &&
-    value.version === PERSISTED_WINDOW_VERSION &&
-    Array.isArray(value.workspaces) &&
-    typeof value.activeWorkspaceId === 'string'
-  );
-}
-
-// `session` is read leniently, through `readPersistedSession`.
-function isPersistedWorkspaceShape(value: unknown): value is Record<string, unknown> & Pick<PersistedWorkspace, 'id' | 'name' | 'nameIsAuto'> {
-  return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string' && typeof value.nameIsAuto === 'boolean';
-}
-
 /** Parse a Window, dropping invalid Workspaces and repairing a dangling active id. */
 export function readPersistedWindow(raw: unknown): PersistedWindow | null {
   if (isEmptyState(raw)) return null;
   const value = parseJsonString(raw);
-  if (!isPersistedWindowShape(value)) {
+  if (!isRecord(value) || value.version !== PERSISTED_WINDOW_VERSION
+    || !Array.isArray(value.workspaces) || typeof value.activeWorkspaceId !== 'string') {
     logDiscard(value, PERSISTED_WINDOW_VERSION, 'window');
     return null;
   }
 
   const seen = new Set<WorkspaceId>();
-  const workspaces = (value.workspaces as unknown[])
-    .map((ws): PersistedWorkspace | null => {
-      if (!isPersistedWorkspaceShape(ws)) {
-        console.warn('[dormouse] Ignoring a malformed persisted Workspace');
-        return null;
-      }
-      // First wins. A duplicate id is rejected outright by `setWorkspaces`, and a
-      // blob that throws there would leave the app with nothing rendered at all.
-      if (seen.has(ws.id)) {
-        console.warn(`[dormouse] Ignoring a duplicate persisted Workspace id: ${ws.id}`);
-        return null;
-      }
-      const session = readPersistedSession(ws.session);
-      if (!session) return null;
-      seen.add(ws.id);
-      return workspaceRecord({ id: ws.id, name: ws.name, nameIsAuto: ws.nameIsAuto }, session);
-    })
-    .filter((ws): ws is PersistedWorkspace => ws !== null);
-  if (workspaces.length === 0) return null;
-  const activeWorkspaceId = workspaces.some((ws) => ws.id === value.activeWorkspaceId)
-    ? (value.activeWorkspaceId as WorkspaceId)
-    : workspaces[0].id;
-  return {
-    version: PERSISTED_WINDOW_VERSION, workspaces, activeWorkspaceId,
-    ...readSidebar(value),
-    ...(value.reopened === true ? { reopened: true } : {}),
-  };
-}
+  const workspaces: PersistedWorkspace[] = [];
+  value.workspaces.forEach((ws: unknown) => {
+    if (!isRecord(ws) || typeof ws.id !== 'string' || typeof ws.name !== 'string' || typeof ws.nameIsAuto !== 'boolean') {
+      console.warn('[dormouse] Ignoring a malformed persisted Workspace');
+      return;
+    }
+    if (seen.has(ws.id)) {
+      console.warn(`[dormouse] Ignoring a duplicate persisted Workspace id: ${ws.id}`);
+      return;
+    }
+    const session = readPersistedSession(ws.session);
+    if (!session) return;
+    seen.add(ws.id);
+    workspaces.push(workspaceRecord({ id: ws.id, name: ws.name, nameIsAuto: ws.nameIsAuto }, session));
+  });
+  if (!workspaces.length) return null;
 
-/** The sidebar and main area a Window names, by shape alone: what names a
- *  Workspace that is not there, `setWorkspaces` repairs. */
-function readSidebar(value: Record<string, unknown>): Pick<PersistedWindow, 'sidebar' | 'mainWorkspaceId'> {
-  const raw = value.sidebar;
-  // A width that is not a positive finite number is dropped: the default.
-  const width = isRecord(raw) && typeof raw.width === 'number' && Number.isFinite(raw.width) && raw.width > 0 ? { width: raw.width } : {};
-  return {
-    ...(isRecord(raw) && typeof raw.id === 'string' ? { sidebar: { id: raw.id, collapsed: raw.collapsed === true, ...width } } : {}),
-    ...(typeof value.mainWorkspaceId === 'string' ? { mainWorkspaceId: value.mainWorkspaceId } : {}),
+  const window: PersistedWindow = {
+    version: PERSISTED_WINDOW_VERSION,
+    workspaces,
+    activeWorkspaceId: seen.has(value.activeWorkspaceId) ? value.activeWorkspaceId : workspaces[0].id,
   };
+  // setWorkspaces repairs dangling sidebar and main references.
+  const sidebar = value.sidebar;
+  if (isRecord(sidebar) && typeof sidebar.id === 'string') {
+    window.sidebar = { id: sidebar.id, collapsed: sidebar.collapsed === true };
+    const width = sidebar.width;
+    if (typeof width === 'number' && Number.isFinite(width) && width > 0) window.sidebar.width = width;
+  }
+  if (typeof value.mainWorkspaceId === 'string') window.mainWorkspaceId = value.mainWorkspaceId;
+  if (value.reopened === true) window.reopened = true;
+  return window;
 }
 
 /** The sidebar fields a Window writes from the store's model, for the
