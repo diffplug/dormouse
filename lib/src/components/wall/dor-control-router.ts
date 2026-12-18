@@ -47,15 +47,6 @@ type DorControlRoute =
 /** The verbs that take an unpromoted aux terminal's id as their `--surface`. */
 const AUX_TARGET_METHODS: ReadonlySet<string> = new Set([SURFACE_CONTROL_METHODS.read, SURFACE_CONTROL_METHODS.kill]);
 
-/** The host supplies this before cross-window routing. In-process requests
- * (OSC, fake adapter) capture the same origin from the renderer registry, once
- * on arrival, so a promotion during route retries cannot clear it. */
-function withAuxOrigin(detail: DorControlRequest): DorControlRequest {
-  if (detail.auxParentId || !detail.surfaceId) return detail;
-  const parent = registry.get(detail.surfaceId)?.aux?.parentId;
-  return parent ? { ...detail, auxParentId: parent } : detail;
-}
-
 /**
  * Resolution order: the app verbs, the Tool reads, the Window's own verbs, an explicit
  * container target, the Workspace holding a target Surface named by id, else
@@ -143,42 +134,28 @@ function resolveRoute(detail: DorControlRequest): DorControlRoute {
 
 function dispatchDorControl(detail: DorControlRequest, attempt: number): void {
   const route = resolveDorControlRoute(detail);
-  if (route.kind === 'error') {
-    detail.respond({ ok: false, error: route.message });
+  // Retry a mounting Wall, then answer so the caller need not wait out its deadline.
+  if ((route.kind === 'none' || route.kind === 'pending') && attempt < ROUTE_RETRIES) {
+    setTimeout(() => dispatchDorControl(detail, attempt + 1), 0);
     return;
   }
-  if (route.kind === 'none' || route.kind === 'pending') {
-    if (attempt < ROUTE_RETRIES) {
-      setTimeout(() => dispatchDorControl(detail, attempt + 1), 0);
-      return;
-    }
-    // The Workspace that would have answered says it is still mounting — the
-    // one named, or the active one when nothing is mounted at all. Dropping
-    // the request instead would hold the caller to its own deadline, and
-    // `dor agent-browser` makes this round trip on every managed invocation
-    // (`docs/specs/dor-browser.md` → "Managed identity").
-    detail.respond({ ok: false, error: route.message });
-    return;
-  }
+  if ('message' in route) return detail.respond({ ok: false, error: route.message });
   // Every failure the handler can raise is answered: an unanswered request
   // blocks its caller until the CLI's own deadline
   // (`docs/specs/dor-cli.md` → "Handle Model").
   const fail = (error: unknown) => detail.respond({ ok: false, error: messageOf(error) });
   try {
-    const running = runRoute(route, detail);
+    let running: unknown;
+    switch (route.kind) {
+      case 'app': running = handleAppControl(detail); break;
+      case 'reopen': running = handleReopenControl(detail); break;
+      case 'tool': running = handleToolControl(detail); break;
+      case 'window': running = route.container ? handleWorkspaceControl(detail) : listAllWorkspaceSurfaces(detail); break;
+      case 'handle': running = route.handle.handleDorControl(requestForWall(route.handle, detail)); break;
+    }
     if (running instanceof Promise) void running.catch(fail);
   } catch (error) {
     fail(error);
-  }
-}
-
-function runRoute(route: Extract<DorControlRoute, { kind: 'app' | 'tool' | 'reopen' | 'window' | 'handle' }>, detail: DorControlRequest): unknown {
-  switch (route.kind) {
-    case 'app': return handleAppControl(detail);
-    case 'reopen': return handleReopenControl(detail);
-    case 'tool': return handleToolControl(detail);
-    case 'window': return route.container ? handleWorkspaceControl(detail) : listAllWorkspaceSurfaces(detail);
-    case 'handle': return route.handle.handleDorControl(requestForWall(route.handle, detail));
   }
 }
 
@@ -191,7 +168,10 @@ export const installDorControlRouter = createRefCount({
     const listener = (event: Event) => {
       const detail = (event as CustomEvent<DorControlRequest>).detail;
       if (!detail) return;
-      dispatchDorControl(withAuxOrigin(detail), 0);
+      // Capture in-process aux origin once. A promotion during retries must
+      // not clear it. Host requests already carry their cross-window origin.
+      const parent = !detail.auxParentId && detail.surfaceId && registry.get(detail.surfaceId)?.aux?.parentId;
+      dispatchDorControl(parent ? { ...detail, auxParentId: parent } : detail, 0);
     };
     window.addEventListener('dormouse:control-request', listener);
     return () => window.removeEventListener('dormouse:control-request', listener);

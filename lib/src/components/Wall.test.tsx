@@ -5502,6 +5502,10 @@ describe('Wall on the Lath engine', () => {
       pending.mockRestore();
       expect(killAux).not.toHaveBeenCalled();
 
+      for (const lines of [0, -1, 1.5, '2']) {
+        expect(await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a', lines }))
+          .toEqual({ ok: false, error: 'lines must be a positive integer' });
+      }
       const read = await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a' });
       expect(read).toMatchObject({ ok: true, result: { surfaceId: 'surface:aux-a' } });
       const killed = await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:aux-a', confirmation: { mode: 'dangerously' } });
