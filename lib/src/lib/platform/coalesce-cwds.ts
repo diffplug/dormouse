@@ -26,21 +26,17 @@ export function coalesceCwds(invoke: CwdInvoke): CwdInvoke {
   let pending: { ids: Set<string>; result: Promise<Record<string, string | null>> } | null = null;
 
   return async (ids: string[]): Promise<Record<string, string | null>> => {
-    let batch = pending;
-    if (!batch) {
-      const opened: { ids: Set<string>; result?: Promise<Record<string, string | null>> } = {
-        ids: new Set(ids),
-      };
-      opened.result = Promise.resolve().then(() => {
+    if (!pending) {
+      const members = new Set(ids);
+      const result = Promise.resolve().then(() => {
         pending = null;
-        return invoke([...opened.ids]);
+        return invoke([...members]);
       });
-      batch = opened as { ids: Set<string>; result: Promise<Record<string, string | null>> };
-      pending = batch;
+      pending = { ids: members, result };
     } else {
-      for (const id of ids) batch.ids.add(id);
+      for (const id of ids) pending.ids.add(id);
     }
-    const all = await batch.result;
+    const all = await pending.result;
     // Each caller sees only what it asked for, keyed for every id it named — the
     // shape a single `getCwds` answers with.
     const mine: Record<string, string | null> = {};

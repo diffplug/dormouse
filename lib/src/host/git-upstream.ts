@@ -14,19 +14,6 @@ import { readHead } from './git-info';
 import { canonicalRemoteUrl } from './git-remote-url';
 
 /**
- * The remote the checked-out branch tracks (`branch.<name>.remote`), or null
- * on a detached HEAD, a branch with no upstream, or one tracking a local
- * branch (`.`). Read from `HEAD` and config, never by resolving
- * `@{upstream}`, which opens the remote-tracking ref.
- */
-async function trackedRemote(dir: string, gitDir: string): Promise<string | null> {
-  const head = await readHead(gitDir).catch(() => null);
-  if (!head || !('branch' in head)) return null;
-  const remote = await git(dir, ['config', '--get', `branch.${head.branch}.remote`]);
-  return remote && remote !== '.' ? remote : null;
-}
-
-/**
  * The canonical upstream URL for `dir`, or null.
  *
  * Prefers the branch's own upstream over `origin` so a PR branch tracking a
@@ -37,7 +24,9 @@ async function trackedRemote(dir: string, gitDir: string): Promise<string | null
 export async function resolveUpstreamUrl(dir: string): Promise<string | null> {
   const repository = await localGitRepository(dir, { index: false });
   if (!repository) return null;
-  const remote = (await trackedRemote(dir, repository.gitDir)) ?? 'origin';
-  const url = await git(dir, ['remote', 'get-url', remote]);
+  // Read HEAD and config. Resolving @{upstream} would open the remote-tracking ref.
+  const head = await readHead(repository.gitDir).catch(() => null);
+  const remote = head && 'branch' in head ? await git(dir, ['config', '--get', `branch.${head.branch}.remote`]) : null;
+  const url = await git(dir, ['remote', 'get-url', remote && remote !== '.' ? remote : 'origin']);
   return url ? canonicalRemoteUrl(url) : null;
 }

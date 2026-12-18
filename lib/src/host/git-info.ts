@@ -42,13 +42,6 @@ export function remoteRepoName(url: string): string | null {
   return name || null;
 }
 
-/** The main checkout's folder: the common dir's parent for `.git`, else a bare
- *  repository's own name. Every worktree of one repository shares it. */
-function checkoutName(commonDir: string): string {
-  const base = basename(commonDir);
-  return base === '.git' ? basename(resolve(commonDir, '..')) : base.replace(/\.git$/, '');
-}
-
 /** The branch `HEAD` names (`ref: refs/heads/<branch>`), or a detached
  *  commit's full hash, from a git directory `localGitRepository` checked.
  *  Read rather than asked of git: it exists even on an unborn branch, saves a
@@ -74,7 +67,12 @@ export async function lookupGitDir(path: string): Promise<GitDirInfo | null> {
   const head = await readHead(repository.gitDir).catch(() => null);
   if (!head) return null;
   const branch = 'branch' in head ? head.branch : head.detached.slice(0, 7);
-  const repo = (remote && remoteRepoName(remote)) || checkoutName(repository.commonDir);
+  let repo = remote && remoteRepoName(remote);
+  if (!repo) {
+    // Worktrees share the main checkout name, or the bare repository name.
+    const base = basename(repository.commonDir);
+    repo = base === '.git' ? basename(resolve(repository.commonDir, '..')) : base.replace(/\.git$/, '');
+  }
   return { repo, branch };
 }
 
@@ -84,20 +82,17 @@ export async function lookupGitDir(path: string): Promise<GitDirInfo | null> {
  *  still running. */
 const running = new Map<string, Promise<GitDirInfo | null>>();
 
-function lookupOnce(path: string): Promise<GitDirInfo | null> {
-  let lookup = running.get(path);
-  if (!lookup) {
-    lookup = lookupGitDir(path).finally(() => running.delete(path));
-    running.set(path, lookup);
-  }
-  return lookup;
-}
-
 export async function gitInfo(paths: unknown): Promise<GitInfoResult> {
   if (!Array.isArray(paths)) return {};
   const wanted = [...new Set(paths.filter((path): path is string => typeof path === 'string'))].slice(0, MAX_PATHS);
-  const answers = await settleAllWithin<GitDirInfo | null | typeof UNANSWERED>(
-    wanted.map(lookupOnce), LOOKUP_TIMEOUT_MS, UNANSWERED);
+  const lookups = wanted.map(path => {
+    const active = running.get(path);
+    if (active) return active;
+    const lookup = lookupGitDir(path).finally(() => running.delete(path));
+    running.set(path, lookup);
+    return lookup;
+  });
+  const answers = await settleAllWithin<GitDirInfo | null | typeof UNANSWERED>(lookups, LOOKUP_TIMEOUT_MS, UNANSWERED);
   // A lookup that missed the deadline is unanswered, never "no repository":
   // leaving it out is what makes the caller ask again
   // (`lib/src/lib/platform/git-types.ts`).
