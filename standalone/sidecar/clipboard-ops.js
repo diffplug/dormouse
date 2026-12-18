@@ -21,16 +21,6 @@ function execFileP(cmd, args, options) {
 
 const MAX_BUFFER = 16 * 1024 * 1024;
 
-/** A Linux clipboard's `[cmd, args]` attempts: the Wayland tool first under
- *  Wayland, else the X11 one. */
-function linuxAttempts(runtime, wayland, x11) {
-  return (runtime.env || process.env).WAYLAND_DISPLAY ? [wayland, x11] : [x11, wayland];
-}
-
-function splitNonEmptyLines(stdout) {
-  return stdout.split(/\r?\n/).filter((s) => s.length > 0);
-}
-
 /**
  * Run `script` in Windows PowerShell, by its absolute path (`windowsPowerShellPath`). Its stdout
  * is switched to UTF-8: in the console's OEM code page `é` arrives as a byte that is not UTF-8 and
@@ -43,6 +33,16 @@ function runPowerShell(script, runtime) {
     ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}`],
     { maxBuffer: MAX_BUFFER },
   );
+}
+
+/** A Linux clipboard's `[cmd, args]` attempts: the Wayland tool first under
+ *  Wayland, else the X11 one. */
+function linuxAttempts(runtime, wayland, x11) {
+  return (runtime.env || process.env).WAYLAND_DISPLAY ? [wayland, x11] : [x11, wayland];
+}
+
+function splitNonEmptyLines(stdout) {
+  return stdout.split(/\r?\n/).filter((s) => s.length > 0);
 }
 
 const MAC_FILE_PATHS_SCRIPT = [
