@@ -62,7 +62,7 @@ The extension-root README is the packaged listing body, so the canonical guide s
 
 **The guide spells site links absolutely** (`https://dormouse.sh/dor`); `localizeSiteLinks` turns them back into served paths on the site ([rendering contract](#markdown-rendering-contract) op 5).
 
-Reserved: because the generator guarantees it, same-site hrefs reach `MarkdownDocument` root-relative, and the renderer's external-link test is a bare scheme check. A new documentation source rendered through that component — the revived guide page under **Scope: guide-page-return** included — must run through `localizeSiteLinks` too, or its site links will open in a new tab pointed at production.
+Reserved: **Must run every new `MarkdownDocument` source through `localizeSiteLinks`**, including the guide under **Scope: guide-page-return**. Same-site links reach the renderer root-relative. It opens links with a scheme in a new tab.
 
 A major guide rewrite also reviews the listing's discovery fields in `vscode-ext/package.json` against the official [publishing guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#marketplace-integration) and [Marketplace presentation guide](https://code.visualstudio.com/api/references/extension-manifest#marketplace-presentation-tips).
 
