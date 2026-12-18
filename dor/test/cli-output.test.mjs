@@ -7,6 +7,7 @@ import { delimiter, dirname, join, posix, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCli } from '../dist/cli.js';
 import { NODE_HOST } from '../dist/node-host.js';
+import { nodeChats } from '../dist/chat.js';
 import { buildShellCommandForKind, shellCommandKind } from '../dist/commands/shell-quote.js';
 import { browserBinaryIsMissing as agentBrowserIsMissing, binaryCandidateNames, isExecutableFile } from 'dor-lib-common';
 import { extractSessionFlags } from '../dist/commands/browser-cli.js';
@@ -1914,6 +1915,38 @@ test('list reads a row an older host sent without program as reporting nothing',
   assert.doesNotMatch(text.stdout, /\[(working|blocked|done|error)/);
   const json = await runCli(['list', '--json'], { client: fixtureClient([older]), env: listEnv });
   assert.equal(JSON.parse(json.stdout).surfaces[0].program, null);
+});
+
+test('list names the chat each agent terminal runs, from the agent\'s own files', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  try {
+    await mkdir(join(dir, 'sessions'));
+    await writeFile(join(dir, 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId: 'b06c73d8' }));
+    // Codex holds its subagents' rollouts open too; only the person's names the chat.
+    const rollout = (id, timestamp, source) => JSON.stringify({ type: 'session_meta', payload: { id, timestamp, source } }) + '\n';
+    await writeFile(join(dir, 'rollout-a-01a2768e.jsonl'), rollout('01a2768e', '2026-12-14T13:56:29Z', 'cli'));
+    await writeFile(join(dir, 'rollout-b-01a2855c.jsonl'), rollout('01a2855c', '2026-12-17T10:55:51Z', { subagent: { other: 'guardian' } }));
+    const surfaces = [
+      { ...fixtureSurfaces[0], agent: { owner: 'claude', pid: 4242 } },
+      { ...fixtureSurfaces[1], agent: { owner: 'codex', pid: 77 } },
+      { ...fixtureSurfaces[2], agent: { owner: 'claude', pid: 9 } },
+      fixtureSurfaces[3],
+    ];
+    const options = {
+      client: fixtureClient(surfaces),
+      env: { ...listEnv, CLAUDE_CONFIG_DIR: dir },
+      host: { ...NODE_HOST, chats: nodeChats(async (pid) => (pid === 77 ? [join(dir, 'rollout-a-01a2768e.jsonl'), join(dir, 'rollout-b-01a2855c.jsonl'), '/dev/null'] : [])) },
+    };
+    const json = await runCli(['list', '--json'], options);
+    assert.deepEqual(
+      JSON.parse(json.stdout).surfaces.map((surface) => surface.chat),
+      ['chat:claude_b06c73d8', 'chat:codex_01a2768e', null, null],
+    );
+    const text = await runCli(['list'], { ...options, client: fixtureClient(surfaces) });
+    assert.match(text.stdout.split('\n').find((line) => /^[* ] surface:1 /.test(line)), /\[chat:claude_b06c73d8\]$/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('list tags the preview slot in text and JSON only', async () => {

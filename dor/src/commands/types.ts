@@ -63,6 +63,11 @@ export interface SurfacePort {
   processName?: string;
 }
 
+export interface SurfaceAgent {
+  owner: 'claude' | 'codex';
+  pid: number;
+}
+
 export interface Surface {
   id: string;
   kind: SurfaceKind;
@@ -110,6 +115,12 @@ export interface Surface {
   /** Listening ports opened by this terminal Surface. Present only when the
    *  request set `includePorts` (`dor list --ports`); never on browser Surfaces. */
   ports?: SurfacePort[];
+  /** The agent process a terminal Surface runs, by its chat owner, when its
+   *  command is a `CODING_AGENTS` one with chats (docs/specs/chat.md ->
+   *  "Which chat a Surface shows"). `dor` reads the chat from the pid. */
+  agent?: SurfaceAgent;
+  /** The handle of the chat `agent` is in, which `dor` fills from the agent's own files. */
+  chat?: string;
   /** The Workspace this Surface belongs to. Present only for a `scope: 'all'`
    *  listing, where rows from several Workspaces share one list — every row of
    *  one carries it ({@link GroupedSurface}). */
@@ -821,6 +832,14 @@ export interface CliHost {
   skillMarkdown: string;
   /** `dor skill <topic>`'s documents, by topic. */
   skillTopics: Readonly<Record<string, string>>;
+  /** Chats read from the agents' own files; absent where there are none to read. */
+  chats?: ChatHost;
+}
+
+/** The agents' conversations as their own files hold them (`docs/specs/chat.md` -> "Owners"). */
+export interface ChatHost {
+  /** The handle of the chat a running agent process is in, or null when its files do not say. */
+  liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
 }
 
 /** `@dor-tools/suite/runtime`: each entry starts its viewer, which tells the

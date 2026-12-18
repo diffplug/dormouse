@@ -10,11 +10,14 @@ export interface CodingAgent {
    *  invocation names no conversation (Codex 0.160 also prints `codex resume and
    *  select <thread>`). `opaque` accepts any id-shaped token instead. */
   id?: 'opaque';
+  /** The chat owner `dor` reads this agent's conversations with
+   *  (docs/specs/chat.md -> "Owners"); absent, the agent has no chats. */
+  chat?: 'claude' | 'codex';
 }
 
 export const CODING_AGENTS: readonly CodingAgent[] = [
-  { name: 'Claude Code', commands: ['claude'], resume: '--resume' },
-  { name: 'Codex', commands: ['codex'], resume: 'resume' },
+  { name: 'Claude Code', commands: ['claude'], resume: '--resume', chat: 'claude' },
+  { name: 'Codex', commands: ['codex'], resume: 'resume', chat: 'codex' },
   { name: 'Pi', commands: ['pi'], resume: '--session' },
   { name: 'GitHub Copilot', commands: ['copilot'], resume: '--resume' },
   { name: 'Antigravity', commands: ['agy'], resume: '--conversation' },

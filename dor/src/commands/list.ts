@@ -14,6 +14,7 @@ import { buildCommand, type FlagParametersForType } from '@stricli/core';
 import { commandError } from './errors.js';
 import { cwdPathsEqual } from './cwd.js';
 import type {
+  CliOptions,
   Command,
   DorCommandContext,
   ListSurfacesResponse,
@@ -56,7 +57,7 @@ interface ListFlags extends WorkspaceScopedFlags {
 
 const FULL_DESCRIPTION = `Lists every Surface in the current Workspace — terminals and browser Surfaces, including minimized ones (view "minimized").
 
-Text output starts with the layout line: layout, then the Workspace's panes as a layout expression, the grammar dor arrange takes (minimized Surfaces are not in it, and zoom does not change it). Filters never remove it. Then one row per Surface: a * marks the focused Surface, then its id (surface:<n>, the handle every command takes), kind, render mode ("-" for terminals), view with its size (a terminal's columns x rows, else its pane in CSS pixels, as 640x480px; the size the layout settles at, even mid-animation; none when minimized), location (cwd for terminals, URL for browser Surfaces), and title. Trailing tags: (you) for the calling terminal, [ringing], [todo], its program status ([blocked: permission|question|auth] or [blocked], [error], or [done] as its program reports over OSC 7501; [working 75%] or [working] while it reports work, while OSC 9;4 progress runs, or while a known coding agent paints output), [awaited] while a dor await is parked on it, [preview] for the Workspace's preview slot (dor open --preview), and listening ports with --ports.
+Text output starts with the layout line: layout, then the Workspace's panes as a layout expression, the grammar dor arrange takes (minimized Surfaces are not in it, and zoom does not change it). Filters never remove it. Then one row per Surface: a * marks the focused Surface, then its id (surface:<n>, the handle every command takes), kind, render mode ("-" for terminals), view with its size (a terminal's columns x rows, else its pane in CSS pixels, as 640x480px; the size the layout settles at, even mid-animation; none when minimized), location (cwd for terminals, URL for browser Surfaces), and title. Trailing tags: (you) for the calling terminal, [ringing], [todo], its program status ([blocked: permission|question|auth] or [blocked], [error], or [done] as its program reports over OSC 7501; [working 75%] or [working] while it reports work, while OSC 9;4 progress runs, or while a known coding agent paints output), [awaited] while a dor await is parked on it, [preview] for the Workspace's preview slot (dor open --preview), [chat:<owner>_<id>] for the agent chat a terminal runs, and listening ports with --ports.
 
 --ports adds each terminal's listening TCP ports. Each listing costs the host one scan of its process table and listening sockets, so it is opt-in; remote sessions report none.
 
@@ -64,7 +65,7 @@ Text output starts with the layout line: layout, then the Workspace's panes as a
 
 Filters are ANDed. --command is an exact match against the running command line reported by shell integration, which JSON rows carry as command_line (command is its short label). --cwd resolves to an absolute path like dor ensure --cwd, relative to the invoking shell's PWD when available.
 
-JSON output (--json) gives each row its id, has_terminal (a PTY), and has_browser (a browser renderer) — gate on those, not on kind, so a Surface that has both still matches — and the preview slot's row adds preview: true. A paned or zoomed row adds size: { cols, rows } for a terminal, else { width, height } in CSS pixels. Each row's program is that status ({ state, kind, progress }, state one of blocked, error, done, or working), or null when it shows none. A named Tool's row adds tool_name and tool_scope (project, user, or builtin), and a project or user Tool's adds tool_origin.file, the dormouse.yml that declares it; an imported user Tool's adds tool_origin.imported_by, the user file importing it, and tool_origin.entry, its name in tool_origin.file when that differs. It adds top-level caller_surface_id and focused_surface_id — the calling and focused Surfaces, null when neither is in the list — plus workspace_id, window_ref, layout (the layout line's expression), and a host block (app, workspace, cli_js_path, node_path): the identity dump dor identify used to print.
+JSON output (--json) gives each row its id, has_terminal (a PTY), and has_browser (a browser renderer) — gate on those, not on kind, so a Surface that has both still matches — and the preview slot's row adds preview: true. A paned or zoomed row adds size: { cols, rows } for a terminal, else { width, height } in CSS pixels. Each row's program is that status ({ state, kind, progress }, state one of blocked, error, done, or working), or null when it shows none. Each row's chat is the handle of the agent chat its terminal runs (chat:claude_<id> or chat:codex_<id>), read from the agent's own files, or null. A named Tool's row adds tool_name and tool_scope (project, user, or builtin), and a project or user Tool's adds tool_origin.file, the dormouse.yml that declares it; an imported user Tool's adds tool_origin.imported_by, the user file importing it, and tool_origin.entry, its name in tool_origin.file when that differs. It adds top-level caller_surface_id and focused_surface_id — the calling and focused Surfaces, null when neither is in the list — plus workspace_id, window_ref, layout (the layout line's expression), and a host block (app, workspace, cli_js_path, node_path): the identity dump dor identify used to print.
 
 --workspace <ref> lists another Workspace instead, in this window or another: its id workspace:<id> or workspace-name:<name>, which resolves only when exactly one Workspace carries that name. Bare references are refused. --window <ref> lists another window's Surfaces or Workspaces (window:main, window:ws-2).
 
@@ -202,7 +203,7 @@ function buildListCommand(): Command['command'] {
           (cwd === undefined || cwdPathsEqual(surface.cwd, cwd)) &&
           (flags.port === undefined || surface.ports?.some(port => port.port === flags.port)));
         const render = flags.json ? renderListJson : renderListText;
-        writeStdout(this, render({ ...response, surfaces }, this.options.env ?? {}, includePorts));
+        writeStdout(this, render(await withChats({ ...response, surfaces }, this.options), this.options.env ?? {}, includePorts));
       } catch (error) { return commandError(error); }
     },
   });
@@ -217,6 +218,17 @@ const WORKSPACES_FLAGS: ReadonlySet<keyof ListFlags> = new Set(['json', 'window'
  * answer spans them (`--all`). Column widths are computed across every row, so
  * the groups line up with each other.
  */
+/** Each row whose Surface runs an agent with chats gains that chat's handle (`docs/specs/chat.md` -> "dor list"). */
+async function withChats(response: ListSurfacesResponse, options: CliOptions): Promise<ListSurfacesResponse> {
+  const chats = options.host.chats;
+  if (!chats) return response;
+  const surfaces = await Promise.all(response.surfaces.map(async (surface) => {
+    const chat = surface.agent ? await chats.liveChat(surface.agent, options.env ?? {}) : null;
+    return chat === null ? surface : { ...surface, chat };
+  }));
+  return { ...response, surfaces };
+}
+
 function renderListText(
   response: ListSurfacesResponse,
   env: Record<string, string | undefined>,
@@ -251,6 +263,7 @@ function renderListText(
       ...programTags(surface.program ?? null),
       ...(surface.awaited ? ['[awaited]'] : []),
       ...(surface.preview ? ['[preview]'] : []),
+      ...(surface.chat ? [`[${surface.chat}]`] : []),
       ...(includePorts && surface.ports?.length
         ? [surface.ports.map((port) => `:${port.port}`).join(' ')]
         : []),
@@ -400,6 +413,7 @@ function renderSurfaceJson(
     todo: surface.todo,
     awaited: surface.awaited,
     program: surface.program ?? null,
+    chat: surface.chat ?? null,
     ...(surface.preview ? { preview: true } : {}),
     tool_name: surface.toolName,
     tool_scope: surface.toolScope,

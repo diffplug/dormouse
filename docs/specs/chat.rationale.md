@@ -1,6 +1,6 @@
 # Chats: rationale
 
-## Chat
+## Ownership
 
 The owner, not the model, names a chat because a T3 thread is more than one agent session. T3 can change provider partway through a thread (`provider_handoff` in its `OrchestrationV2ContextTransferType`, prepared in `ProviderTurnStartService`), so one thread can span a Claude session and then a Codex one. T3 also keeps approvals, checkpoints, plans, attachments, a title, and a worktree around the provider's transcript. Checked against T3 Code v0.1.16, 2026-12.
 
@@ -21,7 +21,7 @@ Unknown entries are skipped rather than rendered into a stable format because th
 
 A lookup needing no host was tried first: every process in a Dormouse terminal inherits `DORMOUSE_SURFACE_ID`, and macOS `ps -E` shows a same-user process's environment. It placed 8 of 10 running agents on 2026-12-17. The host already walks each PTY's process tree for listening ports (`getOpenPortsForPids` in `standalone/sidecar/pty-core.js`), which needs no environment read.
 
-The scan stays out of a plain `dor list` because it spawns process-table subprocesses, the reason `dor list --ports` is opt-in. The pid is stable for an agent's life, but its chat is not: Claude's `/clear` and `/resume` change the session inside one process, and the per-process record follows it, so the chat is read at listing time from the pid.
+A plain `dor list` runs the scan, unlike `dor list --ports`, because it reads the process table only for a terminal whose command is an agent with chats, and once per agent process: the host keeps the pid while it lives. The pid is stable for an agent's life, but its chat is not: Claude's `/clear` and `/resume` change the session inside one process, and the per-process record follows it, so the chat is read at listing time from the pid.
 
 ## Verbs
 
