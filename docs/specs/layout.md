@@ -333,7 +333,7 @@ Source of truth: `lib/src/lib/rect-tween.ts`; `lib/src/lib/ring-geometry.ts`.
 
 **Must smear each travelling edge by its own perpendicular analytic velocity**, with no smear when settled, under reduced motion, or around a source/context panel union, **separate from the crisp, unbroken outline**. **Never use an SVG `feGaussianBlur` here** (rationale).
 
-Source of truth: `writeSmear` in `lib/src/components/wall/WorkspaceSelectionOverlay.tsx`.
+Source of truth: `WorkspaceSelectionOverlay` in `lib/src/components/wall/WorkspaceSelectionOverlay.tsx`.
 
 ### Position tracking
 

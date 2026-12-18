@@ -18,8 +18,6 @@ import {
   startRingTween,
   type RingEdgeSpeeds,
   type RingFrame,
-  type RingRect,
-  type RingShape,
   type RingTween,
 } from '../../lib/rect-tween';
 import { useFocusRingColor } from '../../lib/themes/use-focus-ring-color';
@@ -51,27 +49,6 @@ export interface LathOverlayStore {
   getSnapshot(): { revision: number };
 }
 
-/** Concentric-corners rule (design.tsx): the pane ring draws on a rect inflated by
- *  SELECTION_RING_INFLATE_PX, so its edge radius is the pane radius plus that
- *  offset; the door ring draws on the door rect itself and keeps the pane radius,
- *  rounding only the top corners. The `inset` shrinks the marching-ants path so its
- *  stroke centerline stays on the gutter's midline: the pane inset lands the
- *  centerline at PANE_GUTTER_PX / 2 from the pane edge (the same line the 1px
- *  passthrough border sits on); the door ring has no gutter, so it straddles the
- *  door edge (inset = strokeWidth / 2). Workspace tabs share that shape; the +
- *  button keeps its 4px all-round corners. Radii + inset ride the tween. */
-function ringShape(kind: WallSelectionKind): RingShape {
-  if (kind === 'workspace-new') {
-    return { tl: 4, tr: 4, br: 4, bl: 4, inset: cfg.marchingAnts.strokeWidth / 2 };
-  }
-  if (kind !== 'pane') {
-    const r = TERMINAL_BORDER_RADIUS_PX;
-    return { tl: r, tr: r, br: 0, bl: 0, inset: cfg.marchingAnts.strokeWidth / 2 };
-  }
-  const r = PANE_SELECTION_RING_RADIUS_PX;
-  return { tl: r, tr: r, br: r, bl: r, inset: SELECTION_RING_INFLATE_PX - PANE_GUTTER_PX / 2 };
-}
-
 function measureFrame(el: HTMLElement, kind: WallSelectionKind): RingFrame | null {
   if (!el.isConnected) return null;
   const r = el.getBoundingClientRect();
@@ -79,7 +56,12 @@ function measureFrame(el: HTMLElement, kind: WallSelectionKind): RingFrame | nul
   // a restored leaf can likewise be mounted before it has a nonempty frame.
   // Neither is a visible destination. Keep the last painted ring as the origin.
   if (r.width <= 0 || r.height <= 0) return null;
-  const inflate = kind === 'pane' ? SELECTION_RING_INFLATE_PX : 0;
+  // Keep the pane ring concentric with its inflated border. Doors and tabs
+  // round only the top corners. The new Workspace button rounds all four.
+  const pane = kind === 'pane';
+  const inflate = pane ? SELECTION_RING_INFLATE_PX : 0;
+  const radius = pane ? PANE_SELECTION_RING_RADIUS_PX : kind === 'workspace-new' ? 4 : TERMINAL_BORDER_RADIUS_PX;
+  const bottom = pane || kind === 'workspace-new' ? radius : 0;
   return {
     rect: {
       top: r.top - inflate,
@@ -87,18 +69,11 @@ function measureFrame(el: HTMLElement, kind: WallSelectionKind): RingFrame | nul
       width: r.width + inflate * 2,
       height: r.height + inflate * 2,
     },
-    shape: ringShape(kind),
+    shape: {
+      tl: radius, tr: radius, br: bottom, bl: bottom,
+      inset: pane ? inflate - PANE_GUTTER_PX / 2 : cfg.marchingAnts.strokeWidth / 2,
+    },
   };
-}
-
-function framesEqual(a: RingFrame, b: RingFrame): boolean {
-  return (
-    rectsEqual(a.rect, b.rect)
-    && (a.union === b.union || !!a.union && !!b.union && a.union.every((r, i) => rectsEqual(r, b.union![i])))
-    && a.shape.tl === b.shape.tl && a.shape.tr === b.shape.tr
-    && a.shape.br === b.shape.br && a.shape.bl === b.shape.bl
-    && a.shape.inset === b.shape.inset
-  );
 }
 
 /** The frame the ring currently shows: geometry plus the per-edge motion-smear
@@ -108,82 +83,6 @@ function framesEqual(a: RingFrame, b: RingFrame): boolean {
  *  Held in a ref and written to the DOM imperatively. */
 interface DisplayedRing extends RingFrame {
   speeds: RingEdgeSpeeds | null;
-}
-
-/**
- * Draw the eight-piece motion smear underneath the ring, or hide it when the ring
- * is settled. `shape.inset` is the effective inset for the active variant, so this
- * is the only inset in play.
- *
- * Each edge smears only by its OWN motion across itself, so the four are
- * independent — see `docs/specs/layout.rationale.md` → "Directional motion smear" for why a single
- * ring-centre velocity gets ordinary split layouts wrong.
- *
- * Straight edges carry their width in a plain `stroke-width`. Corners cannot —
- * they have to reach two different widths at once — so each is stroked at unit
- * width and scaled, which tapers it between its neighbours (`cornerPath`).
- */
-function writeSmear(
-  group: SVGGElement,
-  rect: RingRect,
-  shape: RingShape,
-  strokeWidth: number,
-  speeds: RingEdgeSpeeds | null,
-): void {
-  if (!speeds) {
-    group.style.display = 'none';
-    return;
-  }
-  group.style.display = '';
-
-  const { smearFullSpeed, smearMaxPx, smearPeakAlpha } = cfg.focusRing;
-  // One signal, two channels. `t` is this edge's speed normalized against the
-  // speed at which the smear is fully developed; extent and intensity are then
-  // independent linear ramps off it, each with its own ceiling. Both start at
-  // zero, so an edge that is not moving contributes nothing rather than laying a
-  // band under the crisp ring.
-  //
-  // Intensity deliberately does NOT divide by the widening factor. Strict ink
-  // conservation ties peak alpha to the extent (a wider smear is proportionally
-  // fainter, total ink fixed), which makes the effect impossible to strengthen by
-  // widening it — the same ink just spreads thinner.
-  const band = (speed: number) => {
-    const t = Math.min(1, speed / smearFullSpeed);
-    return {
-      width: strokeWidth + t * (smearMaxPx - strokeWidth),
-      opacity: t * smearPeakAlpha,
-    };
-  };
-  const bands: Record<RingEdge, ReturnType<typeof band>> = {
-    top: band(speeds.top),
-    right: band(speeds.right),
-    bottom: band(speeds.bottom),
-    left: band(speeds.left),
-  };
-
-  for (const piece of RING_PIECES) {
-    const el = group.querySelector<SVGPathElement>(`[data-piece="${piece}"]`);
-    if (!el) continue;
-    if (!isRingCorner(piece)) {
-      const { width, opacity } = bands[piece];
-      el.setAttribute('d', edgePath(piece, rect, shape));
-      el.setAttribute('stroke-width', `${width}`);
-      el.setAttribute('stroke-opacity', `${opacity}`);
-      el.removeAttribute('transform');
-      continue;
-    }
-    // Corner: `a` is the vertical neighbour's width, `b` the horizontal one, so
-    // the unit stroke renders exactly each neighbour's width where it meets it.
-    const [vertical, horizontal] = CORNER_EDGES[piece];
-    const a = bands[vertical].width;
-    const b = bands[horizontal].width;
-    el.setAttribute('d', cornerPath(piece, rect, shape, a, b));
-    el.setAttribute('stroke-width', '1');
-    el.setAttribute('transform', `scale(${a} ${b})`);
-    // Opacity cannot vary along a stroke, so a corner takes the mean of the two
-    // edges it joins.
-    el.setAttribute('stroke-opacity', `${(bands[vertical].opacity + bands[horizontal].opacity) / 2}`);
-  }
 }
 
 export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, selectedId, selectedType, mode, active = true, contextPanel }: {
@@ -294,7 +193,53 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
     }
 
     const smear = smearRef.current;
-    if (smear) writeSmear(smear, rect, effShape, strokeWidth, speeds);
+    if (!smear) return;
+    if (!speeds) {
+      smear.style.display = 'none';
+      return;
+    }
+    smear.style.display = '';
+
+    const { smearFullSpeed, smearMaxPx, smearPeakAlpha } = cfg.focusRing;
+    // Each edge spreads according to its perpendicular speed. Alpha rises
+    // independently of width so a wider stroke doesn't dilute the smear.
+    const band = (speed: number) => {
+      const t = Math.min(1, speed / smearFullSpeed);
+      return {
+        width: strokeWidth + t * (smearMaxPx - strokeWidth),
+        opacity: t * smearPeakAlpha,
+      };
+    };
+    const bands: Record<RingEdge, ReturnType<typeof band>> = {
+      top: band(speeds.top),
+      right: band(speeds.right),
+      bottom: band(speeds.bottom),
+      left: band(speeds.left),
+    };
+
+    for (const piece of RING_PIECES) {
+      const el = smear.querySelector<SVGPathElement>(`[data-piece="${piece}"]`);
+      if (!el) continue;
+      if (!isRingCorner(piece)) {
+        const { width, opacity } = bands[piece];
+        el.setAttribute('d', edgePath(piece, rect, effShape));
+        el.setAttribute('stroke-width', `${width}`);
+        el.setAttribute('stroke-opacity', `${opacity}`);
+        el.removeAttribute('transform');
+        continue;
+      }
+      // Corner: `a` is the vertical neighbour's width, `b` the horizontal one, so
+      // the unit stroke renders exactly each neighbour's width where it meets it.
+      const [vertical, horizontal] = CORNER_EDGES[piece];
+      const a = bands[vertical].width;
+      const b = bands[horizontal].width;
+      el.setAttribute('d', cornerPath(piece, rect, effShape, a, b));
+      el.setAttribute('stroke-width', '1');
+      el.setAttribute('transform', `scale(${a} ${b})`);
+      // Opacity cannot vary along a stroke, so a corner takes the mean of the two
+      // edges it joins.
+      el.setAttribute('stroke-opacity', `${(bands[vertical].opacity + bands[horizontal].opacity) / 2}`);
+    }
   }, []);
 
   // Re-run the measuring effect after each Lath commit. Runs post-render, so
@@ -338,12 +283,6 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
-    };
-    const snapTo = (frame: RingFrame, identity: string) => {
-      tweenRef.current = null;
-      cancelTick();
-      displayedIdentityRef.current = identity;
-      show(frame);
     };
 
     if (!active) {
@@ -406,7 +345,10 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
 
       // Snap for reduced motion or when no painted frame exists to glide from.
       if (instant || !displayedFrameRef.current) {
-        snapTo(next, identity);
+        tweenRef.current = null;
+        cancelTick();
+        displayedIdentityRef.current = identity;
+        show(next);
         return;
       }
       // Selection identity changed → tween from the current on-screen frame; the
@@ -426,9 +368,14 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       }
       // Same identity, settled → track geometry 1:1 (sash drag, window resize).
       // Skip if unchanged so no-op store commits don't re-write the DOM.
-      if (!framesEqual(displayedFrameRef.current, next)) {
-        show(next);
-      }
+      const { rect, union, shape } = displayedFrameRef.current;
+      const sameUnion = union === next.union || (union && next.union
+        && rectsEqual(union[0], next.union[0]) && rectsEqual(union[1], next.union[1]));
+      if (sameUnion && rectsEqual(rect, next.rect)
+        && shape.tl === next.shape.tl && shape.tr === next.shape.tr
+        && shape.br === next.shape.br && shape.bl === next.shape.bl
+        && shape.inset === next.shape.inset) return;
+      show(next);
     };
 
     update();
