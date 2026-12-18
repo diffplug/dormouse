@@ -18,6 +18,7 @@ import type {
   Command,
   ControlClient,
   DorCommandContext,
+  Surface,
 } from './types.js';
 import { callerWorkingDirectory, cwdParser, parsePositiveInt, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
 import { printable, renderPrintableJson } from './terminal-text.js';
@@ -87,11 +88,11 @@ A <chat|surface> target is a chat handle, or any Surface target dor read takes, 
 
 list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and Codex subagents. --owner keeps one owner's, --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default ${DEFAULT_LIMIT}). Each row names the Surfaces showing that chat when a host answers.
 
-show prints a chat's owner, id, name, cwd, last update, transcript file, parent chat, and the Surfaces showing it.
+show prints a chat's owner, id, name, cwd, last update, transcript file, parent chat, and the Surfaces showing it, most recently focused first, as list does.
 
 read prints the chat's latest ${DEFAULT_TURNS} turns (--turns n, or --full for all): each person's message, then the agent's replies, with one line per tool call. Tool output and reasoning are left out; the transcript file has them. read on a Surface that shows no chat prints its screen and scrollback instead (the last ${SCREEN_LINES} lines, or all with --full), its first line saying so, so "read surface:N" works whatever runs there.
 
-open reveals a Surface showing the chat; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent; the original is left as it was.
+open reveals the Surface showing the chat that most recently had focus; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent; the original is left as it was.
 
 Surface verbs (read, send, await, kill, set, move) take a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
 
@@ -189,7 +190,7 @@ async function resolveTarget(target: string, chats: ChatHost, options: CliOption
   const parsed = parseChatHandle(surface.chat) as { owner: ChatRecord['owner']; id: string };
   const chat = await chats.find(parsed.owner, parsed.id, env);
   if (!chat) throw new Error(`${surface.id} shows ${surface.chat}, which has no history yet`);
-  const surfaces = listed.surfaces.filter((row) => row.chat === chat.handle).map((row) => row.id);
+  const surfaces = byRecentFocus(listed.surfaces.filter((row) => row.chat === chat.handle)).map((row) => row.id);
   return { chat, surface: surface.id, surfaces };
 }
 
@@ -205,6 +206,12 @@ export async function surfaceTarget(target: string, options: CliOptions, client:
   return ids[0];
 }
 
+/** The focused Surface first, then the rest by when each last had focus. */
+function byRecentFocus(surfaces: Surface[]): Surface[] {
+  const recency = (surface: Surface) => (surface.focused ? Number.POSITIVE_INFINITY : surface.focusedAt ?? Number.NEGATIVE_INFINITY);
+  return [...surfaces].sort((a, b) => (recency(a) === recency(b) ? 0 : recency(b) > recency(a) ? 1 : -1));
+}
+
 function noChat(surface: string): CliError {
   return new CliError('NO_CHAT', `${surface} shows no chat; dor list names the chat each terminal runs`);
 }
@@ -216,7 +223,7 @@ async function showing(options: CliOptions): Promise<Map<string, string[]>> {
   try {
     const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
     const shown = new Map<string, string[]>();
-    for (const surface of listed.surfaces) {
+    for (const surface of byRecentFocus(listed.surfaces)) {
       if (surface.chat) shown.set(surface.chat, [...shown.get(surface.chat) ?? [], surface.id]);
     }
     return shown;

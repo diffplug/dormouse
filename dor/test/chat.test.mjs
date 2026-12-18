@@ -224,3 +224,20 @@ test('Surface verbs read a chat handle as the one Surface showing it', async () 
     assert.match(await error(two, 'chat:claude_c1'), /several Surfaces show chat:claude_c1: surface:3, surface:4/);
   });
 });
+
+test('open reveals the most recently focused of several Surfaces showing a chat', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    for (const pid of [42, 43, 44]) await writeFile(join(claude, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: 'c1' }));
+    const showing = (pid, focus) => ({ ...terminal(`surface:${pid}`, { owner: 'claude', pid }), ...focus });
+    const run = async (surfaces) => {
+      const host = recordingClient(surfaces);
+      const opened = JSON.parse((await runCli(['chat', 'open', 'chat:claude_c1', '--json'], { host: NODE_HOST, env, client: host })).stdout);
+      return opened.surface_id;
+    };
+    assert.equal(await run([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44)]), 'surface:43');
+    assert.equal(await run([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44, { focused: true })]), 'surface:44');
+    const shown = JSON.parse((await runCli(['chat', 'show', 'chat:claude_c1', '--json'], { host: NODE_HOST, env, client: recordingClient([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44)]) })).stdout);
+    assert.deepEqual(shown.surfaces, ['surface:43', 'surface:42', 'surface:44']);
+  });
+});

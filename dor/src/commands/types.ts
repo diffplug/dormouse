@@ -74,6 +74,9 @@ export interface Surface {
   renderMode: SurfaceRenderMode | null;
   title: string;
   focused: boolean;
+  /** When the Surface last took the Window's focus, in ms since the epoch;
+   *  absent when it has not since its Wall mounted. Not printed by `dor list`. */
+  focusedAt?: number;
   /** Where the Surface renders; minimized Surfaces are listed with `minimized`. */
   view: SurfaceView;
   /** Reported working directory (terminal Surfaces); `null` for browser Surfaces. */

@@ -17,11 +17,11 @@ A <chat|surface> target is a chat handle, or any Surface target dor read takes, 
 
 list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and Codex subagents. --owner keeps one owner's, --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default 20). Each row names the Surfaces showing that chat when a host answers.
 
-show prints a chat's owner, id, name, cwd, last update, transcript file, parent chat, and the Surfaces showing it.
+show prints a chat's owner, id, name, cwd, last update, transcript file, parent chat, and the Surfaces showing it, most recently focused first, as list does.
 
 read prints the chat's latest 10 turns (--turns n, or --full for all): each person's message, then the agent's replies, with one line per tool call. Tool output and reasoning are left out; the transcript file has them. read on a Surface that shows no chat prints its screen and scrollback instead (the last 200 lines, or all with --full), its first line saying so, so "read surface:N" works whatever runs there.
 
-open reveals a Surface showing the chat; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent; the original is left as it was.
+open reveals the Surface showing the chat that most recently had focus; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent; the original is left as it was.
 
 Surface verbs (read, send, await, kill, set, move) take a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
 

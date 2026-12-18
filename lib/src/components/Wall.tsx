@@ -399,6 +399,12 @@ export function Wall({
   selectedIdRef.current = selectedId;
   const selectedTypeRef = useRef(selectedType);
   selectedTypeRef.current = selectedType;
+  // When each pane last took the Window's focus: selected while this Wall's
+  // Workspace is active. `dor chat open` reveals the most recent of several.
+  const focusedAtRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (active && selectedType === 'pane' && selectedId !== null) focusedAtRef.current.set(selectedId, Date.now());
+  }, [active, selectedId, selectedType]);
   const doorsRef = useRef(doors);
   doorsRef.current = doors;
   // Door chip labels and browser-display identities live in the store, so Wall
@@ -1461,6 +1467,7 @@ export function Wall({
         renderMode,
         title,
         focused: source.id === activeId,
+        ...(focusedAtRef.current.has(source.id) ? { focusedAt: focusedAtRef.current.get(source.id) } : {}),
         view,
         cwd: terminalBacked ? (state.cwd?.path ?? null) : null,
         activity: shellActivity ? shellActivity.kind : null,

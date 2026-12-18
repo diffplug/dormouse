@@ -68,7 +68,7 @@ Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 
 ### One live place
 
-- **Never give a live chat's history a second process**: `open` reveals a Surface already showing the chat (the first listed, when several do) instead of resuming it again, and Dormouse never resumes a chat headless.
+- **Never give a live chat's history a second process**: `open` reveals a Surface already showing the chat (the one most recently focused, when several do) instead of resuming it again, and Dormouse never resumes a chat headless.
 
 ### Handles in Surface verbs
 
