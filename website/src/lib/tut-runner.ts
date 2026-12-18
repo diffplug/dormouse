@@ -20,7 +20,6 @@ import type { InteractiveProgram } from "./tutorial-shell";
 import { displayWidth } from "dor/commands/picker-core";
 import {
   DESKTOP_TUTORIAL_PROFILE,
-  type Item,
   type TutorialProfile,
 } from "./tut-items";
 import type { TutorialState } from "./tutorial-state";
@@ -988,19 +987,53 @@ export class TutRunner implements InteractiveProgram {
       throw new Error(`renderSection: unknown sectionId ${this.sectionId}`);
     }
     const { done, total } = this.state.sectionProgress(section.id);
-    const lines: string[] = [];
-    lines.push("");
-    lines.push(`  ${BOLD}${section.title}${RESET}  ${DIM}${done}/${total} complete${RESET}`);
-    lines.push(`  ${DIM}\`Esc\` to go back${RESET}`);
-    lines.push("");
-
+    const lines = [
+      "",
+      `  ${BOLD}${section.title}${RESET}  ${DIM}${done}/${total} complete${RESET}`,
+      `  ${DIM}\`Esc\` to go back${RESET}`,
+      "",
+    ];
     if (this.profile.id === "pocket" && section.id === "copy") {
-      lines.push(...this.renderPocketCopyModePrompt());
+      const mode = this.getPocketTouchMode?.() ?? "gestures";
+      if (mode === "selection") {
+        lines.push(`   ${fg(32)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Select is active — drag-to-copy is enabled${RESET}`, "");
+      } else {
+        lines.push(
+          `   ${fg(33)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Tap "Select" to enable drag-to-copy${RESET}`,
+          `        ${ITALIC}Current touch mode is \`${mode === "cursor" ? "Mouse" : "Gestures"}\`.${RESET}`,
+        );
+      }
     }
 
-    const activeIndex = section.items.findIndex((i) => !this.state.isComplete(i.id));
-    section.items.forEach((item, index) => {
-      lines.push(...this.renderItem(item, index, activeIndex));
+    const gesture = this.isPocketGestureScreen();
+    let foundActive = false;
+    section.items.forEach((item) => {
+      const complete = this.state.isComplete(item.id);
+      const isActive = !complete && !foundActive;
+      if (isActive) foundActive = true;
+      const mark = complete ? DONE_MARK : isActive ? ACTIVE_MARK : `${DIM}·${RESET}`;
+      const style = complete ? DIM : isActive ? BOLD : "";
+      // Wrapping keeps a long title's continuation clear of the gesture screen's mark column.
+      if (gesture) {
+        this.wrapText(item.title, 6).forEach((part, i) => {
+          lines.push(`${i === 0 ? `   ${mark}  ` : "      "}${style}${part}${RESET}`);
+        });
+      } else {
+        lines.push(`   ${mark}  ${style ? `${style}${item.title}${RESET}` : item.title}`);
+      }
+      if (item.id === "gn-arrows" && (isActive || complete)) {
+        const arrows = GESTURE_ARROWS.map((direction) => {
+          const sent = complete || this.gestureArrows.has(direction);
+          return `${sent ? DONE_MARK : ACTIVE_MARK}${fg(37)}${sent ? "" : BOLD}${direction}${RESET}`;
+        });
+        lines.push(`        ${arrows.join(" ")}`);
+      }
+      if (isActive && item.hint) {
+        const indent = "        ";
+        for (const wrapped of this.wrapText(item.hint, indent.length)) {
+          lines.push(`${indent}${ITALIC}${wrapped}${RESET}`);
+        }
+      }
     });
 
     if (section.id === "copy" && this.onTogglePlaceToPaste) {
@@ -1030,45 +1063,6 @@ export class TutRunner implements InteractiveProgram {
       );
     }
 
-    return lines;
-  }
-
-  private renderPocketCopyModePrompt(): string[] {
-    const mode = this.getPocketTouchMode?.() ?? "gestures";
-    if (mode === "selection") {
-      return [
-        `   ${fg(32)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Select is active — drag-to-copy is enabled${RESET}`,
-        ``,
-      ];
-    }
-    return [
-      `   ${fg(33)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Tap "Select" to enable drag-to-copy${RESET}`,
-      `        ${ITALIC}Current touch mode is \`${mode === "cursor" ? "Mouse" : "Gestures"}\`.${RESET}`,
-    ];
-  }
-
-  private renderItem(item: Item, index: number, activeIndex: number): string[] {
-    const complete = this.state.isComplete(item.id);
-    const isActive = !complete && index === activeIndex;
-    const mark = complete ? DONE_MARK : isActive ? ACTIVE_MARK : `${DIM}·${RESET}`;
-    const style = complete ? DIM : isActive ? BOLD : "";
-    // Wrapping keeps a long title's continuation clear of the gesture screen's mark column.
-    const lines = this.isPocketGestureScreen()
-      ? this.wrapText(item.title, 6).map((part, i) => `${i === 0 ? `   ${mark}  ` : "      "}${style}${part}${RESET}`)
-      : [`   ${mark}  ${style ? `${style}${item.title}${RESET}` : item.title}`];
-    if (item.id === "gn-arrows" && (isActive || complete)) {
-      const arrows = GESTURE_ARROWS.map((direction) => {
-        const sent = complete || this.gestureArrows.has(direction);
-        return `${sent ? DONE_MARK : ACTIVE_MARK}${fg(37)}${sent ? "" : BOLD}${direction}${RESET}`;
-      });
-      lines.push(`        ${arrows.join(" ")}`);
-    }
-    if (isActive && item.hint) {
-      const indent = "        ";
-      for (const wrapped of this.wrapText(item.hint, indent.length)) {
-        lines.push(`${indent}${ITALIC}${wrapped}${RESET}`);
-      }
-    }
     return lines;
   }
 

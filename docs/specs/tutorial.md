@@ -62,7 +62,7 @@ Extras: `Starred on GitHub` (persisted separately), FlappyTerm, `Reset progress`
 
 ### Pocket Copy paste specifics
 
-Pocket reuses `cp-select` / `cp-raw` / `cp-rewrap` but drops `cp-override`: Select mode auto-overrides mouse capture for every Pocket session whose TUI captures the mouse (`docs/specs/mobile-terminal-ui.md` → "Touch mode selector"), so it never asks the user to click the cursor icon. A live prompt reflects the touch mode, neither stored nor counted.
+Pocket reuses `cp-select` / `cp-raw` / `cp-rewrap` but drops `cp-override`: Select mode auto-overrides mouse capture for every Pocket session whose TUI captures the mouse (`docs/specs/mobile-terminal-ui.md` → "Touch mode selector"), so it never asks the user to click the cursor icon. **Must reflect the live touch mode in the prompt without storing it or counting it toward progress.**
 
 ## Fake shell behavior
 
