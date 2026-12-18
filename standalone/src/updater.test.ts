@@ -461,7 +461,7 @@ describe('updater', () => {
       expect(update.download).toHaveBeenCalledOnce();
       // A failed download must revert the banner (downloading → available) and
       // leave pendingUpdate null, so nothing bogus tries to install at quit.
-      // See updater.ts downloadApprovedUpdate's catch branch.
+      // See updater.ts approveUpdate's catch branch.
       expect(hasPendingUpdate()).toBe(false);
     });
 

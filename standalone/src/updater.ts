@@ -74,10 +74,6 @@ let reminderTimer: ReturnType<typeof setInterval> | null = null;
 
 const listeners = new Set<() => void>();
 
-function shouldSkipInstallInDev(): boolean {
-  return import.meta.env.DEV && import.meta.env.MODE !== 'test';
-}
-
 function setState(next: UpdateBannerState) {
   state = next;
   emit();
@@ -260,8 +256,34 @@ export function dismissBanner(): void {
   setState({ status: 'dismissed' });
 }
 
+/** Download the offered update; a second approval joins the first. */
 export function approveUpdate(): void {
-  void downloadApprovedUpdate();
+  const update = availableUpdate;
+  if (downloadPromise || !update) return;
+
+  setState({ status: 'downloading', version: update.version });
+
+  downloadPromise = (async () => {
+    try {
+      // The plugin reuses the check's headers unless given its own; the
+      // build label is for dormouse.sh only, never the GitHub download.
+      await update.download(undefined, { headers: {} });
+      availableUpdate = null;
+      pendingUpdate = update;
+      // Honor a dismissal that arrived during the download — install still
+      // happens on quit because pendingUpdate is set.
+      if (state.status === 'downloading') {
+        setState({ status: 'downloaded', version: update.version });
+      }
+    } catch (e) {
+      console.error('[updater] Download failed:', e);
+      if (state.status === 'downloading' && availableUpdate === update) {
+        setState({ status: 'available', version: update.version });
+      }
+    } finally {
+      downloadPromise = null;
+    }
+  })();
 }
 
 /**
@@ -329,12 +351,8 @@ export function restartToUpdate(): void {
 }
 
 export function openChangelog(): void {
-  void openCurrentVersionChangelog();
-}
-
-async function openCurrentVersionChangelog(): Promise<void> {
-  const version = (await getAppVersion()).trim();
-  openUrl(`https://dormouse.sh/changelog/after/${encodeURIComponent(version)}`, 'changelog');
+  void getAppVersion().then((version) =>
+    openUrl(`https://dormouse.sh/changelog/after/${encodeURIComponent(version.trim())}`, 'changelog'));
 }
 
 export async function buildDebugReport(error: string, toVersion: string): Promise<string> {
@@ -392,10 +410,8 @@ async function runUpdateCheck(): Promise<void> {
       // Narrowed once, so every field below is an ordinary read. JSON cannot
       // produce an explicitly-present `undefined`, so `=== undefined` and
       // `!(key in marker)` agree here.
-      const marker = JSON.parse(raw) as Record<string, unknown> | null;
-      if (!marker || typeof marker !== 'object' || Array.isArray(marker)) {
-        throw new Error('Invalid update marker');
-      }
+      const marker: unknown = JSON.parse(raw);
+      if (!isRecord(marker)) throw new Error('Invalid update marker');
       if (marker.failed === true
         && typeof marker.version === 'string' && marker.version
         && (marker.error === undefined || typeof marker.error === 'string')) {
@@ -466,42 +482,6 @@ async function readNetworkPolicy(): Promise<NetworkPolicy | null> {
   return null;
 }
 
-async function downloadApprovedUpdate(): Promise<void> {
-  if (downloadPromise) {
-    await downloadPromise;
-    return;
-  }
-
-  const update = availableUpdate;
-  if (!update) return;
-
-  setState({ status: 'downloading', version: update.version });
-
-  downloadPromise = (async () => {
-    try {
-      // The plugin reuses the check's headers unless given its own; the
-      // build label is for dormouse.sh only, never the GitHub download.
-      await update.download(undefined, { headers: {} });
-      availableUpdate = null;
-      pendingUpdate = update;
-      // Honor a dismissal that arrived during the download — install still
-      // happens on quit because pendingUpdate is set.
-      if (state.status === 'downloading') {
-        setState({ status: 'downloaded', version: update.version });
-      }
-    } catch (e) {
-      console.error('[updater] Download failed:', e);
-      if (state.status === 'downloading' && availableUpdate === update) {
-        setState({ status: 'available', version: update.version });
-      }
-    } finally {
-      downloadPromise = null;
-    }
-  })();
-
-  await downloadPromise;
-}
-
 // --- Test support ---
 
 /** @internal Reset all module state for testing. */
@@ -542,7 +522,7 @@ export async function installPendingUpdate(): Promise<void> {
   const update = pendingUpdate;
   if (!update) return;
 
-  if (shouldSkipInstallInDev()) {
+  if (import.meta.env.DEV && import.meta.env.MODE !== 'test') {
     console.warn('[updater] Skipping update install in dev mode. Use a packaged app to test install.');
     pendingUpdate = null;
     return;

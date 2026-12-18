@@ -118,10 +118,14 @@ export function createTeardownFlow(options: {
     cancelEditorClose();
   }
 
-  const cancel = (): void => {
+  const reset = (): void => {
     stopEditorWait();
     phase = "idle";
     if (holder === claim) holder = null;
+  };
+
+  const cancel = (): void => {
+    reset();
     void invoke(options.cancelCommand).catch(() => {});
   };
 
@@ -131,7 +135,7 @@ export function createTeardownFlow(options: {
     await options.proceed();
   }
 
-  const flow: TeardownFlow = {
+  return {
     request(intent) {
       // Ack first — stands the host's ack watchdog down even when the trigger is
       // deduped below (a repeated trigger re-emits, so re-acking is expected).
@@ -178,11 +182,6 @@ export function createTeardownFlow(options: {
       } else askRunning();
     },
     cancel,
-    reset() {
-      stopEditorWait();
-      phase = "idle";
-      if (holder === claim) holder = null;
-    },
+    reset,
   };
-  return flow;
 }
