@@ -167,27 +167,12 @@ export function usesTarget(elements: readonly string[]): boolean {
 // The reserved namespace. An unknown member is an error rather than an ignored
 // field: silently dropping a dedupe directive the author wrote is the
 // destructive failure (two tools, one port), where failing to parse is loud.
-const KNOWN_PRESPAWN_FIELDS = new Set(['prespawn_dedupe']);
 const KNOWN_ENTRY_FIELDS = new Set(['run', 'render', 'viewport', 'port', 'prespawn_dedupe']);
-
-/** Coerce one `prespawn_dedupe` value to its element list. A bare scalar is a
- *  one-element key, unambiguous because the field has exactly one value shape
- *  (the reason `prespawn_*` spends a field name per addition). */
-function readDedupeTemplate(value: unknown, where: string): string[] {
-  const elements = Array.isArray(value) ? value : [value];
-  if (elements.length === 0) {
-    throw new ToolFileError(`${where}: prespawn_dedupe cannot be empty`);
-  }
-  return elements.map((element) => {
-    if (typeof element === 'string') return element;
-    if (typeof element === 'number' || typeof element === 'boolean') return String(element);
-    throw new ToolFileError(`${where}: prespawn_dedupe elements must be strings`);
-  });
-}
 
 /** Reject unknown `$NAME` tokens. */
 function validateSubstitutions(template: readonly string[], where: string): void {
   for (const element of template) {
+    if (element === ARGS_ELEMENT) continue;
     for (const token of element.match(SUBSTITUTION_TOKEN) ?? []) {
       if (!(SUBSTITUTIONS as readonly string[]).includes(token)) {
         throw new ToolFileError(`${where}: ${unknownSubstitution(token)}`);
@@ -229,14 +214,32 @@ export function parseToolFile(
     if (name.startsWith('builtin:')) throw new ToolFileError(`${where}: the 'builtin:' prefix is reserved`);
     if (!isRecord(rawEntry)) throw new ToolFileError(`${where}: entry must be a mapping`);
 
+    const description = descriptions.get(name) ?? null;
     if (rawEntry.from !== undefined) {
-      imports.set(name, parseImportEntry(rawEntry, { name, where, scope, description: descriptions.get(name) ?? null }));
+      // Reserved: project-file imports (`docs/specs/dor-tool.md` -> Future).
+      if (scope !== 'user') throw new ToolFileError(`${where}: 'from' imports a Tool only in the user file`);
+      if (rawEntry.run !== undefined) throw new ToolFileError(`${where}: an entry takes exactly one of 'run' or 'from'`);
+      const extra = Object.keys(rawEntry).find(field => !IMPORT_FIELDS.includes(field));
+      if (extra !== undefined) {
+        throw new ToolFileError(`${where}: an import takes only ${IMPORT_FIELDS.map(field => `'${field}'`).join(' and ')}, not '${extra}'`);
+      }
+      const { from } = rawEntry;
+      const tool = rawEntry.tool === undefined ? name : rawEntry.tool;
+      if (typeof from !== 'string' || !from.trim()) throw new ToolFileError(`${where}: 'from' must name a directory`);
+      if (hasControlOrFormatCharacters(from)) throw new ToolFileError(`${where}: from cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
+      // Nothing expands: a path relative to this file says where the clone is.
+      if (from.startsWith('~') || from.includes('$')) {
+        throw new ToolFileError(`${where}: 'from' takes no ~ or $; use a path relative to this file`);
+      }
+      if (typeof tool !== 'string' || !tool) throw new ToolFileError(`${where}: 'tool' must be a Tool name`);
+      if (hasControlOrFormatCharacters(tool)) throw new ToolFileError(`${where}: tool cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
+      imports.set(name, { name, from, tool, description });
       continue;
     }
 
     for (const field of Object.keys(rawEntry)) {
       if (KNOWN_ENTRY_FIELDS.has(field)) continue;
-      if (field.startsWith('prespawn_') && !KNOWN_PRESPAWN_FIELDS.has(field)) {
+      if (field.startsWith('prespawn_')) {
         throw new ToolFileError(`${where}: unknown reserved field '${field}'`);
       }
       warnings.push(`${where}: ignoring unknown field '${field}'`);
@@ -253,7 +256,7 @@ export function parseToolFile(
         throw new ToolFileError(`${where}: 'run' must be a non-empty argument list`);
       }
       if (run.some(hasControlOrFormatCharacters)) throw new ToolFileError(`${where}: run cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
-      validateSubstitutions(run.filter(arg => arg !== ARGS_ELEMENT), where);
+      validateSubstitutions(run, where);
     } else if (typeof run !== 'string' || run.trim() === '') {
       throw new ToolFileError(`${where}: 'run' is required and must be a non-empty string or argument list`);
     } else if (hasControlOrFormatCharacters(run.trim())) {
@@ -263,17 +266,25 @@ export function parseToolFile(
     }
 
     let dedupeTemplate: string[] | null = null;
-    if (rawEntry.prespawn_dedupe !== undefined && rawEntry.prespawn_dedupe !== null) {
-      dedupeTemplate = readDedupeTemplate(rawEntry.prespawn_dedupe, where);
+    const dedupe = rawEntry.prespawn_dedupe;
+    if (dedupe !== undefined && dedupe !== null) {
+      // A scalar is a one-element key.
+      const elements = Array.isArray(dedupe) ? dedupe : [dedupe];
+      if (!elements.length) throw new ToolFileError(`${where}: prespawn_dedupe cannot be empty`);
+      dedupeTemplate = elements.map(element => {
+        if (typeof element === 'string' || typeof element === 'number' || typeof element === 'boolean') return String(element);
+        throw new ToolFileError(`${where}: prespawn_dedupe elements must be strings`);
+      });
       if (dedupeTemplate.some(hasControlOrFormatCharacters)) {
         throw new ToolFileError(`${where}: prespawn_dedupe cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
       }
       // `$ARGS` only as a whole element, as in `run`.
-      validateSubstitutions(dedupeTemplate.filter(element => element !== ARGS_ELEMENT), where);
-      if (typeof run === 'string' && (usesTarget(dedupeTemplate) || dedupeTemplate.includes(ARGS_ELEMENT))) {
-        throw new ToolFileError(`${where}: ${usesTarget(dedupeTemplate) ? '$TARGET' : '$ARGS'} in prespawn_dedupe requires an argument-list run`);
+      validateSubstitutions(dedupeTemplate, where);
+      const keyedByTarget = usesTarget(dedupeTemplate);
+      if (typeof run === 'string' && (keyedByTarget || dedupeTemplate.includes(ARGS_ELEMENT))) {
+        throw new ToolFileError(`${where}: ${keyedByTarget ? '$TARGET' : '$ARGS'} in prespawn_dedupe requires an argument-list run`);
       }
-      if (Array.isArray(run) && usesTarget(run) && !usesTarget(dedupeTemplate)) {
+      if (Array.isArray(run) && usesTarget(run) && !keyedByTarget) {
         warnings.push(`${where}: prespawn_dedupe has no $TARGET, so different files reuse the first file's Tool`);
       }
       // A repo-local key with no project scope dedupes across every checkout
@@ -308,7 +319,7 @@ export function parseToolFile(
 
     tools.set(name, {
       name, run: typeof run === 'string' ? run.trim() : run, render, port, dedupeTemplate,
-      description: descriptions.get(name) ?? null, ...(viewport !== undefined ? { viewport } : {}),
+      description, ...(viewport !== undefined ? { viewport } : {}),
     });
   }
 
@@ -321,32 +332,6 @@ export function parseToolFile(
 }
 
 const IMPORT_FIELDS = ['from', 'tool'];
-
-/** An import has no overrides, so any other field is an error. Only in the
- *  user file: that also keeps an imported file from importing in turn. */
-function parseImportEntry(
-  rawEntry: Record<string, unknown>,
-  { name, where, scope, description }: { name: string; where: string; scope: ToolScope; description: string | null },
-): ToolImport {
-  // Reserved: project-file imports (`docs/specs/dor-tool.md` -> Future).
-  if (scope !== 'user') throw new ToolFileError(`${where}: 'from' imports a Tool only in the user file`);
-  if (rawEntry.run !== undefined) throw new ToolFileError(`${where}: an entry takes exactly one of 'run' or 'from'`);
-  const extra = Object.keys(rawEntry).find(field => !IMPORT_FIELDS.includes(field));
-  if (extra !== undefined) {
-    throw new ToolFileError(`${where}: an import takes only ${IMPORT_FIELDS.map(field => `'${field}'`).join(' and ')}, not '${extra}'`);
-  }
-  const { from } = rawEntry;
-  const tool = rawEntry.tool === undefined ? name : rawEntry.tool;
-  if (typeof from !== 'string' || !from.trim()) throw new ToolFileError(`${where}: 'from' must name a directory`);
-  if (hasControlOrFormatCharacters(from)) throw new ToolFileError(`${where}: from cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
-  // Nothing expands: a path relative to this file says where the clone is.
-  if (from.startsWith('~') || from.includes('$')) {
-    throw new ToolFileError(`${where}: 'from' takes no ~ or $; use a path relative to this file`);
-  }
-  if (typeof tool !== 'string' || !tool) throw new ToolFileError(`${where}: 'tool' must be a Tool name`);
-  if (hasControlOrFormatCharacters(tool)) throw new ToolFileError(`${where}: tool cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
-  return { name, from, tool, description };
-}
 
 export interface SubstitutionContext {
   /** The directory of the declaring `dormouse.yml`. */

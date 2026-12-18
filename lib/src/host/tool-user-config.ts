@@ -50,13 +50,8 @@ export async function readUserToolFile(path: string): Promise<UserToolFile | nul
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
-  return resolveToolImports(file, path);
-}
-
-/** Read each import's one entry. A failure breaks only that import, so a
- *  clone's update or an uninitialised submodule cannot break the rest. */
-async function resolveToolImports(file: ToolFile, path: string): Promise<UserToolFile> {
-  // Read concurrently, then fold in file order, which the listing and warnings keep.
+  // An unavailable clone breaks only its own import. Read concurrently,
+  // then fold in file order, which the listing and warnings keep.
   const imported = await Promise.all(file.names.map(name => {
     const spec = file.imports.get(name);
     return spec && readImportedTool(spec, path, file.dir);
