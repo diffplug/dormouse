@@ -15,10 +15,6 @@ import type { DooredItem } from './wall-types';
 const MAX_TICK_MS = 30_000;
 const MIN_TICK_MS = 250;
 
-function webviewHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
-}
-
 export function useToolReaper({
   lath,
   doors,
@@ -54,7 +50,7 @@ export function useToolReaper({
 
     evaluate.current = () => {
       const now = Date.now();
-      const hidden = !shownRef.current || webviewHidden();
+      const hidden = !shownRef.current || (typeof document !== 'undefined' && document.visibilityState === 'hidden');
       const doorIds = new Set(doorsRef.current.map(door => door.id));
       const leaves = toolLeaves(lath, doorsRef.current);
       tools = new Set(leaves.map(leaf => leaf.id));

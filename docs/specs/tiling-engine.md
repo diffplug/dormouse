@@ -128,7 +128,7 @@ Source of truth: `lib/src/components/wall/lath-wall-store.ts`; `lib/src/componen
 An adapter owns exactly three things: mapping input into Wall coordinates, applying animator frames to its scene each tick, and hosting pane content. LathHost is the engine's only non-headless part.
 
 - **Must never re-parent, reorder, or unmount a leaf's div within one Wall** except on a remove commit, and **must render leaf divs in sorted-by-id DOM order, never tree order** — moving DOM nodes blurs the xterm inside one and reloads a moved `<iframe>`.
-- **Header, body, and whole-leaf overlay slots resolve from `leafMeta` through one component registry**, never a surface-kind branch beside it; an unregistered key renders that slot empty.
+- **Must resolve header, body, and whole-leaf overlay slots from `leafMeta` through one component registry.** Never branch separately on Surface kind. An unregistered key leaves its slot empty.
 - A sash drag streams a `resize` preview and proposes one commit on release; Escape, pointer cancellation, a real window blur, or a concurrent tree or zoom change cancels it.
 
 Source of truth: `LathHost` in `lib/src/components/wall/LathHost.tsx`.

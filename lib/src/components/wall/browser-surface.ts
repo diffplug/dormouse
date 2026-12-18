@@ -154,20 +154,13 @@ export function toolPendingFromParams(params: unknown): ToolPending | null {
  */
 export type ToolFace = 'terminal' | 'browser' | 'port-conflict' | 'pending-approval';
 
-/** What occupies the tool's second half, or null when it has none yet.
- *  `toolFace` reads the conflict/browser mutual exclusion from this one place. */
-function toolSecondFace(params: unknown): 'browser' | 'port-conflict' | null {
-  if (!isToolParams(params)) return null;
-  if (toolPortConflictFromParams(params) !== null) return 'port-conflict';
-  return browserUrlFromParams(params) !== null ? 'browser' : null;
-}
-
 export function toolFace(params: unknown): ToolFace {
   if (!isToolParams(params)) return 'terminal';
   // Checked before everything: until the human
   // approves, there is no terminal to show — nothing has spawned.
   if (toolPendingFromParams(params) !== null) return 'pending-approval';
-  return toolSecondFace(params) ?? 'terminal';
+  if (toolPortConflictFromParams(params) !== null) return 'port-conflict';
+  return browserUrlFromParams(params) !== null ? 'browser' : 'terminal';
 }
 
 /** Whether a tool Surface's params carry `key`. A null or absent key never
