@@ -283,6 +283,9 @@ describe('viewers', () => {
     expect(manager.getState(PANE).status).toBe('IDLE');
 
     leave(manager);
+    manager.applyTerminalSemanticEvents(PANE, [
+      { type: 'title', title: { title: 'Building', source: 'osc2', updatedAt: Date.now() } },
+    ]);
     expect(manager.getState(PANE).status).toBe('COMMAND_EXIT_ARMED');
     engage(manager, PANE);
     expect(manager.getState(PANE).status).toBe('IDLE');
