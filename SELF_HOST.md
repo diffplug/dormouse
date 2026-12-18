@@ -354,7 +354,7 @@ Each fails silently unless encoded in every installer it names; single-platform 
 
 ### Operator surface and test hooks
 
-`bin/manage` (`bin\manage.ps1`, with a `manage.cmd` shim, on Windows) carries: `status`, `verify`, `logs`, `restart`, `show-password`, `serve` (re-apply the Serve mapping after a dev session repointed it), `rollback`, `uninstall`, and the separately-confirmed `purge`.
+Use `bin/manage` (`bin\\manage.ps1` via `manage.cmd` on Windows) for `status`, `verify`, `logs`, `restart`, `show-password`, `serve`, `rollback`, `uninstall`, and the separately confirmed `purge`. `serve` restores the Serve mapping after a dev session repointed it.
 
 **`uninstall` must leave `manage` behind**, so `purge` stays reachable for `config/` and `state/`. **`purge` refuses while the service is installed, and deletes `run/` along with `state/` and `config/`**, then prints the one command removing the install root and, on macOS and Linux, the log directory outside it. Source of truth: `cmd_uninstall` / `cmd_purge` in `deploy/local/install-linux.sh` and `deploy/local/install-macos.sh`; `Invoke-Uninstall` / `Invoke-Purge` in `deploy/local/install-windows.ps1`.
 
