@@ -145,6 +145,24 @@ describe('Reopen a closed browser tab', () => {
       otherScreen.dispose();
     }
   });
+  it('keeps a tab whose Surface is a pending kill, reopening it after the Surface comes back', async () => {
+    await renderTerminalBesideBrowser();
+    const tabs = tabbedWeb(stubBrowserTabs(2));
+    closeTab('surface:web', 't2');
+    // The browser goes pending: out of the layout, its renderer parked.
+    dispose();
+    const restore = vi.fn(() => { tabbedWeb(tabs); });
+    addPendingKill({ kind: 'surface', id: 'surface:web', workspaceId: DEFAULT_WORKSPACE_ID, title: 'docs', label: 'Browser' }, { restore, finalize: () => {} });
+    try {
+      expect((await control(WINDOW_CONTROL_METHODS.reopen)).result).toEqual({ status: 'reopened', kind: 'surface', surfaceId: 'surface:web' });
+      expect(restore).toHaveBeenCalledOnce();
+      expect((await control(WINDOW_CONTROL_METHODS.reopen)).result).toEqual({ status: 'reopened', kind: 'tab', surfaceId: 'surface:web' });
+      expect(tabs.open).toHaveBeenCalledExactlyOnceWith('https://2.example/');
+    } finally {
+      _resetPendingKillsForTesting();
+    }
+  });
+
   it('passes a tab gone with its Surface to a window that closed before it, but after the next record', async () => {
     const fake = new FakePtyAdapter();
     const reopenClosedWindow = vi.fn(async (newerThan: number) => newerThan < 1000);
@@ -412,6 +430,34 @@ describe('Reopen', () => {
       expect(_reopenRecordsForTesting()).toHaveLength(withRecord ? 1 : 0);
       expect(getPendingKills().map(kill => kill.id)).toEqual(['blocked-aux']);
     } finally {
+      _resetPendingKillsForTesting();
+    }
+  });
+
+  it('runs overlapping reopens one after another, each choosing after the last one\'s host answer', async () => {
+    await renderTerminalBesideBrowser();
+    const fake = new FakePtyAdapter();
+    let answerFirst!: (reopened: boolean) => void;
+    const reopenClosedWindow = vi.fn()
+      .mockImplementationOnce(() => new Promise<boolean>(resolve => { answerFirst = resolve; }))
+      .mockResolvedValue(false);
+    Object.assign(fake, { reopenClosedWindow });
+    setPlatform(fake);
+    const restore = vi.fn(() => true);
+    addPendingKill({ kind: 'aux', id: 'aux-x', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Aux terminal' }, { restore, finalize: () => {} });
+    // A tab closed after the pending kill began, in another Surface.
+    const screen = registerStubScreen('surface:web', { tabs: stubBrowserTabs(2) });
+    pushReopenRecord({ kind: 'tab', closedAt: Date.now() + 1000, surfaceId: 'surface:web', url: 'https://2.example/' });
+    try {
+      const first = reopenClosed({ gesture: false });
+      const second = reopenClosed({ gesture: false });
+      await vi.waitFor(() => expect(reopenClosedWindow).toHaveBeenCalled());
+      await act(async () => { answerFirst(false); });
+      expect(await first).toEqual({ status: 'reopened', kind: 'tab', surfaceId: 'surface:web' });
+      expect(await second).toEqual({ status: 'reopened', kind: 'surface', surfaceId: 'surface:a' });
+      expect(restore).toHaveBeenCalledOnce();
+    } finally {
+      screen.dispose();
       _resetPendingKillsForTesting();
     }
   });

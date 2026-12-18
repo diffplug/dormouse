@@ -60,9 +60,9 @@ export function popReopenRecord(): ReopenRecord | undefined {
   return records.shift();
 }
 
-/** Drop every record `pred` matches. */
-export function dropReopenRecords(pred: (record: ReopenRecord) => boolean): void {
-  records.splice(0, records.length, ...records.filter((record) => !pred(record)));
+/** The newest record, left on the stack, or undefined when it is empty. */
+export function peekReopenRecord(): ReopenRecord | undefined {
+  return records[0];
 }
 
 /** When the newest record closed, or null with nothing to reopen. */

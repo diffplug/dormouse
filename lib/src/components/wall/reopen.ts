@@ -1,7 +1,7 @@
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import type { ReopenResponse } from 'dor/commands/types';
 import { getPlatform } from '../../lib/platform';
-import { dropReopenRecords, newestReopenClosedAt, popReopenRecord, pushReopenRecord, type ReopenRecord, type SurfaceReopenRecord } from '../../lib/reopen-stack';
+import { newestReopenClosedAt, peekReopenRecord, popReopenRecord, pushReopenRecord, type ReopenRecord, type SurfaceReopenRecord } from '../../lib/reopen-stack';
 import { withFreshSurfaceIds } from '../../lib/session-remap';
 import { getPendingKills, pendingKillKey, restorePendingKill } from '../../lib/pending-kills';
 import { restoreSession } from '../../lib/session-restore';
@@ -20,28 +20,51 @@ import { setWorkspaceBootPlan } from './workspace-boot-plans';
 
 export const NOTHING_TO_REOPEN = 'Nothing to reopen';
 
+/** This Window's Reopen in flight: each waits for the one before it, so
+ *  overlapping calls never choose their candidates across the same host answer. */
+let reopenChain: Promise<unknown> = Promise.resolve();
+
 /**
  * Reopen the newest record: this Window's own, or a closed window the host
  * holds, whichever closed last; null when there is nothing. A gesture brings
  * what it reopened into view and answers an empty stack with a brief notice;
  * `dor reopen` stays focus-neutral and reads the answer instead.
  */
-export async function reopenClosed({ gesture }: { gesture: boolean }): Promise<ReopenResponse | null> {
-  // A tab goes with its Surface, whose own record holds its tabs.
-  dropReopenRecords((r) => r.kind === 'tab' && !tabTarget(r.surfaceId));
-  const recordAt = newestReopenClosedAt() ?? 0;
-  // Compare the host's windows with each candidate, including after a pending
-  // aux terminal refuses: skipping it must also lower the host's cutoff.
-  for (const kill of getPendingKills()) {
-    if (kill.startedAt < recordAt) break;
-    if (await reopenWindowAfter(kill.startedAt)) return { status: 'reopened', kind: 'window' };
-    if (!restorePendingKill(pendingKillKey(kill.kind, kill.id), gesture)) continue;
-    // An aux terminal comes back on its parent, the Surface a caller can name.
-    return kill.kind === 'workspace'
-      ? { status: 'reopened', kind: 'workspace', workspaceId: kill.id }
-      : { status: 'reopened', kind: 'surface', surfaceId: kill.surfaceId ?? kill.id };
+export function reopenClosed(options: { gesture: boolean }): Promise<ReopenResponse | null> {
+  const run = reopenChain.then(() => reopenNewest(options));
+  reopenChain = run.catch(() => {});
+  return run;
+}
+
+async function reopenNewest({ gesture }: { gesture: boolean }): Promise<ReopenResponse | null> {
+  // A pending kill that refused stays pending, asked once per Reopen.
+  const refused = new Set<string>();
+  for (;;) {
+    const recordAt = newestReopenClosedAt() ?? 0;
+    // Compare the host's windows with each candidate, including after a pending
+    // aux terminal refuses: skipping it must also lower the host's cutoff.
+    for (const kill of getPendingKills()) {
+      if (kill.startedAt < recordAt) break;
+      const key = pendingKillKey(kill.kind, kill.id);
+      if (refused.has(key)) continue;
+      if (await reopenWindowAfter(kill.startedAt)) return { status: 'reopened', kind: 'window' };
+      if (!restorePendingKill(key, gesture)) {
+        refused.add(key);
+        continue;
+      }
+      // An aux terminal comes back on its parent, the Surface a caller can name.
+      return kill.kind === 'workspace'
+        ? { status: 'reopened', kind: 'workspace', workspaceId: kill.id }
+        : { status: 'reopened', kind: 'surface', surfaceId: kill.surfaceId ?? kill.id };
+    }
+    // A tab goes with its Surface, whose own record holds its tabs. Judged
+    // only once it is the next candidate: a newer pending kill may be the
+    // Surface itself, which comes back first.
+    const next = peekReopenRecord();
+    if (next?.kind !== 'tab' || tabTarget(next.surfaceId)) break;
+    popReopenRecord();
   }
-  if (await reopenWindowAfter(recordAt)) return { status: 'reopened', kind: 'window' };
+  if (await reopenWindowAfter(newestReopenClosedAt() ?? 0)) return { status: 'reopened', kind: 'window' };
   const record = popReopenRecord();
   if (!record) {
     if (gesture) getWallHandle(getActiveWorkspaceId())?.showNotice(NOTHING_TO_REOPEN);

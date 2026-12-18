@@ -42,6 +42,7 @@ Source of truth: `lib/src/lib/reopen-stack.ts`; `reopenSurface` in `lib/src/comp
 - **Must bind `⌘⇧T` as a native menu item on macOS**, so it fires in passthrough with no interception in the window keydown dispatcher; a pane holding the keyboard: `docs/specs/standalone.md` → "Application menu".
 - **Must bind command-mode `u` on every platform**, whatever is selected. **Never bind `Ctrl+Shift+T` on Windows or Linux**: in legacy encoding it reaches programs as `Ctrl+T` (readline, fzf, emacs).
 - **Must answer `dor reopen` (`window.reopen`) in the Window**, focus-neutral, refusing an empty stack (`docs/specs/dor-cli.md` → "dor reopen").
+- **Must run a Window's Reopens one at a time** (rationale).
 
 Every host takes `u` and `dor reopen`; window records and the menu item are Standalone's. Transfer refusals: `docs/specs/standalone.md` → Transfer.
 
@@ -60,7 +61,7 @@ Source of truth: `closeWorkspaceWithSurfaces` in `lib/src/components/wall/worksp
 
 - **Must record a tab the user closes from its pane** (its strip or tab menu, a tab chord, or one its host reports) as its Surface and http(s) URL. A blank tab, a Tool page's tab, and one its provider's CLI or own page closes record nothing (rationale).
 - **Must reopen it as a new active tab at the end of its Surface's strip**; a gesture brings the pane into view as a click does.
-- **Must drop a tab record Reopen reaches once its Surface opens no tab in this Window** (closed, moved, swapped to `iframe`), going on to the next candidate; that Surface's own record holds its tabs.
+- **Must drop a tab record that is Reopen's next candidate if its Surface opens no tab in this Window** (closed, moved, swapped to `iframe`), going on to the next candidate; that Surface's own record holds its tabs.
 
 Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reopenClosed` in `lib/src/components/wall/reopen.ts`.
 
