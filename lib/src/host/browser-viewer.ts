@@ -576,6 +576,10 @@ const MOUSE_BUTTONS = new Set(['left', 'right', 'middle', 'none']);
  *  of Resize with pane's. */
 export const WEBVIEW_ID = /^[A-Za-z0-9-]{1,64}$/;
 const finiteCoordinate = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6;
+const wheelDelta = (value: unknown): number => {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+};
 const integer = (n: unknown): number => (Number.isInteger(n) ? n as number : 0);
 
 /** A keyDown's commands, when each is one the viewer may send. */
@@ -613,7 +617,7 @@ export function parseViewerInput(raw: string): ViewerInput | null {
         buttons: integer(data.buttons) & 31,
         clickCount: Math.min(3, Math.max(0, integer(data.clickCount))),
         modifiers: integer(data.modifiers) & 15,
-        ...(eventType === 'mouseWheel' ? { deltaX: Number(data.deltaX) || 0, deltaY: Number(data.deltaY) || 0 } : {}),
+        ...(eventType === 'mouseWheel' ? { deltaX: wheelDelta(data.deltaX), deltaY: wheelDelta(data.deltaY) } : {}),
       };
     }
     case 'input_keyboard':

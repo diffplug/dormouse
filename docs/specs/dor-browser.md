@@ -227,6 +227,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 **Must reach a browser from the webview only through its host's viewer socket**, never a daemon's stream or CDP: one loopback listener in the host serves a socket per Surface onto the browser at the stream `view` names. Its upgrade gate and upstream dials are `docs/specs/security-local.md` → "Loopback Listeners".
 
+- **Must treat malformed or non-finite wheel deltas as zero** while preserving fractional scrolling.
 - **Must send state only on change, and current state to a connecting socket**, except `sync`, which answers each size sent, and agent-browser's `url`, a commit edge sent even when unchanged, since a reload commits the same URL (rationale).
 - **Must report a browser that goes on its own as `status { connected: false }` before its socket closes**, ending a headless pane and auto-reverting a headed one seen connected; a headed browser left with no page is gone after a grace (rationale). A launch or close of the browser ends every socket on it.
 - A headed socket carries no frames. Others paint changed stream frames provisionally, replaced by a host device-resolution capture once the page rests (rationale). **Must spend one host-wide capture budget across all sockets**, with every provider's capture bounded (rationale).
