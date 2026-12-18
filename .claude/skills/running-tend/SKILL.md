@@ -5,6 +5,17 @@ description: Project-specific guidance for tend workflows running on this repo.
 
 Project-specific guidance for tend workflows. Add to it as needed; tend workflows load this file alongside AGENTS.md.
 
+## Weekly cleanup
+
+During `tend-weekly` Step 5, apply `AGENTS.md` → “Refactoring”. Reuse Step 4’s checkout and findings. Skip work already covered by that sweep or an open PR.
+
+1. Review the diff from the previous successful scheduled run’s `headSha` (`gh run list --workflow tend-weekly.yaml --event schedule --status success --json headSha,number`) to the `main` commit checked out in Step 4. Use only runs numbered below this one. If no usable ancestor is available, use the previous seven days and disclose the gap. Follow changed functions into callers and callees, including across packages.
+2. Review older code in one more subsystem. Use the `units` array in `.claude/skills/model-pass/references/units.json` as a file map. Start at zero-based index `floor(run start Unix seconds / 604800) % units.length`. Walk forward, wrapping once, to the first unit with unchanged source to review.
+3. Compare before and after on identical inputs, including edge cases and ordering. Run focused tests. For hot paths, measure repeated runs on the same workload and report the medians. Drop changes that only move lines around or make the code harder to follow.
+4. Open small PRs against `main`. Only for dependent changes in this pass, stack each child on its predecessor and give the review order. Check the combined diff and run the affected suites together. **Leave these PRs for independent maintainer review. Never merge them or enable auto-merge.**
+
+In the weekly summary, name the commit range, rotated subsystem, coverage gaps and PRs. Report confirmed fixes, measured performance changes and net changes in production lines and function bodies. Zero PRs is a valid outcome. If a pattern keeps recurring, propose a change to the standing rule for review.
+
 ## Reviewing PRs: judge necessity before correctness
 
 Ask whether a change carries its weight before asking whether it is correct. Apply these checks in **Review**, and fold what they find into the same review:
