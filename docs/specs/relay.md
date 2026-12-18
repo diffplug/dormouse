@@ -184,7 +184,7 @@ The Relay routes JSON envelopes between Client and Burrow sockets. **`clientId` 
 
 **The `e2e` envelope is the whole surface.** Four `t: 'e2e'` frames: Client→Relay, Relay→Burrow with `clientId` stamped, Burrow→Relay, Relay→Client with `burrowId` stamped from the socket. A Burrow handles exactly these, `client-gone`, `policy`, and `passkeys-changed`, ignoring anything else; any other Client frame type is answered with an `error` and reaches no Burrow.
 
-- **An `init` binds** the Client socket to the named Burrow, replacing any binding; a different, live, previously bound Burrow gets `client-gone` first.
+- **Bind the Client socket on `init` only if the named Burrow is online.** Notify a different, live previous Burrow with `client-gone` before rebinding.
 - **A `transport` frame is forwarded only within that binding**, in either direction; one outside it is dropped.
 - **A frame naming an offline Burrow is answered with an offline `error`** and leaves the binding as it was.
 - **Never parsed, never remembered, never authorized**: the Relay does not decode `ct`, keeps no Noise state, and verifies nothing; only the Burrow knows whether a ceremony succeeded.
