@@ -91,6 +91,8 @@ test('parseUriList decodes file URIs and ignores comments/non-file', () => {
   const input = [
     '# comment',
     'file:///Users/me/a%20file.png',
+    'file:///bad%zz',
+    'file://',
     'file:///tmp/plain.txt',
     'https://example.com/nope',
     '',

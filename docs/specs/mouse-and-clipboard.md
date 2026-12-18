@@ -286,7 +286,7 @@ Paste reads the clipboard in three tiers, preferred in order:
 
 Every tier empty ⇒ silent no-op; **a failed native read must show a pane notice instead**.
 
-`standalone/sidecar/clipboard-ops.js` runs clipboard tools for both Node hosts’ reads and standalone’s writes. **Must retry Linux reads on the other display system after failure or unusable output**, including a failed PNG write. **Every spawn must pass `windowsHide`** (CREATE_NO_WINDOW; rationale).
+`standalone/sidecar/clipboard-ops.js` runs clipboard tools for both Node hosts’ reads and standalone’s writes. **Must retry Linux reads on the other display system after failure or unusable output**, including a failed PNG write. **Must retain valid file URIs in order when another entry is malformed.** **Every spawn must pass `windowsHide`** (CREATE_NO_WINDOW; rationale).
 
 **Standalone reads the clipboard in Rust on Windows (Win32, also writing it) and Linux (GTK)**, with the same image cleanup; macOS uses the sidecar.
 
