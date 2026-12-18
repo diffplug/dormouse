@@ -7,7 +7,7 @@
 ## Aux terminal lifecycle
 
 - **Must create at most one aux terminal per source, lazily on its first showing.** Closing the source during startup cancels creation. Aux terminals cannot have aux terminals.
-- **Must start with the configured shell in the source PTY's process directory, as the host reads it (`getCwd`), never the directory the source reports**, using the ordinary split fallback when unavailable. **Where the host cannot read it** (Windows, which has no such read, or a failed read), **must start in the local directory the source reports**; a source reporting none starts in the host default. Shell exports and virtual environments are not inherited. SSH integration is outside this feature.
+- **Must start with the configured shell in the source PTY's process directory as the host reads it (`getCwd`)**, ahead of any directory the source reports. **Where the host cannot read it** (Windows, or a failed read), **must start in the local directory the source reports**, as a split does; a remote or unreported one starts in the host default. Shell exports and virtual environments are not inherited. SSH integration is outside this feature.
 - **Never write to an aux terminal's PTY on its own**: an aux terminal starts its shell and runs nothing.
 - **Must keep an aux terminal as the user left it across reopening**, its shell, scrollback, and directory, whether or not it has been used; only Reset replaces it.
 - **Must hide a retained aux terminal without terminating its PTY**; revealing or promoting reuses the same xterm element. Renderer resource lifetime follows `docs/specs/layout.md` → "Renderer".
