@@ -60,7 +60,7 @@ flowchart TD
 `RemotePtyAdapter.setActivePane(id)` switches panes by detach → attach. **Writes and resizes for a non-attached pane are dropped, but the latest resize for a pane being attached is kept**: its attach or a `terminal.resize` after it carries that size (rationale). **A refused `terminal.resize` after the attach never fails `setActivePane`.** **Must use directory snapshots for header and picker presentation**, with display-only header TODOs; non-attached panes need no attachment.
 
 * **Must normalize dimensions before sending or caching them.**
-* **Settle fire-and-forget PTY failures and release late subscriptions.** Share one directory watch. After disposal, never restart or deliver events.
+* **Must settle fire-and-forget PTY failures and release subscriptions received after disposal.** A disposed adapter never restarts or delivers events.
 * **Must serialize attachment transitions**, completing stale detaches before another attachment to the same surface starts.
 * **Must close an authorized connection when `hello` or adapter initialization fails, or the wall's current attachment fails; report on the Burrows list.**
 * **An absent `terminal.closed` exit code maps to `-1`, not `0`** — the local path's sentinel.
