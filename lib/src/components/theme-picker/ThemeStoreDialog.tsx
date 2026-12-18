@@ -83,10 +83,8 @@ export function ThemeStoreDialog({
       // The Themes category also lists icon-theme extensions, which carry no color theme.
       if (themes.length === 0) throw new Error('This extension has no color themes');
       for (const theme of themes) addInstalledTheme(theme);
-      if (themes[0]) {
-        setActiveThemeId(themes[0].id);
-        applyTheme(themes[0]);
-      }
+      setActiveThemeId(themes[0].id);
+      applyTheme(themes[0]);
       onThemesChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Install failed');
