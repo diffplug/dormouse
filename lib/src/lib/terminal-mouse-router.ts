@@ -522,6 +522,7 @@ export function attachTerminalMouseRouter({
   window.addEventListener('keyup', onAltChange, true);
 
   return () => {
+    awaitingOutsideMouseUp = false;
     releaseAnchor();
     element.removeEventListener('mousedown', onMouseDown, true);
     element.removeEventListener('pointerdown', onPointerDown, true);
