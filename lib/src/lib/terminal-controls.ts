@@ -200,15 +200,13 @@ export function outputPaints(data: string): boolean {
       if (!token) return true;
       const [, prefix, params, intermediates, final] = token;
       if (!final) continue;
-      if (intermediates) {
-        if (intermediates === ' ' && final === 'q') continue; // cursor style
-        if (intermediates === '$' && final === 'p') continue; // DECRQM
-        return true;
-      }
+      if (intermediates === ' ' && final === 'q') continue; // cursor style
+      if (intermediates === '$' && final === 'p') continue; // DECRQM
+      if (intermediates) return true;
       if ('mnctu'.includes(final)) continue; // SGR, reports, device attributes, window ops, kitty keyboard
-      if (final === 'h' || final === 'l') {
-        if (prefix === '?' && PAINTING_MODE.test(params)) return true;
-      } else if (!INERT_CSI.has(prefix + final)) return true;
+      const mode = final === 'h' || final === 'l';
+      if (mode && prefix === '?' && PAINTING_MODE.test(params)) return true;
+      if (!mode && !INERT_CSI.has(prefix + final)) return true;
     }
     if (!introducer) return false;
     const start = groundEnd + introducer[0].length;
