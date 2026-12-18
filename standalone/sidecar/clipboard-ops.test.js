@@ -156,13 +156,26 @@ for (const [display, env, preferred, fallback] of [
   for (const [format, read, stdout, expected, unusable] of [
     ['files', readClipboardFilePaths, 'file:///tmp/one.png\nfile:///tmp/two.png\n', ['/tmp/one.png', '/tmp/two.png'], 'file:///bad%zz'],
     ['text', readClipboardText, 'clipboard text', 'clipboard text', ''],
+    ['image', readClipboardImageAsFilePath, Buffer.from([0x89, 0x50, 0x4E, 0x47]),
+      path.join('/t', 'dormouse-drops-dir-0', 'uuid-L-clipboard.png'), Buffer.alloc(0)],
   ]) {
-    for (const first of ['success', 'error', 'empty']) {
+    const cases = ['success', 'error', 'empty'];
+    if (format === 'image') cases.push('failed write');
+    for (const first of cases) {
       test(`${display} ${format} read via ${preferred} on ${first}`, async () => {
         const calls = [];
+        const fs = fakeFs();
+        if (first === 'failed write') {
+          const write = fs.module.promises.writeFile;
+          fs.module.promises.writeFile = async () => {
+            fs.module.promises.writeFile = write;
+            throw new Error('write failed');
+          };
+        }
         const result = await read({
-          platform: 'linux',
-          env,
+          platform: 'linux', env,
+          osModule: fakeOs('/t'), cryptoModule: fakeCrypto('uuid-L'), fsModule: fs.module,
+          setTimeoutFn: () => undefined,
           exec: async (cmd) => {
             calls.push(cmd);
             if (cmd === preferred && first === 'error') throw new Error('unavailable');
@@ -171,6 +184,7 @@ for (const [display, env, preferred, fallback] of [
         });
         assert.deepEqual(calls, first === 'success' ? [preferred] : [preferred, fallback]);
         assert.deepEqual(result, expected);
+        if (format === 'image') assert.deepEqual(fs.writes, [[expected, stdout, { mode: 0o600 }]]);
       });
     }
   }
@@ -281,24 +295,6 @@ test('readClipboardText on windows strips Get-Clipboard trailing newline', async
     },
   });
   assert.equal(text, 'line1\r\nline2');
-});
-
-test('readClipboardImageAsFilePath on linux writes buffer from exec stdout', async () => {
-  const fs = fakeFs();
-  const result = await readClipboardImageAsFilePath({
-    platform: 'linux',
-    env: {},
-    osModule: fakeOs('/t'),
-    cryptoModule: fakeCrypto('uuid-L'),
-    fsModule: fs.module,
-    exec: async (cmd) => {
-      if (cmd === 'xclip') return { stdout: Buffer.from([0x89, 0x50, 0x4E, 0x47]) };
-      throw new Error('no tool');
-    },
-  });
-  assert.equal(result, path.join('/t', 'dormouse-drops-dir-0', 'uuid-L-clipboard.png'));
-  assert.equal(fs.writes.length, 1);
-  assert.deepEqual(fs.writes[0][2], { mode: 0o600 });
 });
 
 test('writeClipboardText on mac shells out to pbcopy via stdin', async () => {
