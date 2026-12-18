@@ -19,9 +19,11 @@ import {
  * A failed read keeps what was shown and reports `error` until one succeeds.
  */
 export function useAccessRecords(burrowId: string | null) {
-  const [devices, setDevices] = useState<PairedDevice[] | null>(null);
-  const [unsavedRevocations, setUnsavedRevocations] = useState<UnsavedRevocation[]>([]);
-  const [log, setLog] = useState<AccessLogEntry[] | null>(null);
+  const [records, setRecords] = useState<{
+    devices: PairedDevice[] | null;
+    unsavedRevocations: UnsavedRevocation[];
+    log: AccessLogEntry[] | null;
+  }>({ devices: null, unsavedRevocations: [], log: null });
   const [error, setError] = useState<string | null>(null);
   /** The newest read wins: an event can land while a revoke's re-read is still out. */
   const seq = useRef(0);
@@ -31,9 +33,7 @@ export function useAccessRecords(burrowId: string | null) {
     try {
       const [nextDevices, nextLog] = await Promise.all([loadPairedDevices(), loadAccessLog()]);
       if (mine !== seq.current) return;
-      setDevices(nextDevices.devices);
-      setUnsavedRevocations(nextDevices.unsavedRevocations);
-      setLog(nextLog);
+      setRecords({ devices: nextDevices.devices, unsavedRevocations: nextDevices.unsavedRevocations, log: nextLog });
       setError(null);
     } catch (caught) {
       if (mine !== seq.current) return;
@@ -50,7 +50,7 @@ export function useAccessRecords(burrowId: string | null) {
     };
   }, [reload, burrowId]);
 
-  return { devices, unsavedRevocations, log, error, reload };
+  return { ...records, error, reload };
 }
 
 /** A phone's name and id, with the one action its row offers. */
@@ -102,6 +102,7 @@ export function PairedDeviceList({
     return <div className="mt-0.5 text-muted">No phone has paired with this machine yet.</div>;
   }
   const now = Date.now();
+  const today = new Date(now);
   return (
     <div className="mt-1.5">
       <div className={FIELD_LABEL}>Paired phones</div>
@@ -116,7 +117,7 @@ export function PairedDeviceList({
               actionRef={revoke.askRef}
             />
             <div className="text-xs text-muted">
-              Paired {dayOf(device.pairedAt, now)} · {seenText(device, now)}
+              Paired {dayOf(new Date(device.pairedAt), today)} · {seenText(device, today)}
             </div>
             {revoke.asking === device.id ? (
               <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -204,9 +205,8 @@ const ACCESS_LOG_SHOWN = 50;
 export function AccessLogDisclosure({ entries }: { entries: AccessLogEntry[] }) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
-  const newestFirst = [...entries].reverse();
-  const shown = all ? newestFirst : newestFirst.slice(0, ACCESS_LOG_SHOWN);
-  const now = Date.now();
+  const shown = open ? entries.slice(all ? 0 : -ACCESS_LOG_SHOWN).reverse() : [];
+  const today = new Date(Date.now());
   return (
     <div className="mt-3">
       <button
@@ -223,20 +223,25 @@ export function AccessLogDisclosure({ entries }: { entries: AccessLogEntry[] }) 
         ) : (
           <>
             <ul className="mt-1 text-xs" aria-label="Access log">
-              {shown.map((entry, index) => (
-                <li key={`${entry.at}-${index}`} className="flex gap-2">
-                  <span className="shrink-0 tabular-nums text-muted">{timeOf(entry.at, now)}</span>
-                  <span className="min-w-0">
-                    <span className="text-foreground">{entry.device}</span>
-                    {entry.deviceId ? <span className="font-mono text-muted"> {entry.deviceId}</span> : null}{' '}
-                    <span className="text-muted">{describeAccess(entry)}</span>
-                  </span>
-                </li>
-              ))}
+              {shown.map((entry, index) => {
+                const date = new Date(entry.at);
+                const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+                const day = dayOf(date, today);
+                return (
+                  <li key={`${entry.at}-${index}`} className="flex gap-2">
+                    <span className="shrink-0 tabular-nums text-muted">{day === 'today' ? time : `${day} ${time}`}</span>
+                    <span className="min-w-0">
+                      <span className="text-foreground">{entry.device}</span>
+                      {entry.deviceId ? <span className="font-mono text-muted"> {entry.deviceId}</span> : null}{' '}
+                      <span className="text-muted">{own(ACCESS_EVENT_COPY, entry.event)?.(entry) ?? entry.event}</span>
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
-            {shown.length < newestFirst.length ? (
+            {shown.length < entries.length ? (
               <button type="button" className={`mt-1 ${modalActionButton()}`} onClick={() => setAll(true)}>
-                Show all {newestFirst.length}
+                Show all {entries.length}
               </button>
             ) : null}
           </>
@@ -280,10 +285,6 @@ const ACCESS_EVENT_COPY: Record<AccessEvent, (entry: AccessLogEntry) => string> 
     `one-time session ended${after(entry.durationMs)}${entry.reason ? ` (${entry.reason})` : ''}`,
 };
 
-function describeAccess(entry: AccessLogEntry): string {
-  return own(ACCESS_EVENT_COPY, entry.event)?.(entry) ?? entry.event;
-}
-
 function because(reason: string | undefined): string {
   return reason ? `: ${reason}` : '';
 }
@@ -298,33 +299,24 @@ function after(durationMs: number | undefined): string {
   return ` after ${hours} h${rest ? ` ${rest} min` : ''}`;
 }
 
-function seenText(device: PairedDevice, now: number): string {
+function seenText(device: PairedDevice, today: Date): string {
   if (device.connected) return 'Connected now';
   // `null` is a log with nothing about this phone — one paired before the log
   // existed, or since trimmed out of it — not proof it never connected.
   if (device.lastSeenAt === null) return 'Not in the access log';
-  const ago = now - device.lastSeenAt;
+  const ago = today.getTime() - device.lastSeenAt;
   if (ago < 60_000) return 'Last seen just now';
   if (ago < 60 * 60_000) return `Last seen ${Math.floor(ago / 60_000)} min ago`;
   if (ago < 24 * 60 * 60_000) return `Last seen ${Math.floor(ago / (60 * 60_000))} h ago`;
-  return `Last seen ${dayOf(device.lastSeenAt, now)}`;
+  return `Last seen ${dayOf(new Date(device.lastSeenAt), today)}`;
 }
 
 /** `today`, or a short date — with its year only when it is not this one. */
-function dayOf(at: number, now: number): string {
-  const date = new Date(at);
-  const today = new Date(now);
+function dayOf(date: Date, today: Date): string {
   if (date.toDateString() === today.toDateString()) return 'today';
   return date.toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
     ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
   });
-}
-
-/** The time alone for today's entries, else its date before it. */
-function timeOf(at: number, now: number): string {
-  const time = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const day = dayOf(at, now);
-  return day === 'today' ? time : `${day} ${time}`;
 }

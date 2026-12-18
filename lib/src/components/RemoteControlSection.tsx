@@ -127,14 +127,6 @@ const SETUP_QR_MIN_REFRESH_MS = 30_000;
  */
 const SETUP_QR_MAX_REFRESH_MS = DEFAULT_PAIRING_TTL_MS - SETUP_QR_REFRESH_LEAD_MS;
 
-/** When to replace a code that expires at `expiresAt`, clock skew and all. */
-function refreshDelay(expiresAt: number, now: number): number {
-  return Math.min(
-    Math.max(expiresAt - now - SETUP_QR_REFRESH_LEAD_MS, SETUP_QR_MIN_REFRESH_MS),
-    SETUP_QR_MAX_REFRESH_MS,
-  );
-}
-
 /**
  * Everything the phone-setup panel can be showing, as one value.
  *
@@ -204,11 +196,6 @@ const TERMINAL_COPY: Record<TerminalPhase, { headline: string; detail: string }>
   },
 };
 
-/** The terminal copy for a state, or `undefined` while the panel is still live. */
-function terminalCopy(state: SetupQrState): { headline: string; detail: string } | undefined {
-  return state ? own(TERMINAL_COPY, state.phase) : undefined;
-}
-
 /**
  * The accessible name of the region that reports how a pairing ended.
  *
@@ -277,22 +264,6 @@ function PairingOutcomeReport({ sentence }: { sentence: string }) {
       {sentence}
     </div>
   );
-}
-
-/**
- * What to say about an outcome, or `undefined` for one this build has no
- * sentence for — which is the whole of the fallback to the state-only copy.
- *
- * `replaced` says a scannable code is already on screen, which is what decides
- * whether {@link SPENT_GET_ANOTHER} is still advice or a contradiction.
- */
-function outcomeSentence(
-  outcome: PairingOutcome | undefined,
-  replaced: boolean,
-): string | undefined {
-  const sentence = outcome ? own(PAIRING_OUTCOME_COPY, outcome) : undefined;
-  if (sentence === undefined || outcome === 'paired' || replaced) return sentence;
-  return `${sentence} ${SPENT_GET_ANOTHER}`;
 }
 
 /**
@@ -377,9 +348,10 @@ function useSetupQr() {
   useEffect(() => {
     if (state?.phase !== 'live') return;
     const armed = mintSeq.current;
+    const delay = state.qr.expiresAt - Date.now() - SETUP_QR_REFRESH_LEAD_MS;
     const timer = setTimeout(() => {
       if (mintSeq.current === armed) mint();
-    }, refreshDelay(state.qr.expiresAt, Date.now()));
+    }, Math.min(Math.max(delay, SETUP_QR_MIN_REFRESH_MS), SETUP_QR_MAX_REFRESH_MS));
     return () => clearTimeout(timer);
   }, [state, mint]);
 
@@ -393,7 +365,9 @@ function useSetupQr() {
   // conditional on there being one to filter by: the modal interrupts whatever
   // is on screen, so the person can answer it with this panel closed or already
   // showing a newer code, and the report is theirs either way.
-  const inviteId = trackedInviteId(state);
+  // A scan hides the code but keeps tracking that invitation until its outcome.
+  const shown = displayedQr(state);
+  const inviteId = state?.phase === 'scanned' ? state.inviteId : shown?.inviteId;
   useEffect(() => {
     return subscribeToInvitation((changed, invitationState, reported) => {
       if (reported) setOutcome(reported);
@@ -408,9 +382,10 @@ function useSetupQr() {
     });
   }, [inviteId]);
 
+  const sentence = outcome ? own(PAIRING_OUTCOME_COPY, outcome) : undefined;
   return {
     state,
-    report: outcomeSentence(outcome, displayedQr(state) !== undefined),
+    report: sentence === undefined || outcome === 'paired' || shown ? sentence : `${sentence} ${SPENT_GET_ANOTHER}`,
     newCode,
     close,
   };
@@ -421,17 +396,6 @@ function displayedQr(state: SetupQrState): SetupQrResult | undefined {
   if (state?.phase === 'live') return state.qr;
   if (state?.phase === 'minting') return state.prev;
   return undefined;
-}
-
-/**
- * The invitation this panel is following: the one it is drawing, or — once a
- * phone has completed a handshake against it — the one whose outcome it is
- * still waiting on. The second half is why the subscription outlives the QR
- * (`docs/specs/relay.md` → Remote control, in the Settings dialog).
- */
-function trackedInviteId(state: SetupQrState): string | undefined {
-  if (state?.phase === 'scanned') return state.inviteId;
-  return displayedQr(state)?.inviteId;
 }
 
 type EnrollmentAction = 'offer' | 'form';
@@ -500,14 +464,6 @@ export function RemoteControlSection() {
 }
 
 /**
- * What an enrolled machine is connected to: Hosted's own Relay is the Hosted
- * Relay, the product's name for it; a self-host build's is whatever its operator runs.
- */
-function persistentRelayLabel(relayMode: BurrowConsoleStatus['relayMode']): string {
-  return relayMode === 'self-host' ? 'Persistent Relay' : 'Hosted Relay';
-}
-
-/**
  * One-time connection and the persistent Relay, as two choices. The one-time panel
  * is the same whether or not this machine enrolled (`OneTimeConnection.tsx`).
  * **Enrolled, the Relay's view is always shown**; un-enrolled is
@@ -531,7 +487,7 @@ function RelayChoices({ status }: { status: BurrowConsoleStatus }) {
       <div className="mt-3">
         {status.enrolled ? (
           <>
-            <div className="text-foreground">{persistentRelayLabel(status.relayMode)}</div>
+            <div className="text-foreground">{status.relayMode === 'self-host' ? 'Persistent Relay' : 'Hosted Relay'}</div>
             {/* Keyed by which enrollment this is: a swap to another Burrow — the
                 console hook can do one under an open dialog — must not leave a
                 setup code, or an error, belonging to the one we just left. */}
@@ -1018,7 +974,7 @@ function SetupPhonePanel({
   onDone: () => void;
 }) {
   const shown = displayedQr(state);
-  const terminal = terminalCopy(state);
+  const terminal = own(TERMINAL_COPY, state.phase);
   const frame = useRef<HTMLDivElement>(null);
   // Once, when a code first draws where none showed: the panel re-mints while
   // it stays open, and a refresh must not pull the dialog out from under
