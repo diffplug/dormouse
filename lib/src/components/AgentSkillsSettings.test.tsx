@@ -51,14 +51,19 @@ it('nudges while no found agent has the skill, or any has an old one', () => {
   expect(nudge(agent('claude', 'not-found'), agent('codex', 'not-found'))).toBeNull();
 });
 
-it('asks once at startup, and the nudge opens Settings', async () => {
+it('asks once at startup, and the nudge opens Settings and leaves until the next launch', async () => {
   const onOpen = vi.fn();
   await act(async () => root.render(<AgentSkillsIndicator onOpen={onOpen} />));
   const button = container.querySelector<HTMLButtonElement>('[data-agent-skills-nudge="missing"]');
-  expect(button?.textContent).toBe('No agent skills');
+  expect(button?.textContent).toBe('Agent skills not installed');
   expect(requests).toEqual([{ op: 'status' }]);
   await act(async () => button!.click());
   expect(onOpen).toHaveBeenCalledOnce();
+  expect(container.querySelector('[data-agent-skills-nudge]')).toBeNull();
+  // Still not installed, and still gone.
+  await act(async () => root.render(<><AgentSkillsIndicator onOpen={onOpen} /><AgentSkillsSettings /></>));
+  expect(container.querySelector('[data-agent-skill="claude"]')?.getAttribute('data-state')).toBe('missing');
+  expect(container.querySelector('[data-agent-skills-nudge]')).toBeNull();
 });
 
 it('installs from Settings, and the nudge leaves', async () => {

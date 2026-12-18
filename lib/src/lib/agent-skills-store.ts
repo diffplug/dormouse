@@ -13,6 +13,8 @@ export type AgentSkillsSnapshot =
   | { kind: 'error'; error: string };
 
 let snapshot: AgentSkillsSnapshot = { kind: 'idle' };
+/** Set by opening Settings from the nudge; never saved, so the next launch nudges again. */
+let nudgeDismissed = false;
 const listeners = new Set<() => void>();
 
 function publish(next: AgentSkillsSnapshot): void {
@@ -54,17 +56,24 @@ export function getAgentSkillsSnapshot(): AgentSkillsSnapshot {
  * What the Baseboard says: `outdated` once any install differs from this
  * build's, `missing` while no agent found has one, otherwise nothing. One
  * install is enough, so a user who wants Dormouse in one agent only is not
- * nagged about the others.
+ * nagged about the others. Nothing once dismissed, until the next launch.
  */
 export function agentSkillsNudge(current: AgentSkillsSnapshot): 'missing' | 'outdated' | null {
-  if (current.kind !== 'ready') return null;
+  if (current.kind !== 'ready' || nudgeDismissed) return null;
   if (current.agents.some((agent) => agent.state === 'outdated')) return 'outdated';
   const found = current.agents.filter((agent) => agent.state !== 'not-found');
   return found.length > 0 && found.every((agent) => agent.state === 'missing') ? 'missing' : null;
 }
 
-/** Forget the last answer, for a test or story that changes the host; a reader still mounted gets the new host's. */
+/** Hide the nudge for the rest of this launch. */
+export function dismissAgentSkillsNudge(): void {
+  nudgeDismissed = true;
+  publish({ ...snapshot });
+}
+
+/** Forget the last answer and any dismissal, for a test or story that changes the host; a reader still mounted gets the new host's. */
 export function resetAgentSkills(): void {
   snapshot = { kind: 'idle' };
+  nudgeDismissed = false;
   if (listeners.size > 0) void refreshAgentSkills();
 }

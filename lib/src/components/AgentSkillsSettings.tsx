@@ -4,6 +4,7 @@ import { modalActionButton } from './design';
 import {
   agentSkillsNudge,
   changeAgentSkill,
+  dismissAgentSkillsNudge,
   getAgentSkillsSnapshot,
   refreshAgentSkills,
   subscribeToAgentSkills,
@@ -88,19 +89,23 @@ export function AgentSkillsSettings() {
 
 /**
  * The Baseboard's nudge while no agent has the skill, or one has an old copy.
- * Opens Settings at Agent skills; renders nothing on a host without them.
+ * Opens Settings at Agent skills and goes away until the next launch, whether
+ * or not the user installs; renders nothing on a host without them.
  */
 export function AgentSkillsIndicator({ onOpen }: { onOpen: () => void }) {
   const nudge = agentSkillsNudge(useSyncExternalStore(subscribeToAgentSkills, getAgentSkillsSnapshot));
   if (!nudge) return null;
-  const text = nudge === 'missing' ? 'No agent skills' : 'Agent skills out of date';
+  const text = nudge === 'missing' ? 'Agent skills not installed' : 'Agent skills out of date';
   return (
     <button
       type="button"
       data-agent-skills-nudge={nudge}
       title={`${text}: open Settings → Agent skills`}
       className="flex h-6 shrink-0 items-center gap-1 rounded pb-1 font-mono text-sm text-app-fg hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring"
-      onClick={onOpen}
+      onClick={() => {
+        dismissAgentSkillsNudge();
+        onOpen();
+      }}
     >
       <NotepadIcon size={14} weight="bold" aria-hidden />
       {text}

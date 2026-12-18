@@ -408,7 +408,7 @@ export const AgentSkillsMissing: Story = {
   },
   decorators: [(Story) => <div style={{ width: 640 }}><Story /></div>],
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: 'No agent skills' });
+    await within(canvasElement).findByRole('button', { name: 'Agent skills not installed' });
   },
 };
 
@@ -424,7 +424,7 @@ export const AgentSkillsOutdated: Story = {
   },
 };
 
-/** The nudge opens Settings at Agent skills, where Install clears it. */
+/** The nudge opens Settings at Agent skills and leaves, until the next launch. */
 export const AgentSkillsOpensSettings: Story = {
   ...AgentSkillsMissing,
   parameters: {
@@ -434,11 +434,11 @@ export const AgentSkillsOpensSettings: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'No agent skills' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Agent skills not installed' }));
     const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog', { name: 'Settings' });
     const section = within(dialog).getByRole('region', { name: 'Agent skills' });
     await userEvent.click(within(section).getByRole('button', { name: 'Install the Dormouse skill for Claude Code' }));
     await within(section).findByRole('button', { name: 'Remove the Dormouse skill for Claude Code' });
-    await waitFor(() => expect(canvas.queryByRole('button', { name: 'No agent skills' })).toBeNull());
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Agent skills not installed' })).toBeNull());
   },
 };

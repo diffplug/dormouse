@@ -90,6 +90,9 @@ On macOS in November 2026, a Dormouse website Tool owned `*:5173` while an older
 **Why the user-level install writes both a skill and the block.** An agent loads a skill only when it judges the description relevant, which is softer than the pointer-only stub above, so the two directives still need the file the agent always loads; the skill adds discovery (`/dormouse` in Claude Code). Rex's installer (2026-12) writes the same pointer-at-the-CLI skill into both `~/.claude/skills` and `~/.agents/skills`. Byte-equality stands in for a stub version number: any edit, ours or the user's, reads as out of date, and the user decides whether to rewrite it.
 
 **Why one current install silences the nudge.** A user who wants Dormouse in one agent only would otherwise be nagged forever about the other.
+
+**Why a click hides the nudge for one launch only.** Opening Settings shows the user the choice, so declining it there must not leave the nudge behind for the rest of the session; asking again each launch keeps the skills, which make agents use the panes, from being forgotten (Ned, 2026-12-17).
+
 ## Focus intent
 
 One flag, no default, so nothing needs an exception. A bare `dor split` once took focus while `dor split --` did not, so an agent that forgot the `--` moved the user's keyboard into its pane mid-keystroke. A successor focused only what the caller's shell reported typed alone at a prompt, which then needed exceptions for `--minimize`, the preview slot, and an already-visible browser, and a mark on the webview's own requests (2026-11). A person who wants the result types `--focus`.
