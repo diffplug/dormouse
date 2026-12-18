@@ -69,10 +69,11 @@ Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 ### One live place
 
 - **Never give a live chat's history a second process**: `open` reveals a Surface already showing the chat (the one most recently focused, when several do) instead of resuming it again, and Dormouse never resumes a chat headless.
+- **Must refuse to resume a chat any process runs**, where no Surface of this Window shows it (a Surface of another Window, or a terminal outside Dormouse), going by the owner's files: a Claude per-process record naming the chat whose pid runs, or a process holding the Codex rollout open. **Must fail, never resume, when the host cannot list the Window's Surfaces.**
 
 ### Handles in Surface verbs
 
-`dor read`, `send`, `await`, `kill`, `set`, and `move` take a chat handle as the Surface showing it, resolved by `dor` before the request: **a chat no Surface shows fails, naming `dor chat open`; a chat several Surfaces show fails, listing them.**
+`dor read`, `send`, `await`, `kill`, `set`, and `move` take a chat handle as the Surface showing it, resolved by `dor` against this Window's Surfaces before the request: **a chat none shows fails, naming `dor chat open`; a chat several show fails, listing them.**
 
 Source of truth: `surfaceTarget` in `dor/src/commands/chat.ts`.
 

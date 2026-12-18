@@ -851,6 +851,9 @@ export interface ChatHost {
   /** Chats newest first: those a person started, or all of them with `all`;
    *  only `owner`'s, and only those started in `cwd`, when given. */
   list(env: CliEnv, options: ChatListOptions): AsyncIterable<ChatRecord>;
+  /** The live processes in the chat, wherever they run: a Surface of another
+   *  Window, or a terminal outside Dormouse. Empty where they cannot be read. */
+  livePids(chat: ChatRecord, env: CliEnv): Promise<number[]>;
   /** The chat's messages, oldest first, without the entries it does not recognize. */
   read(chat: ChatRecord): Promise<ChatMessage[]>;
 }

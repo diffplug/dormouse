@@ -142,10 +142,10 @@ async function runChatCommand(this: DorCommandContext, flags: ChatFlags, ...args
       writeStdout(this, await listChats(chats, flags, this.options));
       return undefined;
     }
-    const target = await resolveTarget(rest[0], chats, this.options);
+    const target = await resolveTarget(rest[0], chats, this.options, name === 'open');
     if (name === 'open' || name === 'fork') {
       if (!target.chat) throw noChat(target.surface!);
-      writeStdout(this, await openChat(name, target.chat, target.surfaces, flags, this.options));
+      writeStdout(this, await openChat(name, chats, target.chat, target.surfaces, flags, this.options));
       return undefined;
     }
     if (name === 'show') {
@@ -170,14 +170,15 @@ interface Target {
   surfaces: string[];
 }
 
-async function resolveTarget(target: string, chats: ChatHost, options: CliOptions): Promise<Target> {
+/** `strict` fails when the host cannot list the Surfaces, rather than reading that as none. */
+async function resolveTarget(target: string, chats: ChatHost, options: CliOptions, strict = false): Promise<Target> {
   const env = options.env ?? {};
   if (target.startsWith('chat:')) {
     const parsed = parseChatHandle(target);
     if (typeof parsed === 'string') throw new CliError('INVALID_ARGUMENT', parsed);
     const chat = await chats.find(parsed.owner, parsed.id, env);
     if (!chat) throw new Error(`${target}: no such chat in ${parsed.owner}'s history`);
-    return { chat, surface: null, surfaces: (await showing(options)).get(chat.handle) ?? [] };
+    return { chat, surface: null, surfaces: (await showing(options, strict)).get(chat.handle) ?? [] };
   }
   const client = requireControlClient(options);
   if (client instanceof Error) throw client;
@@ -201,7 +202,7 @@ export async function surfaceTarget(target: string, options: CliOptions, client:
   if (typeof parsed === 'string') throw new CliError('INVALID_ARGUMENT', parsed);
   const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
   const ids = listed.surfaces.filter((surface) => surface.chat === target).map((surface) => surface.id);
-  if (ids.length === 0) throw new Error(`no Surface shows ${target}; dor chat open ${target} resumes it`);
+  if (ids.length === 0) throw new Error(`no Surface in this Window shows ${target}; dor chat open ${target} brings it here`);
   if (ids.length > 1) throw new Error(`several Surfaces show ${target}: ${ids.join(', ')}`);
   return ids[0];
 }
@@ -217,9 +218,12 @@ function noChat(surface: string): CliError {
 }
 
 /** Each chat handle any Surface of this window shows, with those Surfaces; empty when no host answers. */
-async function showing(options: CliOptions): Promise<Map<string, string[]>> {
+async function showing(options: CliOptions, strict = false): Promise<Map<string, string[]>> {
   const client = requireControlClient(options);
-  if (client instanceof Error) return new Map();
+  if (client instanceof Error) {
+    if (strict) throw client;
+    return new Map();
+  }
   try {
     const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
     const shown = new Map<string, string[]>();
@@ -227,7 +231,9 @@ async function showing(options: CliOptions): Promise<Map<string, string[]>> {
       if (surface.chat) shown.set(surface.chat, [...shown.get(surface.chat) ?? [], surface.id]);
     }
     return shown;
-  } catch {
+  } catch (error) {
+    // `open` must not read a failed listing as "no Surface shows it" and resume a second copy.
+    if (strict) throw error;
     return new Map();
   }
 }
@@ -338,7 +344,7 @@ async function readChat(chats: ChatHost, chat: ChatRecord, surfaces: string[], f
   return printableLines(`${header.join('\n')}\n${body.join('')}`);
 }
 
-async function openChat(action: 'open' | 'fork', chat: ChatRecord, surfaces: string[], flags: ChatFlags, options: CliOptions): Promise<string> {
+async function openChat(action: 'open' | 'fork', chats: ChatHost, chat: ChatRecord, surfaces: string[], flags: ChatFlags, options: CliOptions): Promise<string> {
   const client = requireControlClient(options);
   if (client instanceof Error) throw client;
   let status: 'revealed' | 'opened' | 'forked';
@@ -348,8 +354,13 @@ async function openChat(action: 'open' | 'fork', chat: ChatRecord, surfaces: str
     await client.setSurface({ surfaces: [surface], focus: true });
     status = 'revealed';
   } else if (action === 'open' && flags.noStart === true) {
-    throw new Error(`no Surface shows ${chat.handle}; dor chat open without --no-start resumes it`);
+    throw new Error(`no Surface in this Window shows ${chat.handle}; dor chat open without --no-start resumes it`);
   } else {
+    // A Surface in another Window, or a terminal outside Dormouse, can be running it.
+    const live = action === 'open' ? await chats.livePids(chat, options.env ?? {}) : [];
+    if (live.length > 0) {
+      throw new Error(`${chat.handle} is already running (pid ${live.join(', ')}) where no Surface in this Window shows it; not resuming a second copy. dor chat fork branches it`);
+    }
     const response = await client.splitSurface({
       command: OWNER_COMMANDS[chat.owner][action === 'open' ? 'resume' : 'fork'](chat.id),
       cwd: chat.cwd ?? callerWorkingDirectory(undefined, options),

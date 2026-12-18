@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../dist/cli.js';
@@ -219,7 +219,7 @@ test('Surface verbs read a chat handle as the one Surface showing it', async () 
     assert.deepEqual(one.calls.pop(), ['read', 'surface:3']);
 
     const error = async (surfaces, target) => JSON.parse((await runCli(['read', target, '--json'], { host: NODE_HOST, env, client: recordingClient(surfaces) })).stdout).error.message;
-    assert.match(await error([], 'chat:claude_c1'), /no Surface shows chat:claude_c1; dor chat open/);
+    assert.match(await error([], 'chat:claude_c1'), /no Surface in this Window shows chat:claude_c1; dor chat open/);
     const two = [terminal('surface:3', { owner: 'claude', pid: 42 }), terminal('surface:4', { owner: 'claude', pid: 43 })];
     assert.match(await error(two, 'chat:claude_c1'), /several Surfaces show chat:claude_c1: surface:3, surface:4/);
   });
@@ -239,5 +239,32 @@ test('open reveals the most recently focused of several Surfaces showing a chat'
     assert.equal(await run([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44, { focused: true })]), 'surface:44');
     const shown = JSON.parse((await runCli(['chat', 'show', 'chat:claude_c1', '--json'], { host: NODE_HOST, env, client: recordingClient([showing(42, { focusedAt: 100 }), showing(43, { focusedAt: 300 }), showing(44)]) })).stdout);
     assert.deepEqual(shown.surfaces, ['surface:43', 'surface:42', 'surface:44']);
+  });
+});
+
+test('open never resumes a chat a process already runs, and never reads a failed listing as none', async () => {
+  await withStores(async ({ env, claude, codex }) => {
+    const run = async (client, handle) => JSON.parse((await runCli(['chat', 'open', handle, '--json'], { host: NODE_HOST, env, client })).stdout);
+
+    // Live in another Window, or outside Dormouse: its record names this running process.
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'c1' }));
+    const host = recordingClient([]);
+    assert.match((await run(host, 'chat:claude_c1')).error.message, /already running \(pid \d+\)/);
+    assert.equal(host.calls.length, 0);
+
+    if (process.platform === 'darwin' || process.platform === 'linux') {
+      // Codex holds its rollout open while it runs.
+      const held = await open(join(codex, 'sessions', '2026', '12', '17', 'rollout-2026-12-17T10-00-00-x1.jsonl'), 'r');
+      try {
+        assert.match((await run(recordingClient([]), 'chat:codex_x1')).error.message, /already running/);
+      } finally {
+        await held.close();
+      }
+    }
+
+    const failing = { ...recordingClient([]), async listSurfaces() { throw new Error('workspace:2 is still mounting'); } };
+    assert.match((await run(failing, 'chat:codex_x1')).error.message, /still mounting/);
+    assert.equal(failing.calls.length, 0);
   });
 });
