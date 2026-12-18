@@ -5,7 +5,6 @@ import { commandError } from './errors.js';
 import type {
   Command,
   DorCommandContext,
-  ReadSurfaceResponse,
   WorkspaceScopedFlags,
 } from './types.js';
 import {
@@ -53,7 +52,7 @@ JSON output:
     parameters: {
       flags: {
         json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
-        lines: { kind: 'parsed', parse: parseLineCount, brief: 'Maximum number of lines to return.', optional: true, placeholder: 'count' },
+        lines: { kind: 'parsed', parse: (input: string) => parsePositiveInt(input, '--lines'), brief: 'Maximum number of lines to return.', optional: true, placeholder: 'count' },
         scrollback: { kind: 'boolean', brief: 'Include terminal scrollback/history instead of only the visible screen.', optional: true, withNegated: false },
         workspace: workspaceFlag,
       },
@@ -64,42 +63,22 @@ JSON output:
         ],
       },
     },
-    func: runReadCommand,
+    async func(flags, surface) {
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
+
+      try {
+        const { workspaceId, surfaceId, text } = await client.readSurface({
+          ...(flags.lines !== undefined ? { lines: flags.lines } : {}),
+          scrollback: flags.scrollback === true,
+          surface,
+          ...workspaceParam(flags.workspace),
+        });
+        // Restore the stripped newline so the next shell prompt starts on its own line.
+        writeStdout(this, flags.json
+          ? renderJson({ workspace_id: workspaceId, surface_id: surfaceId, text })
+          : `${text}\n`);
+      } catch (error) { return commandError(error); }
+    },
   }),
 };
-
-async function runReadCommand(this: DorCommandContext, flags: ReadFlags, surface: string): Promise<void | Error> {
-  const client = requireControlClient(this.options);
-  if (client instanceof Error) return client;
-
-  try {
-    const response = await client.readSurface({
-      ...(flags.lines !== undefined ? { lines: flags.lines } : {}),
-      scrollback: flags.scrollback === true,
-      surface,
-      ...workspaceParam(flags.workspace),
-    });
-    writeStdout(this, renderReadResponse(response, flags.json === true));
-    return undefined;
-  } catch (error) {
-    return commandError(error);
-  }
-}
-
-function parseLineCount(input: string): number {
-  return parsePositiveInt(input, '--lines');
-}
-
-function renderReadResponse(response: ReadSurfaceResponse, json: boolean): string {
-  if (json) {
-    return renderJson({
-      workspace_id: response.workspaceId,
-      surface_id: response.surfaceId,
-      text: response.text,
-    });
-  }
-
-  // Terminal text comes back with trailing newlines stripped; re-add one so the
-  // next shell prompt starts on its own line, matching the JSON branch.
-  return `${response.text}\n`;
-}

@@ -219,7 +219,7 @@ A successful request or approval-pending response never promises later execution
 
 ## dor send
 
-**Must validate the complete event batch before reading stdin or sending any event.** Text has no CLI-specific escaping or newline conversion. The renderer encodes named keys against the target terminal’s cursor-key mode and preserves event kinds through the host boundary. Program completion remains `dor await`’s concern. Delivery receipts and cancellation follow `docs/specs/transport.md` → "Paced input".
+**Must validate the complete event batch before reading stdin or sending any event.** **Must preserve input order across `--stdin`, `--text`, and `--key`**, with no CLI escaping or newline conversion. The renderer encodes named keys against the target terminal’s cursor-key mode and preserves event kinds through the host boundary. Program completion remains `dor await`’s concern. Delivery receipts and cancellation follow `docs/specs/transport.md` → "Paced input".
 
 Source of truth: `dor/src/commands/send.ts`; `dor/src/input-events.ts`; `useDorControl` in `lib/src/components/wall/use-dor-control.ts`.
 

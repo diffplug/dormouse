@@ -15,7 +15,6 @@ import type {
   Command,
   ControlClient,
   DorCommandContext,
-  ParseResult,
   WorkspaceMutationResponse,
 } from './types.js';
 import {
@@ -154,79 +153,45 @@ JSON output:
         parameter: { parse: stringParser, brief: 'Action, then its arguments.', placeholder: 'args' },
       },
     },
-    func: runWorkspaceCommand,
+    async func(flags, ...args) {
+      const verb = ACTION_NAMES.find(candidate => candidate === args[0]);
+      if (!verb) {
+        // The one wrong guess worth answering by name: enumeration lives in dor list.
+        if (args[0] === 'list') return new Error('dor list --workspaces prints the Workspace overview; dor workspace only mutates');
+        return new Error(args[0] === undefined
+          ? `dor workspace requires an action: ${ACTION_NAMES.join(', ')}`
+          : `unknown dor workspace action '${args[0]}' (expected ${ACTION_NAMES.join(', ')})`);
+      }
+      const action = ACTIONS[verb];
+      const rest = args.slice(1);
+      if (!action.accepts(rest, flags)) return new Error(action.arityError);
+      if (flags.auto && verb !== 'rename') return new Error('--auto applies only to dor workspace rename');
+      if (flags.force && verb !== 'close') return new Error('--force applies only to dor workspace close');
+      if (verb !== 'move') {
+        if (flags.newWindow) return new Error('--new-window applies only to dor workspace move');
+        if (flags.window !== undefined) return new Error('--window applies only to dor workspace move');
+        if (flags.index !== undefined) return new Error('--index applies only to dor workspace move');
+        if (flags.dangerouslyDestroyIframePageState) return new Error('--dangerously-destroy-iframe-page-state applies only to dor workspace move');
+      } else if (flags.window === undefined && !flags.newWindow && flags.index === undefined) {
+        return new Error('dor workspace move needs --window, --new-window, or --index');
+      }
+
+      if (flags.newWindow && flags.window !== undefined) return new Error('--new-window and --window are mutually exclusive');
+      if (verb !== 'new') {
+        try { workspaceRefParser(rest[0]); }
+        catch (error) { return commandError(error); }
+      }
+
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
+
+      try {
+        const { status, workspaceId, name } = await action.run(client, rest, flags);
+        // Workspace names can come from a repo or remote shell.
+        writeStdout(this, flags.json
+          ? renderPrintableJson({ status, workspace_id: workspaceId, name })
+          : `${status} ${workspaceId} ${printable(JSON.stringify(name))}\n`);
+      } catch (error) { return commandError(error); }
+    },
   }),
 };
-
-async function runWorkspaceCommand(
-  this: DorCommandContext,
-  flags: WorkspaceFlags,
-  ...args: string[]
-): Promise<void | Error> {
-  const parsed = parseAction(args[0]);
-  if (!parsed.ok) return new Error(parsed.message);
-  const action = ACTIONS[parsed.value];
-  const rest = args.slice(1);
-  if (!action.accepts(rest, flags)) return new Error(action.arityError);
-  if (flags.auto === true && parsed.value !== 'rename') {
-    return new Error('--auto applies only to dor workspace rename');
-  }
-  if (flags.force === true && parsed.value !== 'close') {
-    return new Error('--force applies only to dor workspace close');
-  }
-  if (parsed.value !== 'move') {
-    if (flags.newWindow) return new Error('--new-window applies only to dor workspace move');
-    if (flags.window !== undefined) return new Error('--window applies only to dor workspace move');
-    if (flags.index !== undefined) return new Error('--index applies only to dor workspace move');
-    if (flags.dangerouslyDestroyIframePageState === true) {
-      return new Error('--dangerously-destroy-iframe-page-state applies only to dor workspace move');
-    }
-  } else if (flags.window === undefined && !flags.newWindow && flags.index === undefined) {
-    return new Error('dor workspace move needs --window, --new-window, or --index');
-  }
-
-  if (flags.newWindow && flags.window !== undefined) return new Error('--new-window and --window are mutually exclusive');
-  if (parsed.value !== 'new') {
-    try { workspaceRefParser(rest[0]); }
-    catch (error) { return commandError(error); }
-  }
-
-  const client = requireControlClient(this.options);
-  if (client instanceof Error) return client;
-
-  try {
-    const response = await action.run(client, rest, flags);
-    writeStdout(this, renderWorkspaceResponse(response, flags.json === true));
-    return undefined;
-  } catch (error) {
-    return commandError(error);
-  }
-}
-
-function parseAction(value: string | undefined): ParseResult<WorkspaceAction> {
-  const action = ACTION_NAMES.find((candidate) => candidate === value);
-  if (action) return { ok: true, value: action };
-  // The one wrong guess worth answering by name: enumeration lives in dor list.
-  if (value === 'list') {
-    return { ok: false, message: 'dor list --workspaces prints the Workspace overview; dor workspace only mutates' };
-  }
-  return {
-    ok: false,
-    message: value === undefined
-      ? `dor workspace requires an action: ${ACTION_NAMES.join(', ')}`
-      : `unknown dor workspace action '${value}' (expected ${ACTION_NAMES.join(', ')})`,
-  };
-}
-
-// A Workspace name carries repo and remote-shell text (auto-naming), so it is
-// escaped as `dor list` escapes it.
-function renderWorkspaceResponse(response: WorkspaceMutationResponse, json: boolean): string {
-  if (json) {
-    return renderPrintableJson({
-      status: response.status,
-      workspace_id: response.workspaceId,
-      name: response.name,
-    });
-  }
-  return `${response.status} ${response.workspaceId} ${printable(JSON.stringify(response.name))}\n`;
-}

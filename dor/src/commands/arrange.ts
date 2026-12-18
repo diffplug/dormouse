@@ -1,7 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { parseLayout } from 'dor-lib-common/layout-expression';
 import { commandError } from './errors.js';
-import type { ArrangeSurfacesResponse, Command, DorCommandContext, WorkspaceScopedFlags } from './types.js';
+import type { Command, DorCommandContext, WorkspaceScopedFlags } from './types.js';
 import { printable, renderJson, requireControlClient, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
 
 interface ArrangeFlags extends WorkspaceScopedFlags {
@@ -59,8 +59,14 @@ JSON output: status, layout, and the minimized and restored Surface ids.`,
       const client = requireControlClient(this.options);
       if (client instanceof Error) return client;
       try {
-        const result = await client.arrangeSurfaces({ layout, minimizeOthers: flags.minimizeOthers === true, ...workspaceParam(flags.workspace) });
-        writeStdout(this, renderArrangeResponse(result, flags.json === true));
+        const { status, layout: arranged, minimized, restored } = await client.arrangeSurfaces({
+          layout, minimizeOthers: flags.minimizeOthers === true, ...workspaceParam(flags.workspace),
+        });
+        if (flags.json) return writeStdout(this, renderJson({ status, layout: arranged, minimized, restored }));
+        const lines = [`arranged  ${printable(arranged)}`];
+        if (minimized.length) lines.push(`minimized ${minimized.join(' ')}`);
+        if (restored.length) lines.push(`restored  ${restored.join(' ')}`);
+        writeStdout(this, lines.join('\n') + '\n');
       } catch (error) { return commandError(error); }
     },
   }),
@@ -71,13 +77,4 @@ function layoutParser(layout: string): string {
   const parsed = parseLayout(layout);
   if (!parsed.ok) throw new SyntaxError(parsed.message);
   return layout;
-}
-
-function renderArrangeResponse(result: ArrangeSurfacesResponse, json: boolean): string {
-  if (json) return renderJson({ status: result.status, layout: result.layout, minimized: result.minimized, restored: result.restored });
-  return [
-    `arranged  ${printable(result.layout)}`,
-    ...(result.minimized.length > 0 ? [`minimized ${result.minimized.join(' ')}`] : []),
-    ...(result.restored.length > 0 ? [`restored  ${result.restored.join(' ')}`] : []),
-  ].join('\n') + '\n';
 }

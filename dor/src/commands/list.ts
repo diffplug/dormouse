@@ -14,14 +14,12 @@ import { buildCommand, type FlagParametersForType } from '@stricli/core';
 import { commandError } from './errors.js';
 import { cwdPathsEqual } from './cwd.js';
 import type {
-  CliOptions,
   Command,
   DorCommandContext,
   ListSurfacesResponse,
   ListWorkspacesResponse,
   Surface,
   SurfaceKind,
-  SurfacePort,
   SurfaceProgram,
   SurfaceSize,
   SurfaceView,
@@ -131,7 +129,7 @@ function buildListCommand(): Command['command'] {
     },
     port: {
       kind: 'parsed',
-      parse: parsePort,
+      parse: (value: string) => parsePositiveInt(value, '--port', 65535),
       brief: 'Show terminal Surfaces listening on this TCP port.',
       optional: true,
       placeholder: 'number',
@@ -172,102 +170,47 @@ function buildListCommand(): Command['command'] {
       fullDescription: FULL_DESCRIPTION,
     },
     parameters: { flags },
-    func(flags) {
-      return runListCommand(flags, this);
+    async func(flags) {
+      if (flags.all && flags.workspace !== undefined) return new Error('--all and --workspace are mutually exclusive');
+      if (flags.workspaces) {
+        const others = (Object.keys(flags) as Array<keyof ListFlags>)
+          .filter(name => flags[name] !== undefined && !WORKSPACES_FLAGS.has(name))
+          .map(name => `--${name.replace(/[A-Z]/g, upper => `-${upper.toLowerCase()}`)}`)
+          .sort();
+        if (others.length) return new Error(`dor list --workspaces takes only --json and --window, not ${others.join(', ')}`);
+      }
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
+      const window = flags.window === undefined ? {} : { window: flags.window };
+      try {
+        if (flags.workspaces) {
+          const overview = await client.listWorkspaces(window);
+          return writeStdout(this, flags.json
+            ? renderPrintableJson({ workspaces: overview.workspaces.map(renderWorkspaceJson), window_ref: overview.windowRef })
+            : renderWorkspacesText(overview));
+        }
+        // Only port filters need data beyond the host's usual projection.
+        const includePorts = flags.ports === true || flags.port !== undefined;
+        const response = await client.listSurfaces({
+          includePorts, ...(flags.all ? { scope: 'all' as const } : {}), ...workspaceParam(flags.workspace), ...window,
+        });
+        const cwd = flags.cwd === undefined ? undefined : callerWorkingDirectory(flags.cwd, this.options);
+        const surfaces = response.surfaces.filter(surface =>
+          (flags.kind === undefined || surface.kind === flags.kind) &&
+          (flags.view === undefined || surface.view === flags.view) &&
+          (flags.command === undefined || surface.commandLine === flags.command) &&
+          (cwd === undefined || cwdPathsEqual(surface.cwd, cwd)) &&
+          (flags.port === undefined || surface.ports?.some(port => port.port === flags.port)));
+        const render = flags.json ? renderListJson : renderListText;
+        writeStdout(this, render({ ...response, surfaces }, this.options.env ?? {}, includePorts));
+      } catch (error) { return commandError(error); }
     },
   });
-}
-
-async function runListCommand(
-  flags: ListFlags,
-  context: DorCommandContext,
-): Promise<void | Error> {
-  const scoping = checkScopeFlags(flags);
-  if (!scoping.ok) return new Error(scoping.message);
-
-  const client = requireControlClient(context.options);
-  if (client instanceof Error) return client;
-
-  try {
-    if (flags.workspaces === true) {
-      const overview = await client.listWorkspaces(flags.window === undefined ? {} : { window: flags.window });
-      writeStdout(context, flags.json === true
-        ? renderWorkspacesJson(overview)
-        : renderWorkspacesText(overview));
-      return undefined;
-    }
-    const includePorts = flags.ports === true || flags.port !== undefined;
-    const response = await client.listSurfaces({
-      includePorts,
-      ...(flags.all === true ? { scope: 'all' as const } : {}),
-      ...workspaceParam(flags.workspace),
-      ...(flags.window === undefined ? {} : { window: flags.window }),
-    });
-    const env = context.options.env ?? {};
-    const filtered = applyListFilters(response, flags, context.options);
-    const stdout = flags.json === true
-      ? renderListJson(filtered, env, includePorts)
-      : renderListText(filtered, env, includePorts);
-    writeStdout(context, stdout);
-    return undefined;
-  } catch (error) {
-    return commandError(error);
-  }
 }
 
 /** The only flags the Workspace overview takes — an allowlist, so a flag added
  *  to this command is refused there until it is named here. */
 const WORKSPACES_FLAGS: ReadonlySet<keyof ListFlags> = new Set(['json', 'window', 'workspaces']);
-
-/** A flag as the user typed it, from the name stricli parsed it into. */
-function flagSpelling(name: string): string {
-  return `--${name.replace(/[A-Z]/g, (upper) => `-${upper.toLowerCase()}`)}`;
-}
-
-/** The three container flags name one scope between them, and the overview is a
- *  different listing rather than a filter on this one. */
-function checkScopeFlags(flags: ListFlags): { ok: true } | { ok: false; message: string } {
-  if (flags.all === true && flags.workspace !== undefined) {
-    return { ok: false, message: '--all and --workspace are mutually exclusive' };
-  }
-  if (flags.workspaces === true) {
-    const others = (Object.keys(flags) as Array<keyof ListFlags>)
-      .filter((name) => flags[name] !== undefined && !WORKSPACES_FLAGS.has(name))
-      .map((name) => flagSpelling(name))
-      .sort();
-    if (others.length > 0) {
-      return { ok: false, message: `dor list --workspaces takes only --json and --window, not ${others.join(', ')}` };
-    }
-  }
-  return { ok: true };
-}
-
-// Display predicates applied to the host's full surface projection. Cheap by
-// construction: `--port` is the only filter here that needs host data beyond the
-// projection, and it pays for it by opting into the port scan up in the caller.
-function applyListFilters(
-  response: ListSurfacesResponse,
-  flags: ListFlags,
-  options: CliOptions,
-): ListSurfacesResponse {
-  const cwd = flags.cwd === undefined ? undefined : callerWorkingDirectory(flags.cwd, options);
-  return {
-    ...response,
-    surfaces: response.surfaces.filter((surface) => (
-      (flags.kind === undefined || surface.kind === flags.kind) &&
-      (flags.view === undefined || surface.view === flags.view) &&
-      (flags.command === undefined || surface.commandLine === flags.command) &&
-      (cwd === undefined || cwdPathsEqual(surface.cwd, cwd)) &&
-      (flags.port === undefined || (surface.ports ?? []).some((port) => port.port === flags.port))
-    )),
-  };
-}
-
-// Titles, locations, commands, and Workspace names carry PTY, page, and repo
-// text, so every listing escapes C0, DEL, and C1 before it reaches a terminal.
-function surfaceLocation(surface: Surface): string {
-  return printable(surface.cwd ?? surface.url ?? '');
-}
 
 /**
  * Rows for one Workspace, or every group under its Workspace header when the
@@ -279,7 +222,42 @@ function renderListText(
   env: Record<string, string | undefined>,
   includePorts: boolean,
 ): string {
-  const rows = surfaceRows(response, env, includePorts);
+  // Titles, locations, commands, and Workspace names carry PTY, page, and repo
+  // text, so every listing escapes C0, DEL, and C1 before it reaches a terminal.
+  const { surfaces } = response;
+  let idWidth = 0, kindWidth = 0, renderModeWidth = 0, viewWidth = 0, locationWidth = 0;
+  const cells = surfaces.map(surface => {
+    const location = printable(surface.cwd ?? surface.url ?? '');
+    const renderMode = surface.renderMode ?? '-';
+    const view = surface.view + sizeText(surface.size);
+    idWidth = Math.max(idWidth, surface.id.length);
+    kindWidth = Math.max(kindWidth, surface.kind.length);
+    renderModeWidth = Math.max(renderModeWidth, renderMode.length);
+    viewWidth = Math.max(viewWidth, view.length);
+    locationWidth = Math.max(locationWidth, location.length);
+    return { location, renderMode, view };
+  });
+  const rows = surfaces.map((surface, index) => {
+    const marker = surface.focused ? '*' : ' ';
+    const id = surface.id.padEnd(idWidth);
+    const kind = surface.kind.padEnd(kindWidth);
+    const renderMode = cells[index].renderMode.padEnd(renderModeWidth);
+    const view = cells[index].view.padEnd(viewWidth);
+    const location = cells[index].location.padEnd(locationWidth);
+
+    const tags = [
+      ...(surface.id === env.DORMOUSE_SURFACE_ID ? ['(you)'] : []),
+      ...attentionTags(surface),
+      ...programTags(surface.program ?? null),
+      ...(surface.awaited ? ['[awaited]'] : []),
+      ...(surface.preview ? ['[preview]'] : []),
+      ...(includePorts && surface.ports?.length
+        ? [surface.ports.map((port) => `:${port.port}`).join(' ')]
+        : []),
+    ];
+
+    return `${marker} ${id}  ${kind}  ${renderMode}  ${view}  ${location}  ${printable(surface.title)}${tagTrailer(tags)}`.trimEnd();
+  });
   if (!response.workspaces) {
     const lines = [...layoutLine(response.layout), ...rows];
     return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
@@ -292,9 +270,7 @@ function renderListText(
   const groups = response.workspaces.map((workspace) => [
     `${workspace.id}  ${printable(workspace.name)}${tagTrailer(placementTags(workspace))}${workspace.active ? '  [active]' : ''}`,
     ...layoutLine(workspace.layout).map((line) => `  ${line}`),
-    ...response.surfaces.flatMap((surface, index) => (
-      surface.workspaceId === workspace.id ? [`  ${rows[index]}`] : []
-    )),
+    ...rows.filter((_, index) => surfaces[index].workspaceId === workspace.id).map((row) => `  ${row}`),
   ].join('\n'));
   return groups.length === 0 ? '' : `${groups.join('\n\n')}\n`;
 }
@@ -336,50 +312,6 @@ function programTags(program: SurfaceProgram | null): string[] {
   return [`[${state}]`];
 }
 
-/** One text row per Surface, in response order, sharing one set of columns. */
-function surfaceRows(
-  response: ListSurfacesResponse,
-  env: Record<string, string | undefined>,
-  includePorts: boolean,
-): string[] {
-  const surfaces = response.surfaces;
-  if (surfaces.length === 0) return [];
-
-  const callerId = env.DORMOUSE_SURFACE_ID;
-  const locations = surfaces.map(surfaceLocation);
-  const renderModes = surfaces.map((surface) => surface.renderMode ?? '-');
-  const idWidth = Math.max(...surfaces.map((surface) => surface.id.length));
-  const kindWidth = Math.max(...surfaces.map((surface) => surface.kind.length));
-  const renderModeWidth = Math.max(...renderModes.map((renderMode) => renderMode.length));
-  const views = surfaces.map((surface) => `${surface.view}${sizeText(surface.size)}`);
-  const viewWidth = Math.max(...views.map((view) => view.length));
-  const locationWidth = Math.max(...locations.map((location) => location.length));
-
-  const lines = surfaces.map((surface, index) => {
-    const marker = surface.focused ? '*' : ' ';
-    const id = surface.id.padEnd(idWidth);
-    const kind = surface.kind.padEnd(kindWidth);
-    const renderMode = renderModes[index].padEnd(renderModeWidth);
-    const view = views[index].padEnd(viewWidth);
-    const location = locations[index].padEnd(locationWidth);
-
-    const tags = [
-      ...(callerId !== undefined && surface.id === callerId ? ['(you)'] : []),
-      ...attentionTags(surface),
-      ...programTags(surface.program ?? null),
-      ...(surface.awaited ? ['[awaited]'] : []),
-      ...(surface.preview ? ['[preview]'] : []),
-      ...(includePorts && surface.ports && surface.ports.length > 0
-        ? [surface.ports.map((port) => `:${port.port}`).join(' ')]
-        : []),
-    ];
-
-    return `${marker} ${id}  ${kind}  ${renderMode}  ${view}  ${location}  ${printable(surface.title)}${tagTrailer(tags)}`.trimEnd();
-  });
-
-  return lines;
-}
-
 /** The Workspace overview (`dor list --workspaces`). */
 function renderWorkspacesText(response: ListWorkspacesResponse): string {
   const rows = response.workspaces;
@@ -398,13 +330,6 @@ function renderWorkspacesText(response: ListWorkspacesResponse): string {
   return `${lines.join('\n')}\n`;
 }
 
-function renderWorkspacesJson(response: ListWorkspacesResponse): string {
-  return renderPrintableJson({
-    workspaces: response.workspaces.map(renderWorkspaceJson),
-    window_ref: response.windowRef,
-  });
-}
-
 function renderWorkspaceJson(row: WorkspaceRow): Record<string, unknown> {
   return {
     id: row.id,
@@ -416,7 +341,7 @@ function renderWorkspaceJson(row: WorkspaceRow): Record<string, unknown> {
     ringing: row.ringing,
     todo: row.todo,
     count: row.count,
-    ...(row.layout !== undefined ? { layout: row.layout } : {}),
+    layout: row.layout,
   };
 }
 
@@ -429,27 +354,24 @@ function renderListJson(
   const caller = response.surfaces.find((surface) => surface.id === callerId) ?? null;
   const focused = response.surfaces.find((surface) => surface.focused) ?? null;
 
-  const payload = {
+  return renderPrintableJson({
     surfaces: response.surfaces.map((surface) => renderSurfaceJson(surface, includePorts)),
     caller_surface_id: caller?.id ?? null,
     focused_surface_id: focused?.id ?? null,
     window_ref: response.windowRef,
     workspace_id: response.workspaceId,
-    ...(response.workspaces ? {} : { layout: response.layout ?? null }),
-    // Under `--all`, which Workspace holds the caller and the focused Surface.
     ...(response.workspaces ? {
       caller_workspace_id: caller?.workspaceId ?? null,
       focused_workspace_id: focused?.workspaceId ?? null,
       workspaces: response.workspaces.map(renderWorkspaceJson),
-    } : {}),
+    } : { layout: response.layout ?? null }),
     host: {
       app: env.DORMOUSE_HOST ?? null,
       workspace: env.DORMOUSE_HOST_WORKSPACE ?? null,
       cli_js_path: env.DORMOUSE_CLI_JS ?? null,
       node_path: env.DORMOUSE_NODE ?? null,
     },
-  };
-  return renderPrintableJson(payload);
+  });
 }
 
 function renderSurfaceJson(
@@ -470,7 +392,7 @@ function renderSurfaceJson(
     focused: surface.focused,
     cwd: surface.cwd,
     activity: surface.activity,
-    ...(surface.exitCode !== undefined ? { exit_code: surface.exitCode } : {}),
+    exit_code: surface.exitCode,
     command: surface.command,
     command_line: surface.commandLine ?? null,
     url: surface.url,
@@ -479,25 +401,16 @@ function renderSurfaceJson(
     awaited: surface.awaited,
     program: surface.program ?? null,
     ...(surface.preview ? { preview: true } : {}),
-    ...(surface.toolName !== undefined ? { tool_name: surface.toolName } : {}),
-    ...(surface.toolScope !== undefined ? { tool_scope: surface.toolScope } : {}),
+    tool_name: surface.toolName,
+    tool_scope: surface.toolScope,
     ...(surface.toolOrigin ? { tool_origin: { file: surface.toolOrigin.file, entry: surface.toolOrigin.entry, imported_by: surface.toolOrigin.importedBy } } : {}),
     ...(includePorts && hasTerminal(surface.kind)
-      ? { ports: (surface.ports ?? []).map(renderPortJson) }
+      ? { ports: (surface.ports ?? []).map(({ family, address, port, pid, processName }) =>
+          ({ family, address, port, pid, process_name: processName || undefined })) }
       : {}),
     // Only a cross-Workspace listing carries it; within one Workspace the
     // top-level `workspace_id` already says which.
     ...(surface.workspaceId ? { workspace_id: surface.workspaceId } : {}),
-  };
-}
-
-function renderPortJson(port: SurfacePort): Record<string, unknown> {
-  return {
-    family: port.family,
-    address: port.address,
-    port: port.port,
-    pid: port.pid,
-    ...(port.processName ? { process_name: port.processName } : {}),
   };
 }
 
@@ -511,8 +424,4 @@ function parseSurfaceView(value: string): SurfaceView {
   const view = SURFACE_VIEWS.find((candidate) => candidate === value);
   if (view) return view;
   throw new SyntaxError(`invalid --view '${value}'`);
-}
-
-function parsePort(value: string): number {
-  return parsePositiveInt(value, '--port', 65535);
 }

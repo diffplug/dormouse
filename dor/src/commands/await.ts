@@ -9,7 +9,6 @@
 import { buildCommand } from '@stricli/core';
 import { commandError } from './errors.js';
 import type {
-  AwaitCause,
   AwaitSurfaceResponse,
   AwaitUntil,
   Command,
@@ -114,7 +113,7 @@ export const awaitCommand: Command = {
     parameters: {
       flags: {
         json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
-        timeout: { kind: 'parsed', parse: parseTimeoutSeconds, brief: 'Seconds to wait before giving up. Default 600; max 86400.', optional: true, placeholder: 'seconds' },
+        timeout: { kind: 'parsed', parse: (value: string) => parsePositiveInt(value, '--timeout', MAX_TIMEOUT_SECONDS), brief: 'Seconds to wait before giving up. Default 600; max 86400.', optional: true, placeholder: 'seconds' },
         until: { kind: 'parsed', parse: parseUntil, brief: 'What to wait for: rest or exit.', optional: false, placeholder: 'condition' },
         workspace: workspaceFlag,
       },
@@ -125,57 +124,44 @@ export const awaitCommand: Command = {
         ],
       },
     },
-    func: runAwaitCommand,
-  }),
-};
+    async func(flags, surface) {
+      const timeoutSeconds = flags.timeout ?? DEFAULT_TIMEOUT_SECONDS;
+      // The host enforces the ceiling and answers `timeout`, so the client must sit
+      // above it (see `SocketControlClient.awaitSurface`).
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
 
-async function runAwaitCommand(this: DorCommandContext, flags: AwaitFlags, surface: string): Promise<void | Error> {
-  const timeoutSeconds = flags.timeout ?? DEFAULT_TIMEOUT_SECONDS;
-  // The host enforces the ceiling and answers `timeout`, so the client must sit
-  // above it (see `SocketControlClient.awaitSurface`).
-  const client = requireControlClient(this.options);
-  if (client instanceof Error) return client;
-
-  let response: AwaitSurfaceResponse;
-  try {
-    response = await client.awaitSurface({
-      surface,
-      until: flags.until,
-      timeoutMs: timeoutSeconds * 1000,
-      ...workspaceParam(flags.workspace),
-    });
-  } catch (error) {
-    return commandError(error);
-  }
-
-  switch (response.outcome) {
-    case 'resolved': {
-      const cause = response.cause;
+      let response: AwaitSurfaceResponse;
+      try {
+        response = await client.awaitSurface({
+          surface,
+          until: flags.until,
+          timeoutMs: timeoutSeconds * 1000,
+          ...workspaceParam(flags.workspace),
+        });
+      } catch (error) {
+        return commandError(error);
+      }
+      const { outcome, surfaceId, waitedMs, cause } = response;
+      // Report the requested timeout, not the measured wait.
+      if (outcome === 'timeout') {
+        const action = flags.until === 'exit' ? 'exit' : 'come to rest';
+        return failWith(this, EXIT_TIMED_OUT, `timed out after ${timeoutSeconds}s waiting for ${surfaceId} to ${action}`);
+      }
+      const waited = formatDuration(waitedMs);
+      if (outcome === 'died') return failWith(this, EXIT_DIED, `${surfaceId} exited after ${waited}`);
       if (!cause) return new Error('await resolved without a cause');
-      const detail = narrative(cause, flags.until, response.waitedMs);
-      // stdout carries the bare cause so `CAUSE=$(dor await …)` stays the whole
-      // idiom; the narrative goes to stderr, the explain-what-happened channel,
-      // even on success.
-      writeStdout(this, flags.json === true
-        ? renderJson({
-          workspace_id: response.workspaceId,
-          surface_id: response.surfaceId,
-          cause,
-          waited_ms: response.waitedMs,
-          detail,
-        })
+      const detail = cause === 'idle' && flags.until === 'exit'
+        ? `no command started within ${GRACE_WINDOW_TEXT}`
+        : `${CAUSE_TEXT[cause]} after ${waited}`;
+      // Keep stdout usable as CAUSE=$(dor await …) and explain on stderr.
+      writeStdout(this, flags.json
+        ? renderJson({ workspace_id: response.workspaceId, surface_id: surfaceId, cause, waited_ms: waitedMs, detail })
         : `${cause}\n`);
       writeStderr(this, `${cause}: ${detail}\n`);
-      return undefined;
-    }
-    case 'timeout':
-      // Reports the `--timeout` value as given, not the measured wait: "you asked
-      // for 600s and got none of it" is the fact the caller can act on.
-      return failWith(this, EXIT_TIMED_OUT, `timed out after ${timeoutSeconds}s waiting for ${response.surfaceId} to ${flags.until === 'exit' ? 'exit' : 'come to rest'}`);
-    case 'died':
-      return failWith(this, EXIT_DIED, `${response.surfaceId} exited after ${formatDuration(response.waitedMs)}`);
-  }
-}
+    },
+  }),
+};
 
 /**
  * Fail with an exit code other than `dor`'s usual 1. stricli assigns its own
@@ -190,28 +176,14 @@ function failWith(context: DorCommandContext, exitCode: number, message: string)
   return undefined;
 }
 
-/** The stderr narrative, minus its `<cause>: ` prefix — the JSON `detail` field. */
-function narrative(cause: AwaitCause, until: AwaitUntil, waitedMs: number): string {
-  const waited = formatDuration(waitedMs);
-  switch (cause) {
-    case 'blocked':
-      return `program asked for an answer after ${waited}`;
-    case 'done':
-      return `program finished after ${waited}`;
-    case 'error':
-      return `program failed after ${waited}`;
-    case 'exit':
-      return `command exited after ${waited}`;
-    case 'bell':
-      return `surface rang after ${waited}`;
-    case 'idle':
-      // Under exit the grace window tested for a command start; under rest,
-      // idle also covers work that stopped without a result.
-      return until === 'exit'
-        ? `no command started within ${GRACE_WINDOW_TEXT}`
-        : `no work in progress after ${waited}`;
-  }
-}
+const CAUSE_TEXT = {
+  blocked: 'program asked for an answer',
+  done: 'program finished',
+  error: 'program failed',
+  exit: 'command exited',
+  bell: 'surface rang',
+  idle: 'no work in progress',
+} as const;
 
 /** `45s` under a minute, `10m 15s` / `3m 02s` above it. */
 function formatDuration(waitedMs: number): string {
@@ -227,8 +199,4 @@ function parseUntil(input: string): AwaitUntil {
   if (input === 'quiet') return 'rest';
   if (input === 'rest' || input === 'exit') return input;
   throw new SyntaxError(`invalid --until '${input}' (expected rest or exit)`);
-}
-
-function parseTimeoutSeconds(input: string): number {
-  return parsePositiveInt(input, '--timeout', MAX_TIMEOUT_SECONDS);
 }
