@@ -429,14 +429,6 @@ export class TutRunner implements InteractiveProgram {
     return !this.disposed && this.profile.id === "pocket" && this.screen === "section" && this.sectionId === "gesture";
   }
 
-  /** Pocket draws the starfield behind its Gesture navigation screen alone; the
-   *  desktop behind every screen but FlappyTerm, which paints its own grid, and
-   *  Copy paste, whose text the user selects and would copy stars with. */
-  private isStarfieldScreen(): boolean {
-    if (this.profile.id === "pocket") return this.isPocketGestureScreen();
-    return !this.disposed && this.screen !== "flappy" && !(this.screen === "section" && this.sectionId === "copy");
-  }
-
   handleGestureScroll(lines: number): void {
     if (!this.isPocketGestureScreen() || !lines) return;
     this.gestureScrollDirections.add(Math.sign(lines));
@@ -561,11 +553,6 @@ export class TutRunner implements InteractiveProgram {
 
   // --- Input ---
 
-  private menuLength(): number {
-    // Sections + GitHub star + Flappy Term + the trailing "Reset progress" entry
-    return this.profile.sections.length + 3;
-  }
-
   private starPromptIndex(): number {
     return this.profile.sections.length;
   }
@@ -590,14 +577,9 @@ export class TutRunner implements InteractiveProgram {
       return;
     }
     if (this.screen !== "menu") return;
-    const len = this.menuLength();
-    if (letter === "A") {
-      this.menuIndex = (this.menuIndex - 1 + len) % len;
-    } else if (letter === "B") {
-      this.menuIndex = (this.menuIndex + 1) % len;
-    } else {
-      return;
-    }
+    if (letter !== "A" && letter !== "B") return;
+    const len = this.resetIndex() + 1;
+    this.menuIndex = (this.menuIndex + (letter === "A" ? len - 1 : 1)) % len;
     this.render();
   }
 
@@ -728,7 +710,9 @@ export class TutRunner implements InteractiveProgram {
       this.capturingMouse = gestureScreen;
       this.write(gestureScreen ? MOUSE_ENABLE : MOUSE_DISABLE);
     }
-    const starfieldScreen = this.isStarfieldScreen();
+    // Desktop keeps selectable copy text and FlappyTerm's own grid free of stars.
+    const starfieldScreen = this.profile.id === "pocket" ? gestureScreen
+      : !this.disposed && this.screen !== "flappy" && !(this.screen === "section" && this.sectionId === "copy");
     if (starfieldScreen !== this.starfieldShown) {
       this.starfieldShown = starfieldScreen;
       this.starColors = null;
@@ -1097,28 +1081,21 @@ export class TutRunner implements InteractiveProgram {
   private wrapText(text: string, indentCols: number): string[] {
     const { cols } = this.adapter.getPtySize(this.terminalId);
     const max = Math.max(20, cols - indentCols);
-    const visibleLen = (s: string) => {
-      let n = 0;
-      for (const ch of s) if (ch !== "`") n++;
-      return n;
-    };
     const words = text.split(/\s+/).filter(Boolean);
     const lines: string[] = [];
     let line = "";
     let lineVis = 0;
     for (const word of words) {
-      const wv = visibleLen(word);
-      if (line === "") {
-        line = word;
-        lineVis = wv;
-      } else if (lineVis + 1 + wv <= max) {
+      let width = 0;
+      for (const ch of word) if (ch !== "`") width++;
+      if (line && lineVis + 1 + width <= max) {
         line += " " + word;
-        lineVis += 1 + wv;
-      } else {
-        lines.push(line);
-        line = word;
-        lineVis = wv;
+        lineVis += 1 + width;
+        continue;
       }
+      if (line) lines.push(line);
+      line = word;
+      lineVis = width;
     }
     if (line) lines.push(line);
     return lines;
