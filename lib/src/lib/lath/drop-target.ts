@@ -42,7 +42,6 @@ export function materializeTarget(tree: LathTree, target: EdgeDropTarget): { tre
 /** Find a surviving node OR adjacent sibling range by leaf identity, after removal
  * has collapsed and flattened the input tree. Never shrink a group to one leaf. */
 export function targetByLeafSet(tree: LathTree, wanted: Set<LeafId>, edge: Edge): EdgeDropTarget | null {
-  if (!wanted.size) return null;
   let found: EdgeDropTarget | null = null;
   const walk = (node: LathNode, path: number[]): LeafId[] => {
     const parts = node.kind === 'leaf' ? [[node.id]] : node.children.map((child, i) => walk(child.node, [...path, i]));

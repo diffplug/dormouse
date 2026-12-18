@@ -51,7 +51,7 @@ All ops are pure and synchronous and return `{ tree, ok }` plus op-specific fiel
 | `replace` / `swap` | Change leaf identities atomically, preserving geometry. |
 | `move` | Remove and reinsert atomically. Beside a single leaf the two split that leaf in half; beside a group the leaf carries its old weight, and back in its own split the siblings keep their proportions. A move that leaves the arrangement unchanged returns the input tree; a target that cannot be re-found after the removal rejects. |
 | `resize` | Move the visible boundary, clamped against recursive minimums; every other child keeps its rect. Callers pass the drag-start tree and the cumulative delta. |
-| `insert` | Insert a new leaf beside an edge target. |
+| `insert` | Insert beside an edge target. Default to halving the target leaf. |
 | `restore` | Reinsert from a persisted token through the tiers in [Restore tokens (Doors)](#restore-tokens-doors). |
 
 A `DropTarget` is a leaf swap or an edge at an ancestor path, optionally narrowed to a contiguous child range of that split. **Must normalize a range away in the committed tree**, so persistence keeps its version-1 shape.

@@ -259,14 +259,14 @@ export function createAnimator({ durationMs }: { durationMs: number | (() => num
       // above) instead of building the whole frame map just to read one entry.
       const seg = anims.get(id);
       if (!seg) return; // unknown leaf — nothing to fade
-      const cur = sample(seg, now);
-      const fromRect = cur.rect;
+      const { rect, opacity, layer: curLayer } = sample(seg, now);
+      const layer = Math.max(curLayer, LATH_LAYER_DYING);
       const toRect = dyingOpts?.shrinkTowardBottomRight
-        ? { x: fromRect.x + fromRect.width, y: fromRect.y + fromRect.height, width: 0, height: 0 }
-        : fromRect;
+        ? { x: rect.x + rect.width, y: rect.y + rect.height, width: 0, height: 0 }
+        : rect;
       dying.set(id, {
-        from: { rect: fromRect, opacity: cur.opacity, layer: Math.max(cur.layer, LATH_LAYER_DYING) },
-        to: { rect: toRect, opacity: 0, layer: Math.max(cur.layer, LATH_LAYER_DYING) },
+        from: { rect, opacity, layer },
+        to: { rect: toRect, opacity: 0, layer },
         start: now,
         duration: currentDuration(),
         easing: LATH_EASING,
