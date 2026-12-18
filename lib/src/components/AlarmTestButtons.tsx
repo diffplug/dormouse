@@ -88,12 +88,8 @@ export function PushTestButton() {
   const [result, show] = useTransientResult();
   const [busy, setBusy] = useState(false);
 
-  let hasService = false;
-  try {
-    hasService = !!getPlatform().burrow;
-  } catch {
-    hasService = false;
-  }
+  let hasService: boolean;
+  try { hasService = !!getPlatform().burrow; } catch { hasService = false; }
   if (!hasService) return null;
 
   return (
@@ -107,19 +103,13 @@ export function PushTestButton() {
           void sendTestPush()
             .then((outcome) => {
               const missed = pushMissed(outcome);
-              if (missed) {
-                // No phone opted in is not a failure: the Burrow is fine.
-                show(missed, outcome.targeted === 0 ? 'ok' : 'bad');
-              } else {
-                // One noun across every outcome: the mixed case is the one a
-                // reader has to count, so it may not be the one with none.
-                const phones = `${outcome.delivered} ${outcome.delivered === 1 ? 'phone' : 'phones'}`;
-                if (outcome.failed > 0) {
-                  show(`Sent to ${phones}; ${outcome.failed} failed.`, 'bad');
-                } else {
-                  show(`Sent to ${phones}.`, 'ok');
-                }
-              }
+              // No phone opted in is not a failure: the Burrow is fine.
+              if (missed) return show(missed, outcome.targeted === 0 ? 'ok' : 'bad');
+              // One noun across every outcome: the mixed case is the one a
+              // reader has to count, so it may not be the one with none.
+              const phones = `${outcome.delivered} ${outcome.delivered === 1 ? 'phone' : 'phones'}`;
+              if (outcome.failed > 0) show(`Sent to ${phones}; ${outcome.failed} failed.`, 'bad');
+              else show(`Sent to ${phones}.`, 'ok');
             })
             .catch((error: unknown) => {
               show(error instanceof Error ? error.message : String(error), 'bad');
