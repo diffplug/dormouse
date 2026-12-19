@@ -70,6 +70,8 @@ test('parseKeys decodes keys, mouse, paste, and a lone escape', () => {
   ]);
   assert.deepEqual(parseKeys('\x1b[200~a\nb\x1b\x1b[201~'), [{ kind: 'text', text: 'a b' }]);
   assert.deepEqual(parseKeys('\x1b'), [{ kind: 'cancel' }]);
+  // Alt+key drops the whole key, never half of a surrogate pair.
+  assert.deepEqual(parseKeys('\x1bqa\x1b😀b'), [{ kind: 'text', text: 'ab' }]);
   assert.deepEqual(parseKeys('\x1b[5~\x1b[6~\x7f\x15\x17'), [
     { kind: 'pageUp' }, { kind: 'pageDown' }, { kind: 'backspace' }, { kind: 'clear' }, { kind: 'word' },
   ]);
