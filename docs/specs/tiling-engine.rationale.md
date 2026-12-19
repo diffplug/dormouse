@@ -34,7 +34,7 @@ Lath replaced dockview-react, whose broader model charged five taxes:
 
 ## Parked leaves
 
-Unbounded parking preserves unsaved iframe state; a ninth minimized browser previously evicted the oldest document and made reattachment reload it. Hidden documents can keep consuming memory and running scripts, timers, sockets, and media. A future resource warning is low priority, tracked in https://github.com/diffplug/dormouse/issues/610.
+Unbounded parking preserves unsaved iframe state; a ninth minimized browser previously evicted the oldest document and made reattachment reload it. Hidden documents can keep consuming memory and running scripts, timers, sockets, and media; past `RETAINED_PAGES_WARN_ABOVE` of them the Baseboard shows their count (`docs/specs/dor-browser.md` -> "Resource Policy").
 
 **Why a parked leaf holds its rect instead of hiding cheaply.** Sizing it to zero — or `display: none` — reports a 0×0 viewport to the guest document, so the guest reflows on the way out and again on the way back; a screencast canvas and an `<iframe>`'s layout both visibly re-settle. Holding the last rect behind `visibility: hidden` skips both reflows, making reattach pixel-identical rather than merely fast.
 
