@@ -225,9 +225,9 @@ export function keyParser(): (chunk: string) => Key[] {
           held = rest;
           break;
         }
-        if (i === chunk.length - 1) keys.push({ kind: 'cancel' });
-        // Alt+key: drop the ESC and its key.
-        i += 2;
+        if (i === chunk.length - 1) { keys.push({ kind: 'cancel' }); break; }
+        // Alt+key: drop the ESC and its key, a whole code point.
+        i += chunk.codePointAt(i + 1)! > 0xffff ? 3 : 2;
         continue;
       }
       const control = CONTROL_KEYS[char];
@@ -340,7 +340,7 @@ export function clip(text: string, width: number): string {
 }
 
 /** Styled text padded with spaces to `width` columns. */
-export function padTo(text: string, width: number): string {
+function padTo(text: string, width: number): string {
   return text + SGR.reset + ' '.repeat(Math.max(0, width - displayWidth(text)));
 }
 
