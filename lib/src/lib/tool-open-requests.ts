@@ -34,7 +34,7 @@ function dispatchToolOpen(id: string, { path, place, trusted, fragment, slot }: 
   // `new` retries in the unkeyed slot.
   const keyed = place === 'preview' && slot !== undefined ? { slot } : {};
   const open = (preview: boolean, settled?: (failed: boolean) => void) =>
-    requestOpen(id, { file: path, preview, fragment, cwd, ...(preview ? keyed : {}) }, trusted, settled);
+    requestOpen(id, { file: path, preview, fragment, cwd, ...keyed }, trusted, settled);
   open(place === 'preview', (failed) => {
     // A failed activate shows its failure in the slot as a failed select does.
     if (failed && place === 'new' && newest.get(id) === sequence) open(true);
