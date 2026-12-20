@@ -2575,6 +2575,31 @@ test('list escapes control characters in Tool commands, titles, locations, and W
   assert.deepEqual(row.tool_origin, { file: evil.toolOrigin.file, entry: evil.toolOrigin.entry, imported_by: evil.toolOrigin.importedBy });
 });
 
+test('list pads its columns by terminal width, not string length', async () => {
+  // A CJK character takes 2 columns, a combining mark none, and an emoji with
+  // VS16 2 for its 3 UTF-16 units.
+  const client = fixtureClient([
+    { ...fixtureSurfaces[0], cwd: '/work/前端' },
+    { ...fixtureSurfaces[1], cwd: '/work/cafés' },
+    { ...fixtureSurfaces[2], cwd: '/work/abcdefg' },
+  ]);
+  client.listWorkspaces = async () => ({
+    workspaces: [
+      { ...fixtureWorkspaces[0], name: '前端' },
+      { ...fixtureWorkspaces[1], name: '\u{1F5A5}️ ops' },
+      { ...fixtureWorkspaces[1], id: 'workspace:3', name: 'backend' },
+    ],
+    windowRef: 'window:1',
+  });
+  // The terminal column `text` starts at in `line`.
+  const columnOf = (line, text) => [...new Intl.Segmenter().segment(line.slice(0, line.indexOf(text)))]
+    .reduce((width, { segment }) => width + (/^\p{M}/u.test(segment) ? 0 : /[一-鿿️]/u.test(segment) ? 2 : 1), 0);
+  const rows = (await runCli(['list'], { client, env: listEnv })).stdout.split('\n').filter((line) => line.includes('/work/'));
+  assert.deepEqual(rows.map((line, index) => columnOf(line, fixtureSurfaces[index].title)), [81, 81, 81], rows.join('\n'));
+  const workspaces = (await runCli(['list', '--workspaces'], { client, env: listEnv })).stdout.split('\n').filter(Boolean);
+  assert.deepEqual(workspaces.map((line) => columnOf(line, '[')), [24, 24, 24], workspaces.join('\n'));
+});
+
 test('workspace verbs escape control characters in the Workspace name', async () => {
   const client = fixtureClient();
   client.switchWorkspace = async () => ({ status: 'active', workspaceId: 'workspace:2', name: 'ws\u009d\u007f' });
