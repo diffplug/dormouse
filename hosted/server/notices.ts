@@ -59,7 +59,9 @@ async function verifyChange(billing: Billing<Plan>, change: PriceChange) {
 
 /**
  * Sends each unsent notice that still applies, up to {@link BATCH}, to its
- * billing email, and stamps it sent; `userId` narrows it to one account's.
+ * billing email, and stamps it sent; `userId` narrows it to one account's,
+ * leaving renewal-type notices to the cron, the one caller that verifies the
+ * price changes their stated price depends on.
  * A renewal-type notice still applies while its subscription renews at that
  * renewal, a price change's only while it is further off than
  * {@link PRICE_SEND_BY_DAYS} and its change is among `verified`; a suspension
@@ -117,7 +119,7 @@ export async function sendNotices(
         SELECT * FROM public.dormouse_checkout_consents consent WHERE consent."checkoutId" = n."checkoutId"
         ORDER BY consent."consentedAt" DESC LIMIT 1) k ON true
       WHERE n."sentAt" IS NULL AND (n."attemptedAt" IS NULL OR n."attemptedAt" < $2)
-        AND ($3::text IS NULL OR n."userId" = $3)
+        AND ($3::text IS NULL OR (n."userId" = $3 AND n.kind NOT IN ('renewal', 'annual')))
         AND CASE
           WHEN n.kind IN ('renewal', 'annual') THEN
             s.status = 'active' AND NOT s.cancel_at_period_end AND s.period_end = n."renewsAt" AND n."renewsAt" > $1::timestamptz
