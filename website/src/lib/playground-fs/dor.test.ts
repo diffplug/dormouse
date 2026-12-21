@@ -62,8 +62,8 @@ async function ran(args: string[]) {
 
 describe("playground dor open", () => {
   it("sends the real CLI's surface.tool request and prints its answer", async () => {
-    const requests = answerControl({ status: "takeover", commandState: "queued", surfaceId: "surface:1", command: "dor __view-file /x" });
-    expect(await ran(["o", "--preview", "README.md"])).toEqual({ exitCode: 0, text: 'takeover surface:1  [queued]  "dor __view-file /x"\r\n' });
+    const requests = answerControl({ status: "takeover", commandState: "queued", surfaceId: "surface:1", command: "dor __view-markdown /x" });
+    expect(await ran(["o", "--preview", "README.md"])).toEqual({ exitCode: 0, text: 'takeover surface:1  [queued]  "dor __view-markdown /x"\r\n' });
     expect(requests).toMatchObject([{
       surfaceId: "t", method: "surface.tool",
       params: { file: "README.md", fresh: false, minimized: false, cwd: PLAYGROUND_CWD, preview: true },
@@ -134,7 +134,7 @@ describe("playground dor __view-*", () => {
 
   it("takes a Markdown page's state from its first request, asking nothing, and writes its position as it stops", async () => {
     const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":99}}' });
-    const { program, onExit, viewers, output } = harness(["__view-file", "README.md"]);
+    const { program, onExit, viewers, output } = harness(["__view-markdown", "README.md"]);
     program.start();
     await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
     expect(requests).toEqual([]);
@@ -201,14 +201,14 @@ describe("playground dor __view-*", () => {
   });
 
   it("exits with the host's error for a file it cannot show", () => {
-    const { program, onExit, output } = harness(["__view-file", "nope"]);
+    const { program, onExit, output } = harness(["__view-code", "nope"]);
     program.start();
     expect(output()).toContain("Error: no such file or folder: nope");
     expect(onExit).toHaveBeenCalledWith(1);
   });
 
   it("exits when the service worker cannot start", async () => {
-    const { program, onExit, output } = harness(["__view-file", "package.json"], () => Promise.reject(new Error("no service worker")));
+    const { program, onExit, output } = harness(["__view-code", "package.json"], () => Promise.reject(new Error("no service worker")));
     program.start();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(output()).toContain("Error: no service worker");
@@ -218,7 +218,7 @@ describe("playground dor __view-*", () => {
 
 describe("playground cancellation", () => {
   it.each(["interrupt", "dispose"])("does not launch a command canceled before the CLI import: %s", async how => {
-    const requests = answerControl({ status: "takeover", surfaceId: "surface:1", command: "dor __view-file /x" });
+    const requests = answerControl({ status: "takeover", surfaceId: "surface:1", command: "dor __view-markdown /x" });
     const { program, onExit, output } = harness(["open", "README.md"]);
     program.start();
     if (how === "interrupt") program.handleInput("\x03");

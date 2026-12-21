@@ -69,8 +69,8 @@ function credits({ kind, target }: { kind: string; target: string }, fromFolder:
   const markdown = !!fileViewerFormat(target)?.markdown;
   const ids: ItemId[] = [];
   if (kind === "folder") ids.push("op-folder");
-  if (kind === "file" && target === USER_CONFIG) ids.push("op-config");
-  if (kind === "file" && markdown) ids.push("op-markdown");
+  if (kind !== "folder" && target === USER_CONFIG) ids.push("op-config");
+  if (kind === "markdown") ids.push("op-markdown");
   if (kind === "code" && markdown) ids.push("op-handler");
   if (kind !== "folder" && fromFolder) ids.push("op-preview");
   return ids;

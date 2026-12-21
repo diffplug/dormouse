@@ -3,7 +3,7 @@ import { BOLD, DIM, OSC_COMMAND_START, OSC_PROMPT_END, OSC_PROMPT_START, RESET, 
 import type { LathPersistedLayout } from "dormouse-lib/lib/lath/persistence";
 import type { OpenPort } from "dormouse-lib/lib/platform/types";
 import type { PersistedDoor } from "dormouse-lib/lib/session-types";
-import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
+import { builtinsFor } from "@dor-tools/suite/file-viewer-format";
 import { wrap } from "../../lib/wrap";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../../lib/youtube";
 
@@ -74,10 +74,10 @@ The web app is \`pnpm dev\` on 3000, the API \`wrangler dev\` on 8787.
  *  built-in Tools again as user Tools (`dor-tools/suite/dormouse.yml`). */
 export const SUITE_DIR = "/Users/you/dor-tools/suite";
 
-/** A Tool pane's params for the file viewer on `target`, as `dor open` lays
- *  one out (`builtinOpenResult`): the built-in's, run by `dor`. */
+/** A Tool pane's params for the built-in `target` opens with when no rule
+ *  matches, as `dor open` lays one out (`builtinOpenResult`): run by `dor`. */
 export function builtinFileParams(target: string): Record<string, unknown> {
-  const builtin = builtinHandler("tool", "builtin:file")!;
+  const builtin = builtinsFor(target, false)[0]!;
   const run = ["dor", builtin.argv, target];
   return {
     surfaceType: "tool",
@@ -93,17 +93,17 @@ export function builtinFileParams(target: string): Record<string, unknown> {
   };
 }
 
-/** The suite's user Tool `file` on `target`, its copy of the built-in, run
- *  from the suite's own `dist/`: a Tool with a source to improve, which
- *  "Improve this Tool" opens a terminal at. */
+/** The suite's user Tool on `target`, its copy of the built-in, run from the
+ *  suite's own `dist/`: a Tool with a source to improve, which "Improve this
+ *  Tool" opens a terminal at. */
 function suiteFileParams(target: string): Record<string, unknown> {
-  const run = ["node", `${SUITE_DIR}/dist/main.js`, "file", target];
+  const builtin = builtinFileParams(target);
+  const run = ["node", `${SUITE_DIR}/dist/main.js`, builtinsFor(target, false)[0]!.kind, target];
   return {
-    ...builtinFileParams(target),
+    ...builtin,
     command: run.join(" "),
     toolArgv: run,
     toolScope: "user",
-    toolName: "file",
     toolOrigin: { file: `${SUITE_DIR}/dormouse.yml` },
   };
 }

@@ -1658,7 +1658,7 @@ describe('Tool document navigation', () => {
 
   it('records no `dor` launch for a page\'s navigation of a built-in viewer', async () => {
     installHost();
-    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file', toolLaunch: { cwd: '/repo' } }) }]);
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'markdown', toolLaunch: { cwd: '/repo' } }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
     expect(await answer(await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
@@ -1963,7 +1963,7 @@ it('holds no other launch while asking to discard edits, and focuses a destinati
 
 it.each([
   { scope: 'user', name: 'viewer', handler: 'viewer' },
-  { scope: 'builtin', name: 'file', handler: 'builtin:file' },
+  { scope: 'builtin', name: 'markdown', handler: 'builtin:markdown' },
 ])('Back resolves the original $scope handler through open dispatch in its original lookup directory', async ({ scope, name, handler }) => {
   const host = installHost();
   await mountWall([{ id: 'surface:slot', params: viewerParams('docs/a.md', { toolPreview: undefined, toolScope: scope, toolName: name }) }]);
