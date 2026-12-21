@@ -1442,6 +1442,7 @@ export function useDorControl({
             case 'list':
             case 'open-handlers':
             case 'note':
+            case 'user-dir':
               // Only the ops that ask for these produce them; a lookup never does.
               return refuse('unexpected tool host response');
             case 'ok':

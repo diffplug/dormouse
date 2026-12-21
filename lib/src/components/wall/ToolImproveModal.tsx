@@ -6,7 +6,7 @@
  * none can reach the prompt.
  */
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { ArrowSquareOutIcon, CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
 import { digitKey, MODAL_OVERLAY_INSET, ModalChoiceButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
@@ -16,7 +16,6 @@ import { getPlatform, IS_MAC } from '../../lib/platform';
 import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { PRIMARY_MODIFIER_LABEL } from './keyboard/chords';
-import { openPage } from './ImproveDormouseModal';
 import { useDialogKeyboardOwner } from './wall-context';
 import { ActionFace, ContextCopyAction, useConfirmation } from './TerminalContextView';
 import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolImproveApproach, type ToolImproveFacts, type ToolImprovePromptLine } from './tool-improve-prompt';
@@ -25,9 +24,6 @@ const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
 /** The modifier the dialog's actions take with their key, as `data-modal-key` names it. */
 const MOD_NAME = IS_MAC ? 'Meta' : 'Control';
-
-/** Where a built-in's improve sends the user, until a built-in can be replaced by a copy of its source. */
-export const REPLACE_BUILTINS_ISSUE = 'https://github.com/diffplug/dormouse/issues/2276';
 
 const APPROACHES: { id: ToolImproveApproach; title: string; detail: string }[] = [
   { id: 'modify', title: 'Modify in-place', detail: 'Change the Tool, then check it where it runs now.' },
@@ -150,14 +146,15 @@ export interface ToolImproveModalProps {
   home?: string;
   /** Writes `text` to the clipboard; throws when it cannot. */
   onCopy(text: string): void | Promise<void>;
-  /** Opens a terminal beside the Tool in `directory`: the declaring file's, an import's clone. */
+  /** Opens a terminal beside the Tool in `directory`: the declaring file's, an import's clone, or a built-in's `userDirectory`. */
   onOpenTerminal(directory: string): void;
-  /** Opens `url` for a built-in, which has no declaring file; throws when it cannot. */
-  onOpenPage(url: string): void | Promise<void>;
+  /** The folder holding the user dormouse.yml, created unless it exists, where a built-in's
+   *  prompt has the agent clone its source; throws when the host cannot say. */
+  userDirectory(): Promise<string>;
   onClose(): void;
 }
 
-export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onOpenPage, onClose }: ToolImproveModalProps) {
+export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, userDirectory, onClose }: ToolImproveModalProps) {
   const [approach, setApproach] = useState<ToolImproveApproach>('modify');
   const [details, setDetails] = useState(false);
   const detailsId = useId();
@@ -208,7 +205,7 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onOpenPa
             {origin.importedBy && <MiddlePath path={origin.importedBy} home={home} />}
           </div>}
         </dd> : <dd className="min-w-0 text-muted @[26rem]:leading-6">{
-          facts.kind === 'builtin' ? 'Ships with Dormouse. Change it with a user Tool of your own, or file an issue.'
+          facts.kind === 'builtin' ? 'Ships with Dormouse. Change it in a clone of its source, which the prompt explains.'
             : facts.kind === 'anonymous' ? 'No dormouse.yml declares it.' : 'Not recorded for this run.'}</dd>}
 
         {launch && (launch.argv || launch.command) && <>
@@ -246,8 +243,9 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onOpenPa
         onAction={() => { onOpenTerminal(directoryOf(origin.file)); return true; }}>
         <TerminalIcon size={14} />Open terminal at source
       </ConfirmingButton>}
-      {facts.kind === 'builtin' && <ConfirmingButton title={REPLACE_BUILTINS_ISSUE} chord="Enter" done="Opened" onAction={attempt(() => onOpenPage(REPLACE_BUILTINS_ISSUE))}>
-        <ArrowSquareOutIcon size={14} />Replace the built-in tools
+      {facts.kind === 'builtin' && <ConfirmingButton label="Open a terminal in the folder holding your user dormouse.yml" chord="Enter" done="Opened"
+        onAction={attempt(async () => onOpenTerminal(await userDirectory()))}>
+        <TerminalIcon size={14} />Open terminal at user dormouse.yml
       </ConfirmingButton>}
       <ConfirmingButton ref={copyPrompt} chord="C" done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
     </div>
@@ -267,5 +265,11 @@ export function ToolImproveModalHost({ id, lath, onClose, onOpenTerminal }: { id
     void getPlatform().terminalContext?.({ op: 'home' }).then(info => { if (!cancelled) setHome(info.home); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  return facts && <ToolImproveModal facts={facts} home={home} onCopy={writeTextOrThrow} onOpenTerminal={onOpenTerminal} onOpenPage={openPage} onClose={onClose} />;
+  return facts && <ToolImproveModal facts={facts} home={home} onCopy={writeTextOrThrow} onOpenTerminal={onOpenTerminal} userDirectory={userDirectory} onClose={onClose} />;
+}
+
+async function userDirectory(): Promise<string> {
+  const result = await getPlatform().toolControl?.({ op: 'user-dir' });
+  if (result?.status !== 'user-dir') throw new Error(result?.status === 'error' ? result.message : 'This host has no user dormouse.yml.');
+  return result.path;
 }

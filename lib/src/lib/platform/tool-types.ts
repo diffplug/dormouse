@@ -22,7 +22,9 @@ export type ToolHostRequest =
   | ({ op: 'list' } & ToolListRequest)
   | ({ op: 'open-handlers' } & OpenHandlersRequest)
   /** Improve Dormouse's note for `date` (YYYY-MM-DD), created unless it exists. */
-  | { op: 'note'; date: string };
+  | { op: 'note'; date: string }
+  /** The folder holding the user `dormouse.yml`, created unless it exists. */
+  | { op: 'user-dir' };
 
 /** Which authority declared a Tool, namespacing its dedupe key and persisted
  *  `scope`. Project Tools carry none. `docs/specs/dor-tool.md` -> Identity and
@@ -124,7 +126,8 @@ export type ToolControlResult =
   | { status: 'browser-config'; config: BrowserViewportConfig }
   | { status: 'list'; listing: ToolListResponse }
   | { status: 'open-handlers'; handlers: OpenHandlersResponse }
-  | { status: 'note'; path: string };
+  | { status: 'note'; path: string }
+  | { status: 'user-dir'; path: string };
 
 /** `mintToolLaunch` on the `toolControl` wire: a one-time launch id for the
  *  Tool run the host is about to type into Session `id` to run `command`,

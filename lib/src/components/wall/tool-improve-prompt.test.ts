@@ -49,17 +49,21 @@ describe('toolImprovePrompt', () => {
     ].join('\n'));
   });
 
-  it('offers a built-in only the routes that exist: a user Tool of my own, or an issue', () => {
+  it('has a built-in changed in a clone of its source, run as the user Tool its suite declares', () => {
     expect(prompt({ toolName: 'file', toolScope: 'builtin', command: 'dor __view-file /Users/me/a.md' })).toBe([
       ...LEAD,
       'This is `builtin:file`, a Dor Tool built into Dormouse, running in Surface `surface:4`.',
-      'It cannot be edited in place. The two ways to change it:',
-      '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.',
-      '- Or file an issue at https://github.com/diffplug/dormouse/issues.',
+      'It cannot be edited in place, so change my clone of its source instead, which runs as the user Tool `file`. The source is https://github.com/diffplug/dor-tools, and `suite/README.md` there explains how to build it and send files to it.',
+      '- If my user dormouse.yml already imports a clone, change that one. `dor tool --list` prints that file\'s path and what it imports.',
+      '- Otherwise clone the repository as `dor-tools` in the folder holding my user dormouse.yml, and follow that README.',
+      'Then make the change in the clone, and show me it by opening the file I was viewing in the clone.',
       '',
       'What I want changed:',
       '',
     ].join('\n'));
+    // A `dor` caller's file is named, opened in the clone by its user Tool name.
+    expect(prompt({ toolName: 'code', toolScope: 'builtin', toolTarget: '/repo/my page.html', toolLaunch: { cwd: '/repo' } }))
+      .toContain("show me it by opening the same file in the clone with `dor open --tool code '/repo/my page.html'`.");
   });
 
   it('names a Tool with no recorded origin, and a project Tool\'s origin without import fields, by name alone', () => {
