@@ -1456,9 +1456,7 @@ function registerPocketServing(app: Hono<AppEnv>, pocketDir: string | undefined,
   const serveFile = serveStatic({ root });
   app.get('/*', (c, next) => {
     // Staged before `serveFile` so its `c.body(...)` picks the header up, the
-    // same way it picks up its own `Content-Type`. Deliberately not
-    // `serveStatic`'s `onFound` hook, which runs *after* the Response has been
-    // built and so cannot add a header to it.
+    // same way it picks up its own `Content-Type`.
     c.header('Cache-Control', pocketCacheControl(c.req.path));
     c.header(CSP_HEADER, csp);
     return serveFile(c, next);
