@@ -155,7 +155,7 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
         [
           [
             "Hosted Relay",
-            "Dormouse Pocket on your phone, with push notifications. Enroll every computer you use, with no device limit, under Settings → Network.",
+            "Dormouse Pocket on your phone, with push notifications. Enroll every computer you use, with no device limit, under Settings → Remote control.",
           ],
           ["Natural Voice", "Spoken alarms in a natural voice, on every computer you sign in on. Turn it on in Dormouse under Settings → Notifications."],
           ...(consentPlan === "founding" ? [["Founding badge", "Shown in Dormouse."] as const] : []),

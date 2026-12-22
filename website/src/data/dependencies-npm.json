@@ -2684,7 +2684,6 @@
       "author": "Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)",
       "homepage": "https://github.com/cure53/DOMPurify",
       "versions": [
-        "3.5.1",
         "3.5.2"
       ]
     },
@@ -4169,7 +4168,7 @@
       "author": "Sami Koskimäki <sami@jakso.me>",
       "homepage": "https://kysely.dev",
       "versions": [
-        "0.29.9"
+        "0.29.10"
       ]
     },
     {
