@@ -5,6 +5,13 @@ description: Project-specific guidance for tend workflows running on this repo.
 
 Project-specific guidance for tend workflows. Add to it as needed; tend workflows load this file alongside AGENTS.md.
 
+## Dependency updates
+
+Both follow `.claude/skills/dependency-update/SKILL.md`; load it.
+
+- **`tend-nightly` Step 5: run its Security section for every open Dependabot alert, on the first night it is open.** This replaces the upstream step's "open for more than a few days".
+- **`tend-weekly` Step 5: run its Routine section before the weekly cleanup below.** Leave every PR for a maintainer to merge.
+
 ## Weekly cleanup
 
 During `tend-weekly` Step 5, apply `AGENTS.md` → “Refactoring”. Reuse Step 4’s checkout and findings. Skip work already covered by that sweep or an open PR.
