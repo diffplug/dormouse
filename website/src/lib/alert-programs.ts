@@ -1,5 +1,6 @@
 import { BOLD, CLEAR_LINE, DIM, RESET, fg } from "dormouse-lib/lib/ansi";
 import type { InteractiveProgram, SendOutput } from "./tutorial-shell";
+import { backspace } from "./wrap";
 
 /**
  * The pretend programs the Alerts section has the user run in an ordinary
@@ -133,9 +134,10 @@ export class AgentProgram implements InteractiveProgram {
       if (task) this.work(task);
       else this.send(AGENT_PROMPT);
     } else if (ch === "\x7f" || ch === "\b") {
-      if (!this.line) return;
-      this.line = this.line.slice(0, -1);
-      this.send("\b \b");
+      const erased = backspace(this.line);
+      if (!erased) return;
+      this.line = erased.line;
+      this.send(erased.echo);
     } else if (ch >= " ") {
       this.line += ch;
       this.send(ch);

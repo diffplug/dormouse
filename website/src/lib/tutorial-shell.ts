@@ -15,6 +15,7 @@ import {
 import { shortPath } from 'dor/commands/picker-core';
 import { POSIX_ESCAPABLE } from 'dormouse-lib/lib/posix-escape';
 import { parseToolLaunchLine } from 'dormouse-lib/lib/tool-launch-line';
+import { backspace } from './wrap';
 import { HOME, textOf, type DirEntry, type VirtualFs } from './playground-fs/vfs';
 import { ALERT_PROGRAMS } from './alert-programs';
 import { DEV_SERVER_PROGRAMS } from './dev-server-program';
@@ -222,10 +223,11 @@ export class TutorialShell {
         this.historyDraft = '';
         this.showPrompt();
       } else if (ch === '\x7f' || ch === '\b') {
-        if (this.lineBuffer.length > 0) {
-          this.lineBuffer = this.lineBuffer.slice(0, -1);
+        const erased = backspace(this.lineBuffer);
+        if (erased) {
+          this.lineBuffer = erased.line;
           this.historyIndex = null;
-          this.sendOutput('\b \b');
+          this.sendOutput(erased.echo);
         }
       } else if (ch >= ' ') {
         this.type(ch);
