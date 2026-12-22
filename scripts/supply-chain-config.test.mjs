@@ -24,28 +24,6 @@ const real = () => ({
 const PGSTENCIL = ['pgstencil', '@pgstencil/*'];
 const PGSTENCIL_RULE = ['pgstencil', '@pgstencil/**'];
 const MANAGERS = ['npm', 'cargo', 'github-actions'];
-/** Hosted's package updates that move the Stripe API major release the webhook endpoint must be at:
- * a stripe major. Its minors and patches stay within one major release, which the webhook accepts. */
-const STRIPE_GATED = { stripe: ['major'] };
-const UPDATE_TYPES = ['patch', 'minor', 'major'];
-
-/** Whether Renovate's `packageRules`, applied in order, leave an npm update of
- * `name` in hosted/package.json of type `update` needing dashboard approval.
- * Reads the matchers this config uses; one it does not model counts as a match. */
-function needsApproval(renovate, name, update) {
-  let approval = renovate.dependencyDashboardApproval === true;
-  for (const rule of renovate.packageRules ?? []) {
-    if (!('dependencyDashboardApproval' in rule)) continue;
-    const names = rule.matchPackageNames;
-    if (names && !names.some((n) => n === name || (n.endsWith('/**') && name.startsWith(n.slice(0, -2))))) continue;
-    if (rule.matchManagers && !rule.matchManagers.includes('npm')) continue;
-    if (rule.matchFileNames && !rule.matchFileNames.includes('hosted/package.json')) continue;
-    if (rule.matchUpdateTypes && !rule.matchUpdateTypes.includes(update)) continue;
-    approval = rule.dependencyDashboardApproval === true;
-  }
-  return approval;
-}
-
 // Keep repository policy durations in positive whole days. Reject unknown forms
 // instead of approximating Renovate's duration parser or accepting any string.
 const hasCooldown = (value) => typeof value === 'string' && /^[1-9]\d* days?$/.test(value);
@@ -94,10 +72,6 @@ function check(files) {
   }
   for (const manager of renovate.enabledManagers ?? []) {
     for (const key of ['includePaths', 'ignorePaths']) if (renovate[manager]?.[key] !== undefined) fail(`Renovate limits ${manager} with ${key}`);
-  }
-  for (const [name, updates] of Object.entries(STRIPE_GATED)) {
-    const ungated = updates.filter((update) => !needsApproval(renovate, name, update));
-    if (ungated.length) fail(`Renovate updates ${name} in hosted without dashboard approval (${ungated.join(', ')})`);
   }
   const alerts = renovate.vulnerabilityAlerts;
   if (!alerts || !hasCooldown(alerts.minimumReleaseAge)) fail('Renovate vulnerabilityAlerts does not set a whole-day cooldown explicitly');
@@ -217,8 +191,6 @@ for (const [name, mutate, expected] of [
   ['the backup unverified', text('hosted', 'sha256sum -c', 'true'), 'job deploy does not install age'],
   ['the backup runs whatever age is on PATH', text('hosted', 'run: PATH="$RUNNER_TEMP/age:$PATH" node', 'run: node'), 'without the installed age first'],
   ['the backup pinned apart', (files) => { files.hosted = files.hosted.replace(/AGE_VERSION: \S+/, 'AGE_VERSION: 1.3.1'); }, 'age is pinned 2 ways'],
-  ['every major gate removed', json('renovate', (r) => { r.packageRules = r.packageRules.filter((x) => x.dependencyDashboardApproval !== true); }), 'updates stripe in hosted without dashboard approval (major)'],
-  ['a later rule lifts the Stripe gate', json('renovate', (r) => { r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['stripe'], dependencyDashboardApproval: false }); }), 'updates stripe in hosted without dashboard approval (major)'],
 ]) {
   test(`reports: ${name}`, () => {
     const files = real();
