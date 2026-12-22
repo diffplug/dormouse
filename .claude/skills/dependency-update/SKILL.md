@@ -13,7 +13,7 @@ Skip a package an open PR already updates. Never merge.
 
 ## Security
 
-Run for every open alert, on the first night it is open:
+Run for every open alert, on the first night it is open. Leave an alert alone when an open PR or issue already covers it, unless a fix has since been released:
 
 ```sh
 gh api --paginate 'repos/diffplug/dormouse/dependabot/alerts?state=open&per_page=100' \
@@ -24,7 +24,7 @@ gh api --paginate 'repos/diffplug/dormouse/dependabot/alerts?state=open&per_page
 2. If the consumers' ranges admit the fix, lift the lockfile alone. Otherwise add a consumer-scoped override to `pnpm-workspace.yaml` in the form of its neighbours, with the advisory's ID in the comment. When an override crosses a major, cover its consumer in `scripts/dependency-overrides.test.mjs`.
 3. Say in the PR which shipped product reaches the vulnerable code, or that none does, and name any copy left behind and why.
 
-Open one PR per run for all alerts, unless one needs a migration. The cooldown still applies: when a fix is too young, leave it for the next run. When no fix exists, or it needs a maintainer's decision, file or update one tracking issue.
+Open one PR per run for all alerts, unless one needs a migration. The cooldown is the one day in `vulnerabilityAlerts`, whatever the update type: when a fix is younger, leave it for the next run. When no fix exists, or it needs a maintainer's decision, file one tracking issue.
 
 ## Routine
 
@@ -43,7 +43,7 @@ Open one PR per run for all alerts, unless one needs a migration. The cooldown s
 
 - **Lockfile only, where a range already admits the release**: `pnpm update -r --lockfile-only --no-save --depth Infinity <pkgs>`, then `pnpm install`. Name every member of a group in one command: moving `react-router` without `@react-router/dev` fails on unmet peers and changes nothing. Edit exact pins in `package.json` or `pnpm-workspace.yaml` first. Never edit `pnpm-lock.yaml` by hand.
 - **Cargo**: run `cargo update -p <crate>` from `standalone/src-tauri`, where `.cargo/config.toml` sets the one-day cooldown. Cargo older than 1.100 ignores it, so check `cargo --version`, and with an older one check each release's date on crates.io.
-- **Release age**: pnpm enforces only the one-day floor. Check the dates against the longer minimum the policy sets for minors (`npm view <pkg> time --json`, from outside the checkout). Never pass a flag that skips the cooldown.
+- **Release age**: pnpm enforces only the one-day floor. For a routine update, check the dates against the longer minimum the policy sets for minors (`npm view <pkg> time --json`, from outside the checkout). Never pass a flag that skips the cooldown.
 - **Disclosure**: run `node website/scripts/generate-deps.js` after `pnpm install` and commit what changes. CI fails without it.
 - Read the lockfile diff before committing: every changed package must be one you meant to move, or a dependency of one.
 - Run the tests of each workspace whose dependencies moved, plus `node --test scripts/dependency-overrides.test.mjs scripts/supply-chain-config.test.mjs` and, for Tauri, `node --test standalone/scripts/tauri-lockstep.test.mjs`.
