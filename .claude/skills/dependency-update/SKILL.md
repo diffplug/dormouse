@@ -5,7 +5,7 @@ description: Open the PRs that update Dormouse's npm and cargo dependencies, eit
 
 # Update dependencies
 
-**`.github/renovate.json` holds the policy; read its `packageRules` first.** Rules with a `groupName` name packages that move in one PR, `allowedVersions` is a ceiling, `minimumReleaseAge` is the youngest release to adopt, and `dependencyDashboardApproval` means report it and never open it. The `enabled: false` rule turns off Renovate, not you. Each rule's `description` says why. Never edit a rule to admit an update.
+**`.github/renovate.json` holds the policy; read its `packageRules` first.** Rules with a `groupName` name packages that move in one PR, `allowedVersions` is a ceiling, and `minimumReleaseAge` is the youngest release to adopt. The `enabled: false` rule turns off Renovate, not you. Each rule's `description` says why. Never edit a rule to admit an update.
 
 **Leave GitHub Actions pins and pgstencil to Renovate.** `.github/workflows/workflow-audit.yaml` recognizes only Renovate's pin bumps as routine.
 
@@ -37,7 +37,7 @@ Open one PR per run for all alerts, unless one needs a migration. The cooldown i
    - Storybook.
    - Vite and Vitest.
    - The bundled Node.js runtime.
-5. List pending majors in the run's summary, each with what it would take. Open none.
+5. List pending majors in the run's summary, each with what it would take. Open none; a `stripe` major moves production's webhook endpoint (`hosted/README.md` → Move the Stripe API version).
 
 ## Making the change
 
