@@ -66,13 +66,13 @@ overrides:
   # Keep these scoped to the affected consumers and vulnerable declared ranges;
   # an upstream dependency removal or fixed-only range makes its entry inactive.
   "archiver-utils>glob@<14.0.2": 15.0.3
-  "@vscode/vsce>minimatch@<11.0.1": 11.0.13
+  "@vscode/vsce>minimatch@<11.0.1": 11.0.20
   # GHSA-qxr8-q827-836c (glob ignore brace expansion) and GHSA-c859-jr93-m5j4
   # (minimatch.escape): their declared ranges admit no fixed release.
   "js-beautify>glob@<14.0.6": 15.0.3
   "mjml-cli>glob@<14.0.6": 15.0.3
-  "mjml-cli>minimatch@<11.0.8": 11.0.13
-  "editorconfig>minimatch@<11.0.8": 11.0.13
+  "mjml-cli>minimatch@<11.0.8": 11.0.20
+  "editorconfig>minimatch@<11.0.8": 11.0.20
   # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j (DOMPurify SAFE_FOR_TEMPLATES);
   # Monaco pins 3.4.17 exactly.
   "monaco-editor>dompurify@<3.5.0": 3.5.2
