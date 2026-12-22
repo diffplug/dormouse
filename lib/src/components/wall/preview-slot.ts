@@ -76,7 +76,7 @@ export function decidePreviewSlot(launch: {
 }): PreviewSlotDecision {
   const place = (pin: string | null = null): PreviewSlotDecision => ({ kind: 'place', pin });
   const retarget = (slot: PreviewSlotState, rerun: boolean): PreviewSlotDecision =>
-    ({ kind: 'retarget', id: slot.id, rerun, own: launch.preview && launch.slotKey !== undefined && slot.id === launch.callerId });
+    ({ kind: 'retarget', id: slot.id, rerun, own: launch.slotKey !== undefined && slot.id === launch.callerId });
   /** Whether a slot shows this launch's target: its file, or for a named Tool
    *  without one, the Tool with these arguments. */
   const showsTarget = (slot: PreviewSlotState): boolean => launch.target !== undefined

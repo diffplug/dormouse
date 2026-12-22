@@ -413,5 +413,5 @@ export function resolveDedupeKey(
 ): string[] | null {
   if (!entry.dedupeTemplate) return null;
   return entry.dedupeTemplate.flatMap((element) => element === ARGS_ELEMENT
-    ? [...context.args ?? []] : [substituteToolTokens(element, context, entry.name)]);
+    ? context.args ?? [] : [substituteToolTokens(element, context, entry.name)]);
 }

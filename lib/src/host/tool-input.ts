@@ -87,7 +87,7 @@ export async function resolveToolInput(
     if (args.length) throw new ToolFileError(`tool '${entry.name}': use an argument-list run to accept arguments`);
     return { run: entry.run, key };
   }
-  const run = runList.flatMap(arg => arg === ARGS_ELEMENT ? [...args] : [substituteToolTokens(arg, substitution, entry.name)]);
+  const run = runList.flatMap(arg => arg === ARGS_ELEMENT ? args : [substituteToolTokens(arg, substitution, entry.name)]);
   if (!runHasTarget && !runList.includes(ARGS_ELEMENT)) run.push(...args);
   if (run.some(hasShellInputControls)) throw new ToolFileError('tool arguments cannot contain terminal control characters');
   if (!run[0]?.trim()) throw new ToolFileError('tool argument list must name an executable');
