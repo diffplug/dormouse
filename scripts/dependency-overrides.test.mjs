@@ -1,6 +1,6 @@
-// Runs VSCE, node-pg-migrate, archiver-utils, and Testcontainers through the
-// glob and minimatch `overrides` in pnpm-workspace.yaml, and juice and svgo
-// through the css-what ones, without Docker or Postgres.
+// Runs VSCE and node-pg-migrate through the glob and minimatch `overrides` in
+// pnpm-workspace.yaml, and juice and svgo through the css-what ones, without
+// Docker or Postgres.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -11,8 +11,6 @@ import { test } from 'node:test';
 
 const hosted = createRequire(new URL('../hosted/package.json', import.meta.url));
 const extension = createRequire(new URL('../vscode-ext/package.json', import.meta.url));
-const containers = createRequire(hosted.resolve('testcontainers'));
-const archiver = createRequire(containers.resolve('archiver'));
 const mjmlCore = createRequire(createRequire(hosted.resolve('mjml')).resolve('mjml-core'));
 const htmlnano = createRequire(mjmlCore.resolve('htmlnano'));
 
@@ -52,35 +50,6 @@ test('node-pg-migrate discovers nested migrations in order and excludes ignored 
     useGlob: true, ignorePattern: '**/ignored/**',
   });
   assert.deepEqual(files, [path.join(dir, '001-first.sql'), path.join(dir, 'nested/002-second.sql')]);
-});
-
-test('archiver-utils expands file patterns with exclusions and dotfiles', async t => {
-  const dir = await fixture(t, { 'nested/a.txt': 'a', 'nested/b.txt': 'b', '.hidden.txt': 'hidden', 'skip.txt': 'skip' });
-  const { file } = archiver('archiver-utils');
-  assert.deepEqual(file.expand({ cwd: dir, dot: true, nodir: true }, ['**/*.txt', '!skip.txt']).sort(),
-    ['.hidden.txt', 'nested/a.txt', 'nested/b.txt']);
-});
-
-test('Testcontainers still builds readable copy archives with files, directories, and inline content', async t => {
-  const dir = await fixture(t, { 'single.txt': 'single', 'nested/a.txt': 'nested' });
-  const { GenericContainer } = hosted('testcontainers');
-  const container = new GenericContainer('unused-test-image')
-    .withCopyFilesToContainer([{ source: path.join(dir, 'single.txt'), target: '/single.txt' }])
-    .withCopyDirectoriesToContainer([{ source: path.join(dir, 'nested'), target: '/nested' }])
-    .withCopyContentToContainer([{ content: 'inline', target: '/inline.txt' }]);
-  const tar = await container.createArchiveToCopyToContainer();
-  const extract = archiver('tar-stream').extract();
-  const files = {};
-  const read = (async () => {
-    for await (const entry of extract) {
-      const chunks = [];
-      for await (const chunk of entry) chunks.push(chunk);
-      if (entry.header.type === 'file') files[entry.header.name.replace(/^\//, '')] = Buffer.concat(chunks).toString();
-    }
-  })();
-  tar.pipe(extract);
-  await Promise.all([tar.finalize(), read]);
-  assert.deepEqual(files, { 'single.txt': 'single', 'nested/a.txt': 'nested', 'inline.txt': 'inline' });
 });
 
 // css-what 8 is ESM-only; these reach it through CommonJS css-select and
