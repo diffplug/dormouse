@@ -5,11 +5,11 @@ description: Open the PRs that update Dormouse's npm and cargo dependencies, eit
 
 # Update dependencies
 
-**`.github/renovate.json` holds the policy; read its `packageRules` first.** Rules with a `groupName` name packages that move in one PR, `allowedVersions` is a ceiling, `minimumReleaseAge` is the youngest release to adopt, and `dependencyDashboardApproval` means report it and never open it. Each rule's `description` says why. Never edit a rule to admit an update.
+**`.github/renovate.json` holds the policy; read its `packageRules` first.** Rules with a `groupName` name packages that move in one PR, `allowedVersions` is a ceiling, `minimumReleaseAge` is the youngest release to adopt, and `dependencyDashboardApproval` means report it and never open it. The `enabled: false` rule turns off Renovate, not you. Each rule's `description` says why. Never edit a rule to admit an update.
 
 **Leave GitHub Actions pins and pgstencil to Renovate.** `.github/workflows/workflow-audit.yaml` recognizes only Renovate's pin bumps as routine.
 
-Skip a package an open PR already updates, except to take over a Renovate PR as below. Never merge.
+Skip a package an open PR already updates. Never merge.
 
 ## Security
 
@@ -38,8 +38,6 @@ Open one PR per run for all alerts, unless one needs a migration. The cooldown s
    - Vite and Vitest.
    - The bundled Node.js runtime.
 5. List pending majors in the run's summary, each with what it would take. Open none.
-
-If Renovate has an open PR that conflicts or is stale, carry its update in the batch and name it in the body.
 
 ## Making the change
 
