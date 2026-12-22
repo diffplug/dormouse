@@ -357,4 +357,16 @@ describe("TutorialShell Ctrl+C", () => {
     expect(startProgram).not.toHaveBeenCalled();
     expect(output.join("")).not.toContain("633;E");
   });
+
+  it("erases a whole character with Backspace, over every column it fills", () => {
+    const { output, shell, startProgram } = createHarness();
+    shell.handleInput("中");
+    output.length = 0;
+    shell.handleInput("\x7f");
+    expect(output.join("")).toBe("\b\b  \b\b");
+    // A character of two UTF-16 units leaves nothing behind to run.
+    shell.handleInput("😀\x7f\r");
+    expect(startProgram).not.toHaveBeenCalled();
+    expect(output.join("")).not.toContain("Unknown command");
+  });
 });
