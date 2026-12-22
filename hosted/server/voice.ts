@@ -286,7 +286,7 @@ export const sweepOnCron = (apiKey: string) =>
   sweepHistory(apiKey, CRON_SWEEP_CAP);
 
 /** Never rejects: the speech already succeeded, and the cron pass retries. */
-export async function sweepAfterSpeech(apiKey: string, delayMs: number) {
+async function sweepAfterSpeech(apiKey: string, delayMs: number) {
   await new Promise((resolve) => setTimeout(resolve, delayMs));
   await sweepHistory(apiKey, SPEECH_SWEEP_CAP).catch((error: Error) =>
     console.log(error.message),

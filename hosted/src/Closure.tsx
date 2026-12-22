@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { MUTED_TEXT_CLASS, PAGE_INTRO_CLASS, PAGE_TITLE_CLASS } from "dormouse-lib/site/docs-tokens";
-import { RECENT_LOGIN_WINDOW } from "../server/policy-constants";
+import { RECENT_LOGIN_WINDOW, REFUND_DAYS } from "../server/policy-constants";
 import { PLAN_NAMES } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { day } from "./billing";
@@ -24,8 +24,8 @@ export function closureTerms(billing: BillingSummary | "closed" | null): ReactNo
       ? `Your ${name} plan ends now instead of on ${day(billing.until)}, and it never renews.`
       : `Your ${name} plan ends now, and it never renews.`,
     billing.plan === "monthly"
-      ? "If your first payment was in the last 30 days, closing refunds it in full, including tax. Otherwise the time left is not refunded."
-      : "If your first payment, or a yearly renewal, was in the last 30 days, closing refunds that payment in full, including tax. Otherwise the time left is not refunded.",
+      ? `If your first payment was in the last ${REFUND_DAYS} days, closing refunds it in full, including tax. Otherwise the time left is not refunded.`
+      : `If your first payment, or a yearly renewal, was in the last ${REFUND_DAYS} days, closing refunds that payment in full, including tax. Otherwise the time left is not refunded.`,
     ...(billing.withdrawal
       ? [
           <>
@@ -55,7 +55,7 @@ export function AccountClosed() {
       </p>
       <h2 className={HEADING_CLASS}>Refunds</h2>
       <p className={HELP_CLASS}>
-        If your first payment, or a yearly renewal, was in the 30 days before you closed, we refund that payment in full, including
+        If your first payment, or a yearly renewal, was in the {REFUND_DAYS} days before you closed, we refund that payment in full, including
         tax, to the original payment method. Your bank or payment provider controls when the credit appears. Otherwise closing refunds nothing.
       </p>
       <p className={HELP_CLASS}>
