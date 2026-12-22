@@ -5,9 +5,7 @@
   "minimumReleaseAge": "1 day",
   "minimumReleaseAgeBehaviour": "timestamp-required",
   "internalChecksFilter": "strict",
-  "dependencyDashboard": {
-    "enabled": true
-  },
+  "dependencyDashboard": false,
   "timezone": "America/Los_Angeles",
   "schedule": ["* * * * 1"],
   "vulnerabilityAlerts": {
@@ -23,6 +21,11 @@
     "labels": ["security", "dependencies"]
   },
   "packageRules": [
+    {
+      "description": "dormouse-bot opens routine npm and cargo updates weekly (.claude/skills/dependency-update/SKILL.md), and reads its groups, version ceilings, and release ages from the rules below. vulnerabilityAlerts sets `enabled: true`, which Renovate force-applies over this rule, so security PRs still open",
+      "matchManagers": ["npm", "cargo"],
+      "enabled": false
+    },
     {
       "description": "Declare a dependency the same way in every workspace: under update-lockfile, an exact pin beside a caret splits one release into a package.json rewrite and a lockfile-only update on a separate `-lockfile` branch, so it arrives as two PRs that each move one workspace (#727/#728, #732/#733)",
       "matchManagers": ["npm", "cargo"],
@@ -177,7 +180,8 @@
       "groupSlug": "pgstencil",
       "separateMajorMinor": false,
       "minimumReleaseAge": null,
-      "schedule": ["at any time"]
+      "schedule": ["at any time"],
+      "enabled": true
     },
     {
       "description": "neondatabase/create-branch-action dropped the `v` prefix at 6.3.1, and its stray `v6.4.0` tag is on a commit 12 commits behind 6.3.1 with no release, so semver ranks a downgrade as the newest version",

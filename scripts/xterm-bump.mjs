@@ -3,8 +3,8 @@
  * Derives a COHERENT `@xterm/*` set — core plus every addon built from the same
  * upstream commit — and writes it into `lib/` and `standalone/`.
  *
- * Renovate proposes the newest version of each package independently, which is
- * usually a set spanning two commits: the packages ship from one repo but
+ * The newest version of each package, taken independently, is usually a set
+ * spanning two commits: the packages ship from one repo but
  * carry independent beta counters, and an addon is only published when its own
  * content changes. `scripts/xterm-lint.mjs` rejects such a set; this script
  * produces the one to replace it with.
