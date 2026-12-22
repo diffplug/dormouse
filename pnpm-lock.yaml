@@ -195,6 +195,7 @@ overrides:
   svgo>css-what@<8.1.0: 8.1.0
   miniflare>ws@<8.23.2: 8.23.4
   cloudflare>formdata-node@<6: 6.0.3
+  htmlnano@3.3.1>cssnano:peer: ^7.0.0
 
 importers:
 
@@ -4996,7 +4997,7 @@ packages:
     resolution: {integrity: sha512-UXOwkDA1WUFSamPXpCzJz131mqbuaenm4Agra3VTpP6lpbuCytILqXEAG5kwzkeksDnFQ+JG3EhVVqpBPsh51w==}
     hasBin: true
     peerDependencies:
-      cssnano: ^8.0.0
+      cssnano: ^7.0.0
       postcss: ^8.3.11
       purgecss: ^8.0.0
       relateurl: ^0.2.7
