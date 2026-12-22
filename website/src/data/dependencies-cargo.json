@@ -37,7 +37,7 @@
       "homepage": "https://github.com/rust-lang/libc",
       "declaredName": "libc",
       "versions": [
-        "0.2.191"
+        "0.2.192"
       ]
     },
     {

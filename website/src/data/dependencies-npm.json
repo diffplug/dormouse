@@ -1908,7 +1908,16 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
+      ]
+    },
+    {
+      "name": "@typescript/typescript-android-arm64",
+      "license": "Apache-2.0",
+      "author": "Microsoft Corp.",
+      "homepage": "https://www.typescriptlang.org/",
+      "versions": [
+        "7.1.2"
       ]
     },
     {
@@ -1917,7 +1926,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1926,7 +1935,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1935,7 +1944,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1944,7 +1953,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1953,7 +1962,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1962,7 +1971,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1971,7 +1980,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1980,7 +1989,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1989,7 +1998,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -1998,7 +2007,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2007,7 +2016,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2016,7 +2025,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2025,7 +2034,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2034,7 +2043,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2043,7 +2052,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2052,7 +2061,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2061,7 +2070,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2070,7 +2079,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -2079,7 +2088,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -3696,7 +3705,7 @@
       "author": "Microsoft Corp.",
       "homepage": "https://www.typescriptlang.org/",
       "versions": [
-        "7.0.2"
+        "7.1.2"
       ]
     },
     {
@@ -4330,7 +4339,7 @@
       "author": "Stripe <support@stripe.com> (https://stripe.com/)",
       "homepage": "https://github.com/stripe/stripe-node",
       "versions": [
-        "23.3.0"
+        "23.4.0"
       ]
     },
     {
