@@ -75,7 +75,7 @@ overrides:
   "editorconfig>minimatch@<11.0.8": 11.0.13
   # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j (DOMPurify SAFE_FOR_TEMPLATES);
   # Monaco pins 3.4.17 exactly.
-  "monaco-editor>dompurify@<3.5.0": 3.5.1
+  "monaco-editor>dompurify@<3.5.0": 3.5.2
   "mermaid@11>dompurify@<3.5.0": 3.5.2
   # GHSA-9j36-46c5-8qff (css-what selector serialization recursion): the
   # declared ranges of css-select, cheerio-select, and svgo admit no fixed
@@ -83,7 +83,8 @@ overrides:
   "cheerio-select>css-what@<8.1.0": 8.1.0
   "css-select>css-what@<8.1.0": 8.1.0
   "svgo>css-what@<8.1.0": 8.1.0
-  # GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr. Miniflare pins ws 8.23.1.
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, and
+  # GHSA-25qv-j4h4-x525. Miniflare pins ws 8.23.1.
   "miniflare>ws@<8.23.2": 8.23.4
   # formdata-node 4 depends on the deprecated node-domexception; 6 has no
   # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
