@@ -8,8 +8,8 @@
  * the user actually installs a theme, so they stay out of the initial bundle.
  */
 
-import type { DormouseTheme } from './types';
-import { convertVscodeThemeColors, uiThemeToType } from './convert';
+import type { DormouseTheme } from './types.ts';
+import { convertVscodeThemeColors, uiThemeToType } from './convert.ts';
 
 const OPENVSX_API = 'https://open-vsx.org/api';
 
@@ -48,47 +48,61 @@ export async function searchThemes(
   return res.json();
 }
 
-function slugify(label: string): string {
-  return label
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
+/** The `/latest` metadata fields the importers read. */
+export interface OpenVSXExtensionMeta {
+  version: string;
+  displayName?: string;
+  license?: string;
+  homepage?: string;
+  repository?: string;
+  publishedBy?: { loginName?: string };
+  files?: { download?: string };
 }
 
-/**
- * Download a theme extension from OpenVSX and return all theme variants
- * as DormouseTheme objects ready for installation.
- */
-export async function fetchExtensionThemes(
+/** Fetch an extension's `/latest` metadata and its unzipped VSIX entries. */
+export async function downloadExtension(
   namespace: string,
   name: string,
-): Promise<DormouseTheme[]> {
+): Promise<{ meta: OpenVSXExtensionMeta; entries: Record<string, Uint8Array> }> {
   const metaRes = await fetch(`${OPENVSX_API}/${namespace}/${name}/latest`);
   if (!metaRes.ok) throw new Error(`OpenVSX metadata failed: ${metaRes.status}`);
-  const meta = await metaRes.json();
+  const meta: OpenVSXExtensionMeta = await metaRes.json();
 
   const downloadUrl = meta.files?.download;
   if (!downloadUrl) throw new Error(`No download URL for ${namespace}/${name}`);
 
   const vsixRes = await fetch(downloadUrl);
   if (!vsixRes.ok) throw new Error(`VSIX download failed: ${vsixRes.status}`);
-  const vsixBuf = new Uint8Array(await vsixRes.arrayBuffer());
-
   const { unzipSync } = await import('fflate');
-  const entries = unzipSync(vsixBuf);
+  return { meta, entries: unzipSync(new Uint8Array(await vsixRes.arrayBuffer())) };
+}
 
-  const pkgData = entries['extension/package.json'];
-  if (!pkgData) throw new Error('No package.json in VSIX');
-  const pkgJson = JSON.parse(new TextDecoder().decode(pkgData));
+/**
+ * Convert every theme a VSIX contributes to a DormouseTheme. A theme file the
+ * manifest names but the VSIX lacks is skipped and its path returned in
+ * `missing`, for the caller to tolerate or reject.
+ */
+export async function vsixThemes(
+  entries: Record<string, Uint8Array>,
+  namespace: string,
+  name: string,
+  origin: DormouseTheme['origin'],
+): Promise<{ themes: DormouseTheme[]; missing: string[] }> {
+  const decode = (path: string) => {
+    const data = entries[`extension/${path}`];
+    return data && new TextDecoder().decode(data);
+  };
+  const pkgText = decode('package.json');
+  if (!pkgText) throw new Error('No package.json in VSIX');
   const themeContribs: Array<{ label: string; uiTheme?: string; path: string }> =
-    pkgJson.contributes?.themes ?? [];
+    JSON.parse(pkgText).contributes?.themes ?? [];
 
   // Resolve %key% nls placeholders from package.nls.json if present.
   let nls: Record<string, string | { message?: string }> = {};
-  const nlsData = entries['extension/package.nls.json'];
-  if (nlsData) {
+  const nlsText = decode('package.nls.json');
+  if (nlsText) {
     try {
-      nls = JSON.parse(new TextDecoder().decode(nlsData));
+      nls = JSON.parse(nlsText);
     } catch {
       // Ignore malformed nls; placeholders pass through.
     }
@@ -104,31 +118,47 @@ export async function fetchExtensionThemes(
   const { parse: parseJsonc } = await import('jsonc-parser');
 
   const themes: DormouseTheme[] = [];
+  const missing: string[] = [];
   for (const contrib of themeContribs) {
-    const themePath = `extension/${contrib.path.replace(/^\.\//, '')}`;
-    const themeData = entries[themePath];
-    if (!themeData) continue;
+    const themePath = contrib.path.replace(/^\.\//, '');
+    const themeText = decode(themePath);
+    if (!themeText) {
+      missing.push(themePath);
+      continue;
+    }
 
     const label = resolveNls(contrib.label);
-    const themeJson = parseJsonc(new TextDecoder().decode(themeData));
+    const themeJson = parseJsonc(themeText);
     const colors: Record<string, string> = themeJson.colors ?? {};
-    const vars = convertVscodeThemeColors(colors);
     const type = uiThemeToType(contrib.uiTheme ?? themeJson.type ?? 'vs-dark');
 
     themes.push({
-      id: `${namespace}.${name}.${slugify(label)}`,
+      id: `${namespace}.${name}.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
       label,
       type,
       swatch: colors['editor.background'] ?? (type === 'light' ? '#ffffff' : '#1e1e1e'),
       accent: colors['focusBorder'] ?? (type === 'light' ? '#0090f1' : '#007fd4'),
-      vars,
-      origin: {
-        kind: 'installed',
-        extensionId: `${namespace}/${name}`,
-        installedAt: new Date().toISOString(),
-      },
+      vars: convertVscodeThemeColors(colors),
+      origin: { ...origin },
     });
   }
 
-  return themes;
+  return { themes, missing };
+}
+
+/**
+ * Download a theme extension from OpenVSX and return all theme variants
+ * as DormouseTheme objects ready for installation.
+ */
+export async function fetchExtensionThemes(
+  namespace: string,
+  name: string,
+): Promise<DormouseTheme[]> {
+  const { entries } = await downloadExtension(namespace, name);
+  const origin = {
+    kind: 'installed' as const,
+    extensionId: `${namespace}/${name}`,
+    installedAt: new Date().toISOString(),
+  };
+  return (await vsixThemes(entries, namespace, name, origin)).themes;
 }
