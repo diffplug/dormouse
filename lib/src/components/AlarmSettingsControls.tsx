@@ -12,14 +12,13 @@ export function SwitchRow({
 }: {
   label: string;
   on: boolean;
-  /** Absent inside a disabled fieldset, where the switch can never fire. */
-  onChange?: (next: boolean) => void;
+  onChange: (next: boolean) => void;
   tabIndex?: number;
   disabled?: boolean;
 }) {
   return (
     <div className="flex">
-      <OnOffSwitch titled on={on} onEnable={() => onChange?.(true)} onDisable={() => onChange?.(false)} label={label} tabIndex={tabIndex} disabled={disabled} />
+      <OnOffSwitch titled on={on} onEnable={() => onChange(true)} onDisable={() => onChange(false)} label={label} tabIndex={tabIndex} disabled={disabled} />
     </div>
   );
 }
@@ -42,8 +41,7 @@ export function SecondsField({
   label: string;
   valueMs: number;
   disabled?: boolean;
-  /** Absent inside a disabled fieldset, where the field can never be edited. */
-  onCommit?: (ms: number) => void;
+  onCommit: (ms: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -51,7 +49,7 @@ export function SecondsField({
     setDraft(null);
     const seconds = Number(draft);
     if (draft === null || !Number.isFinite(seconds) || seconds <= 0) return;
-    onCommit?.(clampAlertDelayMs(seconds * 1000));
+    onCommit(clampAlertDelayMs(seconds * 1000));
   };
 
   return (
