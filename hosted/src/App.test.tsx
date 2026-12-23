@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.mocked(api.getComputers).mockResolvedValue([]);
   vi.mocked(api.getPasskeys).mockResolvedValue([]);
   vi.mocked(api.getApproval).mockResolvedValue({ mismatched: false, redeemed: false });
-  vi.mocked(api.acceptTerms).mockResolvedValue(true);
+  vi.mocked(api.acceptTerms).mockResolvedValue();
   vi.mocked(api.post).mockResolvedValue({});
   vi.mocked(api.getBilling).mockResolvedValue("closed");
   container = document.createElement("div");
