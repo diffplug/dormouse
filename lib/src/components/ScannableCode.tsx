@@ -93,7 +93,7 @@ export function ExpiringCode({
   /** {@link ScannableCode}'s: where a panel reveals itself. */
   onShown?: () => void;
 }) {
-  const minutesLeft = useMinutesLeft(expiresAt) ?? 0;
+  const minutesLeft = useMinutesLeft(expiresAt);
   return (
     <>
       <div className="mt-2 flex justify-center">

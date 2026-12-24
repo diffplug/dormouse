@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { modalActionButton } from './design';
 import { useConfirmStep } from './escape-layers';
-import { FIELD_LABEL, own } from './remote-control-shared';
+import { FIELD_LABEL, dayOf, own } from './remote-control-shared';
 import type { PairedDevice, UnsavedRevocation } from '../host/remote/service-protocol';
 import type { AccessEvent, AccessLogEntry } from '../remote/burrow/access-log';
 import type { RevocationRequester } from '../remote/burrow/acl';
@@ -309,14 +309,4 @@ function seenText(device: PairedDevice, today: Date): string {
   if (ago < 60 * 60_000) return `Last seen ${Math.floor(ago / 60_000)} min ago`;
   if (ago < 24 * 60 * 60_000) return `Last seen ${Math.floor(ago / (60 * 60_000))} h ago`;
   return `Last seen ${dayOf(new Date(device.lastSeenAt), today)}`;
-}
-
-/** `today`, or a short date — with its year only when it is not this one. */
-function dayOf(date: Date, today: Date): string {
-  if (date.toDateString() === today.toDateString()) return 'today';
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
-  });
 }

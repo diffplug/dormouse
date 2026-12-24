@@ -738,7 +738,7 @@ function OfferCard({
  * here and the Relay is not asked — so it is offered under Nothing too
  * ({@link HeldEnrollment}).
  */
-export function DisconnectConfirm({
+function DisconnectConfirm({
   busy,
   run,
   step,
