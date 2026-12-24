@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -144,6 +144,36 @@ test('parallel native dev runs isolate listeners, app data and logs, and stop on
   await assertStopped(restarted);
   assert.equal((await fetch(two.url)).status, 200);
   process.kill(two.appPid, 0);
+});
+
+test('a port freed between a probe and the bind does not fail the run', { timeout: 60000 }, async t => {
+  // Loaded into the run's processes: once a plain net.Server on 127.0.0.1
+  // closes (a free-port probe), another listener takes its port before
+  // anything else can bind, as a parallel run may.
+  const a = await fixture(t);
+  const squat = path.join(a.root, 'squat.mjs');
+  await writeFile(squat, `
+    import http from 'node:http';
+    import net from 'node:net';
+    const close = net.Server.prototype.close;
+    let done = false;
+    net.Server.prototype.close = function (callback) {
+      const address = this.address();
+      if (done || this instanceof http.Server || address?.address !== '127.0.0.1') return close.call(this, callback);
+      done = true;
+      return close.call(this, (...args) => {
+        net.createServer().unref().listen(address.port, '127.0.0.1', () => console.log('SQUAT ' + address.port));
+        callback?.(...args);
+      });
+    };
+  `);
+  const run = await a.start(['dev'], { NODE_OPTIONS: `--import ${pathToFileURL(squat).href}` }).ready();
+  assert.equal((await fetch(run.url)).status, 200);
+  // A config edit restarts Vite, which must rebind the port the app loaded.
+  await appendFile(path.join(a.root, 'standalone/vite.config.ts'), '\n');
+  await run.wait(/server restarted/);
+  assert.equal((await fetch(run.url)).status, 200);
+  await run.stop();
 });
 
 test('the dev server bakes the webview under the dev rule', { timeout: 60000 }, async t => {
