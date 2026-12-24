@@ -57,6 +57,12 @@ overrides:
   # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, and
   # GHSA-25qv-j4h4-x525. Miniflare pins ws 8.23.1.
   "miniflare>ws@<8.23.2": 8.23.4
+  # GHSA-wp8c-jm64-5g84 (parse5 low-surrogate DoS): cheerio 1.x and its 7.x
+  # parse5 adapters declare ^7, which admits no fixed release. 8.x is ESM-only;
+  # Node's require(esm) loads it for the CJS callers.
+  "cheerio>parse5@<8.1.1": 8.1.1
+  "parse5-htmlparser2-tree-adapter@7>parse5@<8.1.1": 8.1.1
+  "parse5-parser-stream@7>parse5@<8.1.1": 8.1.1
   # formdata-node 4 depends on the deprecated node-domexception; 6 has no
   # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
   # Cloudflare SDK (under wrangler) imports.

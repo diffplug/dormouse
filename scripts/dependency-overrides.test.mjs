@@ -1,6 +1,6 @@
 // Runs VSCE and node-pg-migrate through the glob and minimatch `overrides` in
-// pnpm-workspace.yaml, and juice and svgo through the css-what ones, without
-// Docker or Postgres.
+// pnpm-workspace.yaml, juice and svgo through the css-what ones, and mjml's
+// cheerio through the parse5 ones, without Docker or Postgres.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -67,4 +67,11 @@ test('svgo inlines a style rule onto only the elements its selector matches', as
     + '<rect id="a" width="1" height="1"/><rect class="b" width="1" height="1"/></svg>';
   assert.equal(optimize(svg).data,
     '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1H0z" style="fill:red"/><path d="M0 0h1v1H0z" class="b"/></svg>');
+});
+
+// parse5 8 is ESM-only; mjml-core's CommonJS cheerio and its ^7 adapters load it.
+test('mjml-core\'s cheerio parses, edits, and serializes an HTML document', () => {
+  const $ = mjmlCore('cheerio').load('<p class="a">hi \u{1F600}<b>there</b>');
+  $('p.a b').attr('style', 'color:red');
+  assert.equal($.html(), '<html><head></head><body><p class="a">hi \u{1F600}<b style="color:red">there</b></p></body></html>');
 });
