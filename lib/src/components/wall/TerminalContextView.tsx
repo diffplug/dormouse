@@ -457,7 +457,7 @@ const SURFACE_STYLE = { '--context-exit-duration': `${TERMINAL_CONTEXT_EXIT_MS}m
 /** A header action's text, dropped for its icon where the header is narrow. */
 const WIDE_LABEL_CLASS = 'hidden @[34rem]:inline';
 /** Text dropped where a narrow context needs the room. */
-export const WIDE_HINT_CLASS = 'hidden @[28rem]:inline';
+const WIDE_HINT_CLASS = 'hidden @[28rem]:inline';
 
 const SIDE_NAME: Record<ContextSide, 'Left' | 'Right' | 'Top' | 'Bottom'> = { left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 /** Past `ELEVATED_PANE_SHADOW`'s reach, so the teeth's clip keeps the halo on the other three sides. */

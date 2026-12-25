@@ -189,7 +189,7 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
             </div>
           )}
           {tier === 'full' && <SplitButtons surfaceId={id} />}
-          {/* The title region clips via `overflow-hidden` so this group
+          {/* The title region clips across (`overflow-x-clip`) so this group
               never has to (`docs/specs/layout.md` → "Pane header responsive
               sizing"). */}
           <PaneActionGroup dirty={dirty} surfaceId={id} zoomed={zoomed} activeHeader={isActiveHeader} showMinimizeKill={!tiny} />

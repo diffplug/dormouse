@@ -12,9 +12,9 @@ export const DIAL_TIMEOUT_MS = 10_000;
 /** A newly seen tab is followed only this soon after the viewer's own press
  *  or key: a popup the pane's click opened is the user's to see, while one an
  *  agent's command opened stays where the agent's CLI put its selection. */
-export const FOLLOW_NEW_TAB_MS = 2_000;
+const FOLLOW_NEW_TAB_MS = 2_000;
 
-export type AgentBrowserConnectionState = 'connecting' | 'open' | 'closed' | 'failed';
+type AgentBrowserConnectionState = 'connecting' | 'open' | 'closed' | 'failed';
 
 export interface AgentBrowserStreamStatus {
   connected: boolean;
@@ -25,7 +25,7 @@ export interface AgentBrowserStreamStatus {
   devicePixelRatio?: number;
 }
 
-export interface AgentBrowserSnapshot {
+interface AgentBrowserSnapshot {
   connection: AgentBrowserConnectionState;
   session: string;
   stream: number;
@@ -34,7 +34,7 @@ export interface AgentBrowserSnapshot {
   lastError?: string;
 }
 
-export type AgentBrowserConnectionEvent =
+type AgentBrowserConnectionEvent =
   | { type: 'connection-open'; stream: number }
   | { type: 'connection-close'; stream: number; failures: number; code: number; reason: string; wasClean: boolean }
   | { type: 'status'; status: AgentBrowserStreamStatus }
@@ -52,7 +52,7 @@ export type AgentBrowserConnectionEvent =
 /** Where the socket stands: asking the host for a URL, dialing it, open, or
  *  waiting to retry. Every stage but `open` carries its own deadline, so the
  *  connection is never left with nothing in flight. */
-export type AgentBrowserSocketStage = 'requesting-url' | 'connecting' | 'open' | 'retrying';
+type AgentBrowserSocketStage = 'requesting-url' | 'connecting' | 'open' | 'retrying';
 
 export interface AgentBrowserConnectionDeps {
   session: string;
@@ -68,10 +68,6 @@ export interface AgentBrowserConnectionDeps {
   log?: (message: string) => void;
   /** Record a lifecycle event in the Surface's always-on debug ring. */
   debug?: (event: string, data?: Record<string, unknown>) => void;
-}
-
-export function createAgentBrowserConnection(deps: AgentBrowserConnectionDeps): AgentBrowserConnection {
-  return new AgentBrowserConnection(deps);
 }
 
 /**
