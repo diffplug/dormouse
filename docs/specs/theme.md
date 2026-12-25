@@ -111,7 +111,7 @@ Source of truth: `resolveTerminalFont` in `lib/src/lib/terminal-lifecycle.ts`; `
 
 Bundled and installed themes are `DormouseTheme` objects in `lib/src/lib/themes/`. A theme's `vars` map holds only consumed `--vscode-*` variables plus resolver dependencies, and **may omit any key VSCode itself would omit** — `completeThemeVars()` fills those from registry defaults and the inheritance rules above.
 
-**Must check in both generated bundles so builds need no network.** **Must use `convertVscodeThemeColors` and `uiThemeToType` in both the build and browser importers.**
+**Must check in both generated bundles so builds need no network.** **Must build the build and browser importers on one `vsixThemes`.**
 
 **Never** ship a theme in `bundled.json` without its `bundled-extensions.json` record, or keep a record no theme uses — that file is the provenance the supply-chain page publishes ([security-supply-chain.md](./security-supply-chain.md#disclosure)). Records carry the `extensionId` joining them to the `<extensionId>.<slug>` theme ids; `lib/src/lib/themes/bundled-extensions.test.ts` pins both directions.
 
@@ -119,7 +119,7 @@ Bundled and installed themes are `DormouseTheme` objects in `lib/src/lib/themes/
 
 **`subscribeToActiveTheme()` notifies only on a *different* theme, compared by id, not object identity** (rationale). It serves the website tutorial's theme step ([tutorial.md](./tutorial.md)); **never** reach for `onTerminalThemeChange()` instead (rationale).
 
-Source of truth: `DormouseTheme` in `lib/src/lib/themes/types.ts`; build importer in `lib/scripts/bundle-themes.mjs`; `fetchExtensionThemes` in `lib/src/lib/themes/openvsx.ts`; `lib/src/lib/themes/store.ts`.
+Source of truth: `DormouseTheme` in `lib/src/lib/themes/types.ts`; build importer in `lib/scripts/bundle-themes.mjs`; `vsixThemes` and `fetchExtensionThemes` in `lib/src/lib/themes/openvsx.ts`; `lib/src/lib/themes/store.ts`.
 
 ## Where the user picks a theme
 
