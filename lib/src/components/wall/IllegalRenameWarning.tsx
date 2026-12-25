@@ -3,7 +3,7 @@ import { AnchoredWarning } from './AnchoredWarning';
 
 export type RenameRejection = Extract<SetTerminalUserTitleResult, { accepted: false }>['reason'];
 
-export interface IllegalRenameWarningProps {
+interface IllegalRenameWarningProps {
   anchorRect: DOMRect;
   reason: RenameRejection;
   attemptedValue: string;

@@ -59,8 +59,7 @@ import {
   type KeyLike,
 } from './agent-browser-input';
 import {
-  createAgentBrowserConnection,
-  type AgentBrowserConnection,
+  AgentBrowserConnection,
   type AgentBrowserStreamStatus as StreamStatus,
   type AgentBrowserTab as StreamTab,
 } from './agent-browser-connection';
@@ -1080,7 +1079,7 @@ export class AgentBrowserSurfaceController {
     const session = this.session!;
     const stream = phase.stream;
     const headed = this.headed;
-    const connection = createAgentBrowserConnection({
+    const connection = new AgentBrowserConnection({
       session,
       stream,
       viewUrl: async () => {

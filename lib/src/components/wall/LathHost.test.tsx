@@ -4,7 +4,8 @@
 import { act, StrictMode, useContext, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
-import { LathHost, LATH_ZOOM_SHADOW } from './LathHost';
+import { LathHost } from './LathHost';
+import { ELEVATED_PANE_SHADOW } from '../design';
 import { createLathWallStore, type LathWallStore, type LeafMeta, LATH_LAYOUT_OPTS, LATH_ZOOM_MARGIN } from './lath-wall-store';
 import { type ContextPanel, createLathWallEngine } from './lath-wall-engine';
 import { layout } from '../../lib/lath/layout';
@@ -467,7 +468,7 @@ describe('LathHost — zoom', () => {
     expect(a.style.width).toBe(`${W - LATH_ZOOM_MARGIN * 2}px`);
     expect(a.style.height).toBe(`${H - LATH_ZOOM_MARGIN * 2}px`);
     expect(a.style.zIndex).toBe('40');
-    expect(a.style.boxShadow).toBe(LATH_ZOOM_SHADOW);
+    expect(a.style.boxShadow).toBe(ELEVATED_PANE_SHADOW);
     // 'b' keeps its tiled rect beneath.
     expect(leafDiv('b')!.style.zIndex).toBe('0');
     expect(leafDiv('b')!.style.boxShadow).toBe('');
@@ -744,7 +745,7 @@ describe('LathHost — imperative animation frames', () => {
     expect(parseFloat(a.style.left)).toBeCloseTo(tiled.x, 1);
     expect(widthOf('a')).toBeCloseTo(tiled.width, 1);
     expect(a.style.zIndex).toBe('40');
-    expect(a.style.boxShadow).toBe(LATH_ZOOM_SHADOW);
+    expect(a.style.boxShadow).toBe(ELEVATED_PANE_SHADOW);
 
     clock += DUR / 2;
     flushRaf();
@@ -761,11 +762,11 @@ describe('LathHost — imperative animation frames', () => {
 
     act(() => store.setZoomed(null));
     expect(a.style.zIndex).toBe('40');
-    expect(a.style.boxShadow).toBe(LATH_ZOOM_SHADOW);
+    expect(a.style.boxShadow).toBe(ELEVATED_PANE_SHADOW);
     clock += DUR / 2;
     flushRaf();
     expect(a.style.zIndex).toBe('40');
-    expect(a.style.boxShadow).toBe(LATH_ZOOM_SHADOW);
+    expect(a.style.boxShadow).toBe(ELEVATED_PANE_SHADOW);
     clock += DUR / 2;
     flushRaf();
     expect(widthOf('a')).toBeCloseTo(tiled.width, 1);

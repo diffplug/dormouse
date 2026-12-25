@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
-import { DIAL_TIMEOUT_MS, VIEW_URL_TIMEOUT_MS, createAgentBrowserConnection, type AgentBrowserConnectionDeps } from './agent-browser-connection';
+import { DIAL_TIMEOUT_MS, VIEW_URL_TIMEOUT_MS, AgentBrowserConnection, type AgentBrowserConnectionDeps } from './agent-browser-connection';
 
 class WebSocketMock {
   static instances: WebSocketMock[] = [];
@@ -41,7 +41,7 @@ class WebSocketMock {
 function connect(deps: Partial<AgentBrowserConnectionDeps> = {}) {
   let granted = 0;
   const viewUrl = vi.fn(async () => `ws://127.0.0.1:9/view/${++granted}`);
-  const connection = createAgentBrowserConnection({ session: 'dormouse_1_default', stream: 1234, viewUrl, ...deps });
+  const connection = new AgentBrowserConnection({ session: 'dormouse_1_default', stream: 1234, viewUrl, ...deps });
   return { connection, viewUrl };
 }
 

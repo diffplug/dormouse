@@ -7,7 +7,7 @@ import { useDismissOverlay } from './use-dismiss-overlay';
 
 const POPOVER_GAP = 6;
 
-export interface AnchoredWarningProps {
+interface AnchoredWarningProps {
   anchorRect: DOMRect;
   title: string;
   message: string;
