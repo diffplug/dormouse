@@ -14,7 +14,8 @@ import { workerApp } from "./worker-app";
  * on. **Never the one-time phone page**, which renders what a stranger's link
  * sends beside nothing here (`hosted/server/try-worker.ts`); its old path
  * redirects there. It holds no auth secret and never asks auth; it queries only its own
- * tables and the entitlement's user row, and in production its Hyperdrive
+ * tables and the entitlement's user row, and writes only a voice enrollment's
+ * `dormouse_voice_tokens` row and its daily metrics beyond them; in production its Hyperdrive
  * connects as `dormouse_relay`, granted exactly those
  * (`hosted/server/runtime-roles.sql`). Its PR previews run this entry too, on
  * the preview's owner role: the mapper passes nothing a preview lacks, and a

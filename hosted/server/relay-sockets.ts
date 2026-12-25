@@ -1,6 +1,5 @@
 // Rules: docs/specs/hosted.md -> "Relay sockets"; docs/specs/security-hosted.md -> "Relay boundary".
 import type { Context, Hono } from "hono";
-import { withClient } from "pgstencil/postgres";
 import {
   NOT_ENTITLED_ERROR,
   UNAUTHORIZED_ERROR,
@@ -11,7 +10,7 @@ import {
   parseBearer,
 } from "remote-lib-common";
 import type { RelayEnv } from "./bindings";
-import { burrowByToken, sessionByToken, type Client } from "./relay-auth";
+import { burrowByToken, database, sessionByToken, type Client } from "./relay-auth";
 import { RELAY_ROOM_PARAMS, relayRoom } from "./relay-room-contract";
 import { forwardUpgrade, isUpgrade, upgradeRequired } from "./socket-room";
 
@@ -61,7 +60,7 @@ async function lookup<Found>(
   token: string | null | undefined,
 ): Promise<Found | null> {
   if (!isRelayBearer(token)) return null;
-  return withClient(c.env.HYPERDRIVE.connectionString, (db: Client) => find(db, token));
+  return database(c, (db) => find(db, token));
 }
 
 /** The account's object, handed a bare upgrade carrying the account and `fields`. */

@@ -146,7 +146,6 @@ const EXPIRING_TABLES = [
   "dormouse_relay_enrollment_approvals",
 ];
 
-
 /**
  * `clock_timestamp()` plus `$n` milliseconds. Not `now()`, the transaction's
  * start: a capped insert takes its lock inside the transaction, so a write
