@@ -159,8 +159,8 @@ export function MobileWall({
         showingBrowser={showingBrowser}
         onToolBrowserShownChange={onToolBrowserShownChange}
       />
-      {/* `MobileTerminalUi` acknowledges a touch or keystroke on this pane —
-          the only way a ring goes out here (`docs/specs/alert.md` -> Pane Header). */}
+      {/* A tap acknowledges this pane through `MobileTerminalUi`, typed input through
+          `writeUserInput` — the only ways a ring goes out here (`docs/specs/alert.md` -> Pane Header). */}
       <div className="relative min-h-0 flex-1 overflow-hidden bg-terminal-bg">
         {/* Hidden under a Tool's browser, never unmounted, which keeps its size. Merely
             covered, xterm's z-indexed layers would still take the page's touches. */}

@@ -560,9 +560,9 @@ export interface UpdateChecks {
 
 /**
  * Update checks, for About: Check for updates now where this window has the
- * updater's port, and the automatic switch with networking on. VS Code has no
- * updater of Dormouse's to show, and a self-host build's About already says it
- * never updates itself.
+ * updater's port, and the automatic switch, disabled with networking off. VS
+ * Code has no updater of Dormouse's to show, and a self-host build's About
+ * already says it never updates itself.
  */
 export function useUpdateChecks(onShowNetwork?: () => void): UpdateChecks | null {
   const view = useNetworkView();
