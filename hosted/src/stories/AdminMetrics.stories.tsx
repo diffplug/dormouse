@@ -1,15 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import type { AdminMetricsBody, MetricRow } from "../../server/metric-labels";
 import { AdminMetricsPage, type AdminMetricsState } from "../AdminMetrics";
+import { dayBefore } from "../admin-metrics";
 import { HostedFrame } from "./HostedFrame";
 import { settledFrame } from "./canvas";
 
 const TODAY = "2026-10-28";
-const day = (back: number) => {
-  const date = new Date(`${TODAY}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - back);
-  return date.toISOString().slice(0, 10);
-};
+const day = (back: number) => dayBefore(TODAY, back);
 
 /** A launch month: counts that grow toward today, a quiet weekend, a day with none. */
 const recent: MetricRow[] = Array.from({ length: 30 }, (_, i) => 29 - i).flatMap((back): MetricRow[] => {
