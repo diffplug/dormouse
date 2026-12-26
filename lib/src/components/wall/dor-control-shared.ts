@@ -1,10 +1,8 @@
 /**
  * What every side of the `dor` control plane shares: an unvalidated wire param
- * read as a string, any thrown failure read as the text a response carries, and
- * the registration-gap retry a Wall that has not registered yet is given.
- * Used by the Wall's handler, the Window-level router, and the `workspace.*`
- * handlers, so a request answers the same way whichever of them answers it
- * (`docs/specs/dor-cli.md` → "Handle Model").
+ * read as a string, and the registration-gap retry a Wall that has not
+ * registered yet is given, so a request answers the same way whichever handler
+ * answers it (`docs/specs/dor-cli.md` → "Handle Model").
  */
 
 import { getWallHandle, type WallHandle } from './wall-handles';
