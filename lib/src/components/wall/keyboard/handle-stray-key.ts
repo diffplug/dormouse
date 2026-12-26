@@ -7,7 +7,7 @@ import { commandKey, type WallKeyboardCtx } from './types';
  *  (Space included) or Backspace, with no modifier but Shift. A bound key is
  *  never a stray, even where its verb is inert (`t` on a Door), nor is a key the
  *  focused control uses. */
-export function isStrayKey(e: KeyboardEvent): boolean {
+function isStrayKey(e: KeyboardEvent): boolean {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return false;
   if (PANE_VERB_KEYS.has(commandKey(e))) return false;
   // Fields own all keys except xterm's proxy. Button-like controls own Space.

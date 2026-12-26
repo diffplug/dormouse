@@ -193,7 +193,7 @@ type Phase =
   /** Released: nothing here runs again. */
   | { k: 'disposed' };
 
-export type BrowserSurfacePhase = Phase['k'];
+type BrowserSurfacePhase = Phase['k'];
 
 /** The live DOM bindings a mounted view lends the controller. `attachView`
  *  wires these; `detach()` returns them. */
@@ -1008,7 +1008,7 @@ export class AgentBrowserSurfaceController {
     if (this.headed) return dispatch();
     const sized = () => dispatch(this.browserViewport.mode === 'fixed'
       ? this.browserViewport
-      : { mode: 'fixed', width: this.paneSize?.w || 1440, height: this.paneSize?.h || 900 });
+      : { mode: 'fixed', width: this.paneSize?.w || BUILTIN_BROWSER_VIEWPORTS.desktop.width, height: this.paneSize?.h || BUILTIN_BROWSER_VIEWPORTS.desktop.height });
     if (this.paramsViewportExplicit) return sized();
     const config = getPlatform().toolControl?.({ op: 'browser-config', cwd: this.cwd ?? '' });
     if (!config) {
@@ -1311,8 +1311,8 @@ export class AgentBrowserSurfaceController {
     if (!browser) throw new Error('Browser is not ready');
     if (setting.mode === 'pane-sync') {
       this.viewportIntentEpoch += 1;
-      const width = this.paneSize?.w || 1440;
-      const height = this.paneSize?.h || 900;
+      const width = this.paneSize?.w || BUILTIN_BROWSER_VIEWPORTS.desktop.width;
+      const height = this.paneSize?.h || BUILTIN_BROWSER_VIEWPORTS.desktop.height;
       const applied = await browser.viewport(width, height, undefined, this.syncEngagement);
       if (!applied.ok) throw new Error(applied.error ?? 'Could not size browser to pane');
       this.syncEngagement = crypto.randomUUID();
@@ -1681,9 +1681,9 @@ export class AgentBrowserSurfaceController {
       return true;
     }
     // Native editing chords (select-all/copy/cut) don't fire over the stream
-    // input path (CDP commands field is dropped), on any platform. Route the
-    // intent through the host's purpose-built edit channel instead — a daemon
-    // command, so gated like the rest. A host that cannot drive the provider
+    // input path, on any platform, and `VIEWER_KEY_COMMANDS` carries none of
+    // them. Route the intent through the host's purpose-built edit channel
+    // instead — a daemon command, so gated like the rest. A host that cannot drive the provider
     // (the fake adapter) falls through, so the page still gets the chord for
     // its own JS shortcuts.
     if (platformMod && !e.altKey && !e.shiftKey) {
