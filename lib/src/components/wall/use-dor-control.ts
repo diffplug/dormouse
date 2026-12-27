@@ -457,7 +457,8 @@ const ENSURE_CANCELLED = 'ensure was cancelled';
 /** Bring a Surface back to a prompt for an in-place restart or retarget:
  *  Ctrl+C and wait, or for a shell without integration (cmd, which would ask
  *  `Terminate batch job (Y/N)?`), a fresh shell in `respawnIn`. Fails
- *  `RESTART_CANCELLED` or `INTERRUPT_OUTLIVED`. */
+ *  `RESTART_CANCELLED`, `INTERRUPT_OUTLIVED`, or, for a shell without
+ *  integration and no `respawnIn`, that it has none. */
 async function interruptToPrompt(
   id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS, respawnIn?: string,
 ): Promise<ParseResult<undefined>> {
@@ -650,7 +651,7 @@ function promptToolCommand(run: string | readonly string[], terminalId: string):
  * `minimized`, its header flashed. Else a new Surface opens at `place()`. An
  * absent `focus` (a link click) focuses what it reveals, not what it opens.
  */
-export type OpenBrowserPage = (
+type OpenBrowserPage = (
   params: { surfaceType: 'browser'; renderMode: RenderMode; url: string; launchFallback?: LaunchFallback },
   options: { minimized: boolean; focus?: boolean; fresh: boolean; place: () => ParseResult<DorSurface>; preserveSource?: boolean },
 ) => ParseResult<{ status: 'created' | 'replaced' | 'existing'; id: string; minimized: boolean }>;
