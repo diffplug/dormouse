@@ -1,6 +1,6 @@
 import { BOLD, CLEAR_LINE, DIM, RESET, fg } from "dormouse-lib/lib/ansi";
 import type { InteractiveProgram, SendOutput } from "./tutorial-shell";
-import { backspace } from "./wrap";
+import { backspace } from "dor/commands/picker-core";
 
 /**
  * The pretend programs the Alerts section has the user run in an ordinary

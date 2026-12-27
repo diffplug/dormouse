@@ -315,6 +315,15 @@ export function clusterWidth(cluster: string): number {
   return 1;
 }
 
+/** `line` less its last grapheme cluster, and the echo that erases every
+ *  column the cluster fills; null for an empty line. A line editor's Backspace. */
+export function backspace(line: string): { line: string; echo: string } | null {
+  const last = clusters(line).pop();
+  if (!last) return null;
+  const back = '\b'.repeat(clusterWidth(last));
+  return { line: line.slice(0, -last.length), echo: `${back}${' '.repeat(back.length)}${back}` };
+}
+
 /** Columns `text` fills, its SGR escapes taking none. */
 export function displayWidth(text: string): number {
   if (text.length === 1) return clusterWidth(text);
