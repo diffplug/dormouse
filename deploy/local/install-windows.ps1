@@ -323,10 +323,10 @@ function New-RandomHex32 {
 # on STDOUT -- ERR_PNPM_INVALID_DEPLOY_TARGET never touches stderr -- so quoting
 # only stderr produces a failure message with nothing in it.
 function Get-FailureTail {
-  param($Result, [int]$Lines = 12)
+  param($Result)
   $text = (($Result.StdErr + "`n" + $Result.StdOut) -split "`r?`n" | Where-Object { $_.Trim() })
   if (-not $text) { return '(the command produced no output)' }
-  return (($text | Select-Object -Last $Lines) -join "`n")
+  return (($text | Select-Object -Last 12) -join "`n")
 }
 
 # Read one KEY=VALUE out of an env file, with ONE quote semantics.
@@ -358,7 +358,7 @@ function Get-EnvFileValue {
   return $lastValue
 }
 
-# Every process belonging to an installation at $Root.
+# Every process belonging to the installation at $INSTALL_ROOT.
 #
 # Stopping the Scheduled Task is NOT enough. The task's process is
 # powershell.exe running run-relay.ps1, which starts cmd.exe, which starts
@@ -374,9 +374,8 @@ function Get-EnvFileValue {
 # dir. Never by image name: killing every node.exe on the machine would take out
 # the pnpm that invoked this script, among others.
 function Get-DormouseProcess {
-  param([Parameter(Mandatory)][string]$Root)
-  $releasesDir = Join-Path $Root 'releases'
-  $wrapperPath = Join-Path $Root 'bin\run-relay.ps1'
+  $releasesDir = Join-Path $INSTALL_ROOT 'releases'
+  $wrapperPath = Join-Path $INSTALL_ROOT 'bin\run-relay.ps1'
   $matched = @()
   foreach ($proc in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
     if ($proc.ProcessId -eq $PID) { continue }
@@ -392,8 +391,7 @@ function Get-DormouseProcess {
 }
 
 function Stop-DormouseProcess {
-  param([Parameter(Mandatory)][string]$Root)
-  $procs = @(Get-DormouseProcess -Root $Root)
+  $procs = @(Get-DormouseProcess)
   foreach ($proc in $procs) {
     try { Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop } catch { }
   }
@@ -402,7 +400,7 @@ function Stop-DormouseProcess {
   return $procs.Count
 }
 
-# Which release is serving $Port?
+# Which release is serving $LOOPBACK_PORT?
 #
 # A 200 from /api/hello proves only that SOMETHING is listening. This is what
 # distinguishes the release just installed from an orphan of an older one.
@@ -415,7 +413,6 @@ function Stop-DormouseProcess {
 # indistinguishable from here, and all must fail the comparison rather than
 # pass it.
 function Get-ListeningRelease {
-  param([Parameter(Mandatory)][int]$Port)
   $file = Join-Path $INSTALL_ROOT 'run\relay.json'
   if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
   try {
@@ -426,7 +423,7 @@ function Get-ListeningRelease {
   if (-not $info -or -not $info.releaseId -or -not $info.pid) { return $null }
   # The file is about one socket; a record for a different port says nothing
   # about this one.
-  if ([int]$info.port -ne $Port) { return $null }
+  if ([int]$info.port -ne $LOOPBACK_PORT) { return $null }
   # A crash leaves the file behind on purpose, so liveness is what separates a
   # serving process from a corpse.
   if (-not (Get-Process -Id ([int]$info.pid) -ErrorAction SilentlyContinue)) { return $null }
@@ -448,7 +445,7 @@ function Wait-Health {
   $deadline = (Get-Date).AddSeconds($Seconds)
   while ((Get-Date) -lt $deadline) {
     if ((Test-Health -Url $Url -TimeoutSec 2) -and
-        (-not $ExpectedRelease -or (Get-ListeningRelease -Port $LOOPBACK_PORT) -eq $ExpectedRelease)) { return $true }
+        (-not $ExpectedRelease -or (Get-ListeningRelease) -eq $ExpectedRelease)) { return $true }
     Start-Sleep -Milliseconds 500
   }
   return $false
@@ -1182,10 +1179,10 @@ function ConvertTo-NativeArgLine {
 }
 
 function Get-FailureTail {
-  param($Result, [int]$Lines = 12)
+  param($Result)
   $text = (($Result.StdErr + "`n" + $Result.StdOut) -split "`r?`n" | Where-Object { $_.Trim() })
   if (-not $text) { return '(the command produced no output)' }
-  return (($text | Select-Object -Last $Lines) -join "`n")
+  return (($text | Select-Object -Last 12) -join "`n")
 }
 
 function Invoke-Native {
@@ -2267,30 +2264,28 @@ rem directly.
     # `manage rollback` swap a release with itself and call it success. There is
     # genuinely no previous release any more, so say so.
     if (Test-Path -LiteralPath $PREVIOUS_POINTER) { [IO.File]::Delete($PREVIOUS_POINTER) }
-    if (-not $TEST_MODE) {
-      try {
-        Stop-ScheduledTask -TaskName $LABEL -TaskPath $TASK_PATH -ErrorAction SilentlyContinue
-        # The rejected release's node.exe outlives the task stop and keeps the
-        # loopback port. Without this the restored release cannot bind, and
-        # Wait-Health below gets its 200 from the very release we just rejected
-        # -- reporting "healthy again" for the wrong code.
-        [void](Stop-DormouseProcess -Root $INSTALL_ROOT)
-      } catch { }
-      # A task that refused to start will not come back by waiting, so say so
-      # at once.
-      try {
-        Start-ScheduledTask -TaskName $LABEL -TaskPath $TASK_PATH -ErrorAction Stop
-      } catch {
-        Write-Warn2 "restarting $TASK_PATH$LABEL after the restore failed: $($_.Exception.Message). Inspect: Get-ScheduledTaskInfo -TaskPath '$TASK_PATH' -TaskName '$LABEL'"
-        return $false
-      }
+    try {
+      Stop-ScheduledTask -TaskName $LABEL -TaskPath $TASK_PATH -ErrorAction SilentlyContinue
+      # The rejected release's node.exe outlives the task stop and keeps the
+      # loopback port. Without this the restored release cannot bind, and
+      # Wait-Health below gets its 200 from the very release we just rejected
+      # -- reporting "healthy again" for the wrong code.
+      [void](Stop-DormouseProcess)
+    } catch { }
+    # A task that refused to start will not come back by waiting, so say so
+    # at once.
+    try {
+      Start-ScheduledTask -TaskName $LABEL -TaskPath $TASK_PATH -ErrorAction Stop
+    } catch {
+      Write-Warn2 "restarting $TASK_PATH$LABEL after the restore failed: $($_.Exception.Message). Inspect: Get-ScheduledTaskInfo -TaskPath '$TASK_PATH' -TaskName '$LABEL'"
+      return $false
     }
     if (Wait-Health -Url "http://127.0.0.1:$LOOPBACK_PORT/api/hello" -Seconds 40) {
       # Same reason the forward path re-checks: a 200 does not say who answered.
       # The Relay writes run\relay.json just after it starts answering, so wait
       # for the identity before reading it once.
-      if (-not $TEST_MODE) { [void](Wait-Health -Url "http://127.0.0.1:$LOOPBACK_PORT/api/hello" -Seconds 10 -ExpectedRelease $OLD_RELEASE) }
-      $restored = if ($TEST_MODE) { $OLD_RELEASE } else { Get-ListeningRelease -Port $LOOPBACK_PORT }
+      [void](Wait-Health -Url "http://127.0.0.1:$LOOPBACK_PORT/api/hello" -Seconds 10 -ExpectedRelease $OLD_RELEASE)
+      $restored = Get-ListeningRelease
       if ($restored -eq $OLD_RELEASE) {
         Write-Warn2 "the previous release ($OLD_RELEASE) is healthy again."
         return $true
@@ -2317,7 +2312,7 @@ rem directly.
     # Stopping the task does not reap its cmd.exe/node.exe grandchildren, and a
     # surviving one holds the loopback port -- which would make the health check
     # below pass against the OLD release. See Get-DormouseProcess.
-    $orphans = Stop-DormouseProcess -Root $INSTALL_ROOT
+    $orphans = Stop-DormouseProcess
     if ($orphans -gt 0) { Write-Detail "terminated $orphans leftover process(es) from this installation" }
     Register-DormouseTask
     Write-Ok "registered $TASK_PATH$LABEL for $USER_ID (unelevated, at logon)"
@@ -2350,7 +2345,7 @@ rem directly.
     # run\relay.json just after it starts answering, so wait for the identity
     # before reading it once.
     [void](Wait-Health -Url "http://127.0.0.1:$LOOPBACK_PORT/api/hello" -Seconds 10 -ExpectedRelease $RELEASE_ID)
-    $listening = Get-ListeningRelease -Port $LOOPBACK_PORT
+    $listening = Get-ListeningRelease
     if ($listening -ne $RELEASE_ID) {
       Write-Warn2 "port $LOOPBACK_PORT is served by '$(if ($listening) { $listening } else { 'an unidentifiable process' })', not by $RELEASE_ID"
       [void](Restore-PreviousRelease)
