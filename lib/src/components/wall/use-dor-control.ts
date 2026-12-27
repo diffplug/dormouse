@@ -2069,21 +2069,26 @@ export function useDorControl({
         visible: focus,
       });
       if (!result.ok) return refuse(result.message);
-      ensureLaunches.current.set(`${cwd}\0${command}`, result.value.id);
+      const { id } = result.value;
+      ensureLaunches.current.set(`${cwd}\0${command}`, id);
       // Only a shell whose integration reports the command back makes it
       // matchable and restartable: a launch prompt without it (cmd's) or none
       // at all closes the throwaway split, even when the client has gone away.
-      if (!await launchAtPrompt(result.value.id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(result.value.id) })) {
-        const reason = detail.signal?.aborted ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
-        if (ensureLaunches.current.get(`${cwd}\0${command}`) === result.value.id) ensureLaunches.current.delete(`${cwd}\0${command}`);
-        return refuse(await dropUnlaunched(result.value.id, reason));
+      if (!await launchAtPrompt(id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(id) })) {
+        // A shell that ended or a pane that closed says nothing about integration.
+        const reason = detail.signal?.aborted ? ENSURE_CANCELLED
+          : registry.get(id)?.exited ? "the new surface's shell ended before its command was written"
+          : !lath.getMeta(id) ? 'the new surface closed before its command was written'
+          : missingIntegrationError(ensureShell);
+        if (ensureLaunches.current.get(`${cwd}\0${command}`) === id) ensureLaunches.current.delete(`${cwd}\0${command}`);
+        return refuse(await dropUnlaunched(id, reason));
       }
       detail.respond({
         ok: true,
         result: {
           status: 'created',
-          commandState: observedCommandState(true, result.value.id, command, cwd),
-          surfaceId: result.value.id,
+          commandState: observedCommandState(true, id, command, cwd),
+          surfaceId: id,
           command,
           cwd,
           minimized: result.value.minimized,
