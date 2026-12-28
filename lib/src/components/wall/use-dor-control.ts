@@ -457,7 +457,8 @@ const ENSURE_CANCELLED = 'ensure was cancelled';
 /** Bring a Surface back to a prompt for an in-place restart or retarget:
  *  Ctrl+C and wait, or for a shell without integration (cmd, which would ask
  *  `Terminate batch job (Y/N)?`), a fresh shell in `respawnIn`. Fails
- *  `RESTART_CANCELLED` or `INTERRUPT_OUTLIVED`. */
+ *  `RESTART_CANCELLED`, `INTERRUPT_OUTLIVED`, or, for a shell without
+ *  integration and no `respawnIn`, that it has none. */
 async function interruptToPrompt(
   id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS, respawnIn?: string,
 ): Promise<ParseResult<undefined>> {
@@ -650,7 +651,7 @@ function promptToolCommand(run: string | readonly string[], terminalId: string):
  * `minimized`, its header flashed. Else a new Surface opens at `place()`. An
  * absent `focus` (a link click) focuses what it reveals, not what it opens.
  */
-export type OpenBrowserPage = (
+type OpenBrowserPage = (
   params: { surfaceType: 'browser'; renderMode: RenderMode; url: string; launchFallback?: LaunchFallback },
   options: { minimized: boolean; focus?: boolean; fresh: boolean; place: () => ParseResult<DorSurface>; preserveSource?: boolean },
 ) => ParseResult<{ status: 'created' | 'replaced' | 'existing'; id: string; minimized: boolean }>;
@@ -2069,21 +2070,26 @@ export function useDorControl({
         visible: focus,
       });
       if (!result.ok) return refuse(result.message);
-      ensureLaunches.current.set(`${cwd}\0${command}`, result.value.id);
+      const { id } = result.value;
+      ensureLaunches.current.set(`${cwd}\0${command}`, id);
       // Only a shell whose integration reports the command back makes it
       // matchable and restartable: a launch prompt without it (cmd's) or none
       // at all closes the throwaway split, even when the client has gone away.
-      if (!await launchAtPrompt(result.value.id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(result.value.id) })) {
-        const reason = detail.signal?.aborted ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
-        if (ensureLaunches.current.get(`${cwd}\0${command}`) === result.value.id) ensureLaunches.current.delete(`${cwd}\0${command}`);
-        return refuse(await dropUnlaunched(result.value.id, reason));
+      if (!await launchAtPrompt(id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(id) })) {
+        // A shell that ended or a pane that closed says nothing about integration.
+        const reason = detail.signal?.aborted ? ENSURE_CANCELLED
+          : registry.get(id)?.exited ? "the new surface's shell ended before its command was written"
+          : !lath.getMeta(id) ? 'the new surface closed before its command was written'
+          : missingIntegrationError(ensureShell);
+        if (ensureLaunches.current.get(`${cwd}\0${command}`) === id) ensureLaunches.current.delete(`${cwd}\0${command}`);
+        return refuse(await dropUnlaunched(id, reason));
       }
       detail.respond({
         ok: true,
         result: {
           status: 'created',
-          commandState: observedCommandState(true, result.value.id, command, cwd),
-          surfaceId: result.value.id,
+          commandState: observedCommandState(true, id, command, cwd),
+          surfaceId: id,
           command,
           cwd,
           minimized: result.value.minimized,

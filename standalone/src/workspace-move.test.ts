@@ -828,7 +828,7 @@ describe("the target half", () => {
       }
       return host(cmd, args);
     });
-    const prepare = vi.fn(async () => { throw new Error("Wait for the Tool browser to connect before moving this Workspace"); });
+    const prepare = vi.fn(async () => { throw new Error("Wait for the Tool browser to connect before moving it"); });
     registerWallHandle(stubWallHandle(WORKSPACE_ID, { prepareWorkspaceTransfer: prepare }));
     arrivals = [payload()];
     initWorkspaceMoves(platform);
@@ -877,7 +877,7 @@ describe("the target half", () => {
 });
 
 describe("a transfer's content", () => {
-  it.each(['probe failed', 'Approve or decline pending Tools before moving this Workspace', 'Wait for the Tool browser to connect before moving this Workspace'])("returns a preparation refusal without retaining the close guard (%s)", async reason => {
+  it.each(['probe failed', 'Approve or decline pending Tools before moving them', 'Wait for the Tool browser to connect before moving it'])("returns a preparation refusal without retaining the close guard (%s)", async reason => {
     let rejectPrepare!: (error: Error) => void;
     registerWallHandle(stubWallHandle(WORKSPACE_ID, {
       prepareWorkspaceTransfer: () => new Promise((_, reject) => { rejectPrepare = reject; }),

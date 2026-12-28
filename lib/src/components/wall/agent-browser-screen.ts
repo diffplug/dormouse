@@ -10,7 +10,6 @@ import type { BrowserTabs } from './browser-tabs';
  *  `resolveRenderMode`. */
 export type RenderMode = SurfaceRenderMode;
 
-type ProviderAlias = BrowserAutomationProvider;
 
 /** How an automated browser's human view is presented: resizing with the
  *  pane, at a fixed size, or popped out. */
@@ -21,7 +20,7 @@ export const BROWSER_VIEWS: readonly BrowserView[] = ['resize', 'fixed', 'popout
  *  modal, and minimized Doors: a provider's view, the embed, or the native
  *  webview. The automated modes always carry the robot; the second glyph
  *  describes the view. */
-export type BrowserDisplayMode = 'iframe' | 'webview' | `${ProviderAlias}-${BrowserView}`;
+export type BrowserDisplayMode = 'iframe' | 'webview' | `${BrowserAutomationProvider}-${BrowserView}`;
 
 /** `provider`'s display mode for `view`. */
 export function displayModeFor(provider: BrowserAutomationProvider, view: BrowserView): BrowserDisplayMode {
@@ -164,10 +163,9 @@ export interface ScreenRegistration {
   dispose(): void;
 }
 
-/** Register a surface's screen controller (panel mount). `actions` /
- *  `chromeActions` must be stable objects whose methods read the panel's
- *  current closures (e.g. via refs), so the controller never goes stale across
- *  panel re-renders. */
+/** Register a surface's screen controller. `actions` / `chromeActions` must be
+ *  stable objects whose methods read the caller's current state, so the
+ *  controller never goes stale across re-renders. */
 export function registerAgentBrowserScreen(
   id: string,
   init: {
@@ -288,7 +286,7 @@ export function subscribeAgentBrowserScreenModal(listener: () => void): () => vo
 
 // --- React hooks ---
 
-/** The controller for a surface, or null if it isn't an agent-browser surface.
+/** The controller for a surface, or null if it isn't a browser surface.
  *  Re-renders when controllers register/unregister (presence). */
 export function useAgentBrowserScreenController(id: string): ScreenController | null {
   return useSyncExternalStore(

@@ -76,6 +76,24 @@ it.each([false, true])('keeps both narrow aux terminal prompts when startup wait
   } finally { terminal.dispose(); adapter.reset(); }
 });
 
+it('erases a whole wide or astral character with Backspace', async () => {
+  const adapter = new FakePtyAdapter();
+  const terminal = new Terminal({ cols: 60, rows: 5, allowProposedApi: true });
+  terminal.loadAddon(new UnicodeGraphemesAddon());
+  adapter.onPtyData(({ data }) => terminal.write(data));
+  const drain = () => new Promise<void>(resolve => terminal.write('', resolve));
+  try {
+    adapter.spawnPty(ID, { aux: { parentId: 'source' } });
+    await Promise.resolve();
+    adapter.writePty(ID, 'echo 中😀\x7f\x7f!');
+    await drain();
+    expect(terminal.buffer.active.getLine(0)!.translateToString(true).trimEnd()).toBe('/home/demo/projects/dormouse ❯ echo !');
+    adapter.writePty(ID, '\r');
+    await drain();
+    expect(terminal.buffer.active.getLine(1)!.translateToString(true)).toBe('!');
+  } finally { terminal.dispose(); adapter.reset(); }
+});
+
 it.each(['kill', 'reset'] as const)('discards a deferred aux terminal prompt on %s', async (action) => {
   const adapter = new FakePtyAdapter();
   adapter.deferAuxStartup = true;

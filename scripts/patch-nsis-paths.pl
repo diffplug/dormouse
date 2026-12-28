@@ -31,24 +31,18 @@ if ($content =~ /MAINBINARYSRCPATH\s+"(.+?)\\src-tauri\\/) {
 print "CI checkout root: $ci_root\n";
 print "Local artifact root: $local_root\n";
 
-# Count occurrences before replacement
-my $count = 0;
-while ($content =~ /\Q$ci_root\E/g) { $count++ }
-print "Found $count path(s) to replace\n";
-
 # Replace all occurrences of ci_root...<rest-of-path> with local_root/<rest>,
 # converting backslashes to forward slashes in the <rest> portion.
-$content =~ s/\Q$ci_root\E([^"]*)/
+my $count = $content =~ s/\Q$ci_root\E([^"]*)/
     my $rest = $1;
     $rest =~ s{\\}{\/}g;
     "$local_root$rest"
-/ge;
+/ge || 0;
+print "Found $count path(s) to replace\n";
 
 # Remove the /a flag from File directives — it sets Windows file attributes
 # and is silently skipped on non-Windows, causing files to not be included.
-my $fa_count = 0;
-$fa_count++ while $content =~ /\bFile\s+\/a\b/g;
-$content =~ s/\bFile\s+\/a\b/File/g;
+my $fa_count = $content =~ s/\bFile\s+\/a\b/File/g;
 print "Removed $fa_count 'File /a' flags (unsupported on non-Windows)\n" if $fa_count;
 
 open my $out, '>', $nsi_file or die "Cannot write $nsi_file: $!";

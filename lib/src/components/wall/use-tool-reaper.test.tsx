@@ -7,6 +7,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setHostShown } from '../../lib/host-shown';
 import { FakePtyAdapter, setPlatform } from '../../lib/platform';
 import { isToolReaped, markToolReaped, resetToolReaps } from '../../lib/tool-reap-store';
 import { createLathWallEngine, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
@@ -59,6 +60,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   resetToolReaps();
+  setHostShown(true);
   vi.clearAllMocks();
   vi.useRealTimers();
 });
@@ -83,6 +85,17 @@ describe('useToolReaper', () => {
     render([], false);
     act(() => { vi.advanceTimersByTime(IDLE_MS); });
     expect(reaper.stopTool).toHaveBeenCalledWith(lath, ID);
+  });
+
+  it('reaps the Tools of a webview its host reports hidden, and restarts them when it is shown', () => {
+    render([]);
+    act(() => setHostShown(false));
+    act(() => { vi.advanceTimersByTime(IDLE_MS); });
+    expect(reaper.stopTool).toHaveBeenCalledWith(lath, ID);
+    markToolReaped(ID, { state: null, alert: null });
+    reaper.rehydrateTool.mockClear();
+    act(() => setHostShown(true));
+    expect(reaper.rehydrateTool).toHaveBeenCalledWith(lath, ID);
   });
 
   it('restarts the clock on output: a Tool still printing is in use', () => {

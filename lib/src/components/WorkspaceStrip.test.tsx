@@ -875,7 +875,7 @@ describe('WorkspaceStrip', () => {
 
 it('keeps a move refusal visible and releases the keyboard when dismissed', async () => {
   await render();
-  await act(async () => setWorkspaceMoveError({ id: 'workspace:1', reason: 'Wait for the Tool browser to connect before moving this Workspace' }));
+  await act(async () => setWorkspaceMoveError({ id: 'workspace:1', reason: 'Wait for the Tool browser to connect before moving it' }));
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('Wait for the Tool browser');
   expect(chromeKeyboardHeld()).toBe(true);
   // Focused, so Enter closes it and no typing reaches a terminal behind it.
