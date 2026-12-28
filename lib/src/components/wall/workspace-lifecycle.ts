@@ -118,7 +118,7 @@ export function toggleSidebar(): void {
 
 /** Why a Workspace's name cannot change now, or null: one in flight to
  *  another Window carries the name it had when the move began. */
-export function workspaceRenameRefusal(id: WorkspaceId): string | null {
+function workspaceRenameRefusal(id: WorkspaceId): string | null {
   return isWorkspaceTransferPending(id) ? TRANSFERRING_REFUSAL : null;
 }
 
