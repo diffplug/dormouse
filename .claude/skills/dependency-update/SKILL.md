@@ -9,7 +9,7 @@ description: Open the PRs that update Dormouse's npm and cargo dependencies, eit
 
 **Leave GitHub Actions pins and pgstencil to Renovate.** `.github/workflows/workflow-audit.yaml` recognizes only Renovate's pin bumps as routine.
 
-Skip a package an open PR already updates, unless that PR is last week's routine one. Never merge.
+Skip a package an open PR already updates, unless that PR is the routine one (**Routine**, step 3). Never merge.
 
 ## Security
 
@@ -30,14 +30,14 @@ Open one PR per run for all alerts, unless one needs a migration. The cooldown i
 
 1. List candidates with `pnpm outdated -r` and, in `standalone/src-tauri`, `cargo update --dry-run`. `pnpm outdated` omits overrides: compare the pins under `overrides:` in `pnpm-workspace.yaml` with their latest releases, and delete an override whose selector no longer matches anything.
 2. Read the release notes between the two versions for every direct dependency. Projects publish fixes there that raise no Dependabot alert, `ws` among them. When a release fixes a vulnerability in something we ship, name the advisory at the top of the PR body.
-3. Open one PR for the whole run. If last week's is still open, bring it up to date instead of opening another.
-4. Give each of these with an update its own commit, so one can be dropped or reverted alone, and put every other patch and minor in one more:
+3. Open one PR for the whole run. Name its branch `deps/routine-<date>`, and no other PR's: that prefix is how the next run knows it. If one is still open, rebuild its branch from `main` and force-push it instead of opening another, keeping a maintainer's changes: a group they dropped stays out.
+4. Give each of these with an update its own commit, so each can be reviewed and dropped alone, and put every other patch and minor in one more:
    - `@xterm/*`: only through `pnpm bump:xterm`, which picks a set built from one commit.
    - Tauri: the npm and cargo halves together.
    - Storybook.
    - Vite and Vitest.
    - The bundled Node.js runtime.
-5. When an update fails CI, drop its package or group from the PR, and give the failure in the PR body.
+5. When an update fails CI, drop its package or group from the PR, and give the failure in the PR body. Drop one by regenerating the lockfile without it, never by reverting its commit alone: groups share lockfile entries.
 6. List pending majors in the run's summary, each with what it would take. Open none; a `stripe` major moves production's webhook endpoint (`hosted/README.md` → Move the Stripe API version).
 
 ## Making the change
@@ -47,7 +47,7 @@ Open one PR per run for all alerts, unless one needs a migration. The cooldown i
 - **Release age**: pnpm enforces only the one-day floor. For a routine update, check the dates against the longer minimum the policy sets for minors (`npm view <pkg> time --json`, from outside the checkout). Never pass a flag that skips the cooldown.
 - **Disclosure**: run `node website/scripts/generate-deps.js` after `pnpm install` and commit what changes. CI fails without it.
 - Read the lockfile diff before committing: every changed package must be one you meant to move, or a dependency of one.
-- **Merging `main` into a dependency PR**: resolve `package.json` and `pnpm-workspace.yaml` by hand, take `main`'s `pnpm-lock.yaml`, then run the PR's update again for every package its body lists, as above, pinned to the listed version (`<pkg>@<version>`) so the rerun can't move past it. pnpm refuses a version for a package that is only transitive: leave it off, and check where it landed. Do the same with `Cargo.lock`, in `standalone/src-tauri`, using `cargo update -p <crate> --precise <version>`. Re-resolving `main`'s lockfile alone leaves a lockfile-only bump at the old version wherever the range still admits it, and CI stays green. Before pushing, check the lockfile diff against `main` moves each listed package to its listed version.
+- **Merging `main` into a dependency PR**: resolve `package.json` and `pnpm-workspace.yaml` by hand, take `main`'s `pnpm-lock.yaml`, then run the PR's update again, as above, for every package its body lists that `main` still has below the listed version, pinned to the listed version (`<pkg>@<version>`) so the rerun can't move past it. pnpm refuses a version for a package that is only transitive: leave the version off, and put the version it lands on in the PR body. Do the same with `Cargo.lock`, in `standalone/src-tauri`, using `cargo update -p <crate> --precise <version>`. Re-resolving `main`'s lockfile alone leaves a lockfile-only bump at the old version wherever the range still admits it, and CI stays green. Before pushing, check that every listed package is at its listed version or newer, and that the lockfile diff against `main` moves nothing backwards.
 - Run the tests of each workspace whose dependencies moved, plus `node --test scripts/dependency-overrides.test.mjs scripts/supply-chain-config.test.mjs` and, for Tauri, `node --test standalone/scripts/tauri-lockstep.test.mjs`.
 
 The PR body lists each package with its old and new version, and anything in the release notes that affects how we use it.
