@@ -10,7 +10,7 @@ import {
 import { GlbSpinner } from "./GlbSpinner";
 
 /**
- * What `builtin:file`'s Markdown editor would show for a README that embeds a
+ * What `builtin:markdown` would show for a README that embeds a
  * `.glb` beside it, once the demo's agent has taught it to. A picture of the
  * editor, not the editor: the real one is a separate runtime bundle.
  */

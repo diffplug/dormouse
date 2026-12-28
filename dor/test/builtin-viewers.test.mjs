@@ -88,7 +88,7 @@ test('Windows viewer launches look up the literal filename through the staged do
   const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
   env[pathKey] = join(staged, 'bin') + ';' + env[pathKey];
   for (const kind of ['cmd', 'powershell']) {
-    const line = buildToolShellCommand(kind, ['dor', '__view-file', join(root, name)]);
+    const line = buildToolShellCommand(kind, ['dor', '__view-code', join(root, name)]);
     const args = kind === 'cmd' ? ['/d', '/v:on', '/c', line]
       : ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')];
     const result = spawnSync(kind + '.exe', args, { cwd: root, env, timeout: 10_000, encoding: 'utf8' });
@@ -100,10 +100,10 @@ test('Windows viewer launches look up the literal filename through the staged do
   }
 });
 
-test('the file entry titles itself, announces its port and path, serves the staged editor, then exits on termination', { timeout: 10_000 }, async () => {
+test('a file entry titles itself, announces its port and path, serves the staged editors, then exits on termination', { timeout: 10_000 }, async () => {
   const file = join(root, 'cli.txt');
   await writeFile(file, 'cli preview');
-  const { child, viewer, output } = await spawnViewer('__view-file', file);
+  const { child, viewer, output } = await spawnViewer('__view-code', file);
   try {
     assert.ok(output.includes('\x1b]2;cli.txt\x07'), JSON.stringify(output));
     assert.equal((await call(viewer, viewer.path)).status, 200);
@@ -124,7 +124,7 @@ test('the file entry titles itself, announces its port and path, serves the stag
 
 // Unknown is not clean (docs/specs/dor-tool.md -> Unsaved changes): a view
 // that cannot change says so itself, while an editor reports once it loads.
-test('the file entry reports a read-only view clean at once, and leaves an editor to report itself', { timeout: 10_000 }, async () => {
+test('a file entry reports a read-only view clean at once, and leaves an editor to report itself', { timeout: 10_000 }, async () => {
   const clean = '\x1b]367;state;{"v":1,"dirty":false}\x1b\\';
   const gif = join(root, 'pixel.gif');
   await writeFile(gif, 'GIF89a');
@@ -135,8 +135,8 @@ test('the file entry reports a read-only view clean at once, and leaves an edito
   await writeFile(huge, Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(32 * 1024 * 1024 - 7)]));
   const text = join(root, 'notes.txt');
   await writeFile(text, 'notes');
-  for (const [file, reports] of [[gif, true], [png, false], [huge, true], [text, false]]) {
-    const { child, read } = await spawnViewer('__view-file', file);
+  for (const [verb, file, reports] of [['__view-image', gif, true], ['__view-image', png, false], ['__view-image', huge, true], ['__view-code', text, false]]) {
+    const { child, read } = await spawnViewer(verb, file);
     try {
       await new Promise(resolve => setTimeout(resolve, 50));
       assert.equal(read().includes(clean), reports, JSON.stringify(read()));
@@ -156,7 +156,7 @@ test('ordinary staged CLI commands work without the builtin runtime', async () =
   assert.equal(result.error, undefined);
   assert.equal(result.status, 0, String(result.stderr));
   assert.match(String(result.stdout), /^dor /m);
-  const viewer = spawnSync(process.execPath, [cli, '__view-file', join(root, 'missing.txt')], { env: withoutControl(), cwd: root, timeout: 10_000 });
+  const viewer = spawnSync(process.execPath, [cli, '__view-code', join(root, 'missing.txt')], { env: withoutControl(), cwd: root, timeout: 10_000 });
   assert.equal(viewer.status, 1);
   assert.match(String(viewer.stderr), /runtime\.js/);
 });
