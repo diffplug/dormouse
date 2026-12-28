@@ -29,8 +29,8 @@ Open one PR per run for all alerts, unless one needs a migration. The cooldown i
 ## Routine
 
 1. List candidates with `pnpm outdated -r` and, in `standalone/src-tauri`, `cargo update --dry-run`. `pnpm outdated` omits overrides: compare the pins under `overrides:` in `pnpm-workspace.yaml` with their latest releases, and delete an override whose selector no longer matches anything.
-2. Read the release notes between the two versions for every direct dependency. Projects publish fixes there that raise no Dependabot alert, `ws` among them. When a release fixes a vulnerability in something we ship, name the advisory at the top of the PR body.
-3. Open one PR for the whole run. Name its branch `deps/routine-<date>`, and no other PR's: that prefix is how the next run knows it. If one is still open, rebuild its branch from `main` and force-push it instead of opening another, keeping a maintainer's changes: a group they dropped stays out.
+2. Read the release notes between the two versions for every direct dependency. Projects publish fixes there that raise no Dependabot alert, `ws` among them. When a release fixes a vulnerability in something we ship, put it in its own PR, opened first, and name the advisory.
+3. Open one PR for the rest of the run. Name its branch `deps/routine-<date>`, and no other PR's: that prefix is how the next run knows it. If one is still open, rebuild its branch from `main` and force-push it instead of opening another, keeping a maintainer's changes: a group they dropped stays out.
 4. Give each of these with an update its own commit, so each can be reviewed and dropped alone, and put every other patch and minor in one more:
    - `@xterm/*`: only through `pnpm bump:xterm`, which picks a set built from one commit.
    - Tauri: the npm and cargo halves together.
