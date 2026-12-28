@@ -1,15 +1,15 @@
 ---
 name: dependency-update
-description: Open the PRs that update Dormouse's npm and cargo dependencies, either the weekly routine batch or the fix for an open security alert. Use for "update dependencies", "bump X", a Dependabot alert, or a published advisory in a package we ship, by hand or from tend.
+description: Open the PRs that update Dormouse's npm and cargo dependencies, either the one weekly routine PR or the fix for an open security alert. Use for "update dependencies", "bump X", a Dependabot alert, or a published advisory in a package we ship, by hand or from tend.
 ---
 
 # Update dependencies
 
-**`.github/renovate.json` holds the policy; read its `packageRules` first.** Rules with a `groupName` name packages that move in one PR, `allowedVersions` is a ceiling, and `minimumReleaseAge` is the youngest release to adopt. The `enabled: false` rule turns off Renovate, not you. Each rule's `description` says why. Never edit a rule to admit an update.
+**`.github/renovate.json` holds the policy; read its `packageRules` first.** Rules with a `groupName` name packages that move together, `allowedVersions` is a ceiling, and `minimumReleaseAge` is the youngest release to adopt. The `enabled: false` rule turns off Renovate, not you. Each rule's `description` says why. Never edit a rule to admit an update.
 
 **Leave GitHub Actions pins and pgstencil to Renovate.** `.github/workflows/workflow-audit.yaml` recognizes only Renovate's pin bumps as routine.
 
-Skip a package an open PR already updates. Never merge.
+Skip a package an open PR already updates, unless that PR is last week's routine one. Never merge.
 
 ## Security
 
@@ -29,15 +29,16 @@ Open one PR per run for all alerts, unless one needs a migration. The cooldown i
 ## Routine
 
 1. List candidates with `pnpm outdated -r` and, in `standalone/src-tauri`, `cargo update --dry-run`. `pnpm outdated` omits overrides: compare the pins under `overrides:` in `pnpm-workspace.yaml` with their latest releases, and delete an override whose selector no longer matches anything.
-2. Read the release notes between the two versions for every direct dependency. Projects publish fixes there that raise no Dependabot alert, `ws` among them. When a release fixes a vulnerability in something we ship, put it in its own PR, opened first, and name the advisory.
-3. Open one PR for every patch and minor that belongs to no group below. Drop a package that fails CI from the batch, and give the failure in the PR body.
-4. Open a separate PR for each of these with an update:
+2. Read the release notes between the two versions for every direct dependency. Projects publish fixes there that raise no Dependabot alert, `ws` among them. When a release fixes a vulnerability in something we ship, name the advisory at the top of the PR body.
+3. Open one PR for the whole run. If last week's is still open, bring it up to date instead of opening another.
+4. Give each of these with an update its own commit, so one can be dropped or reverted alone, and put every other patch and minor in one more:
    - `@xterm/*`: only through `pnpm bump:xterm`, which picks a set built from one commit.
    - Tauri: the npm and cargo halves together.
    - Storybook.
    - Vite and Vitest.
    - The bundled Node.js runtime.
-5. List pending majors in the run's summary, each with what it would take. Open none; a `stripe` major moves production's webhook endpoint (`hosted/README.md` → Move the Stripe API version).
+5. When an update fails CI, drop its package or group from the PR, and give the failure in the PR body.
+6. List pending majors in the run's summary, each with what it would take. Open none; a `stripe` major moves production's webhook endpoint (`hosted/README.md` → Move the Stripe API version).
 
 ## Making the change
 
