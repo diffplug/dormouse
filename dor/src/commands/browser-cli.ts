@@ -15,7 +15,7 @@ import {
   spawnAndCapture,
   type BrowserAutomationProvider,
 } from 'dor-lib-common';
-import { BROWSER_VIEWPORT_MAX_SIDE, isFixedBrowserViewport } from 'dor-lib-common/browser-viewports';
+import { BROWSER_VIEWPORT_MAX_DPR, BROWSER_VIEWPORT_MAX_SIDE, isFixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 import type {
   BrowserExec,
   BrowserExecResult,
@@ -512,7 +512,7 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
           value = envelope.result ?? envelope.value ?? envelope.data;
         }
         dpr = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
-        if (ratio.exitCode !== 0 || !(dpr > 0 && dpr <= 10)) return fail('Could not measure agent-browser DPR before navigation');
+        if (ratio.exitCode !== 0 || !(dpr > 0 && dpr <= BROWSER_VIEWPORT_MAX_DPR)) return fail('Could not measure agent-browser DPR before navigation');
       }
       const viewport = await run([...sessionArgs, ...nativeLaunchOptions, 'set', 'viewport', String(launchViewport.width), String(launchViewport.height), String(dpr)]);
       if (viewport.exitCode !== 0) return fail(`Could not set the agent-browser viewport before navigation: ${viewport.stderr.trim() || `agent-browser exited ${viewport.exitCode}`}`);
