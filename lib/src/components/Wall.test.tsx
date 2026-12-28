@@ -608,6 +608,41 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('fails an ensure whose new shell exits before its command is written as an ended shell, not missing integration', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
+    });
+    await flush();
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(false);
+    vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/zsh' });
+    const spawned: string[] = [];
+    const stop = fake.onPtySpawn(({ id }) => { spawned.push(id); });
+    const respond = vi.fn();
+    try {
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+          detail: {
+            method: SURFACE_CONTROL_METHODS.ensure,
+            params: { command: ['pnpm', 'dev'], cwd: '/repo', surface: 'surface:a' },
+            respond,
+          },
+        }));
+      });
+      await waitUntil(() => spawned.length > 0);
+      // The stubbed pane registers no entry; this one exits as `handleExit` marks it.
+      const entry = { untouched: true, cleanup() {}, element: document.createElement('div'), terminal: { dispose() {} } } as unknown as TerminalEntry;
+      registry.set(spawned[0], entry);
+      await flush();
+      expect(respond).not.toHaveBeenCalled();
+      entry.exited = true;
+      await waitUntil(() => respond.mock.calls.length > 0);
+      expect(respond.mock.calls[0][0]).toEqual({ ok: false, error: "the new surface's shell ended before its command was written" });
+    } finally {
+      stop();
+      registry.delete(spawned[0]);
+    }
+  });
+
   it('removes an unintegrated ensure split as soon as its client cancels', async () => {
     await act(async () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
