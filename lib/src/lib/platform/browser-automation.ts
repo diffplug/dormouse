@@ -98,11 +98,6 @@ export interface BrowserResult {
 /** The most requests one `close` may cancel; the host refuses a longer list. */
 export const BROWSER_CLOSE_MAX_CANCELS = 32;
 
-/** The largest viewport side and device pixel ratio a `viewport` request may
- *  set. */
-export const VIEWPORT_MAX_SIDE = 16384;
-export const VIEWPORT_MAX_DPR = 10;
-
 /** The JPEG quality of a crisp capture, for either provider. */
 export const CAPTURE_JPEG_QUALITY = 85;
 
