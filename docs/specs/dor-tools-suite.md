@@ -110,6 +110,7 @@ Source of truth: `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `imag
 - **Must refresh expanded directories and ignore superseded results or errors**, preserving the select/activate contract through Refresh and Collapse all.
 - **Must read at most 100,000 names and retain at most 5,000 entries before following symlinks.**
 - **Must route the page's select and activate through its own process**: a same-origin POST to its capability listener, which writes it to the Tool's terminal as a `trusted` OSC 367 `open` (`docs/specs/dor-tool.md` → OSC 367), `place: "preview"` for a select and `"new"` for an activate, in arrival order. The page learns only that it was sent, or, for a path or serialized payload the OSC encoder refuses, an error instead of a write.
+- **Must only reveal from the context menu, never open**, in the system's file manager (Linux opens the containing folder). A page given no file manager has no menu.
 - **Must hold an activate until every select in flight settles**, keeping selects concurrent. (rationale)
 - **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping): the process writes the view its page reports — expanded folders, selection, ignored toggle, as root-relative paths — as its `dehydrate` payload and reopens it, skipping vanished paths, with no preview.
 
