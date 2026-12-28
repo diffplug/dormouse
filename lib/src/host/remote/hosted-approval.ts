@@ -14,6 +14,7 @@ import {
   type HostedApprovalAnswer,
 } from '../../remote/burrow/enrollment';
 import type { HostedEnrollmentEnded, HostedEnrollmentState } from './service-protocol';
+import { messageOf } from '../../lib/errors';
 
 /** What tells one purpose's approval from the other's. */
 export interface HostedApprovalFlow<A, H, C> {
@@ -52,8 +53,6 @@ interface Run<H> {
   redeeming: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class HostedApproval<A, H, C> {
   readonly #flow: HostedApprovalFlow<A, H, C>;
