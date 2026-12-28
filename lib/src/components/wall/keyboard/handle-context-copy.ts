@@ -1,10 +1,10 @@
 import { writeTextToClipboard } from '../../../lib/clipboard-write';
-import { hasCopyModifier } from './chords';
+import { isCopyChord } from './chords';
 
 /** Diagnostic DOM selection belongs to context chrome, never its terminal;
  * copy it explicitly rather than rely on a host's native chord. */
 export function handleContextCopy(event: KeyboardEvent): boolean {
-  if (!hasCopyModifier(event) || event.altKey || event.key.toLowerCase() !== 'c') return false;
+  if (!isCopyChord(event) || event.altKey) return false;
   const target = event.target;
   if (!(target instanceof HTMLElement)) return false;
   const diagnostic = target.closest('[data-context-diagnostic]');
