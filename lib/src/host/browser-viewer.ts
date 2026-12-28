@@ -30,6 +30,7 @@ import { BrowserStreamGrants } from './browser-stream-guard';
 import type { CaptureClaim } from './browser-capture-budget';
 import { isLoopbackHost } from './loopback-guard';
 import { msSince } from '../lib/elapsed';
+import { messageOf } from '../lib/errors';
 
 /** What a provider pushes to one viewer of a live browser. */
 export interface ViewerSink {
@@ -186,7 +187,7 @@ export function closeSocket(socket: WebSocket, code: number, reason: string, log
   try {
     socket.close(code, closeReason(reason));
   } catch (error) {
-    log?.(`[browser-viewer] close failed: ${error instanceof Error ? error.message : String(error)}`);
+    log?.(`[browser-viewer] close failed: ${messageOf(error)}`);
     socket.terminate();
   }
 }
