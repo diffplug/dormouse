@@ -32,18 +32,18 @@ overrides:
   # Mermaid 11's core imports KaTeX for $$ math labels. Keep its layout/appearance
   # while fixing GHSA-238p-pmpm-9mq7. The vulnerable-range selector stops applying
   # when upstream's declared range no longer overlaps it; then remove the entry.
-  "mermaid@11>katex@<0.18.2": 0.19.1
+  "mermaid@11>katex@<0.18.2": 0.19.2
   # GHSA-3g3m-2fjr-6pw4 (glob cancellation) and GHSA-g3hv-75wg-m249
   # (minimatch pattern amplification). Glob 14 also brings patched minimatch.
   # Keep these scoped to the affected consumers and vulnerable declared ranges;
   # an upstream dependency removal or fixed-only range makes its entry inactive.
-  "@vscode/vsce>minimatch@<11.0.1": 11.0.20
+  "@vscode/vsce>minimatch@<11.0.1": 11.0.27
   # GHSA-qxr8-q827-836c (glob ignore brace expansion) and GHSA-c859-jr93-m5j4
   # (minimatch.escape): their declared ranges admit no fixed release.
-  "js-beautify>glob@<14.0.6": 15.0.9
-  "mjml-cli>glob@<14.0.6": 15.0.9
-  "mjml-cli>minimatch@<11.0.8": 11.0.20
-  "editorconfig>minimatch@<11.0.8": 11.0.20
+  "js-beautify>glob@<14.0.6": 15.0.15
+  "mjml-cli>glob@<14.0.6": 15.0.15
+  "mjml-cli>minimatch@<11.0.8": 11.0.27
+  "editorconfig>minimatch@<11.0.8": 11.0.27
   # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j (DOMPurify SAFE_FOR_TEMPLATES);
   # Monaco pins 3.4.17 exactly.
   "monaco-editor>dompurify@<3.5.0": 3.5.2
@@ -63,10 +63,6 @@ overrides:
   "cheerio>parse5@<8.1.1": 8.1.1
   "parse5-htmlparser2-tree-adapter@7>parse5@<8.1.1": 8.1.1
   "parse5-parser-stream@7>parse5@<8.1.1": 8.1.1
-  # formdata-node 4 depends on the deprecated node-domexception; 6 has no
-  # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
-  # Cloudflare SDK (under wrangler) imports.
-  "cloudflare>formdata-node@<6": 6.0.3
   # mjml-core 5.4.1 (Hosted's email build) pins htmlnano 3.3.1 beside its own
   # cssnano ^7.1.9, but htmlnano 3.3.1 declares its optional `cssnano` peer as
   # ^8.0.0. Its published files are identical to 3.3.0's, which declared
