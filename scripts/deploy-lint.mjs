@@ -147,9 +147,8 @@ export const RULES = [
   },
   {
     rule: 'A 200 does not say who answered — Windows health waits honor the requested release',
-    // The manage copy reads its own $PORT; the installer copy must pass the
-    // port, which Get-ListeningRelease takes as a mandatory parameter there.
-    patterns: { Windows: /\(-not \$ExpectedRelease -or \(Get-ListeningRelease(?: -Port \$LOOPBACK_PORT)?\) -eq \$ExpectedRelease\)/ },
+    // Both copies of Get-ListeningRelease read their port from script scope.
+    patterns: { Windows: /\(-not \$ExpectedRelease -or \(Get-ListeningRelease\) -eq \$ExpectedRelease\)/ },
     exactMatches: { Windows: 2 },
     skip: { macOS: 'wait_for_health binds identity directly', Linux: 'service_healthy binds identity directly' },
   },

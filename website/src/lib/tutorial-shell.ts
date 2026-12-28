@@ -12,10 +12,9 @@ import {
   oscCwd,
   promptFor,
 } from 'dormouse-lib/lib/ansi';
-import { shortPath } from 'dor/commands/picker-core';
+import { backspace, shortPath } from 'dor/commands/picker-core';
 import { POSIX_ESCAPABLE } from 'dormouse-lib/lib/posix-escape';
 import { parseToolLaunchLine } from 'dormouse-lib/lib/tool-launch-line';
-import { backspace } from './wrap';
 import { HOME, textOf, type DirEntry, type VirtualFs } from './playground-fs/vfs';
 import { ALERT_PROGRAMS } from './alert-programs';
 import { DEV_SERVER_PROGRAMS } from './dev-server-program';

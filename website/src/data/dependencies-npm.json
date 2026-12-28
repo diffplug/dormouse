@@ -348,7 +348,7 @@
       "author": "Junior Garcia <jrgarciadev@gmail.com>",
       "homepage": "https://github.com/heroui-inc/tailwind-variants",
       "versions": [
-        "4.1.0"
+        "4.2.0"
       ]
     },
     {
@@ -2892,7 +2892,7 @@
       "author": "Khan Academy and other contributors",
       "homepage": "https://katex.org",
       "versions": [
-        "0.19.1"
+        "0.19.2"
       ]
     },
     {
@@ -3842,7 +3842,7 @@
       "author": "Yusuke Wada <yusuke@kamawada.com> (https://github.com/yusukebe)",
       "homepage": "https://github.com/honojs/node-server",
       "versions": [
-        "2.1.13"
+        "2.2.0"
       ]
     },
     {

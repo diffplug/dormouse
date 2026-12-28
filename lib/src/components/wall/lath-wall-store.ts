@@ -360,19 +360,17 @@ export function createLathWallStore(): LathWallStore {
         return { ok: true };
       }
 
-      let refId: LeafId | undefined;
+      let refId: LeafId;
       let edge: Edge;
       if (position && findLeafPath(tree, position.refId) !== null) {
         refId = position.refId;
         edge = position.edge;
       } else {
+        // A non-empty tree always holds a leaf.
         const ids = leaves(tree);
-        refId = ids[ids.length - 1];
-        edge = refId !== undefined && geometry
-          ? autoEdge(tree, geometry.rect, refId, LATH_LAYOUT_OPTS)
-          : 'right';
+        refId = ids[ids.length - 1]!;
+        edge = geometry ? autoEdge(tree, geometry.rect, refId, LATH_LAYOUT_OPTS) : 'right';
       }
-      if (refId === undefined) return { ok: false };
 
       const r = split(tree, refId, edge, id);
       if (!r.ok) return { ok: false };

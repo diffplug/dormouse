@@ -38,6 +38,5 @@ export function awaitWallEmpty({ members, subscribe, timeoutMs }: WallEmptyWatch
     };
     const timer = setTimeout(settle, timeoutMs);
     const unsubscribe = subscribe(() => { if (members().length === 0) settle(); });
-    if (members().length === 0) settle();
   });
 }

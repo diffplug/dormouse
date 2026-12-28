@@ -27,9 +27,9 @@ export interface CaptureBudget {
   run<T>(capture: () => Promise<T>, claim: CaptureClaim): Promise<T | undefined>;
 }
 
-export const CAPTURES_PER_SECOND = 6;
-export const CONCURRENT_CAPTURES = 2;
-export const CAPTURE_SLOT_TIMEOUT_MS = 10_000;
+const CAPTURES_PER_SECOND = 6;
+const CONCURRENT_CAPTURES = 2;
+const CAPTURE_SLOT_TIMEOUT_MS = 10_000;
 
 type Waiting = { claim: CaptureClaim; start(): void; drop(): void };
 

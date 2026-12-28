@@ -410,7 +410,7 @@ describe("releasing the drag", () => {
 it.each([false, true])('shows a blocked Tool move reason for drag transfer and tear-out (%s)', async transfer => {
   hit = transfer ? { label: 'ws-2', x: 10, y: 4 } : null;
   const move = transfer ? mocks.transferWorkspaceTo : mocks.tearOutWorkspace;
-  const reason = 'Approve or decline pending Tools before moving this Workspace';
+  const reason = 'Approve or decline pending Tools before moving them';
   move.mockResolvedValueOnce({ moved: false, reason });
   onDropOnOtherWindow('ws-1', { clientX: 900, clientY: 8 }, false);
   await settle();
