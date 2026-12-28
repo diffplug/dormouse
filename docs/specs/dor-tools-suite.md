@@ -13,7 +13,7 @@
 - **Must speak the Tool protocol through `@dor-tools/api` and serve through `@dor-tools/scaffold`** (`docs/specs/dor-tools-api.md`, `docs/specs/dor-tools-scaffold.md`), **its only workspace dependencies**, writing every message through the scaffold's `tellHost`: a viewer run with no key serves its page and tells nothing.
 - **Must build and test with nothing outside `dor-tools/`**: paths and workspace dependencies stay inside it (rationale). [`diffplug/dor-tools` CI](https://github.com/diffplug/dor-tools) builds and tests it independently.
 - **Must move the `dor-tools/` submodule's pin to a commit pushed to `diffplug/dor-tools`, in one commit with the root `pnpm-lock.yaml` it needs** (rationale): `git -C dor-tools fetch origin && git -C dor-tools checkout <commit>`, `pnpm install`, then commit `dor-tools` with `pnpm-lock.yaml`.
-- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`). Neither file is staged.
+- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built clone runs from its folder as user Tools (`dor-tools/suite/README.md`), which is how a built-in's improve prompt has it changed (`docs/specs/terminal-context.md` → Tool context). Neither file is staged. A clone runs on the `node` on `PATH`, a link from its `code` to a page that runs its own script still asks first (`docs/specs/security-local.md` → `S269`), and a failed open still shows the bundled [Error viewer](#error-viewer).
 
 Source of truth: `dor-tools/suite/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools/suite/dormouse.yml`; `dor-tools/suite/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools/suite/test/main.test.mjs`.
 
@@ -116,11 +116,3 @@ Source of truth: `runFolderViewer` in `dor-tools/suite/src/folder-viewer.ts`; `f
 **Must show why an OSC 367 `open` failed** when the host runs `dor __view-error <target> <message>` in the preview slot (`docs/specs/dor-tool.md` → OSC 367): one page naming the target's basename and the message, both escaped, with no script, served by the shared capability listener and titled as in [File viewer](#file-viewer). No handler name selects it.
 
 Source of truth: `runErrorViewer` in `dor-tools/suite/src/error-viewer.ts`; `VIEW_ERROR_ARGV` in `dor-tools/suite/src/file-viewer-format.ts`.
-
-## Future
-
-**Scope: builtins-as-user-tools** — what still differs for a copy run from the package's `dormouse.yml`, until it behaves as the bundled built-ins do:
-
-- A link to an HTML or SVG file opening in a copy of `code` asks for confirmation; under `builtin:code` it does not (`linkOpenNeedsConfirmation` in `lib/src/components/wall/tool-navigation.ts`).
-- A failed preview shows the bundled [Error viewer](#error-viewer), never a copy's.
-- A copy needs a `node` on `PATH` and a built `dist`; the bundled ones run on Dormouse's own Node.

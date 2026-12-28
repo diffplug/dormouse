@@ -17,7 +17,6 @@ import { cwdFromOsc7 } from '../../lib/terminal-state';
 import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import * as lathWallEngine from './lath-wall-engine';
 import { terminalLeafMeta } from './lath-wall-engine';
-import { REPLACE_BUILTINS_ISSUE } from './ToolImproveModal';
 import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
 
@@ -193,15 +192,19 @@ it('closes once its Surface is no longer a Tool, and stays closed when the Surfa
   expect(dialog()).toBeNull();
 });
 
-it('offers a built-in no terminal, and opens the issue for replacing it on Cmd/Ctrl+Enter', async () => {
+it('opens a built-in\'s terminal in the folder holding the user dormouse.yml, where its prompt clones the source', async () => {
   const lath = await mountTool();
   await act(async () => lath.store.setMeta(TOOL, { ...lath.getMeta(TOOL)!, params: { ...PARAMS, toolName: 'file', toolScope: 'builtin', toolOrigin: undefined } }));
-  const opened = vi.fn(async (_url: string) => undefined);
-  Object.assign(fake, { openExternal: opened });
+  const control = vi.fn(async () => ({ status: 'user-dir' as const, path: '/home/me/.config/dormouse' }));
+  Object.assign(fake, { toolControl: control });
   await openImprove();
   expect(dialogButton(/Open terminal at source/)).toBeUndefined();
   await act(async () => { for (const type of ['keydown', 'keyup']) dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true })); });
   await harness.flush();
-  expect(opened).toHaveBeenCalledWith(REPLACE_BUILTINS_ISSUE);
-  expect(dialogButton(/Replace the built-in tools/).textContent).toContain('Opened');
+  expect(control).toHaveBeenCalledWith({ op: 'user-dir' });
+  expect(dialogButton(/Open terminal at user dormouse.yml/).textContent).toContain('Opened');
+  const opened = lath.store.leafIds().find(id => id !== 'surface:a' && id !== TOOL)!;
+  expect(pendingShellOpts.get(opened)).toMatchObject({ cwd: '/home/me/.config/dormouse' });
+  pendingShellOpts.delete(opened);
+  terminalRegistry.removeTerminalPaneState(opened);
 });

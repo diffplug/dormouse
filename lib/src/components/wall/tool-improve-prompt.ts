@@ -91,9 +91,10 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): Tool
       // Reproducing, the steps name it instead.
       detail(`This is ${code(facts.name)}, a Dor Tool built into Dormouse${approach === 'reproduce' ? '' : `, running in Surface ${code(facts.surfaceId)}`}.`),
       ...launch,
-      line('It cannot be edited in place. The two ways to change it:'),
-      line('- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.'),
-      line('- Or file an issue at https://github.com/diffplug/dormouse/issues.'),
+      line(`It cannot be edited in place, so change my clone of its source instead, which runs as the user Tool ${code(cloneName(facts.name))}. The source is ${DOR_TOOLS_REPO}, and ${code('suite/README.md')} there explains how to build it and send files to it.`),
+      line('- If my user dormouse.yml already imports a clone, change that one. `dor tool --list` prints that file\'s path and what it imports.'),
+      line(`- Otherwise clone the repository as ${code('dor-tools')} in the folder holding my user dormouse.yml, and follow that README.`),
+      ...(approach === 'reproduce' ? [] : [line(`Then make the change in the clone, and show me it by ${showInClone(facts.name, facts.launch?.target)}.`)]),
     ];
     case 'anonymous': return [
       detail('This is an anonymous Dor Tool running in Dormouse: no dormouse.yml declares it.'),
@@ -113,6 +114,18 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): Tool
       ];
     }
   }
+}
+
+/** The MIT repository a built-in's source lives in; its `suite/dormouse.yml` declares each as a user Tool. */
+const DOR_TOOLS_REPO = 'https://github.com/diffplug/dor-tools';
+
+/** The name `suite/dormouse.yml` gives a built-in: `file` for `builtin:file`. */
+const cloneName = (name: string) => name.replace(/^builtin:/, '');
+
+/** How the agent shows a built-in's change: the file a `dor` caller opened it on, opened in the clone. */
+function showInClone(name: string, target: string | undefined): string {
+  return target === undefined ? 'opening the file I was viewing in the clone'
+    : `opening the same file in the clone with ${code(['dor', 'open', '--tool', cloneName(name), target].map(quotePosixArg).join(' '))}`;
 }
 
 /** The one command that starts a second copy as this one was started, or null where
@@ -135,12 +148,11 @@ function reproduceLines(facts: ToolImproveFacts): ToolImprovePromptLine[] {
   const running = `It is running in ${code(facts.surfaceId)}. Before changing anything,`;
   const command = reproduceCommand(facts);
   if (!command) return [line(`${running} tell me how to reproduce my problem, and leave that one as it is: nothing records how it was started, so no command starts a second copy of it.`)];
-  const builtin = facts.kind === 'builtin';
   return [
     line(`${running} reproduce my situation in a second copy of this Tool, and leave that one as it is:`, '<full details to reproduce in a new surface>'),
     detail(`1. Start the copy with ${code(command)}, which prints its Surface id.${facts.kind === 'anonymous' ? '' : ' Keep `--fresh`: without it the command reveals the running one instead.'}`),
     detail('2. Look at the copy\'s terminal and page, and confirm it shows the problem I describe below. If it does not, stop and tell me what you see.'),
-    detail(builtin ? '3. Then write the change as a user Tool of my own, and show me the fix by opening the same file in it. If the fix belongs in Dormouse instead, put these steps in the issue.'
+    detail(facts.kind === 'builtin' ? `3. Then make the change in my clone of its source, as above, and show me the fix by ${showInClone(facts.name, facts.launch?.target)}.`
       : '3. Then change the Tool, restart or relaunch the copy as `dor skill tools` explains, and show me the fix in the copy.'),
   ];
 }
