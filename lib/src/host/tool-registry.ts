@@ -9,7 +9,6 @@
 import { isMap, isScalar, parseDocument as parseYamlDocument, type Document } from 'yaml';
 import { builtinHandler, FOLDER_MATCH_SUFFIX } from '@dor-tools/suite/file-viewer-format';
 import { isRecord } from '../lib/is-record';
-import { truncateText } from '../lib/osc-sanitize';
 import { CONTROL_OR_FORMAT_TEXT, hasControlOrFormatCharacters } from 'dor/commands/shell-quote';
 import { isToolRender, TOOL_RENDERS, type ToolRender } from '../lib/platform/tool-types';
 import type { BrowserViewportSelection } from 'dor-lib-common/browser-viewports';
@@ -126,7 +125,8 @@ function cleanDescription(comment: string): string {
     .map(line => line.replace(/^ /, '').replace(/\t/g, ' ').trimEnd())
     .join('\n')
     .trim();
-  return text.length > TOOL_DESCRIPTION_LIMIT ? `${truncateText(text, TOOL_DESCRIPTION_LIMIT - 1)}…` : text;
+  const points = Array.from(text);
+  return points.length > TOOL_DESCRIPTION_LIMIT ? `${points.slice(0, TOOL_DESCRIPTION_LIMIT - 1).join('')}…` : text;
 }
 
 /** Read only browser preferences from a bounded `dormouse.yml` text. Tool

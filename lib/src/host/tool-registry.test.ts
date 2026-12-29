@@ -50,6 +50,14 @@ tools:
     expect(found.get('z')).toHaveLength(TOOL_DESCRIPTION_LIMIT);
     expect(found.get('z')!.endsWith('…')).toBe(true);
   });
+
+  it('counts the limit in code points, so astral text within it stays whole', () => {
+    const whole = '\u{1F600}'.repeat(TOOL_DESCRIPTION_LIMIT);
+    const long = '\u{1F600}'.repeat(TOOL_DESCRIPTION_LIMIT + 1);
+    const found = descriptions(`tools:\n  # ${whole}\n  x:\n    run: echo\n  # ${long}\n  y:\n    run: echo\n`);
+    expect(found.get('x')).toBe(whole);
+    expect(found.get('y')).toBe(`${'\u{1F600}'.repeat(TOOL_DESCRIPTION_LIMIT - 1)}…`);
+  });
 });
 
 describe('parseToolFile', () => {
