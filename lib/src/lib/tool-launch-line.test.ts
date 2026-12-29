@@ -21,7 +21,7 @@ describe('a Tool launch line', () => {
   });
 
   it('reads back the id and bare command it was built from, in every shell', () => {
-    const commands = ["dor __view-file '/a; b.md'", 'a | b && c', `it's \\ "here" (1) 100%`, '& { x; y }'];
+    const commands = ["dor __view-markdown '/a; b.md'", 'a | b && c', `it's \\ "here" (1) 100%`, '& { x; y }'];
     for (const shell of ['posix', 'fish', 'powershell', 'cmd'] as const) {
       for (const command of commands) {
         expect(parseToolLaunchLine(toolLaunchLine(shell, LAUNCH, command)), `${shell}: ${command}`).toEqual({ launch: LAUNCH, head: '', command });

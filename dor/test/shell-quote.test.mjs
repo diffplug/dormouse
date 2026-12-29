@@ -58,8 +58,8 @@ test('PowerShell quoting doubles every single-quote character PowerShell reads',
 // runs the paths through the real shells).
 test('a Windows-portable command keeps its program bare and refuses what any of them expands', () => {
   assert.equal(
-    buildWindowsPortableCommand(['dor', '__view-file', 'C:\\a b\\it’s (1)&x.md']),
-    'dor __view-file "C:\\a b\\it’s (1)&x.md"',
+    buildWindowsPortableCommand(['dor', '__view-markdown', 'C:\\a b\\it’s (1)&x.md']),
+    'dor __view-markdown "C:\\a b\\it’s (1)&x.md"',
   );
   // PowerShell would split a bare `-Dkey.sub=value` at its `.`.
   assert.equal(buildWindowsPortableCommand(['java', '-Dserver.port=8081', '-p:Version=1.2']), 'java "-Dserver.port=8081" -p:Version=1.2');

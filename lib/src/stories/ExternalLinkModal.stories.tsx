@@ -132,8 +132,8 @@ export const FileViewers: Story = {
     uri: 'file:///Users/dev/project/report.md',
     displayText: '[Report]',
     handlers: [
-      { tool: 'builtin:file', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
-      { tool: 'builtin:code', description: 'code editor (source)', reason: 'built-in' },
+      { tool: 'builtin:markdown', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
+      { tool: 'builtin:code', description: 'code editor', reason: 'built-in' },
     ],
   },
 };
