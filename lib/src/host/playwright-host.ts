@@ -10,7 +10,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { Browser, Page, CDPSession } from 'playwright-core';
 import { BROWSER_PROVIDERS, isDirectory, spawnAndCapture } from 'dor-lib-common';
-import { neutralBrowserCwd } from './browser-neutral-cwd';
+import { neutralBrowserCwd, neutralBrowserCwdPath } from './browser-neutral-cwd';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { messageOf } from '../lib/errors';
 import { settleAllWithin, within } from '../lib/settle-within';
@@ -111,7 +111,8 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     const r = await spawnAndCapture(b.install.binary, [...BROWSER_PROVIDERS.playwright.sessionArgs(b.session), ...args], {
       // A removed project directory cannot be spawned in: its workspace
       // scopes the same sessions, and with none the neutral directory does.
-      cwd: isDirectory(b.cwd) ? b.cwd : b.workspace ?? neutralBrowserCwd(),
+      // The neutral directory itself is made again, never left for a workspace.
+      cwd: isDirectory(b.cwd) ? b.cwd : (b.cwd !== neutralBrowserCwdPath() && b.workspace) || neutralBrowserCwd(),
       env: initialViewport?.mode === 'fixed' ? { ...(b.env ?? process.env), PLAYWRIGHT_MCP_VIEWPORT_SIZE: `${initialViewport.width}x${initialViewport.height}` } : b.env,
       ...(timeoutMs === null ? {} : { timeoutMs: Math.max(0, timeoutMs) }),
     });

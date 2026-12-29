@@ -852,6 +852,11 @@ mod imp {
             if let Some(pane) = panes.get_mut(&id) {
                 if pane.owner != owner {
                     let window = ns_window(webview)?;
+                    if is_first_responder(&pane.view.webview()) {
+                        if let Some(old) = webview.app_handle().get_webview_window(&pane.owner) {
+                            focus_app(old.as_ref());
+                        }
+                    }
                     pane.view.set_visible(false).map_err(|e| e.to_string())?;
                     pane.view.reparent(Retained::as_ptr(&window).cast_mut()).map_err(|e| e.to_string())?;
                     pane.owner = owner.to_string();
