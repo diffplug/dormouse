@@ -8,12 +8,19 @@
 
 /** The opening marker line's prefix: enough to find an existing block. */
 const BEGIN_MARKER = '<!-- dor-skill:begin';
+/**
+ * Bump on any change to {@link BOOTSTRAP_STUB} or {@link SKILL_MD}; both carry
+ * it, so a build older than the one that installed them leaves them alone.
+ */
+export const SKILL_REVISION = 1;
+/** A file's revision: `dor-skill:begin r<n>` in the block, `dor-skill r<n>` in the skill. */
+const REVISION = /dor-skill(?::begin)? r(\d+)/;
 /** The closing marker; a block runs through its `-->`. */
 const END_MARKER = 'dor-skill:end -->';
 
 // Only the two pre-skill directives (`dor ensure`, `dor agent-browser`) may join
 // the detection rule (docs/specs/dor-cli.md -> "Agent Skill").
-export const BOOTSTRAP_STUB = `<!-- dor-skill:begin — managed by \`dor skill --install\`; edits inside are overwritten -->
+export const BOOTSTRAP_STUB = `<!-- dor-skill:begin r${SKILL_REVISION} — managed by \`dor skill --install\`; edits inside are overwritten -->
 ## Running inside Dormouse
 
 If the \`DORMOUSE_SURFACE_ID\` environment variable is set, this terminal is hosted by [Dormouse](https://dormouse.sh) and the \`dor\` CLI is on your \`PATH\`. **Run \`dor skill\` first and do what it says** — it teaches you to use the terminal fully (visible panes, browser surfaces, sub-agents). Two rules are mandatory whether or not you have read it:
@@ -29,7 +36,7 @@ export const SKILL_MD = `---
 name: dormouse
 description: Drive Dormouse, the terminal this session runs in, through its dor CLI — visible panes for dev servers and watchers, browser panes the user can watch, sub-agents. Use whenever the DORMOUSE_SURFACE_ID environment variable is set; ignore it otherwise.
 ---
-<!-- Installed by Dormouse. Remove it in Dormouse's Settings → Agent skills, or with \`dor skill --remove --global\`. -->
+<!-- Installed by Dormouse (dor-skill r${SKILL_REVISION}). Remove it in Dormouse's Settings → Agent skills, or with \`dor skill --remove --global\`. -->
 
 If the \`DORMOUSE_SURFACE_ID\` environment variable is set, run \`dor skill\` and follow the guide it prints. The guide ships with the \`dor\` on your \`PATH\`, so it describes the Dormouse you are running in.
 
@@ -93,7 +100,7 @@ const AGENTS: ReadonlyArray<{ id: AgentId; label: string; home: string; skillDir
  * - `not-found`: the agent's home is absent, so it is not installed here.
  * - `missing`: neither the skill nor the block is there.
  * - `outdated`: one is there, but the pair differs from this build's.
- * - `installed`: both match this build's text exactly.
+ * - `installed`: each is this build's text exactly, or a later build's revision.
  */
 export type AgentSkillState = 'not-found' | 'missing' | 'outdated' | 'installed';
 
@@ -128,7 +135,9 @@ export function agentSkillsStatus(files: SkillFiles, home: string): AgentSkillSt
     const paths = agentFiles(files, home, agent);
     const skill = files.read(paths.skillFile);
     const instructions = files.read(paths.instructions);
-    const current = skill === SKILL_MD && (instructions?.includes(BOOTSTRAP_STUB) ?? false);
+    const span = instructions === null ? null : stubSpan(instructions, paths.instructions);
+    const block = span && !(span instanceof Error) ? instructions!.slice(span.begin, span.end) : null;
+    const current = isCurrent(skill, SKILL_MD) && isCurrent(block, BOOTSTRAP_STUB);
     const any = skill !== null || hasStub(instructions);
     const state: AgentSkillState = current ? 'installed'
       : any ? 'outdated'
@@ -141,6 +150,11 @@ export function agentSkillsStatus(files: SkillFiles, home: string): AgentSkillSt
       instructionsFile: `~/${agent.instructions}`,
     };
   });
+}
+
+/** Whether `text` is this build's `ours`, or a later build's revision of it. */
+function isCurrent(text: string | null, ours: string): boolean {
+  return text !== null && (text === ours || Number(REVISION.exec(text)?.[1] ?? 0) > SKILL_REVISION);
 }
 
 /** Writes this build's skill and block for `id`, wherever the agent's home is. */

@@ -367,7 +367,7 @@ Agents **discover the target Surface with `dor list` (filtered), then act on it 
 | Claude Code | `~/.claude/skills/dormouse/SKILL.md` | `~/.claude/CLAUDE.md` |
 | Codex | `~/.agents/skills/dormouse/SKILL.md` | `~/.codex/AGENTS.md` |
 
-- **An install is current only when both files match this build byte for byte.**
+- **An install is current only when each file matches this build byte for byte or carries a later `SKILL_REVISION`**, so an older Dormouse leaves a newer one's install alone (rationale).
 - **Never write the user's home without their action** (`dor skill`, or a Settings → Agent skills button). Both hosts read the state at startup; the Baseboard nudges, opening that topic, while no agent found has a current install or any has a stale one, and a click hides the nudge until the next launch, never saved (rationale).
 
 Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-identical to `dor/skill.md` and `dor/skill-tools.md` by `dor/test/cli-output.test.mjs`; `lib/src/host/skill-tools-guide.test.ts` parses the guide's sequences and examples; the block and the user-level install in `dor-lib-common/src/agent-skills.ts`, which `lib/src/host/agent-skills.ts` serves to Settings in both hosts.
