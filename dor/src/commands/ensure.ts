@@ -62,7 +62,7 @@ const FLAGS_WITH_VALUES = new Set(['--cwd', '--from', '--workspace']);
 // "everything after `--` is one required command tail, and only these flags may
 // precede it". `cli-core.ts` runs this before stricli parses so the argv-tail contract
 // (and its friendly messages) is enforced next to the flag definitions above.
-export function validateEnsureDelimiter(args: string[]): ParseResult<void> {
+function validateEnsureDelimiter(args: string[]): ParseResult<void> {
   const delimiterIndex = args.indexOf('--');
   if (delimiterIndex === -1) {
     return { ok: false, message: 'dor ensure requires -- <command...>' };

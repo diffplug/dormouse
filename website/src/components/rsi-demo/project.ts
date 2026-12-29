@@ -1,5 +1,5 @@
 /**
- * The project the /rsi demo works in: acorn, the habit tracker the homepage's
+ * The project the /tools demo works in: acorn, the habit tracker the homepage's
  * demos also open, with a Tool of its own, `folderview`, whose source sits at
  * its root. Every file here is served by the product's own viewers.
  */

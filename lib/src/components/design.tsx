@@ -33,7 +33,7 @@ export const PICKER_INSET_BORDER = 'inset 0 0 0 1px color-mix(in srgb, currentCo
 // All terminal-radius constants derive from this single source so the CSS
 // class, the SVG-friendly px value, and the inline-style rem string can't
 // drift apart. Tailwind's `lg` step is 0.5rem; if that ever changes, both
-// the class names and BASE_REM must move together.
+// the class names and TERMINAL_BORDER_RADIUS_REM must move together.
 // Keep the class names as literals so Tailwind's scanner emits them.
 const TERMINAL_BORDER_RADIUS_REM = 0.5;
 export const TERMINAL_BORDER_RADIUS_PX = TERMINAL_BORDER_RADIUS_REM * 16;
@@ -413,7 +413,6 @@ export const modalSurface = tv({
   variants: {
     padding: {
       none: 'p-0',
-      compact: 'p-3',
       default: 'p-4',
       spacious: 'px-6 py-4',
     },

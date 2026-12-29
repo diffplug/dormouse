@@ -35,7 +35,7 @@ const FIXED_KEYS = new Map([
 ]);
 const CURSOR_KEYS = new Map([['up', 'A'], ['down', 'B'], ['right', 'C'], ['left', 'D']]);
 
-export function encodeKey(input: string, applicationCursorKeys = false): ParseResult<string> {
+function encodeKey(input: string, applicationCursorKeys = false): ParseResult<string> {
   const key = input.trim().toLowerCase();
   const fixed = FIXED_KEYS.get(key);
   if (fixed !== undefined) return { ok: true, value: fixed };

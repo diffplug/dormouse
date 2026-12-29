@@ -3,7 +3,6 @@ import { sameAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert
 import { subscribeToAlertDeliveryPolicy } from './alert-delivery-policy';
 import { startAlertSpeech } from './alert-speech';
 import { getPlatform } from './platform';
-import { getActivitySnapshot, subscribeToActivity } from './session-activity-store';
 import { deriveSessionLabels } from './session-label';
 import { getTerminalPaneStateSnapshot, subscribeToTerminalPaneState } from './terminal-state-store';
 import { getWorkspace, getWorkspacesSnapshot } from './workspace-store';
@@ -31,7 +30,7 @@ export function startAlertDelivery(): () => void {
   // Publish membership and policy changes at the end of this task, so disabling
   // consumes pending delivery at once. Label changes alone can wait.
   let sent = new Map<string, AlertSessionInfo>();
-  /** The snapshots the last pass read; the same five mean nothing changed. */
+  /** The snapshots the last pass read; the same four mean nothing changed. */
   let inputs: readonly unknown[] = [];
   /** Sessions whose label may have changed since that pass; `null` for all. */
   let stale: Set<string> | null = null;
@@ -58,7 +57,7 @@ export function startAlertDelivery(): () => void {
     timer = null;
     const surfaces = getWorkspaceSurfacesSnapshot();
     const pending = getPendingKills();
-    const next = [surfaces, getWorkspacesSnapshot(), getTerminalPaneStateSnapshot(), getActivitySnapshot(), pending];
+    const next = [surfaces, getWorkspacesSnapshot(), getTerminalPaneStateSnapshot(), pending];
     if (next.every((input, index) => input === inputs[index])) return;
     inputs = next;
 
@@ -98,7 +97,6 @@ export function startAlertDelivery(): () => void {
   const stops = [
     subscribeToAlertDeliveryPolicy(() => schedule(0)),
     subscribeToTerminalPaneState(labelMayChange),
-    subscribeToActivity(labelMayChange),
   ];
   // Folded into the first membership change when the Wall is still mounting.
   schedule(0);

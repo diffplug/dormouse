@@ -61,57 +61,51 @@ export function runToolPicker(options: ToolPickerOptions): Promise<ToolListEntry
     };
 
     const render = () => {
-      const { columns, rows, panel, width, cursor } = list.layout(terminal);
-      const head = list.queryRow(columns, `${ranker.count}${ranker.scanning ? '…' : ''}/${tools.length}`);
-      const lines = [head.line];
-      const panelLines = panel ? renderPanel(columns - width - 3) : [];
+      const frame = list.layout(terminal, `${ranker.count}${ranker.scanning ? '…' : ''}/${tools.length}`);
+      const { columns, panel, width, cursor, lines } = frame;
+      const selected = current();
+      const side = columns - width - 3;
+      const panelLines = panel ? [...packHints(HINTS, side).map(dim), ''] : [];
+      if (panel && selected) {
+        const { name, scope, description } = selected;
+        const path = scope === 'project' ? listing.project?.path ?? '' : listing.user.path;
+        panelLines.push(`${SGR.bold}${clip(printableExact(name), side)}${SGR.reset}`);
+        for (const line of wrap(tags(selected, listing).join('  '), side)) panelLines.push(dim(line));
+        for (const line of wrap(`${scope}  ${printableExact(shortPath(path, options.home))}`, side)) panelLines.push(dim(line));
+        panelLines.push('');
+        for (const line of wrap(toolRunText(selected), side)) panelLines.push(line);
+        if (description) {
+          panelLines.push('');
+          for (const paragraph of description.split('\n')) {
+            const wrapped = wrap(printableExact(paragraph), side);
+            panelLines.push(...(wrapped.length ? wrapped.map(dim) : ['']));
+          }
+        }
+      }
       for (let row = 0; row < list.rows; row++) {
         const position = list.scroll + row;
         const index = ranker.indexAt(position);
         let line = '';
         if (index !== undefined) {
           const tool = tools[index];
-          const matched = new Set(ranker.highlights(tool.name));
           const command = tool.broken === undefined ? JSON.stringify(tool.run) : `[broken: ${tool.broken}]`;
           const cells = [
-            ...textCells(tool.name, i => matched.has(i) ? SGR.match : '', printableExact),
+            ...textCells(tool.name, ranker.highlights(tool.name), 0, printableExact),
             GAP,
-            ...textCells(command, () => SGR.dim, printableExact),
+            ...textCells(command, [], command.length, printableExact),
           ];
-          if (tool.shadowed) cells.push(GAP, ...textCells('[shadowed]', () => SGR.dim));
+          if (tool.shadowed) cells.push(GAP, ...SHADOWED);
           line = renderRow(cells, position === cursor, width, 'end');
         } else if (ranker.count === 0 && row === 0 && !ranker.scanning) line = dim('  No Tool matches');
         if (panel) line = besidePanel(line, width, panelLines[row] ?? '');
         lines.push(line);
       }
       if (!panel) {
-        const tool = current();
-        const summary = tool?.description?.split('\n').find(line => line.trim());
-        lines.push(tool ? statusLine(`→ ${tags(tool, listing).join(' ')}`, summary ? ` · ${printableExact(summary)}` : '', columns) : '');
+        const summary = selected?.description?.split('\n').find(line => line.trim());
+        lines.push(selected ? statusLine(`→ ${tags(selected, listing).join(' ')}`, summary ? ` · ${printableExact(summary)}` : '', columns) : '');
         lines.push(dim(clip(HINTS.join('  '), columns)));
       }
-      screen.paint(lines, columns, rows, head.cursorColumn);
-    };
-
-    /** The highlighted Tool in full: its file, tags, command, and description. */
-    const renderPanel = (width: number): string[] => {
-      const lines = [...packHints(HINTS, width).map(dim), ''];
-      const tool = current();
-      if (!tool) return lines;
-      lines.push(`${SGR.bold}${clip(printableExact(tool.name), width)}${SGR.reset}`);
-      for (const line of wrap(tags(tool, listing).join('  '), width)) lines.push(dim(line));
-      const path = tool.scope === 'project' ? listing.project?.path ?? '' : listing.user.path;
-      for (const line of wrap(`${tool.scope}  ${printableExact(shortPath(path, options.home))}`, width)) lines.push(dim(line));
-      lines.push('');
-      for (const line of wrap(toolRunText(tool), width)) lines.push(line);
-      if (tool.description) {
-        lines.push('');
-        for (const paragraph of tool.description.split('\n')) {
-          const wrapped = wrap(printableExact(paragraph), width);
-          lines.push(...(wrapped.length ? wrapped.map(dim) : ['']));
-        }
-      }
-      return lines;
+      screen.paint(frame);
     };
 
     const screen = openPickerScreen(terminal, onKeys, () => { if (!done) render(); });
@@ -128,3 +122,4 @@ function tags(tool: ToolListEntry, listing: ToolListResponse): string[] {
 }
 
 const GAP: Cell = { text: '  ', style: '', width: 2 };
+const SHADOWED = textCells('[shadowed]', [], '[shadowed]'.length);

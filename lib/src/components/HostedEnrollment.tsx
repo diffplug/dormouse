@@ -93,7 +93,7 @@ export function accountPage(accountOrigin: string | null): string | null {
 }
 
 /** What a lost answer asks of the person: the Burrow it enrolled, named where the service knows it. */
-export function answerLostRemoval(burrowId: string | undefined): string {
+function answerLostRemoval(burrowId: string | undefined): string {
   return burrowId
     ? `Remove Burrow ${burrowId} from your account, then enroll again.`
     : 'Remove the computer it added from your account, then enroll again.';
@@ -250,7 +250,7 @@ export function HostedEnrollView({
  * The code waiting for approval: the two digits the account page asks for, in
  * large type, and the way there.
  */
-export function HostedEnrollmentCode({
+function HostedEnrollmentCode({
   waiting,
   accountOrigin,
   busy,
@@ -261,7 +261,7 @@ export function HostedEnrollmentCode({
   busy: boolean;
   onCancel: () => void;
 }) {
-  const minutesLeft = useMinutesLeft(waiting.expiresAt) ?? 0;
+  const minutesLeft = useMinutesLeft(waiting.expiresAt);
   const account = hostOf(waiting.verificationUrl);
   const page = accountPage(accountOrigin);
   return (

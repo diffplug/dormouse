@@ -44,6 +44,16 @@
      "enforcement": "active",
      "created_at": "2026-05-22T09:07:36.835-07:00",
      "updated_at": "2026-10-07T13:28:45.695-07:00"
+    },
+    {
+     "id": 28590821,
+     "name": "Submodule pin check",
+     "target": "branch",
+     "source_type": "Repository",
+     "source": "diffplug/dormouse",
+     "enforcement": "active",
+     "created_at": "2026-12-02T10:12:02.563-08:00",
+     "updated_at": "2026-12-02T10:12:02.704-08:00"
     }
    ]
   },
@@ -200,6 +210,50 @@
      }
     ],
     "current_user_can_bypass": "exempt"
+   }
+  },
+  "repos/diffplug/dormouse/rulesets/28590821": {
+   "status": 200,
+   "body": {
+    "id": 28590821,
+    "name": "Submodule pin check",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "diffplug/dormouse",
+    "enforcement": "active",
+    "conditions": {
+     "ref_name": {
+      "exclude": [],
+      "include": [
+       "~DEFAULT_BRANCH"
+      ]
+     }
+    },
+    "rules": [
+     {
+      "type": "required_status_checks",
+      "parameters": {
+       "strict_required_status_checks_policy": false,
+       "do_not_enforce_on_create": false,
+       "required_status_checks": [
+        {
+         "context": "Submodule pin",
+         "integration_id": 15368
+        }
+       ]
+      }
+     }
+    ],
+    "created_at": "2026-12-02T10:12:02.563-08:00",
+    "updated_at": "2026-12-02T10:12:02.704-08:00",
+    "bypass_actors": [
+     {
+      "actor_id": 5,
+      "actor_type": "RepositoryRole",
+      "bypass_mode": "always"
+     }
+    ],
+    "current_user_can_bypass": "always"
    }
   },
   "repos/diffplug/dormouse/collaborators/dormouse-bot/permission": {

@@ -127,7 +127,7 @@ export const awaitCommand: Command = {
     async func(flags, surface) {
       const timeoutSeconds = flags.timeout ?? DEFAULT_TIMEOUT_SECONDS;
       // The host enforces the ceiling and answers `timeout`, so the client must sit
-      // above it (see `SocketControlClient.awaitSurface`).
+      // above it (see `MethodControlClient.awaitSurface`).
       const client = requireControlClient(this.options);
       if (client instanceof Error) return client;
 

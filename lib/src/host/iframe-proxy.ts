@@ -60,6 +60,7 @@ import type { NetworkInterfaceInfo } from '../remote/network-policy';
 import { isLoopbackHost, isOwnOrigin } from './loopback-guard';
 import { allowedAddressTest, isPrivateAddress, listNetworkInterfaces } from './remote/network-interfaces';
 import { createSerialQueue } from './remote/serial-queue';
+import { messageOf } from '../lib/errors';
 import {
   FRAMING_RESPONSE_HEADERS,
   HEAD_MARKER,
@@ -384,7 +385,7 @@ async function pinAddresses(upstream: URL, resolve: UpstreamResolver): Promise<U
   try {
     addresses = await resolve(hostname);
   } catch (err) {
-    return { ok: false, reason: 'unreachable', detail: err instanceof Error ? err.message : String(err) };
+    return { ok: false, reason: 'unreachable', detail: messageOf(err) };
   }
   if (addresses.length === 0) return { ok: false, reason: 'unreachable', detail: `${hostname} has no address` };
   if (addresses.some(({ address }) => isBlockedAddress(address))) return METADATA_REFUSED;
@@ -467,7 +468,7 @@ async function mintGrant(
     port = await listen(server);
   } catch (err) {
     grant.agent.destroy();
-    return { ok: false, reason: 'unreachable', detail: err instanceof Error ? err.message : String(err) };
+    return { ok: false, reason: 'unreachable', detail: messageOf(err) };
   }
   grant.port = port;
   grant.proxyOrigin = `http://127.0.0.1:${port}`;

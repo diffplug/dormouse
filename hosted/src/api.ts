@@ -105,13 +105,11 @@ async function voice(method: string): Promise<Response> {
 }
 /**
  * Records that this account continued past the sign-in notice naming
- * `version`. False when the server no longer accepts that version.
+ * `version`. A version the server no longer accepts (409) records nothing.
  */
-export async function acceptTerms(version: string): Promise<boolean> {
+export async function acceptTerms(version: string): Promise<void> {
   const response = await request("/api/terms/acceptance", sendJson("POST", { version }), SIGN_IN_UNAVAILABLE);
-  if (response.status === 409) return false;
-  if (!response.ok) throw failed();
-  return true;
+  if (!response.ok && response.status !== 409) throw failed();
 }
 /** A call's error when the server gave none written for this page. */
 const failed = () =>

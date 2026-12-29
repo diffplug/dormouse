@@ -206,7 +206,7 @@ describe('Reopen', () => {
   });
 
   it('closes a clean viewer that declared itself safe to stop at once, and reopens it running the same command', async () => {
-    const params = { surfaceType: 'tool', command: 'dor __view-file /repo/README.md', toolArgv: ['dor', '__view-file', '/repo/README.md'], cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolRender: 'iframe', toolPort: 'announced' };
+    const params = { surfaceType: 'tool', command: 'dor __view-markdown /repo/README.md', toolArgv: ['dor', '__view-markdown', '/repo/README.md'], cwd: '/repo', toolScope: 'builtin', toolName: 'markdown', toolRender: 'iframe', toolPort: 'announced' };
     const restore = vi.spyOn(terminalRegistry, 'restoreTerminal').mockImplementation(() => ({}) as ReturnType<typeof terminalRegistry.restoreTerminal>);
     await act(async () => harness.root.render(<Wall
       restoredLathLayout={{
@@ -312,7 +312,7 @@ describe('Reopen', () => {
   });
 
   it('reopens a closed preview viewer pinned, leaving the slot to a newer preview', async () => {
-    const params = { surfaceType: 'tool', command: 'dor __view-file /repo/a.md', cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolPreview: true };
+    const params = { surfaceType: 'tool', command: 'dor __view-markdown /repo/a.md', cwd: '/repo', toolScope: 'builtin', toolName: 'markdown', toolPreview: true };
     vi.spyOn(terminalRegistry, 'restoreTerminal').mockImplementation(() => ({}) as ReturnType<typeof terminalRegistry.restoreTerminal>);
     await act(async () => harness.root.render(<Wall
       restoredLathLayout={{ version: 1, tree: { root: { kind: 'split', dir: 'row', children: [

@@ -351,8 +351,8 @@ A record `blocked`, `done`, or `error` is an *attention record*; urgency runs bl
 ### Output tracker
 
 - **Must feed only `phase`**, and through `stopped` an await: never a ring, hold, TODO, or notification (rationale).
-- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale). **Must derive the key only from the shell-reported command line through `commandWatchKey`**, never the display title, and **never route the keystroke fallback into the `AlertManager`** (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports no command line never runs the tracker.
-- **Must count only output that paints** (`outputPaints`): never a chunk of only queries, mode and color changes, or cursor motion, nor theme changes, remounts, DOM reparenting, or selection (rationale).
+- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale). **Must derive the key through `commandWatchKey` from the shell-reported line alone.** An unknown wrapper flag keys the wrapper. **Never route the keystroke fallback into the `AlertManager`** (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports no command line never runs the tracker.
+- **Must count output as work unless the entire chunk is known to be inert.** Cursor motion, queries, and color and mode changes alone are inert. Reverse video and screen-buffer switches count. Never count theme changes, remounts, DOM reparenting or selection (rationale).
 
 Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/program-status.ts`; `OutputActivity` in `lib/src/lib/output-activity.ts`; the `OSC 7501` grammar in `lib/src/lib/terminal-protocol.ts`; `commandWatchKey` in `lib/src/lib/terminal-state.ts`; `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `outputPaints` in `lib/src/lib/terminal-controls.ts`.
 
@@ -362,7 +362,7 @@ Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/progra
 
 Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here, outside reporting (Program status):
 
-- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
+- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_EVENT` (`lib/src/lib/terminal-protocol.ts`). **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
 - `OSC 9` — the message becomes the body, title null. Empty sanitized messages are ignored. A number, alone or before `;`, is a ConEmu subcommand (`9;12`, a bare `9;9`) yielding neither notification nor title — except `9;4` below and `9;9;<cwd>` (`docs/specs/terminal-state.md`).
 - `OSC 777` — only the `notify` subcommand is supported; unsupported subcommands and empty sanitized notifications are ignored.
 - `OSC 99` (kitty) — chunked notifications keyed by `i`; completion rings once if the sanitized title or body is nonempty. Management payloads (`p=?`, `p=close`, `p=alive`) contribute no content.

@@ -115,4 +115,16 @@ describe("alert programs", () => {
     vi.advanceTimersByTime(200);
     expect(screen()).toContain("Working on fix the tests");
   });
+
+  it("agent erases a whole character with Backspace", () => {
+    lookAt(OTHER);
+    type("agent\r");
+    vi.advanceTimersByTime(TURN_MS);
+    type("y");
+    output.length = 0;
+    type("修复😀\x7f\x7f");
+    expect(screen()).toBe("修复😀\b\b  \b\b\b\b  \b\b");
+    type("\r");
+    expect(screen()).not.toContain("Working on");
+  });
 });

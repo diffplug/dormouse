@@ -99,7 +99,7 @@ const STAGE_CSS = `
 `;
 
 /**
- * The /rsi demo's Wall: the real Wall on the fake PTY, with every Surface the
+ * The /tools demo's Wall: the real Wall on the fake PTY, with every Surface the
  * tour shows (`./rsi-tour.ts`) there from the start, and a stage
  * (`./rsi-stage.ts`) showing the frame for wherever the tour is.
  * Inactive, as the homepage's demos are, so it never takes the page's

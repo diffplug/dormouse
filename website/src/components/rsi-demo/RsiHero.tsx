@@ -18,7 +18,7 @@ const TEXTURE_CSS = `
 `;
 
 /**
- * The /rsi hero: the claim, the loop it runs on as a texture, and what it is,
+ * The /tools hero: the claim, the loop it runs on as a texture, and what it is,
  * right above the demo.
  */
 export function RsiHero() {

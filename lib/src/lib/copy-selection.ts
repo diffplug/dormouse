@@ -4,9 +4,7 @@ import { COPY_FLASH_MS, failCopy, flashCopy, getMouseSelectionState, TOUCH_COPY_
 
 /**
  * Copy what the editor shows and confirm it with the flash, held longer on
- * touch, with a tap of vibration where the device has it. Apart from
- * `copy-editor.ts` because `clipboard.ts` reaches the terminal registry barrel,
- * which imports the mouse router that opens the editor.
+ * touch, with a tap of vibration where the device has it.
  *
  * The flash is withheld unless the clipboard write succeeded *and* the
  * selection is still the one that was copied — an await gives a new drag time

@@ -3,7 +3,7 @@ import { PICKER_INSET_BORDER } from '../design';
 import { resolveThemeVars, type DormouseTheme } from '../../lib/themes';
 import { getThemeSwatchColors, ThemeSwatch, type ThemeSwatchColors } from './ThemeSwatch';
 
-export interface ThemePreviewColors {
+interface ThemePreviewColors {
   /** The candidate's own terminal palette, for the entry or the trigger. */
   style: CSSProperties;
   swatch: ThemeSwatchColors;

@@ -15,8 +15,6 @@ import { monitorEventLoopDelay, type ELDHistogram } from 'node:perf_hooks';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   VIEWER_TEXT_INPUT_MAX,
-  VIEWPORT_MAX_DPR,
-  VIEWPORT_MAX_SIDE,
   VIEWER_KEY_COMMANDS,
   encodeViewerFrame,
   type ViewerBrowserInput,
@@ -30,6 +28,8 @@ import { BrowserStreamGrants } from './browser-stream-guard';
 import type { CaptureClaim } from './browser-capture-budget';
 import { isLoopbackHost } from './loopback-guard';
 import { msSince } from '../lib/elapsed';
+import { messageOf } from '../lib/errors';
+import { isFixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 
 /** What a provider pushes to one viewer of a live browser. */
 export interface ViewerSink {
@@ -66,10 +66,8 @@ export type MeasuredViewport = { viewportWidth: number; viewportHeight: number; 
  *  devicePixelRatio }`, as a viewport the host would set; undefined for
  *  anything else — the page may answer anything. */
 export function measuredViewport(value: unknown): MeasuredViewport | undefined {
-  const { width, height, dpr } = (value ?? {}) as { width?: unknown; height?: unknown; dpr?: unknown };
-  const side = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= VIEWPORT_MAX_SIDE;
-  return side(width) && side(height) && typeof dpr === 'number' && dpr > 0 && dpr <= VIEWPORT_MAX_DPR
-    ? { viewportWidth: width, viewportHeight: height, devicePixelRatio: dpr }
+  return isFixedBrowserViewport(value) && value.dpr !== undefined
+    ? { viewportWidth: value.width, viewportHeight: value.height, devicePixelRatio: value.dpr }
     : undefined;
 }
 
@@ -186,7 +184,7 @@ export function closeSocket(socket: WebSocket, code: number, reason: string, log
   try {
     socket.close(code, closeReason(reason));
   } catch (error) {
-    log?.(`[browser-viewer] close failed: ${error instanceof Error ? error.message : String(error)}`);
+    log?.(`[browser-viewer] close failed: ${messageOf(error)}`);
     socket.terminate();
   }
 }

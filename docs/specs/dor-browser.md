@@ -413,7 +413,7 @@ A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layo
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):
 
 - Stable agent-browser profile/state persistence so pop-out preserves logins, cookies, DOM state, and scroll.
-- Upstream support for stream keyboard `commands`, replacing the host edit workaround and enabling undo/redo.
+- Replacing the host edit workaround (`EDIT_OPS`) with stream keyboard `commands`, as undo/redo already are.
 - General per-surface teardown hook for future Dormouse-owned backend processes; agent-browser surfaces already dispose their controller on kill/swap, and iframe views release their leases.
 - Process-backed targets are owned by the **dor-tools** scope (`docs/specs/dor-tool.md` `## Future`), which subsumes the plugin/backend target axis formerly staged here.
 - Optional terminal-side "this port is viewed by surface:N" indicator.
