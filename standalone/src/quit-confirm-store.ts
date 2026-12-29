@@ -72,12 +72,6 @@ function ownDialog(): void {
   resetWorkspaceUi();
 }
 
-function captureWorkspaces(): void {
-  const workspaces = getWorkspacesSnapshot().workspaces;
-  workspaceNames = workspaces.map((workspace) => workspace.name);
-  unsubscribeWorkspaces = watchWorkspaceMembership(cancelQuit);
-}
-
 /** Both teardown consent gates keep the Workspace membership they asked about. */
 export function watchWorkspaceMembership(onChange: () => void): () => void {
   const ids = new Set(getWorkspacesSnapshot().workspaces.map(workspace => workspace.id));
@@ -131,7 +125,8 @@ export function openQuitConfirm(ctx: TeardownConfirmContext, next: QuitConfirmIn
   confirmChar = randomKillChar();
   phase = "open";
   ownDialog();
-  captureWorkspaces();
+  workspaceNames = getWorkspacesSnapshot().workspaces.map((workspace) => workspace.name);
+  unsubscribeWorkspaces = watchWorkspaceMembership(cancelQuit);
   emit();
 }
 

@@ -50,21 +50,6 @@ const BASH_INJECTABLE_ARGS = new Set(['-i', '-l', '--login']);
 /** fish's prompt handler that unsets a Tool's launch key (`applyShellIntegration`). */
 const FISH_KEY_HANDLER = 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';
 
-function bashArgsAreInjectable(shellArgs) {
-  return (shellArgs || []).every((arg) => BASH_INJECTABLE_ARGS.has(arg));
-}
-
-// The `-Command` text that loads our integration script into the global scope.
-// It dot-sources the file's text, never the file: execution policy gates only
-// files, and Windows client defaults to `Restricted`. `try` opens no scope; a
-// session that refuses even this (Constrained Language Mode) keeps the
-// keystroke fallback. `ReadAllText` decodes UTF-8, where Windows PowerShell's
-// `Get-Content` would read the ANSI code page. The path sits under the user's
-// profile, whose name may hold a quote.
-function powerShellLoad(script) {
-  return `try { . ([scriptblock]::Create([IO.File]::ReadAllText(${powerShellLiteral(script)}))) } catch {}`;
-}
-
 // Build the PowerShell argument list that loads our integration script, or
 // return null to leave the launch untouched. Profiles still load (no
 // -NoProfile).
@@ -77,10 +62,17 @@ function powerShellLoad(script) {
 // without -NoExit) is returned as null so we don't alter it.
 //
 // A leading `-l` / `-Login` (pwsh as the login shell on macOS and Linux, which
-// `resolveLoginArg` adds) stays first, the only position pwsh honors it in, and
+// `resolveSpawnConfig` adds) stays first, the only position pwsh honors it in, and
 // the rest is judged as if it were absent.
 function powerShellIntegratedArgs(shellArgs, script) {
-  const load = powerShellLoad(script);
+  // The `-Command` text that loads our integration script into the global scope.
+  // It dot-sources the file's text, never the file: execution policy gates only
+  // files, and Windows client defaults to `Restricted`. `try` opens no scope; a
+  // session that refuses even this (Constrained Language Mode) keeps the
+  // keystroke fallback. `ReadAllText` decodes UTF-8, where Windows PowerShell's
+  // `Get-Content` would read the ANSI code page. The path sits under the user's
+  // profile, whose name may hold a quote.
+  const load = `try { . ([scriptblock]::Create([IO.File]::ReadAllText(${powerShellLiteral(script)}))) } catch {}`;
   const args = [...(shellArgs || [])];
   const is = (arg, ...names) => names.includes(arg.toLowerCase());
   const login = args.length > 0 && is(args[0], '-l', '-login') ? [args.shift()] : [];
@@ -101,14 +93,6 @@ function powerShellIntegratedArgs(shellArgs, script) {
   }
   // Interactive but no inline command (e.g. just `-NoExit`); add ours.
   return [...login, ...args, '-Command', load];
-}
-
-function resolveLoginArg(shell, platform = process.platform) {
-  if (platform === 'win32') {
-    return [];
-  }
-
-  return LOGIN_ARG_UNSUPPORTED_SHELLS.has(shellStem(shell)) ? [] : ['-l'];
 }
 
 function resolveDefaultCwd(platform = process.platform, env = process.env, osModule = os) {
@@ -191,11 +175,6 @@ const FOREIGN_TERMINAL_ENV = new RegExp(`^(?:${[
 ].join('|')})$`);
 const FOREIGN_TERMINAL_ENV_WIN32 = new RegExp(FOREIGN_TERMINAL_ENV.source, 'i');
 
-function withoutForeignTerminalEnv(env, platform) {
-  const foreign = platform === 'win32' ? FOREIGN_TERMINAL_ENV_WIN32 : FOREIGN_TERMINAL_ENV;
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !foreign.test(key)));
-}
-
 // What the Linux AppImage's launcher adds to the app's environment (measured on
 // v1.3.0): the bundle's Python, GTK, and libraries, which break system programs
 // (`python3` fails to start; `curl` loads the bundle's older libnghttp2).
@@ -231,8 +210,13 @@ function withoutAppImageEnv(env) {
   return next;
 }
 
-function withoutInternalDormouseEnv(env) {
-  const next = { ...env };
+function paneEnvironment(env, platform) {
+  const foreign = platform === 'win32' ? FOREIGN_TERMINAL_ENV_WIN32 : FOREIGN_TERMINAL_ENV;
+  const pathEnv = withPrependedPath(withoutGuiNodeDir(env, platform), env.DORMOUSE_CLI_BIN, platform);
+  const next = Object.fromEntries(Object.entries(pathEnv).filter(([key]) => !foreign.test(key)));
+  // Git Bash rebuilds PATH from an inherited ORIGINAL_PATH, which predates the
+  // dor-cli/bin prepend; unset, it captures the PATH handed to node-pty.
+  if (platform === 'win32') delete next.ORIGINAL_PATH;
   delete next.DORMOUSE_CLI_BIN;
   delete next.DORMOUSE_GUI_NODE_DIR;
   delete next.DORMOUSE_SHELL_INTEGRATION_DIR;
@@ -267,7 +251,7 @@ const SHELL_NONCE_RE = RESUME_TOKEN_RE;
 // pane would find it. Never derive the directory from `process.execPath` —
 // this module is also the VS Code pty host, and the agent-browser harness runs
 // the sidecar under the developer's node (rationale).
-function withoutGuiNodeDir(env, platform = process.platform) {
+function withoutGuiNodeDir(env, platform) {
   const key = pathEnvKey(env);
   if (platform !== 'win32' || !env.DORMOUSE_GUI_NODE_DIR || !env[key]) return env;
   // Entries compare case-insensitively, `/` as `\`, trailing separators ignored.
@@ -275,24 +259,6 @@ function withoutGuiNodeDir(env, platform = process.platform) {
   const target = norm(env.DORMOUSE_GUI_NODE_DIR);
   const kept = env[key].split(';').filter((entry) => norm(entry) !== target);
   return { ...env, [key]: kept.join(';') };
-}
-
-// Win32 only. Git Bash / MSYS `/etc/profile` reconstructs PATH from an
-// exported `ORIGINAL_PATH` whenever that variable is already set, and only
-// captures the live PATH into it when it is unset. `ORIGINAL_PATH` leaks into
-// our env whenever the host (VS Code, the standalone app) was itself launched
-// from a Git Bash session — and that inherited value predates the
-// DORMOUSE_CLI_BIN prepend below, so a login shell would silently rebuild PATH
-// without `dor` on it. Dropping it makes the shell recapture the exact PATH we
-// hand node-pty (dor-cli/bin included), the same as a first-login Git Bash.
-// Harmless for cmd.exe / PowerShell, which never read ORIGINAL_PATH.
-function withoutInheritedMsysOriginalPath(env, platform = process.platform) {
-  if (platform !== 'win32' || !Object.prototype.hasOwnProperty.call(env, 'ORIGINAL_PATH')) {
-    return env;
-  }
-  const next = { ...env };
-  delete next.ORIGINAL_PATH;
-  return next;
 }
 
 // WSLENV entries carrying the dor CLI context into WSL and back unchanged: the
@@ -326,15 +292,6 @@ function withWslCliEnv(env) {
     entry && !WSL_MANAGED_NAMES.has(entry.split('/')[0].toUpperCase())) : [];
   if (key) delete env[key];
   env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name)), ...WSL_RUN_ENV].join(':');
-}
-
-// Directory holding the per-shell OSC 633 integration scripts. Shipped next to
-// this file (standalone bundles it via the tauri `../sidecar/**/*` resources
-// glob); `DORMOUSE_SHELL_INTEGRATION_DIR` overrides it for hosts that stage the
-// sidecar elsewhere (e.g. the VS Code bundle) and for tests.
-function resolveShellIntegrationDir(env, runtime = {}) {
-  const platformPath = (runtime.platform || process.platform) === 'win32' ? path.win32 : path.posix;
-  return env.DORMOUSE_SHELL_INTEGRATION_DIR || platformPath.join(runtime.dirname || __dirname, 'shell-integration');
 }
 
 // Basename of a shell path, lowercased and with any `.exe` dropped, handling
@@ -417,7 +374,7 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
     }
   }
 
-  if (stem === 'bash' && bashArgsAreInjectable(shellArgs)) {
+  if (stem === 'bash' && shellArgs.every(arg => BASH_INJECTABLE_ARGS.has(arg))) {
     const script = platformPath.join(integrationDir, 'bash', 'shellIntegration.bash');
     if (fileExists(script, fsModule)) {
       return { env: signing, shellArgs: ['--init-file', script] };
@@ -513,20 +470,17 @@ function resolveSpawnConfig(options, runtime = {}) {
   const missingExplicitCwd = Boolean(cwd) && !directoryExists(cwd, fsModule);
   // An empty array means "no override," not "no args" — fall through to the
   // login-flag default so `~/.zprofile` runs and PATH includes Homebrew/asdf.
-  const shellArgs = explicitArgs && explicitArgs.length > 0
-    ? explicitArgs
-    : resolveLoginArg(shell, platform);
+  const shellArgs = explicitArgs?.length ? explicitArgs
+    : platform === 'win32' || LOGIN_ARG_UNSUPPORTED_SHELLS.has(shellStem(shell)) ? [] : ['-l'];
 
-  // Resolve the integration dir from the original env before the internal
-  // DORMOUSE_* vars are stripped below.
-  const integrationDir = resolveShellIntegrationDir(env, runtime);
-  const paneEnv = withoutGuiNodeDir(env, platform);
-  const envWithCliPath = withoutInheritedMsysOriginalPath(
-    withoutInternalDormouseEnv(withPrependedPath(paneEnv, env.DORMOUSE_CLI_BIN, platform)),
-    platform,
-  );
+  // The per-shell scripts ship beside this file (standalone's `../sidecar/**/*`
+  // resources glob); DORMOUSE_SHELL_INTEGRATION_DIR overrides that for a host
+  // staging the sidecar elsewhere (VS Code's bundle) and for tests. Read from
+  // the original env, before `paneEnvironment` strips it.
+  const platformPath = platform === 'win32' ? path.win32 : path.posix;
+  const integrationDir = env.DORMOUSE_SHELL_INTEGRATION_DIR || platformPath.join(runtime.dirname || __dirname, 'shell-integration');
   const childEnv = {
-    ...withoutForeignTerminalEnv(envWithCliPath, platform),
+    ...paneEnvironment(env, platform),
     TERM_PROGRAM: 'iTerm.app',
     TERM_PROGRAM_VERSION: ITERM2_COMPAT_VERSION,
     LC_TERMINAL: 'iTerm2',
@@ -1046,14 +1000,6 @@ function parseWindowsPortScan(output) {
 }
 module.exports.parseWindowsPortScan = parseWindowsPortScan;
 
-/** Both tables a Windows port scan needs, from one PowerShell start; what it
- *  printed before failing or timing out still counts. */
-async function readWindowsPortTables(runtime, timeout) {
-  const output = await runPowerShell(WINDOWS_PORT_SCAN_SCRIPT, runtime, timeout)
-    .catch((err) => (typeof err?.stdout === 'string' ? err.stdout : ''));
-  return parseWindowsPortScan(output);
-}
-
 /** Format a Linux /proc/net hex IPv4 address (little-endian per byte). */
 function parseHexIpv4(hex) {
   const octets = [];
@@ -1241,9 +1187,7 @@ async function macListeningPorts(runtime = {}) {
 
 /** ConvertTo-Json emits a bare object (not an array) for a single row. */
 function normalizeJsonArray(parsed) {
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed == null) return [];
-  return [parsed];
+  return Array.isArray(parsed) ? parsed : parsed == null ? [] : [parsed];
 }
 
 /**
@@ -1312,7 +1256,7 @@ function scanDeadline(runtime, budgetMs) {
 }
 
 /** `runtime.netTcpConnections` holds the rows a port scan already read beside
- *  its process table (`readWindowsPortTables`), or null when that query
+ *  its process table (`WINDOWS_PORT_SCAN_SCRIPT`), or null when that query
  *  failed there; absent, the cmdlet runs here. `runtime.scanRemaining` is the
  *  port scan's deadline, when one already runs. */
 async function windowsListeningPorts(runtime = {}, names) {
@@ -1543,7 +1487,11 @@ async function getOpenPortsForPids(rootList, runtime = {}) {
   let msysPs;
   if (windows) for (const shell of shellOf.values()) if ((msysPs = msysPsFor(shell, runtime.fsModule))) break;
   const [tables, msysRows] = await Promise.all([
-    windows ? readWindowsPortTables(runtime, scanRemaining()) : readProcessTable(runtime).then((pairs) => ({ pairs })),
+    // Both Windows tables from one PowerShell start; what it printed before
+    // failing or timing out still counts.
+    windows ? runPowerShell(WINDOWS_PORT_SCAN_SCRIPT, runtime, scanRemaining())
+      .catch((err) => (typeof err?.stdout === 'string' ? err.stdout : '')).then(parseWindowsPortScan)
+      : readProcessTable(runtime).then((pairs) => ({ pairs })),
     msysPs ? runTextLenient(runtime, msysPs, ['-a'], { timeout: OPEN_PORT_TIMEOUT_MS }).then(parseMsysPs) : [],
   ]);
   const { pairs } = tables;
@@ -1851,12 +1799,12 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       failSpawn(id, err);
       return;
     }
-    if (options?.aux && validAuxOwner(id, options.aux)) {
-      auxTerminals.set(id, { parentId: options.aux.parentId });
-    } else if (options?.aux) {
-      send("exit", { id, exitCode: 1 });
+    if (!options?.aux) auxTerminals.delete(id);
+    else if (validAuxOwner(id, options.aux)) auxTerminals.set(id, { parentId: options.aux.parentId });
+    else {
+      send('exit', { id, exitCode: 1 });
       return;
-    } else auxTerminals.delete(id);
+    }
     onAux(id, auxTerminals.has(id));
 
     let p;
@@ -2312,12 +2260,11 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     return answers;
   }
 
-  const cwdsForRoots = (roots) => getCwdsForPids([...new Set(roots.map((root) => root.pid))]);
-
   /** One answer for every id a save asks about, so N panes cost one process
    *  scan rather than N (docs/specs/transport.md -> "Persisted session types"). */
   async function getCwds(ids, requestId) {
-    send('cwds', { cwds: await answerForIds(ids, null, cwdsForRoots), requestId });
+    const cwds = await answerForIds(ids, null, roots => getCwdsForPids([...new Set(roots.map(root => root.pid))]));
+    send('cwds', { cwds, requestId });
   }
 
   /** One answer for every id a listing or a Dev-Server Chip / Tool serving pass

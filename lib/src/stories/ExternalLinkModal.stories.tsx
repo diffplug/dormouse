@@ -5,8 +5,8 @@ import { classifyDisplayMatch, inspectExternalUri } from '../lib/external-links'
 import { linkOpenRequest } from '../lib/external-link-confirmation';
 import { urlTargets } from '../components/wall/TerminalContextView';
 
-// A click that meant a terminal's link raises the dialog with number keys; a
-// document link, which a Tool's page can raise, without.
+// A click that meant a terminal's link puts Enter on Open; a document link,
+// which a Tool's page can raise, starts on Cancel.
 function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dialog }: { uri: string; displayText: string; documentLink?: boolean } & Pick<ComponentProps<typeof ExternalLinkModal>, 'handlers' | 'error' | 'busy'>) {
   return (
     <div className="relative h-[360px] w-[680px] overflow-hidden rounded bg-app-bg font-mono text-terminal-fg">
@@ -132,8 +132,8 @@ export const FileViewers: Story = {
     uri: 'file:///Users/dev/project/report.md',
     displayText: '[Report]',
     handlers: [
-      { tool: 'builtin:file', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
-      { tool: 'builtin:code', description: 'code editor (source)', reason: 'built-in' },
+      { tool: 'builtin:markdown', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
+      { tool: 'builtin:code', description: 'code editor', reason: 'built-in' },
     ],
   },
 };

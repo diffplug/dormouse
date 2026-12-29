@@ -1292,14 +1292,6 @@ cmd_verify() {
   return 1
 }
 
-cmd_logs() {
-  mkdir -p "$LOG_DIR"
-  touch "$LOG_DIR/relay.out.log" "$LOG_DIR/relay.err.log"
-  printf 'tailing %s/{relay.out.log,relay.err.log} — ctrl-c to stop\n' "$LOG_DIR"
-  printf 'systemd also records unit events: journalctl --user -u %s\n\n' "$UNIT"
-  tail -n 50 -f "$LOG_DIR/relay.out.log" "$LOG_DIR/relay.err.log"
-}
-
 cmd_restart() {
   systemctl --user restart "$UNIT"
   printf 'restarted; waiting for health...\n'
@@ -1453,7 +1445,13 @@ cmd_purge() {
 case "${1:-status}" in
   status) cmd_status ;;
   verify) cmd_verify ;;
-  logs) cmd_logs ;;
+  logs)
+    mkdir -p "$LOG_DIR"
+    touch "$LOG_DIR/relay.out.log" "$LOG_DIR/relay.err.log"
+    printf 'tailing %s/{relay.out.log,relay.err.log} — ctrl-c to stop\n' "$LOG_DIR"
+    printf 'systemd also records unit events: journalctl --user -u %s\n\n' "$UNIT"
+    tail -n 50 -f "$LOG_DIR/relay.out.log" "$LOG_DIR/relay.err.log"
+    ;;
   restart) cmd_restart ;;
   show-password) cmd_show_password ;;
   serve) cmd_serve ;;

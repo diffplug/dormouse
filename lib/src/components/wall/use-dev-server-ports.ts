@@ -91,7 +91,6 @@ function cancelIdle(handle: number | undefined): void {
 }
 
 const sources = new Set<CandidateSource>();
-let stopLoop: (() => void) | null = null;
 let scheduleScanNow: ((delay: number) => void) | null = null;
 
 /** Ports already matched, to the Surface that owns each and the command it was
@@ -103,27 +102,12 @@ const settled = new Map<number, { owner: string; run: string | undefined }>();
 /** A Wall arriving or leaving changes who can own a port, so re-validate:
  *  a resolution settled without it may now be ambiguous, or newly resolvable. */
 const acquireLoop = createRefCount({
-  onFirst: () => {
-    stopLoop = startCorrelationLoop();
-    return () => { stopLoop?.(); stopLoop = null; };
-  },
+  onFirst: startCorrelationLoop,
   onChange: () => {
     settled.clear();
     scheduleScanNow?.(DEBOUNCE_MS);
   },
 });
-
-/** id → fallback title across every mounted Wall; the first Wall to claim an id
- *  owns it, and a Wall only ever lists its own Surfaces. */
-function collectCandidates(): Map<string, string | null> {
-  const byId = new Map<string, string | null>();
-  for (const source of sources) {
-    for (const candidate of source()) {
-      if (!byId.has(candidate.id)) byId.set(candidate.id, candidate.title);
-    }
-  }
-  return byId;
-}
 
 function startCorrelationLoop(): () => void {
   let cancelled = false;
@@ -143,10 +127,7 @@ function startCorrelationLoop(): () => void {
 
     const wanted = getWantedDevServerPorts();
     // Drop settled ports that are no longer on screen (navigated away).
-    for (const port of [...settled.keys()]) {
-      if (!wanted.includes(port)) settled.delete(port);
-    }
-    if (wanted.length === 0) return 'idle';
+    for (const port of settled.keys()) if (!wanted.includes(port)) settled.delete(port);
 
     // Only chase ports we haven't matched yet — matched ones stay put.
     const unsettled = wanted.filter((port) => !settled.has(port));
@@ -154,17 +135,20 @@ function startCorrelationLoop(): () => void {
 
     running = true;
     try {
-      const titles = collectCandidates();
+      // Only the first Wall claiming an id supplies its title.
+      const titles = new Map<string, string | null>();
+      for (const source of sources) {
+        for (const { id, title } of source()) if (!titles.has(id)) titles.set(id, title);
+      }
 
-      // port → the surface ids that listen on it (loopback-reachable binds only).
-      const owners = new Map<number, string[]>();
+      // Multiple addresses on one terminal agree. Two terminals are ambiguous.
+      const owners = new Map<number, string | null>();
       const portsById = await openPortsByTerminal([...titles.keys()]);
       for (const [id, open] of Object.entries(portsById)) {
-        for (const entry of open) {
-          if (entry.protocol !== 'tcp' || !servesLoopback(entry.address)) continue;
-          const list = owners.get(entry.port) ?? [];
-          if (!list.includes(id)) list.push(id);
-          owners.set(entry.port, list);
+        for (const { port, protocol, address } of open) {
+          if (protocol !== 'tcp' || !servesLoopback(address)) continue;
+          const owner = owners.get(port);
+          owners.set(port, owner === undefined || owner === id ? id : null);
         }
       }
       if (cancelled) return 'busy';
@@ -174,29 +158,19 @@ function startCorrelationLoop(): () => void {
       const stillWanted = new Set(getWantedDevServerPorts());
       for (const port of unsettled) {
         if (!stillWanted.has(port)) continue;
-        const list = owners.get(port) ?? [];
-        // Exactly one owner ⇒ confident match; settle it. Zero (no pane) or
-        // two+ (ambiguous) ⇒ no match; leave it unsettled so we keep looking
-        // (e.g. the dev server is still starting up).
-        if (list.length === 1) {
-          settled.set(port, { owner: list[0], run: getTerminalPaneState(list[0]).currentCommand?.id });
-          setDevServerResolution(port, { paneId: list[0], fallbackTitle: titles.get(list[0]) ?? null });
-        } else {
+        const owner = owners.get(port);
+        if (owner == null) {
           setDevServerResolution(port, null);
+          continue;
         }
+        settled.set(port, { owner, run: getTerminalPaneState(owner).currentCommand?.id });
+        setDevServerResolution(port, { paneId: owner, fallbackTitle: titles.get(owner) ?? null });
       }
 
-      const remaining = getWantedDevServerPorts().some((port) => !settled.has(port));
-      return remaining ? 'pending' : 'idle';
+      return getWantedDevServerPorts().some(port => !settled.has(port)) ? 'pending' : 'idle';
     } finally {
       running = false;
     }
-  };
-
-  const scheduleRefresh = (delay: number) => {
-    if (cancelled) return;
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(runIdleScan, delay);
   };
 
   // Run a scan during idle time; keep polling only while ports are unmatched.
@@ -213,7 +187,9 @@ function startCorrelationLoop(): () => void {
         if (outcome === 'idle') steps = 0;
         const step = misses < steps ? PENDING_REFRESH_MS[misses] : undefined;
         misses++;
-        if (outcome === 'pending' && step) scheduleRefresh(step);
+        if (outcome !== 'pending' || !step) return;
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(runIdleScan, step);
       });
     });
   };

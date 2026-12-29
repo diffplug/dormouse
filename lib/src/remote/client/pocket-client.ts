@@ -901,7 +901,17 @@ export class PocketClient {
           reject(new Error('relay socket superseded'));
           return;
         }
-        this.#startHeartbeat(ws);
+        // The core pauses socket pings and session keepalives together while hidden.
+        this.#stopHeartbeat();
+        this.#heartbeat = new RelayHeartbeat(ws, this.#setTimer, () => {
+          this.#onClose(ws);
+          try {
+            ws.close();
+          } catch {
+            // already closing
+          }
+        });
+        this.#core.setSocketHeartbeat(this.#heartbeat);
         resolve();
       });
       ws.addEventListener('error', () => reject(new Error('relay socket error')));
@@ -1418,24 +1428,6 @@ export class PocketClient {
     }
   }
 
-  /**
-   * Ping the relay socket while the page is visible, on the session core's
-   * visibility as keepalives run (`docs/specs/relay.md` → "Routing"); a socket that
-   * stops answering is a drop, though no close arrived.
-   */
-  #startHeartbeat(ws: PocketSocket): void {
-    this.#stopHeartbeat();
-    this.#heartbeat = new RelayHeartbeat(ws, this.#setTimer, () => {
-      this.#onClose(ws);
-      try {
-        ws.close();
-      } catch {
-        // already closing
-      }
-    });
-    this.#core.setSocketHeartbeat(this.#heartbeat);
-  }
-
   #stopHeartbeat(): void {
     this.#heartbeat?.stop();
     this.#heartbeat = null;
@@ -1675,8 +1667,14 @@ export function localStoragePocketStorage(): PocketStorage {
       // this one's writes. Blocked storage contributes nothing and the mirror
       // still answers.
       const ids = new Set(passkeys.keys());
-      for (const key of keysWithPrefix(PASSKEY_PREFIX)) {
-        ids.add(key.slice(PASSKEY_PREFIX.length));
+      try {
+        const store = globalThis.localStorage;
+        for (let i = 0; i < store.length; i++) {
+          const key = store.key(i);
+          if (key?.startsWith(PASSKEY_PREFIX)) ids.add(key.slice(PASSKEY_PREFIX.length));
+        }
+      } catch {
+        // A browser with site data blocked can throw on the localStorage property itself.
       }
       return [...ids];
     },
@@ -1719,23 +1717,4 @@ function parseStoredSession(raw: string | null): PocketSession | null {
     // Unparseable is malformed.
   }
   return null;
-}
-
-/**
- * Every `localStorage` key under `prefix`, or none when the store cannot be
- * read at all — a browser with site data blocked throws on the property access
- * itself, not merely on `getItem`.
- */
-function keysWithPrefix(prefix: string): string[] {
-  const found: string[] = [];
-  try {
-    const store = globalThis.localStorage;
-    for (let i = 0; i < store.length; i++) {
-      const key = store.key(i);
-      if (key?.startsWith(prefix)) found.push(key);
-    }
-  } catch {
-    // Nothing readable is nothing to report.
-  }
-  return found;
 }

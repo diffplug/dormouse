@@ -7,7 +7,6 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { Terminal } from '@xterm/xterm';
 import type { DirectoryEntry, TerminalAttachResult } from 'remote-lib-common';
 
 import { RemotePtyAdapter, type RemoteAdapterClient, type TerminalHandlers } from './remote-adapter';
@@ -49,8 +48,6 @@ vi.mock('../../lib/platform', async () => {
 import { getMouseSelectionState } from '../../lib/mouse-selection';
 import { getOrCreateTerminal } from '../../lib/terminal-registry';
 
-const flush = (terminal: Terminal) => new Promise<void>((resolve) => terminal.write('', resolve));
-
 describe('a Pocket pane attached to a running program', () => {
   it('captures the mouse and brackets pastes as the program asked before the attach', async () => {
     adapter.current = new RemotePtyAdapter(client);
@@ -59,7 +56,7 @@ describe('a Pocket pane attached to a running program', () => {
 
     const result: TerminalAttachResult = { cols: 80, rows: 24, modes: { ...FRESH_TERMINAL_MODES, mouseTracking: 'vt200', bracketedPaste: true } };
     attached.at(-1)!.onAttached(result);
-    await flush(terminal);
+    await new Promise<void>((resolve) => terminal.write('', resolve));
 
     expect(getMouseSelectionState('surface:1').mouseReporting).toBe('vt200');
     expect(getMouseSelectionState('surface:1').bracketedPaste).toBe(true);

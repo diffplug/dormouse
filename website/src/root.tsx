@@ -62,17 +62,12 @@ export function Layout({ children }: { children: ReactNode }) {
   );
 }
 
-/** One pageview per path, unless the route sends its own (`SiteRouteHandle`). */
-function usePageviews() {
+export default function Root() {
   const { pathname } = useLocation();
   const ownPageview = useMatches().some((match) => (match.handle as SiteRouteHandle | undefined)?.ownPageview);
   useEffect(() => {
     if (!ownPageview) trackPageview();
   }, [pathname, ownPageview]);
-}
-
-export default function Root() {
-  usePageviews();
   return (
     <PopupEscapeEmbedUrlContext.Provider value={youtubeEmbedUrl(YOUTUBE_MUSIC_VIDEO)}>
       <Outlet />

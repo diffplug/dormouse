@@ -7,6 +7,7 @@ import type { ToolControlResult, ToolHostRequest, MintedLaunch, ToolSaveRequest,
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
+import { backspace } from 'dor/commands/picker-core';
 import { normalizeExternalUri } from '../external-links';
 import { cwdPathsEqual } from '../terminal-state';
 import { createOwnerPtyStream, type OwnerPtyStream } from '../../host/owner-pty';
@@ -257,7 +258,10 @@ export class FakePtyAdapter implements PlatformAdapter {
           const result = command === 'git status' ? 'On branch main\r\nnothing to commit, working tree clean' : command.startsWith('echo ') ? command.slice(5) : command === 'pwd' ? aux.cwd : command ? `Demo shell: ${command}` : '';
           if (result) output += result + '\r\n';
           output += '\x1b]633;D;0\x07' + prompt();
-        } else if (char === '\x7f') { if (input) { input = input.slice(0, -1); output += '\b \b'; } }
+        } else if (char === '\x7f') {
+          const erased = backspace(input);
+          if (erased) { input = erased.line; output += erased.echo; }
+        }
         else { input += char; output += char; }
       }
       if (output) this.sendOutput(id, output);
@@ -316,11 +320,8 @@ export class FakePtyAdapter implements PlatformAdapter {
     // Only a PTY that is running reports the exit its kill causes; an id with
     // none stops nothing, and a host reports nothing for it.
     const running = this.terminals.has(id);
-    const timers = this.activeTimers.get(id);
-    if (timers) {
-      timers.forEach(clearTimeout);
-      this.activeTimers.delete(id);
-    }
+    this.activeTimers.get(id)?.forEach(clearTimeout);
+    this.activeTimers.delete(id);
     this.terminals.delete(id);
     this.pendingAuxPrompts.delete(id);
     this.terminalSizes.delete(id);
@@ -475,16 +476,17 @@ export class FakePtyAdapter implements PlatformAdapter {
       timers.push(timer);
     }
 
-    if (scenario.exitCode !== undefined) {
+    const { exitCode } = scenario;
+    if (exitCode !== undefined) {
       const exitTimer = setTimeout(() => {
         if (!this.terminals.has(id)) return;
         // The process is gone: a later kill of the id stops nothing and reports
         // nothing, as a host that forgot the PTY on its exit does.
         this.terminals.delete(id);
         this.activeTimers.delete(id);
-        this.alertManager.onExit(id, scenario.exitCode ?? 0);
+        this.alertManager.onExit(id, exitCode);
         for (const handler of this.exitHandlers) {
-          handler({ id, exitCode: scenario.exitCode ?? 0 });
+          handler({ id, exitCode });
         }
       }, cumulativeDelay + 100);
       timers.push(exitTimer);

@@ -50,9 +50,9 @@ describe('toolImprovePrompt', () => {
   });
 
   it('offers a built-in only the routes that exist: a user Tool of my own, or an issue', () => {
-    expect(prompt({ toolName: 'file', toolScope: 'builtin', command: 'dor __view-file /Users/me/a.md' })).toBe([
+    expect(prompt({ toolName: 'markdown', toolScope: 'builtin', command: 'dor __view-markdown /Users/me/a.md' })).toBe([
       ...LEAD,
-      'This is `builtin:file`, a Dor Tool built into Dormouse, running in Surface `surface:4`.',
+      'This is `builtin:markdown`, a Dor Tool built into Dormouse, running in Surface `surface:4`.',
       'It cannot be edited in place. The two ways to change it:',
       '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.',
       '- Or file an issue at https://github.com/diffplug/dormouse/issues.',
@@ -108,10 +108,10 @@ describe('a launch a `dor` caller made', () => {
     expect(reproduce({ toolName: 'docs', toolLaunch: { cwd: '/repo' } })).toContain('`dor tool --fresh --cwd /repo docs`');
     expect(reproduce({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'], toolLaunch: { cwd: '/srv' } }))
       .toBe('1. Start the copy with `dor tool --cwd /srv -- python3 -m http.server 0`, which prints its Surface id.');
-    expect(reproduce({ toolName: 'file', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))
-      .toContain('`dor open --fresh --tool builtin:file /repo/a.md`');
+    expect(reproduce({ toolName: 'markdown', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))
+      .toContain('`dor open --fresh --tool builtin:markdown /repo/a.md`');
     // A built-in's names the running one once too.
-    expect(toolImprovePrompt(toolImproveFacts(SURFACE, tool({ toolName: 'file', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))!, 'reproduce')
+    expect(toolImprovePrompt(toolImproveFacts(SURFACE, tool({ toolName: 'markdown', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))!, 'reproduce')
       .match(/surface:4/g)).toHaveLength(1);
     // `dor open --tool md notes.md` records its file as the target and no arguments.
     expect(reproduce({ toolName: 'md', toolScope: 'user', toolTarget: '/repo/my notes.md', toolLaunch: { cwd: '/repo' } }))

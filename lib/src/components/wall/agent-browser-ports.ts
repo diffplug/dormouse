@@ -51,10 +51,6 @@ function emitWanted(): void {
   for (const listener of wantedListeners) listener();
 }
 
-function emitResolutions(): void {
-  for (const listener of resolutionListeners) listener();
-}
-
 export function requestDevServerPort(port: number): void {
   const next = (wanted.get(port) ?? 0) + 1;
   wanted.set(port, next);
@@ -83,24 +79,16 @@ export function getWantedDevServerPorts(): number[] {
 
 export function subscribeWantedDevServerPorts(listener: () => void): () => void {
   wantedListeners.add(listener);
-  return () => {
-    wantedListeners.delete(listener);
-  };
-}
-
-function resolutionEqual(a: DevServerResolution | null, b: DevServerResolution | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.paneId === b.paneId && a.fallbackTitle === b.fallbackTitle;
+  return () => wantedListeners.delete(listener);
 }
 
 export function setDevServerResolution(port: number, match: DevServerResolution | null): void {
   const prev = resolutions.get(port);
   // Keep the stored reference stable when nothing changed — useSyncExternalStore
   // requires getSnapshot to return a consistent value or it re-renders forever.
-  if (prev !== undefined && resolutionEqual(prev, match)) return;
+  if (prev === match || (prev && match && prev.paneId === match.paneId && prev.fallbackTitle === match.fallbackTitle)) return;
   resolutions.set(port, match);
-  emitResolutions();
+  for (const listener of resolutionListeners) listener();
 }
 
 export function getDevServerResolution(port: number): DevServerResolution | null {
@@ -109,9 +97,7 @@ export function getDevServerResolution(port: number): DevServerResolution | null
 
 export function subscribeDevServerResolutions(listener: () => void): () => void {
   resolutionListeners.add(listener);
-  return () => {
-    resolutionListeners.delete(listener);
-  };
+  return () => resolutionListeners.delete(listener);
 }
 
 // --- reload re-validate signal ---
@@ -127,9 +113,7 @@ export function triggerDevServerRescan(): void {
 
 export function subscribeDevServerRescan(listener: () => void): () => void {
   rescanListeners.add(listener);
-  return () => {
-    rescanListeners.delete(listener);
-  };
+  return () => rescanListeners.delete(listener);
 }
 
 /** Header hook: register interest in a loopback `port` (or none) and return the

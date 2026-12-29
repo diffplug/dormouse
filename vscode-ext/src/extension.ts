@@ -54,10 +54,7 @@ function setupPanel(
   // other live PTY, so they have a recovery command waiting too — claimed by
   // pane id, since the Dormouse view is claiming its own share of the same
   // record (docs/compatible-agents.md -> "Cold restore").
-  const recoveryCommands = takeRecoveryCommands(
-    context,
-    (savedSession?.panes ?? []).map((pane) => pane.id),
-  );
+  const recoveryCommands = takeRecoveryCommands(context, savedSession?.panes.map((pane) => pane.id) ?? []);
   const channel = serveWebview(panel.webview, mediaPath, initialState, getSelectedShell?.(), recoveryCommands);
 
   const router = attachRouter(channel, {
@@ -120,20 +117,17 @@ export function activate(context: vscode.ExtensionContext) {
     applyShell(resolveSelectedShell(context, await ptyManager.getAvailableShells()));
   };
 
-  const postNewTerminal = async (message: Omit<NewTerminalMessage, 'type'>) => {
+  // Focusing resolves the view, so its document may still be on the way.
+  const postToView = async (message: ExtensionMessage) => {
     await vscode.commands.executeCommand('dormouse.view.focus');
     for (const delay of [0, 50, 200]) {
-      if (delay > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-      const posted = await provider.postMessage({
-        type: 'dormouse:newTerminal',
-        ...message,
-      });
-      if (posted) return true;
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (await provider.postMessage(message)) return true;
     }
     return false;
   };
+  const postNewTerminal = (message: Omit<NewTerminalMessage, 'type'>) =>
+    postToView({ type: 'dormouse:newTerminal', ...message });
 
   // Warm up shell detection in the background so the picker/+ buttons
   // don't pay the cold-start cost (child fork + WSL probe) when the user
@@ -179,14 +173,7 @@ export function activate(context: vscode.ExtensionContext) {
       setupPanel(context, panel, undefined, () => provider.getSelectedShell());
     }),
     vscode.commands.registerCommand('dormouse.debugTheme', async () => {
-      await vscode.commands.executeCommand('dormouse.view.focus');
-      for (const delay of [0, 50, 200]) {
-        if (delay > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-        const posted = await provider.postMessage({ type: 'dormouse:openThemeDebugger' });
-        if (posted) return;
-      }
+      if (await postToView({ type: 'dormouse:openThemeDebugger' })) return;
       void vscode.window.showWarningMessage('Dormouse: open the Dormouse view before debugging the theme.');
     }),
     vscode.commands.registerCommand('dormouse.newTerminal', async () => {

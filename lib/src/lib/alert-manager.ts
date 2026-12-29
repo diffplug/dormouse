@@ -136,11 +136,6 @@ function attentionOf(record: ProgramRecord): ProgramAttention {
   return { state: record.state as ProgramAttention['state'], kind: record.kind };
 }
 
-/** The `status` detail of a record in an attention state. */
-function statusNotification(record: ProgramRecord): ActivityNotification {
-  return { source: 'OSC 7501', title: null, body: record.msg, status: attentionOf(record) };
-}
-
 /** A Session finished something. Dispatched before any suppression or ring decision. */
 export type CompletionEvent =
   /** A record landed in an attention state it was not in. */
@@ -427,16 +422,11 @@ export class AlertManager {
     return null;
   }
 
-  private progressOf(entry: AlertEntry, phase: ProgramPhase): number | null {
-    if (phase !== 'working') return null;
-    return workingProgress(entry.records.list())?.progress ?? entry.progress?.percent ?? null;
-  }
-
   /** What `status` shows while it is a source: the most urgent attention record. */
   private latchDetail(entry: AlertEntry, latch: Latch): ActivityNotification {
     const record = latch.sources.has('status') ? attentionRecord(entry.records.list()) : null;
     // A latch is never empty, and `status` leaves it once no record asks for the user.
-    if (record) return statusNotification(record);
+    if (record) return { source: 'OSC 7501', title: null, body: record.msg, status: attentionOf(record) };
     const report = latch.sources.get('report');
     const exit = latch.sources.get('exit');
     return report ? richer(exit ?? null, report) : exit!;
@@ -470,14 +460,16 @@ export class AlertManager {
       case 'status':
         this.deliver(id, entry, 'status', null);
         break;
-      case 'commandFinished':
+      case 'commandFinished': {
         if (!event.seen) break;
+        const command = event.displayCommand.trim() || DEFAULT_COMMAND_TITLE;
         this.deliver(id, entry, 'exit', {
           source: 'COMMAND_EXIT',
           title: 'Command finished',
-          body: formatCommandExitBody(event.displayCommand, event.exitCode),
+          body: event.exitCode === undefined ? command : `${command} exited ${event.exitCode}`,
         });
         break;
+      }
       case 'notification':
         this.deliver(id, entry, 'report', event.notification);
         break;
@@ -490,8 +482,15 @@ export class AlertManager {
   /** Engaged, a completion is held — a TODO at once, rung if the user goes
    *  idle or leaves the host; otherwise it rings. Publishes. */
   private deliver(id: string, entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
-    if (this.isEngaged(id)) this.hold(entry, source, detail);
-    else this.raiseRing(entry, source, detail);
+    if (this.isEngaged(id)) {
+      // Hold as a TODO unless blocked. Idle or leaving the host can still ring it.
+      joinLatch(entry.held ??= { sources: new Map() }, source, detail);
+      this.holdTodo(entry);
+    } else {
+      // A source joining an active ring shares its episode, leaving TODO alone.
+      const ring = entry.ring ??= { episode: createAlertEpisode(), sources: new Map() };
+      joinLatch(ring, source, detail);
+    }
     this.notify(id);
   }
 
@@ -533,7 +532,7 @@ export class AlertManager {
     const standing = options.until === 'rest' ? attentionRecord(entry.records.list()) : null;
     if (standing) return settledAwait({ kind: 'resolved', cause: standing.state as AwaitCause, waitedMs: 0 });
 
-    let settled = false;
+    const waiters = this.awaits.get(id) ?? new Set<AwaitWaiter>();
     let resolveOutcome!: (outcome: AwaitOutcome) => void;
     const promise = new Promise<AwaitOutcome>((resolve) => {
       resolveOutcome = resolve;
@@ -542,11 +541,12 @@ export class AlertManager {
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 
     const settle = (outcome: AwaitOutcome): void => {
-      if (settled) return;
-      settled = true;
+      // Membership is the settled flag, so a stale cancel or late timer is a no-op.
+      if (!waiters.delete(waiter)) return;
+      // Only this set: `dispose` may have detached it, and a later await parked a new one.
+      if (!waiters.size && this.awaits.get(id) === waiters) this.awaits.delete(id);
       clearTimeout(graceTimer);
       clearTimeout(timeoutTimer);
-      this.dropWaiter(id, waiter);
       resolveOutcome(outcome);
       // `awaited` may have just gone false.
       this.notify(id);
@@ -569,7 +569,8 @@ export class AlertManager {
       cancel: () => settle({ kind: 'cancelled', waitedMs: Date.now() - startedAt }),
     };
 
-    this.addWaiter(id, waiter);
+    waiters.add(waiter);
+    this.awaits.set(id, waiters);
 
     // Is there anything to wait for? A running foreground command answers yes
     // outright, and so, under `rest`, does work in progress. Otherwise give the
@@ -607,20 +608,6 @@ export class AlertManager {
     return null;
   }
 
-  private addWaiter(id: string, waiter: AwaitWaiter): void {
-    let waiters = this.awaits.get(id);
-    if (!waiters) {
-      waiters = new Set();
-      this.awaits.set(id, waiters);
-    }
-    waiters.add(waiter);
-  }
-
-  private dropWaiter(id: string, waiter: AwaitWaiter): void {
-    const waiters = this.awaits.get(id);
-    if (waiters?.delete(waiter) && waiters.size === 0) this.awaits.delete(id);
-  }
-
   private eachWaiter(id: string, visit: (waiter: AwaitWaiter) => void): void {
     // Snapshot: settling removes the waiter from the set being walked.
     for (const waiter of [...(this.awaits.get(id) ?? [])]) visit(waiter);
@@ -656,45 +643,28 @@ export class AlertManager {
     if (!entry) return;
 
     for (const event of events) {
-      switch (event.type) {
-        case 'commandLine':
-          entry.pendingCommandLine = event.commandLine;
-          break;
-        case 'commandStart':
-          this.startCommandExitWatch(id, entry, event);
-          this.settle(id, entry);
-          break;
-        case 'commandFinish':
-          this.finishCommandExitWatch(id, entry, event.exitCode);
-          this.settle(id, entry);
-          break;
-        case 'promptStart':
-        case 'promptEnd':
-          // A prompt means nothing is in the foreground any more, even if the
-          // shell never sent a finish event.
-          this.finishCommandExitWatch(id, entry, undefined);
-          this.settle(id, entry);
-          break;
+      if (event.type === 'commandLine') {
+        entry.pendingCommandLine = event.commandLine;
+        continue;
       }
+      if (event.type === 'commandStart') {
+        entry.records.dropAll();
+        this.endRun(entry);
+        const resolved = resolveCommandStart(entry.pendingCommandLine, event);
+        entry.pendingCommandLine = null;
+        const key = resolved.rawCommandLine === null ? null : commandWatchKey(resolved.rawCommandLine);
+        entry.commandExitWatch = {
+          displayCommand: resolved.displayCommand,
+          agent: key !== null && AGENT_COMMANDS.has(key),
+          seen: this.isEngaged(id),
+        };
+        this.eachWaiter(id, (waiter) => waiter.onCommandStart());
+      } else if (event.type === 'commandFinish' || event.type === 'promptStart' || event.type === 'promptEnd') {
+        // A prompt ends the foreground command even without a finish event.
+        this.finishCommandExitWatch(id, entry, event.type === 'commandFinish' ? event.exitCode : undefined);
+      } else continue;
+      this.settle(id, entry);
     }
-  }
-
-  private startCommandExitWatch(
-    id: string,
-    entry: AlertEntry,
-    event: Extract<TerminalSemanticEvent, { type: 'commandStart' }>,
-  ): void {
-    entry.records.dropAll();
-    this.endRun(entry);
-    const resolved = resolveCommandStart(entry.pendingCommandLine, event);
-    entry.pendingCommandLine = null;
-    const key = resolved.rawCommandLine === null ? null : commandWatchKey(resolved.rawCommandLine);
-    entry.commandExitWatch = {
-      displayCommand: resolved.displayCommand,
-      agent: key !== null && AGENT_COMMANDS.has(key),
-      seen: this.isEngaged(id),
-    };
-    this.eachWaiter(id, (waiter) => waiter.onCommandStart());
   }
 
   /** A finish, a prompt, or PTY exit: the command's end, then the boundary's drops. */
@@ -730,17 +700,6 @@ export class AlertManager {
     entry.reporting = false;
     entry.progress = null;
     entry.tracker.reset();
-  }
-
-  /**
-   * The one path every ring takes (`docs/specs/alert.md` -> Clearing And TODO),
-   * whatever the source. Opening a ring starts an episode and shows its own
-   * detail, leaving TODO alone; a source joining an active ring enriches that
-   * same summons, its detail shown only if at least as rich as what is shown.
-   */
-  private raiseRing(entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
-    const ring = entry.ring ??= { episode: createAlertEpisode(), sources: new Map() };
-    joinLatch(ring, source, detail);
   }
 
   /**
@@ -875,13 +834,6 @@ export class AlertManager {
     return Date.now() < entry.echoUntil;
   }
 
-  /** The user is looking: the completion is a TODO already, kept to ring if
-   *  they go idle or leave the host — unless it shows a blocked record. */
-  private hold(entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
-    joinLatch(entry.held ??= { sources: new Map() }, source, detail);
-    this.holdTodo(entry);
-  }
-
   /** A hold's TODO: on at once, with what the hold shows, unless that is a blocked record. */
   private holdTodo(entry: AlertEntry): void {
     if (entry.held === null) return;
@@ -969,17 +921,19 @@ export class AlertManager {
   getState(id: string): AlertState {
     const entry = this.entries.get(id);
     if (!entry || this.auxTerminals.has(id)) return DEFAULT_ALERT_STATE;
+    const records = entry.records.list();
     const phase = this.phaseOf(entry);
     const ringDetail = entry.ring && this.latchDetail(entry, entry.ring);
     return {
-      status: this.getProjectedStatus(id, entry),
+      status: entry.ring ? 'ALERT_RINGING'
+        : entry.commandExitWatch?.seen && !this.isEngaged(id) ? 'COMMAND_EXIT_ARMED' : 'IDLE',
       todo: entry.todo,
       notification: ringDetail && !(entry.todo && isBlockedDetail(ringDetail)) ? ringDetail : entry.notification,
       awaited: this.awaits.has(id),
       episode: entry.ring?.episode ?? null,
       phase,
-      progress: this.progressOf(entry, phase),
-      records: entry.records.list(),
+      progress: phase === 'working' ? workingProgress(records)?.progress ?? entry.progress?.percent ?? null : null,
+      records,
     };
   }
 
@@ -1085,13 +1039,6 @@ export class AlertManager {
     return this.getOrCreateEntry(id);
   }
 
-  private getProjectedStatus(id: string, entry: AlertEntry): SessionStatus {
-    if (entry.ring !== null) return 'ALERT_RINGING';
-    // Armed: a seen command running while nobody engages it.
-    if (entry.commandExitWatch?.seen && !this.isEngaged(id)) return 'COMMAND_EXIT_ARMED';
-    return 'IDLE';
-  }
-
   private getOrCreateEntry(id: string): AlertEntry {
     let entry = this.entries.get(id);
     if (!entry) {
@@ -1195,10 +1142,4 @@ function awaitCauseFor(until: AwaitUntil, event: CompletionEvent): AwaitCause | 
 /** An await that was over before it parked: nothing to cancel, nothing to clean up. */
 function settledAwait(outcome: AwaitOutcome): AwaitHandle {
   return { promise: Promise.resolve(outcome), cancel: () => {} };
-}
-
-function formatCommandExitBody(displayCommand: string, exitCode: number | undefined): string {
-  const command = displayCommand.trim() || DEFAULT_COMMAND_TITLE;
-  if (exitCode === undefined) return command;
-  return `${command} exited ${exitCode}`;
 }

@@ -96,8 +96,7 @@ Source of truth: `lib/src/components/wall/keyboard/handle-mouse-selection-keys.t
 
 ### 3.7 Ending a Selection
 
-- Releasing the button ends the drag and fixes the selection; the copy editor (§4) opens.
-- It persists until the editor is dismissed (§4.5).
+- **Release must finish only its own drag and open the copy editor (§4).** The selection stays until dismissal (§4.5).
 - **A new mouse-down in the terminal content area replaces any existing selection immediately**, its editor with it.
 
 ### 3.8 Drags the Inside Program Owns
@@ -110,28 +109,30 @@ A primary mouse drag that reaches the inside program (§6.1) is **shadowed**: it
 
 Source of truth: `finishProgramDrag` in `lib/src/lib/terminal-mouse-router.ts`, pinned by `lib/src/lib/terminal-mouse-router.test.ts`.
 
----
-
 ### 3.9 Select All
 
 **Must keep macOS ⌘A from selecting Dormouse's UI or a terminal's buffer**; text fields, Tool iframes, and browser panes keep it.
 
 Source of truth: `isMacSelectAll` in `lib/src/lib/select-all.ts`.
 
+---
+
 ## 4. Copy Editor
 
-Mouse-up over a terminal-handled drag opens the **copy editor**, as does the copy chord over a shadowed one (§3.8): the text a copy would produce, every line break the selection crossed marked (rationale).
+**Must open the copy editor on mouse-up after a terminal-handled drag or the copy chord over a shadowed one** (§3.8). **Must show the clipboard text, retaining every crossed break as a mark on its preceding line** (rationale).
 
 ### 4.1 Formats
 
+**Must keep duplicates selectable** and identify the first matching format in cycle order before edits.
+
 | Format | Clipboard text |
 |---|---|
-| **Auto** (opens here) | Decoration stripped, each break judged on its own (§4.1.1). |
-| **Exact** | As displayed: selected rows joined by `\n`, each trimmed of trailing whitespace — soft-wrapped rows included. |
-| **Spaces** | Decoration stripped, blank lines dropped, every break one space, continuation indents and each later line's quote prefix removed. |
+| **Auto** (opens here) | Strip decoration and judge each break (§4.1.1). |
+| **Exact** | Join right-trimmed rows, including soft wraps, with `\n`. |
+| **Spaces** | Strip decoration, blank lines, continuation indents and subsequent quote prefixes. Join with one space. |
 | **No breaks** | As Spaces, every break deleted. |
 
-**Decoration** is a frame-only line (dropped), a leading or trailing run of box drawing (`U+2500–U+259F`, Box Drawing and Block Elements), and a TUI's leading bullet (`⏺`, `⎿`, `●`). A **quote prefix** is a `>`, or a quote bar (`▏ ▎ ▍`) at most two spaces from its text, per level, with text after it; a line of bars alone is blank, written between quoted lines with the shallower one's prefix. **Must write a quote bar as `>`, drop a quote prefix with the break deleted before it, and keep a break where quote depth changes** (rationale). **Must read cells through xterm's wide-character continuation cells.** **A deleted soft wrap joins its rows exactly**, keeping a blank on either side of it. **Every judgement reads a soft wrap's rows as one line**, indented as its first row (rationale). **Never rewrap a block-shape selection**: it is a rectangular slab, so Auto reads it as Exact, and it has no wider scope (§4.2) and no edge keys (§4.3).
+**Decoration** is a frame-only line (dropped), a leading or trailing run of box drawing (`U+2500–U+259F`, Box Drawing and Block Elements), and a TUI's leading bullet (`⏺`, `⎿`, `●`). A **quote prefix** is a `>`, or a quote bar (`▏ ▎ ▍`) at most two spaces from its text, per level, with text after it; a line of bars alone is blank, written between quoted lines with the shallower one's prefix. **Must write a quote bar as `>`, drop a quote prefix with the break deleted before it, and keep a break where quote depth changes** (rationale). **Must read cells through xterm's wide-character continuation cells.** **A deleted soft wrap joins its rows exactly**, keeping a blank on either side of it. **Every judgement reads a soft wrap's rows as one line**, indented as its first row (rationale). **Never rewrap block selections.** They lack wider scopes (§4.2) and edge keys (§4.3). Auto uses Exact.
 
 Source of truth: `render` in `lib/src/lib/copy-text.ts`, pinned by `lib/src/lib/copy-text.test.ts`.
 
@@ -139,7 +140,7 @@ Source of truth: `render` in `lib/src/lib/copy-text.ts`, pinned by `lib/src/lib/
 
 **Must delete true soft wraps before judging hard breaks against their surrounding logical lines.** The ordered heuristic, including its bounded local width estimate, lives at `autoBreak` (rationale).
 
-**Must trim leading/trailing blank lines, collapse blank runs, and remove shared indent**, keeping relative indent. **Must use full row indentation for mid-line starts.**
+**Must trim outer blank lines, collapse each interior blank run to one line and remove shared indent.** A mid-line start uses the full row’s indentation.
 
 Source of truth: `autoBreak` in `lib/src/lib/copy-text.ts`.
 
@@ -275,7 +276,7 @@ When the inside program has opted in via `\e[?2004h`, the PTY gets `\e[200~`, th
 
 **Must defang every bracketed payload:** replace each `\e` with visible U+241B before wrapping, or an embedded `\e[201~` closes the boundary and later newlines submit. **Never filter the unbracketed branch:** with no paste boundary, filtering only corrupts deliberate escape sequences. Both branches are pinned by `lib/src/lib/clipboard.test.ts`.
 
-Source of truth: `defangPasteEscapes` in `lib/src/lib/clipboard.ts`.
+Source of truth: `writePasteToPty` in `lib/src/lib/clipboard.ts`.
 
 ### 8.6 Paste Content
 
@@ -287,7 +288,7 @@ Paste reads the clipboard in three tiers, preferred in order:
 
 Every tier empty ⇒ silent no-op; **a failed native read must show a pane notice instead**.
 
-`standalone/sidecar/clipboard-ops.js` reads the clipboard for both hosts' Node side, and writes it for standalone's, by shelling out to each platform's clipboard tools. **Every spawn must pass `windowsHide`** (CREATE_NO_WINDOW; rationale).
+`standalone/sidecar/clipboard-ops.js` runs clipboard tools for both Node hosts’ reads and standalone’s writes. **Must retry Linux reads on the other display system after failure or unusable output**, including a failed PNG write. **Must retain valid file URIs in order when another entry is malformed.** **Every spawn must pass `windowsHide`** (CREATE_NO_WINDOW; rationale).
 
 **Standalone reads the clipboard in Rust on Windows (Win32, also writing it) and Linux (GTK)**, with the same image cleanup; macOS uses the sidecar.
 
@@ -332,16 +333,16 @@ Neither `params` nor the URI is parsed at the PTY boundary.
 
 **Never report a primary link press to the program (§6.1).** Resolve the pressed cell regardless of hover and activate only on release over the same link.
 
-**Activation never opens directly**: xterm.js's `linkHandler` reads the link's rendered display text from the buffer range xterm supplies. A local `file:` link whose display text names its target previews (`docs/specs/dor-tool.md` -> "Terminal links"); every other click, and any preview that fails, opens the confirmation dialog carrying the URI *and* the display text. The dialog shows the parsed target in one of these states:
+**Activation never opens directly**: xterm.js's `linkHandler` reads the link's rendered display text from the buffer range xterm supplies. A local `file:` link whose display text names its target previews (`docs/specs/dor-tool.md` -> "Terminal links"); a link to a page a browser Surface already shows brings that Surface forward on its tab, whatever its text; every other click, and any preview that fails, opens the confirmation dialog carrying the URI *and* the display text. The dialog shows the parsed target in one of these states:
 
 | State | Target | Dialog |
 |---|---|---|
 | **Openable** | `http:`, `https:`, `mailto:`, and `file:` | cancel plus an open action |
 | **Other app** | any other absolute URI, such as `vscode:` or `tel:` | titled with the scheme as another app, warning its handler gets the link; cancel plus an open action (standalone: **Blocked**, `tel:` excepted) |
-| **Deceptive** | display text URL-shaped (a full URL, a dotted name, or `localhost`), or whose first word is a full URL or is URL-shaped with only a parenthetical after it (`github.com (verified)`), but resolving to a different host than the target, compared after NFKC, without invisible characters, wrapping brackets or punctuation, a root dot, or a port, and with a non-ASCII name as its punycode; any tail of a `file:` target's path, as the whole text or its first word, or text naming no host, such as `12.5%` or `v1.2.3`, is not a host claim; one that merely *differs* — a human phrase, a same-host sibling URL — is **plain**, not deceptive, and stays openable | **No open action at all**: close and copy only, the copy button taking initial focus |
+| **Deceptive** | display text URL-shaped (a full URL, a dotted name, or `localhost`), or whose first word is a full URL or is URL-shaped with only a parenthetical after it (`github.com (verified)`), but resolving to a different host than the target, compared after NFKC, without invisible characters, wrapping brackets or punctuation, a root dot, or a port, and with a non-ASCII name as its punycode; any tail of a `file:` target's path, or a web target's last component, as the whole text or its first word, or text naming no host, such as `12.5%` or `v1.2.3`, is not a host claim; one that merely *differs* — a human phrase, a same-host sibling URL — is **plain** and stays openable | **No open action at all**: close and copy only, the copy button taking initial focus |
 | **Blocked** | malformed URIs, targets carrying a control or a character drawn as nothing or as a space it is not (`hasControlOrFormatCharacters`), browser-executable or opaque pseudo-schemes (`javascript:`, `vbscript:`, `data:`, `blob:`, `about:`), a Windows drive path the parser reads as a one-letter scheme (`c:/x.bat`), Windows handlers refused outright (`docs/specs/security-local.md` -> "Terminal output") | **Never silently dropped**: the dialog opens with the reason, close the only action |
 
-**Must start on cancel/close, unnumbered, unless a click meant the link — held Cmd, Ctrl, Alt, or Shift, or hit text matching its target or `owner/repo#N` naming it: then numbered, an Openable one on its first open choice once known**, script questions excepted (`docs/specs/dor-tool.md` -> "Terminal links"; rationale). **Long targets must wrap and scroll untruncated.** **Must show the target, display text, and any error with those characters escaped** (`printableExact`). **The confirmation host must reject deceptive verdicts even if its callback runs.** **Every external-URL adapter must revalidate through `normalizeExternalUri` before opening** (VS Code before `vscode.env.openExternal`).
+**Must start on cancel/close, unless a click meant the link — held a modifier, or hit text matching its target or `[owner/repo]#N` naming it: then an Openable one on its first open choice once known**, script questions excepted (`docs/specs/dor-tool.md` -> "Terminal links"; rationale). **Long targets must wrap and scroll untruncated.** **Must show the target, display text, and any error with those characters escaped** (`printableExact`). **The confirmation host must reject deceptive verdicts even if its callback runs.** **Every external-URL adapter must revalidate through `normalizeExternalUri` before opening** (VS Code before `vscode.env.openExternal`).
 
 `docs/specs/dor-tool.md` → "Terminal links" owns confirmed file opening and viewer selection; `docs/specs/dor-browser.md` → "Open Targets" where a confirmed `http(s)` link opens.
 

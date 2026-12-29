@@ -9,7 +9,6 @@ import {
   DEFAULT_IDLE_TITLE,
   processCwdMayReplace,
   reduceTerminalState,
-  type CwdState,
   type TerminalPaneState,
   type TerminalSemanticEvent,
   type TerminalTitle,
@@ -58,9 +57,7 @@ export function subscribeToTerminalPaneState(listener: (changedId?: string) => v
 }
 
 export function getTerminalPaneStateSnapshot(): Map<string, TerminalPaneState> {
-  if (cachedSnapshot) return cachedSnapshot;
-  cachedSnapshot = new Map(paneStates);
-  return cachedSnapshot;
+  return cachedSnapshot ??= new Map(paneStates);
 }
 
 export function getTerminalPaneState(id: string): TerminalPaneState {
@@ -222,32 +219,20 @@ export function recordTerminalUserInput(id: string, input: string, reader?: Prom
   // not submissions, and its output is not a prompt line. (`finished` and a
   // `currentCommand`-less `running` are only ever reached through a real
   // `commandFinish`/`commandStart`, which retires this path above.)
-  if ((paneStates.get(id) ?? createTerminalPaneState()).currentCommand) return;
+  if (paneStates.get(id)?.currentCommand) return;
 
-  const submitState = promptSubmitStates.get(id) ?? createPromptSubmitState();
-  const next = detectPromptSubmit(submitState, input);
+  const next = detectPromptSubmit(promptSubmitStates.get(id) ?? createPromptSubmitState(), input);
   promptSubmitStates.set(id, next.state);
-
   if (!next.submitted) return;
 
   // Read the rendered `prompt + command` line and strip the prompt using the
   // shape we learned from a recent bare prompt. This sees history recall, paste,
   // and autosuggest because it reads what's actually on screen.
-  const renderedLine = reader?.readLine() ?? null;
-  const shape = promptShapes.get(id) ?? null;
+  const renderedLine = reader?.readLine();
+  const shape = promptShapes.get(id);
   const typed = renderedLine && shape ? extractCommand(renderedLine, shape) : null;
-  if (typed) {
-    // A Tool's launch line recalled at a cmd prompt reads as its bare command.
-    const commandLine = withoutToolLaunch(typed);
-    // A synthetic start has no protocol event to retire the Tool's last
-    // run's unsaved state and open files.
-    recordToolDirty(id, null);
-    recordToolFiles(id, []);
-    applyTerminalSemanticEvents(id, [
-      { type: 'commandLine', commandLine },
-      { type: 'commandStart', source: 'user_input' },
-    ]);
-  }
+  // A Tool's launch line recalled at a cmd prompt reads as its bare command.
+  if (typed) seedLaunchedCommand(id, withoutToolLaunch(typed));
 }
 
 /** cmd.exe's `C:\path>`, its directory captured: a drive-letter path ending in
@@ -259,7 +244,9 @@ const CMD_PROMPT = /^(?:\S+@\S+\s+)?([A-Za-z]:\\.*)>\s?$/;
 // Programmatic launches bypass onData, so seed before the PTY write. For split /
 // ensure this run is also the readiness sentinel: the first prompt clears it,
 // then typing bridges the gap until authentic OSC re-reports the command.
-// `user_input` avoids falsely promoting the pane to OSC-driven.
+// `user_input` avoids falsely promoting the pane to OSC-driven. A synthetic
+// start, typed or launched, has no protocol event to retire the Tool's last
+// run's unsaved state and open files.
 export function seedLaunchedCommand(id: string, command: string): void {
   recordToolDirty(id, null);
   recordToolFiles(id, []);
@@ -339,42 +326,29 @@ export type SetTerminalUserTitleResult =
 // (`<idle> ${LAST_TITLE}`); any user-pin title starting with `<idle>` would be indistinguishable
 // from that derived state. `<unnamed>` is just the default panel placeholder, so we let users
 // pin to it explicitly if they want — the resume/restore seed paths already skip `<unnamed>`
-// before calling this function, so they never accidentally seed it as a real pin.
-export function isReservedUserTitle(trimmed: string): boolean {
-  return trimmed === DEFAULT_IDLE_TITLE || trimmed.startsWith(DEFAULT_IDLE_TITLE);
-}
-
+// before calling `setTerminalUserTitle`, so they never accidentally seed it as a real pin.
 /** Why `setTerminalUserTitle` would refuse `title`, else null. */
 export function userTitleRefusal(title: string): 'empty' | 'reserved' | null {
   const trimmed = title.trim();
-  return !trimmed ? 'empty' : isReservedUserTitle(trimmed) ? 'reserved' : null;
+  return !trimmed ? 'empty' : trimmed.startsWith(DEFAULT_IDLE_TITLE) ? 'reserved' : null;
 }
 
 export function setTerminalUserTitle(id: string, title: string): SetTerminalUserTitleResult {
   const reason = userTitleRefusal(title);
   if (reason) return { accepted: false, reason };
-  const trimmed = title.trim();
-  const terminalTitle: TerminalTitle = {
-    title: trimmed,
-    source: 'user',
-    updatedAt: Date.now(),
-  };
-  applyTerminalSemanticEvents(id, [{ type: 'title', title: terminalTitle }]);
+  const userTitle: TerminalTitle = { title: title.trim(), source: 'user', updatedAt: Date.now() };
+  applyTerminalSemanticEvents(id, [{ type: 'title', title: userTitle }]);
   return { accepted: true };
 }
 
 export function seedTerminalManualCwd(id: string, path: string | null | undefined): void {
   const cwd = path ? cwdFromManualPath(path) : null;
   const current = paneStates.get(id);
-  if (!cwd) {
-    ensureTerminalPaneState(id);
-    return;
-  }
   if (!current) {
-    ensureTerminalPaneState(id, { cwd });
+    ensureTerminalPaneState(id, cwd ? { cwd } : undefined);
     return;
   }
-  if (current.cwd) return;
+  if (!cwd || current.cwd) return;
   paneStates.set(id, { ...current, cwd });
   notifyTerminalPaneStateListeners(id);
 }
@@ -382,14 +356,8 @@ export function seedTerminalManualCwd(id: string, path: string | null | undefine
 export function fillTerminalProcessCwd(id: string, path: string | null | undefined): void {
   if (!path) return;
   const cwd = cwdFromProcessPath(path);
-  if (!cwd) return;
-  updateCwdIfAllowed(id, cwd);
-}
-
-function updateCwdIfAllowed(id: string, cwd: CwdState): void {
   const current = paneStates.get(id);
-  if (!current) return;
-  if (!processCwdMayReplace(current.cwd?.source)) return;
+  if (!cwd || !current || !processCwdMayReplace(current.cwd?.source)) return;
   paneStates.set(id, { ...current, cwd });
   notifyTerminalPaneStateListeners(id);
 }

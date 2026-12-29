@@ -61,7 +61,25 @@ export class SetupTokenIssuer {
 
   /** Mint a token for `burrowId`, pruning first so the map cannot only grow. */
   issue(burrowId: string): IssuedSetupToken {
-    this.#prune(burrowId);
+    // Claimed tokens count too. Restoring an evicted claim must not resurrect it.
+    // The fixed TTL and per-Burrow cap mean one eviction always leaves room.
+    const now = this.#now();
+    let count = 0;
+    let oldest: string | undefined;
+    let earliest = Infinity;
+    for (const [token, { entry }] of this.#tokens) {
+      if (now >= entry.expiresAt) {
+        this.#tokens.delete(token);
+        continue;
+      }
+      if (entry.burrowId !== burrowId) continue;
+      count++;
+      if (oldest === undefined || entry.expiresAt < earliest) {
+        oldest = token;
+        earliest = entry.expiresAt;
+      }
+    }
+    if (count >= MAX_TOKENS_PER_BURROW && oldest !== undefined) this.#tokens.delete(oldest);
     const token = toBase64Url(randomBytes(SETUP_TOKEN_BYTE_LENGTH));
     const expiresAt = this.#now() + SETUP_TOKEN_TTL_MS;
     this.#tokens.set(token, { entry: { burrowId, expiresAt }, state: 'live' });
@@ -150,35 +168,6 @@ export class SetupTokenIssuer {
       return undefined;
     }
     return slot;
-  }
-
-  /**
-   * Drop expired tokens, then evict `burrowId`'s own oldest to leave one mint
-   * slot. A claimed token counts and can be evicted: the cap is a kill like
-   * any other, and the claim's restore then finds nothing.
-   */
-  #prune(burrowId: string): void {
-    this.#pruneExpired();
-    this.#trimBurrow(burrowId, MAX_TOKENS_PER_BURROW - 1);
-  }
-
-  #pruneExpired(): void {
-    const now = this.#now();
-    for (const [token, { entry }] of this.#tokens) {
-      if (now >= entry.expiresAt) this.#tokens.delete(token);
-    }
-  }
-
-  /** Keep only `limit` outstanding tokens for one Burrow, oldest expiry first. */
-  #trimBurrow(burrowId: string, limit: number): void {
-    // Only this Burrow's rows are candidates, so a loop of mints cannot cost
-    // another Burrow the token it is currently displaying.
-    const own = [...this.#tokens]
-      .filter(([, { entry }]) => entry.burrowId === burrowId)
-      .sort((left, right) => left[1].entry.expiresAt - right[1].entry.expiresAt);
-    for (let i = 0; i < own.length - limit; i++) {
-      this.#tokens.delete(own[i]![0]);
-    }
   }
 
   /** Outstanding tokens, for tests and the cap's own assertions. */

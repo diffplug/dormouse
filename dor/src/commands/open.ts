@@ -34,15 +34,13 @@ export const openCommand: Command = {
       brief: 'Open a local file or folder with a Dor Tool (alias: o).',
       fullDescription: `Opens one existing local file or folder. \`dor o\` is the same command. Relative paths resolve from the caller's directory (or --cwd); symlink aliases resolve to the same path. A file: URL naming this machine is accepted as its path; other URLs and Surface handles are not.
 
-The first matching rule in the user dormouse.yml selects a user Tool or a built-in viewer. --tool chooses a handler explicitly. Without a matching rule, the built-in file viewer opens supported HTML, text/source, image, and media files. PDFs require a user Tool association or --tool <name>. Use --tool builtin:file to select it explicitly. Markdown opens in the Markdown editor. Project associations and project Tools never participate in this lookup. The user file is $XDG_CONFIG_HOME/dormouse/dormouse.yml, or ~/.config/dormouse/dormouse.yml.
+The first matching rule in the user dormouse.yml selects a user Tool or a built-in viewer. --tool chooses a handler explicitly. Without a matching rule, a file opens in the first built-in that supports it: builtin:markdown edits Markdown, builtin:image shows images and edits PNG and JPEG, builtin:html renders HTML, builtin:media plays audio and video, and builtin:code edits other text and source. builtin:code also opens Markdown, HTML, and SVG as source. Fonts, PDFs, and unknown formats require a user Tool association or --tool <name>. Project associations and project Tools never participate in this lookup. The user file is $XDG_CONFIG_HOME/dormouse/dormouse.yml, or ~/.config/dormouse/dormouse.yml.
 
-The ordered open list contains {match, tool, preview} entries; the optional preview names the handler --preview uses instead of tool. Patterns without a slash match the filename; patterns with a slash match both the canonical absolute path and the path relative to the invocation directory. Matching uses picomatch glob syntax with forward slashes and case sensitivity. Dotfiles require explicit patterns. The built-in HTML viewer serves statically referenced relative assets within the document directory tree; root-relative and external resources are unavailable. Text previews are capped at 8 MiB.
+The ordered open list contains {match, tool, preview} entries; the optional preview names the handler --preview uses instead of tool. Patterns without a slash match the filename; patterns with a slash match both the canonical absolute path and the path relative to the invocation directory. Matching uses picomatch glob syntax with forward slashes and case sensitivity. Dotfiles require explicit patterns. builtin:html serves statically referenced relative assets within the document directory tree; root-relative and external resources are unavailable. Text previews are capped at 8 MiB.
 
 A folder matches only rules whose pattern ends in .📁, tested against its name or path with .📁 appended: *.📁 matches every folder except dot-folders, which .*.📁 matches. No other rule matches a folder, and no .📁 rule matches a file. Without a matching rule, builtin:folder lists the folder's entry names, dotfiles included, with a Show ignored checkbox for entries git ignores; clicking a file previews it with dor open --preview, and double-clicking opens it with dor open.
 
 Without a path, in an interactive terminal, a fuzzy finder lists the files under the directory (git's tracked and untracked files, less ignored ones, inside a work tree; otherwise every non-hidden file outside node_modules). Type to filter, ↑/↓ or the mouse to select, Enter or a double-click to open. Beside the list — or on one status line when the terminal is narrower than 100 columns — it shows the handler the file opens with and why: the matching open rule, or the built-in. Every later matching rule's handlers and the built-ins that support the file are offered too; Tab, Shift+Tab, ←/→, or a click chooses one, which opens as --tool would. Esc or Ctrl+C cancels, exiting 1 silently. The other flags apply to the chosen file. Without a terminal, a path is required.
-
-builtin:code opens any text file, Markdown and HTML included, as source in the code editor; builtin:file shows Markdown in the Markdown editor and HTML rendered.
 
 The selected Tool receives the canonical absolute path as one argument. Configure prespawn_dedupe: [$TARGET] to reveal the same file on repeated opens within a Workspace. --fresh bypasses reuse.
 
@@ -65,23 +63,30 @@ ${commandStateHelp(OPEN_COMMAND_STATES)}
         from: { kind: 'parsed', parse: stringParser, brief: 'Surface to split when creating.', optional: true, placeholder: 'handle' },
         workspace: workspaceFlag,
         cwd: { kind: 'parsed', parse: cwdParser, brief: 'Directory for resolving the path.', optional: true, placeholder: 'path' },
-        tool: { kind: 'parsed', parse: stringParser, brief: 'Use a user Tool, builtin:file, builtin:code, or builtin:folder.', optional: true, placeholder: 'name' },
+        tool: { kind: 'parsed', parse: stringParser, brief: 'Use a user Tool or a built-in, such as builtin:code.', optional: true, placeholder: 'name' },
         preview: { kind: 'boolean', brief: "Show it in this Workspace's preview slot.", optional: true, withNegated: false },
         slot: { kind: 'parsed', parse: stringParser, brief: 'With --preview, the preview slot to use.', optional: true, placeholder: 'key' },
       },
       positional: { kind: 'tuple', parameters: [{ parse: stringParser, brief: 'Local file or folder to open; omit it to choose one.', placeholder: 'path', optional: true }] },
     },
     async func(this: DorCommandContext, flags: OpenFlags, path?: string) {
-      const conflict = focusMinimizeConflict(flags);
+      const conflict = focusMinimizeConflict(flags) ?? previewFlagsConflict(flags);
       if (conflict) return conflict;
-      const previewConflict = previewFlagsConflict(flags);
-      if (previewConflict) return previewConflict;
       const cwd = callerWorkingDirectory(flags.cwd, this.options);
       let file = path;
       let tool = flags.tool;
       if (file === undefined) {
-        const choice = await pickFile(this, cwd, flags);
-        if (choice instanceof Error) return choice;
+        const { terminal, host, env } = this.options;
+        if (!terminal) return new Error('dor open needs a path when it is not run in an interactive terminal');
+        // Fail before drawing anything when there is no Dormouse to open in.
+        const client = requireControlClient(this.options, TOOL_TIMEOUT_MS);
+        if (client instanceof Error) return client;
+        const home = env?.HOME ?? host.homedir();
+        const choice = await runFilePicker({
+          terminal, home, fixedTool: tool,
+          listFiles: (onFiles, signal) => host.listFiles(cwd, { onFiles, signal, home }),
+          handlers: file => client.openHandlers({ target: listedPath(file), cwd, ...(flags.preview ? { preview: true } : {}) }),
+        });
         if (!choice) return pickerCancelled(this);
         file = listedPath(choice.file);
         tool = choice.tool ?? tool;
@@ -105,22 +110,4 @@ ${commandStateHelp(OPEN_COMMAND_STATES)}
  * (`notes:draft.md`) keeps naming the file. */
 function listedPath(file: string): string {
   return /^[a-z][a-z\d+.-]*:/i.test(file) ? `./${file}` : file;
-}
-
-/** The picker's choice, null when cancelled. */
-async function pickFile(context: DorCommandContext, cwd: string, flags: OpenFlags) {
-  const { terminal } = context.options;
-  if (!terminal) return new Error('dor open needs a path when it is not run in an interactive terminal');
-  // Fail before drawing anything when there is no Dormouse to open in.
-  const client = requireControlClient(context.options, TOOL_TIMEOUT_MS);
-  if (client instanceof Error) return client;
-  const { host } = context.options;
-  const home = context.options.env?.HOME ?? host.homedir();
-  return runFilePicker({
-    terminal,
-    listFiles: (onFiles, signal) => host.listFiles(cwd, { onFiles, signal, home }),
-    handlers: file => client.openHandlers({ target: listedPath(file), cwd, ...(flags.preview ? { preview: true } : {}) }),
-    fixedTool: flags.tool,
-    home,
-  });
 }

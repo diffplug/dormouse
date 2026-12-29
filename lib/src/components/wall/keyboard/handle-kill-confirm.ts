@@ -30,11 +30,7 @@ export function handleKillConfirm(e: KeyboardEvent, ctx: WallKeyboardCtx): boole
   e.preventDefault();
   e.stopPropagation();
   if (ck.exit) return true;
-
-  if (acceptsKillChar(e.key, ck.char)) {
-    ctx.acceptKill();
-    return true;
-  }
-  ctx.rejectKill();
+  if (acceptsKillChar(e.key, ck.char)) ctx.acceptKill();
+  else ctx.rejectKill();
   return true;
 }

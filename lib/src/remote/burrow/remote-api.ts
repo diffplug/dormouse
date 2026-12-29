@@ -209,12 +209,6 @@ export class RemoteApiSession {
     this.#send(payload);
   }
 
-  #requireAttached(request: RemoteRequest, surfaceId: string): Attachment | null {
-    if (this.#attachment?.surfaceId === surfaceId) return this.#attachment;
-    this.#fail(request, `surface is not attached: ${surfaceId}`);
-    return null;
-  }
-
   /**
    * Answer one failed attach — and only when there is anyone to answer.
    *
@@ -250,8 +244,10 @@ export class RemoteApiSession {
       this.#fail(request, `no such surface: ${params?.surfaceId ?? '(none)'}`);
       return null;
     }
-    const attachment = this.#requireAttached(request, params.surfaceId);
-    return attachment ? { params, attachment } : null;
+    const attachment = this.#attachment;
+    if (attachment?.surfaceId === params.surfaceId) return { params, attachment };
+    this.#fail(request, `surface is not attached: ${params.surfaceId}`);
+    return null;
   }
 
   // --- Methods ---
@@ -297,15 +293,13 @@ export class RemoteApiSession {
     void this.#emitDirectory();
 
     if (this.#unsubDirectory) return;
-    this.#unsubDirectory = this.#provider.watchDirectory(() => this.#scheduleDirectory());
-  }
-
-  #scheduleDirectory(): void {
-    if (this.#directorySubId === null || this.#directoryTimer) return;
-    this.#directoryTimer = setTimeout(() => {
-      this.#directoryTimer = null;
-      void this.#emitDirectory();
-    }, DIRECTORY_DEBOUNCE_MS);
+    this.#unsubDirectory = this.#provider.watchDirectory(() => {
+      if (this.#directorySubId === null || this.#directoryTimer) return;
+      this.#directoryTimer = setTimeout(() => {
+        this.#directoryTimer = null;
+        void this.#emitDirectory();
+      }, DIRECTORY_DEBOUNCE_MS);
+    });
   }
 
   async #emitDirectory(): Promise<void> {
@@ -466,7 +460,7 @@ export class RemoteApiSession {
         // instead of touching the now-dead PTY / disposed xterm.
         // Teardown unsubscribes this stream mid-callback, which is safe — the
         // subscription is this attachment's alone, so nothing is left to fire —
-        // and nulls #attachment so #requireAttached fails.
+        // and clears #attachment so further writes and resizes fail.
         output.flush();
         emitOrBuffer(REMOTE_EVENTS.terminalClosed, { exitCode });
         if (attachment && this.#attachment === attachment) {

@@ -4,6 +4,7 @@ import { requestExternalLinkConfirmation } from './external-link-confirmation';
 import { classifyDisplayMatch, decodeFileLink, localFileLinkPreviewPath, namesForgeReference } from './external-links';
 import { getPlatform } from './platform';
 import { dispatchDorControlRequest } from './platform/dor-control-dispatch';
+import { directoryOf } from './tool-open-requests';
 import { normalizeFileUriPath } from './terminal-state';
 import { getInheritableCwd } from './terminal-state-store';
 
@@ -33,7 +34,15 @@ export function activateTerminalLink(
   const ownPreview = !preview && lastPreview?.id === id && lastPreview.uri === uri ? lastPreview : null;
   if (preview) lastPreview = null;
   const path = localFileLinkPreviewPath(uri, displayText);
-  const source = { surfaceId: id, cwd: linkCwd(id, path ?? decodeFileLink(uri)?.path) };
+  // Keep the Session's CWD across confirmation and viewer selection, falling
+  // back to the linked file's directory. A drive or POSIX root keeps its slash.
+  // The host still validates the link.
+  let cwd = getInheritableCwd(id);
+  if (cwd === undefined) {
+    const file = path ?? decodeFileLink(uri)?.path;
+    if (file !== undefined) cwd = directoryOf(normalizeFileUriPath(file), 'uri');
+  }
+  const source = { surfaceId: id, cwd };
   // Only a host that resolves open rules can answer.
   if (path === null || !getPlatform().toolControl) {
     // A plain click also focuses a pane, and the program chose the text under
@@ -60,17 +69,4 @@ export function activateTerminalLink(
     // An unbounded time after the click (a Tool approval, a failed start): not its gesture.
     requestExternalLinkConfirmation(uri, displayText, source);
   }, { terminalLink: true });
-}
-
-/** The click's directory, kept across confirmation and viewer selection: the
- *  Session's CWD, else the linked file's own. The host still validates the link. */
-function linkCwd(id: string, path: string | undefined): string | undefined {
-  return getInheritableCwd(id) ?? (path === undefined ? undefined : directoryOf(normalizeFileUriPath(path)));
-}
-
-/** The parent of a native path with `/` separators; a root keeps its slash,
- *  so the parent of `C:/x` is `C:/` and of `/x` is `/`. */
-function directoryOf(native: string): string {
-  const dir = native.slice(0, native.lastIndexOf('/'));
-  return /^([A-Za-z]:)?$/.test(dir) ? `${dir}/` : dir;
 }

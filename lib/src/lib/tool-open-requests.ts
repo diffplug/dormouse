@@ -34,7 +34,7 @@ function dispatchToolOpen(id: string, { path, place, trusted, fragment, slot }: 
   // `new` retries in the unkeyed slot.
   const keyed = place === 'preview' && slot !== undefined ? { slot } : {};
   const open = (preview: boolean, settled?: (failed: boolean) => void) =>
-    requestOpen(id, { file: path, preview, fragment, cwd, ...(preview ? keyed : {}) }, trusted, settled);
+    requestOpen(id, { file: path, preview, fragment, cwd, ...keyed }, trusted, settled);
   open(place === 'preview', (failed) => {
     // A failed activate shows its failure in the slot as a failed select does.
     if (failed && place === 'new' && newest.get(id) === sequence) open(true);
@@ -50,9 +50,10 @@ function requestOpen(id: string, params: Record<string, unknown>, trusted: boole
   }, (response) => settled?.(!response.ok && response.error !== PREVIEW_SUPERSEDED_ERROR), { oscOpen: true, oscTrusted: trusted });
 }
 
-/** The parent of an absolute native path; a root keeps its separator. */
-export function directoryOf(path: string): string {
-  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+/** Roots keep their separator. In a decoded URI, a backslash is filename data. */
+export function directoryOf(path: string, syntax: 'native' | 'uri' = 'native'): string {
+  const slash = path.lastIndexOf('/');
+  const cut = syntax === 'uri' ? slash : Math.max(slash, path.lastIndexOf('\\'));
   const dir = path.slice(0, cut);
   return /^([A-Za-z]:)?$/.test(dir) ? path.slice(0, cut + 1) : dir;
 }

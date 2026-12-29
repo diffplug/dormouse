@@ -7,7 +7,7 @@
 import { useCallback, useContext } from 'react';
 import { clsx } from 'clsx';
 import { ModalCloseButton, TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
-import { previewLayerReady, type GhostRect, type PreviewGhost, type PreviewTransition } from '../../lib/preview-transition-store';
+import { previewLayerReady, type GhostRect, type PreviewTransition } from '../../lib/preview-transition-store';
 import { BrowserPanel } from './BrowserPanel';
 import { TerminalPanel } from './TerminalPanel';
 import { ToolApproval } from './ToolApproval';
@@ -71,16 +71,6 @@ function Half({ face, state, className, children }: {
 
 type Layer = { generation: number; params: PaneProps['params']; role: 'live' | 'ghost' | 'incoming' };
 
-/** The browser half's layers, keyed by generation: a committed switch mounts
- *  the next beside the ghost, which keeps its key and element. */
-function browserLayers(params: PaneProps['params'], generation: number, ghost: PreviewGhost | null): Layer[] {
-  if (!ghost) return [{ generation, params, role: 'live' }];
-  const layers: Layer[] = [];
-  if (ghost.kind === 'layer') layers.push({ generation: ghost.generation, params: ghost.params, role: 'ghost' });
-  if (ghost.kind !== 'layer' || ghost.generation !== generation) layers.push({ generation, params, role: 'incoming' });
-  return layers;
-}
-
 /** A screencast ghost's copied frame, where its canvas sat. */
 function GhostFrame({ frame }: { frame: { canvas: HTMLCanvasElement; rect: GhostRect } }) {
   const mount = useCallback((element: HTMLDivElement | null) => { element?.replaceChildren(frame.canvas); }, [frame.canvas]);
@@ -110,8 +100,13 @@ export function ToolPanel(props: PaneProps) {
   // A browser ghost shows until the switch ends; a new browser, over a
   // terminal ghost.
   const showSecond = face !== 'terminal' || (ghost !== null && ghost.kind !== 'terminal');
-  const layerRole = (role: Layer['role']): Role =>
-    role === 'incoming' && transition?.phase === 'revealing' && face !== 'terminal' ? 'revealing' : role;
+  // A committed switch mounts the incoming layer beside the ghost without changing its key.
+  const layers: Layer[] = [];
+  if (ghost?.kind === 'layer') layers.push({ generation: ghost.generation, params: ghost.params, role: 'ghost' });
+  if (ghost?.kind !== 'layer' || ghost.generation !== generation) {
+    layers.push({ generation, params: props.params, role: ghost ? 'incoming' : 'live' });
+  }
+  const revealing = transition?.phase === 'revealing' && face !== 'terminal';
   return (
     <div
       className={`relative h-full w-full overflow-hidden ${TERMINAL_BOTTOM_RADIUS_CLASS}`}
@@ -139,8 +134,8 @@ export function ToolPanel(props: PaneProps) {
                 {ghost.frame && <GhostFrame frame={ghost.frame} />}
               </div>
             )}
-            {browserLayers(props.params, generation, ghost).map(layer => {
-              const state = roleState(layerRole(layer.role));
+            {layers.map(layer => {
+              const state = roleState(revealing && layer.role === 'incoming' ? 'revealing' : layer.role);
               return (
                 <div
                   key={layer.generation}

@@ -100,33 +100,14 @@ export function scanPreDelimiterArgs(head: readonly string[], spec: PreDelimiter
   return { ok: true, value: positionals };
 }
 
-function resolveControlClient(options: CliOptions, timeoutMs?: number): ParseResult<ControlClient> {
-  if (options.client) return { ok: true, value: options.client };
-
-  const env = options.env ?? {};
-  const socketPath = env.DORMOUSE_CONTROL_SOCKET;
-  const token = env.DORMOUSE_CONTROL_TOKEN;
-  if (!socketPath || !token) {
-    return { ok: false, message: 'Dormouse control endpoint is not available in this terminal yet.' };
-  }
-
-  return {
-    ok: true,
-    value: options.host.connect({
-      socketPath,
-      token,
-      surfaceId: env.DORMOUSE_SURFACE_ID,
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    }),
-  };
-}
-
 // `timeoutMs` overrides the client's default request timeout for commands that
 // intentionally block the host (e.g. `dor ensure --restart` waits for a server
 // to die and respawn). Ignored when a client is injected (tests).
 export function requireControlClient(options: CliOptions, timeoutMs?: number): ControlClient | Error {
-  const result = resolveControlClient(options, timeoutMs);
-  return result.ok ? result.value : new CliError('CONTROL_UNAVAILABLE', result.message);
+  if (options.client) return options.client;
+  const { DORMOUSE_CONTROL_SOCKET: socketPath, DORMOUSE_CONTROL_TOKEN: token, DORMOUSE_SURFACE_ID: surfaceId } = options.env ?? {};
+  if (!socketPath || !token) return new CliError('CONTROL_UNAVAILABLE', 'Dormouse control endpoint is not available in this terminal yet.');
+  return options.host.connect({ socketPath, token, surfaceId, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
 }
 
 export function workspaceRefParser(input: string): string {

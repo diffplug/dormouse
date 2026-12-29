@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
-import { DIAL_TIMEOUT_MS, VIEW_URL_TIMEOUT_MS, createAgentBrowserConnection, type AgentBrowserConnectionDeps } from './agent-browser-connection';
+import { DIAL_TIMEOUT_MS, VIEW_URL_TIMEOUT_MS, AgentBrowserConnection, type AgentBrowserConnectionDeps } from './agent-browser-connection';
 
 class WebSocketMock {
   static instances: WebSocketMock[] = [];
@@ -41,7 +41,7 @@ class WebSocketMock {
 function connect(deps: Partial<AgentBrowserConnectionDeps> = {}) {
   let granted = 0;
   const viewUrl = vi.fn(async () => `ws://127.0.0.1:9/view/${++granted}`);
-  const connection = createAgentBrowserConnection({ session: 'dormouse_1_default', stream: 1234, viewUrl, ...deps });
+  const connection = new AgentBrowserConnection({ session: 'dormouse_1_default', stream: 1234, viewUrl, ...deps });
   return { connection, viewUrl };
 }
 
@@ -79,6 +79,7 @@ describe('viewer socket connection', () => {
     socket().emitMessage(crisp.buffer);
     // Not a frame: a short or unknown binary message is ignored.
     socket().emitMessage(new Uint8Array([9, 0, 0]).buffer);
+    socket().emitMessage('null');
     socket().emitMessage(JSON.stringify({ type: 'url', url: 'https://example.com/slow' }));
     socket().emitMessage(JSON.stringify({ type: 'url' }));
     expect(events.map((event) => {

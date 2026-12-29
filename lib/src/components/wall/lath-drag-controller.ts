@@ -140,14 +140,23 @@ export function createDragController(deps: DragControllerDeps): DragController {
     unsubscribeCancel = null;
     releaseShield?.();
     releaseShield = null;
-    if (drag && drag.rafId !== null) {
+    if (drag?.rafId != null) {
       cancelAnimationFrame(drag.rafId);
       drag.rafId = null;
     }
-    if (drag && drag.armTimer !== null) {
+    if (drag?.armTimer != null) {
       clearTimeout(drag.armTimer);
       drag.armTimer = null;
     }
+  };
+
+  /** Open an INACTIVE session from the press and take the window listeners. */
+  const start = (id: string, external: boolean, x: number, y: number): void => {
+    drag = {
+      id, external, active: false, startX: x, startY: y,
+      candidate: null, anchor: null, armTimer: null, lastX: x, lastY: y, rafId: null,
+    };
+    attach();
   };
 
   const attach = (): void => {
@@ -220,11 +229,11 @@ export function createDragController(deps: DragControllerDeps): DragController {
     detach();
     drag = null;
     publishPreview(null);
-    if (d && !d.external) {
+    if (!d) return;
+    if (!d.external) {
       const el = deps.leafElsRef.current.get(d.id);
       if (el) el.style.opacity = ''; // un-dim (the move commit tweens it into place)
     }
-    if (!d) return;
     deps.latestRef.current.workspaceDrag?.end();
     if (!d.active) {
       // Sub-threshold press: the click behavior stands (a Door click-reattaches; a
@@ -294,11 +303,7 @@ export function createDragController(deps: DragControllerDeps): DragController {
       // One drag at a time; never during a sash drag or while a leaf is zoomed.
       if (drag || deps.sashDragRef.current) return;
       if (deps.getSnapshot().zoomedId !== null) return;
-      drag = {
-        id, external: false, active: false, startX: clientX, startY: clientY,
-        candidate: null, anchor: null, armTimer: null, lastX: clientX, lastY: clientY, rafId: null,
-      };
-      attach();
+      start(id, false, clientX, clientY);
     },
     beginExternal(id, startX, startY) {
       if (drag) return;
@@ -308,11 +313,7 @@ export function createDragController(deps: DragControllerDeps): DragController {
         deps.latestRef.current.onExternalDrop?.(null);
         return;
       }
-      drag = {
-        id, external: true, active: false, startX, startY,
-        candidate: null, anchor: null, armTimer: null, lastX: startX, lastY: startY, rafId: null,
-      };
-      attach();
+      start(id, true, startX, startY);
     },
     endExternal() {
       if (drag?.external) {

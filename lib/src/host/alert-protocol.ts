@@ -71,7 +71,7 @@ export const ALERT_EVENTS = [
   'alert:speak',
 ] as const satisfies ReadonlyArray<keyof AlertEvents>;
 
-export type AlertEventName = (typeof ALERT_EVENTS)[number];
+type AlertEventName = (typeof ALERT_EVENTS)[number];
 
 export function isAlertEvent(event: string): event is AlertEventName {
   return (ALERT_EVENTS as readonly string[]).includes(event);

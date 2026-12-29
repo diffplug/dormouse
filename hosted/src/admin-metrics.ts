@@ -32,7 +32,7 @@ export interface EventSummary {
 export const EVERY_LABEL_MAX = 8;
 
 /** `YYYY-MM-DD`, `back` UTC days before `today`. */
-function dayBefore(today: string, back: number): string {
+export function dayBefore(today: string, back: number): string {
   const date = new Date(`${today}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() - back);
   return date.toISOString().slice(0, 10);

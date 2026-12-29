@@ -115,25 +115,18 @@ export function computeDynamicPalette(
   const pick = pickFocusRing(candidates, oApp);
   if (pick) result['--color-focus-ring'] = `var(${pick.varName})`;
 
-  const headerActiveRgb = rgbOfVar('--color-header-active-bg');
-  if (headerActiveRgb) {
-    result['--color-alarm-vs-header-active'] = pickAlarmColor(headerActiveRgb);
+  const alarms: Array<[keyof DynamicPaletteVars, string]> = [
+    ['--color-alarm-vs-header-active', '--color-header-active-bg'],
+    ['--color-alarm-vs-header-inactive', '--color-header-inactive-bg'],
+    // Read the chosen source directly: the published Door variable still holds
+    // the previous choice, and initial publication precedes observer installation.
+    ['--color-alarm-vs-door', doorBg],
+    ['--color-alarm-vs-terminal', '--color-terminal-bg'],
+  ];
+  for (const [alarm, source] of alarms) {
+    const rgb = rgbOfVar(source);
+    if (rgb) result[alarm] = pickAlarmColor(rgb);
   }
-  const headerInactiveRgb = rgbOfVar('--color-header-inactive-bg');
-  if (headerInactiveRgb) {
-    result['--color-alarm-vs-header-inactive'] = pickAlarmColor(headerInactiveRgb);
-  }
-  // Read the chosen source directly: the published Door variable still holds
-  // the previous choice, and initial publication precedes observer installation.
-  const doorRgb = rgbOfVar(doorBg);
-  if (doorRgb) {
-    result['--color-alarm-vs-door'] = pickAlarmColor(doorRgb);
-  }
-  const terminalRgb = rgbOfVar('--color-terminal-bg');
-  if (terminalRgb) {
-    result['--color-alarm-vs-terminal'] = pickAlarmColor(terminalRgb);
-  }
-
   return result;
 }
 
@@ -256,14 +249,11 @@ export function pickDynamicPalette(
   if (!appRgb) return { door: null, focusRing: null };
 
   const appLab = rgbToOklab(appRgb);
-  const doorCandidates = [
-    candidate('--color-header-inactive-bg', values.headerInactiveBg, colorToRgb, appLab),
-    candidate('--color-terminal-bg', values.terminalBg, colorToRgb, appLab),
-  ].filter((item): item is DetailedCandidate => item !== null);
+  const inactive = candidate('--color-header-inactive-bg', values.headerInactiveBg, colorToRgb, appLab);
+  const terminal = candidate('--color-terminal-bg', values.terminalBg, colorToRgb, appLab);
+  const doorCandidates = [inactive, terminal].filter((item): item is DetailedCandidate => item !== null);
 
   let door: DynamicDoorPick | null = null;
-  const inactive = doorCandidates.find((item) => item.sourceVar === '--color-header-inactive-bg');
-  const terminal = doorCandidates.find((item) => item.sourceVar === '--color-terminal-bg');
   if (inactive && terminal) {
     const choice = pickDoorPair(inactive.lab, terminal.lab, appLab);
     const useInactive = choice.bg === '--color-header-inactive-bg';
@@ -285,23 +275,19 @@ export function pickDynamicPalette(
   ].filter((item): item is DetailedCandidate => item !== null);
 
   const focusPick = pickFocusRing(focusCandidates, appLab) as DetailedCandidate | null;
-  const focusChroma = focusPick ? chromaOklab(focusPick.lab) : 0;
-  const focusReason = !focusPick
-    ? ''
-    : focusPick.preferred && focusChroma >= FOCUS_RING_SATURATION_FLOOR
-      ? 'focusBorder is chromatic, so the ring uses the VS Code focus color'
-      : !focusPick.preferred && focusChroma >= FOCUS_RING_SATURATION_FLOOR
-        ? 'active header background is the next chromatic focus-ring candidate'
-        : 'highest OKLab distance from app background among available candidates';
-
-  const focusRing = focusPick
-    ? {
-        sourceVar: focusPick.sourceVar as DynamicFocusRingPick['sourceVar'],
-        value: focusPick.value,
-        reason: focusReason,
-        candidates: publicCandidates(focusCandidates),
-      }
-    : null;
-
-  return { door, focusRing };
+  if (!focusPick) return { door, focusRing: null };
+  const chromatic = chromaOklab(focusPick.lab) >= FOCUS_RING_SATURATION_FLOOR;
+  return {
+    door,
+    focusRing: {
+      sourceVar: focusPick.sourceVar as DynamicFocusRingPick['sourceVar'],
+      value: focusPick.value,
+      reason: !chromatic
+        ? 'highest OKLab distance from app background among available candidates'
+        : focusPick.preferred
+          ? 'focusBorder is chromatic, so the ring uses the VS Code focus color'
+          : 'active header background is the next chromatic focus-ring candidate',
+      candidates: publicCandidates(focusCandidates),
+    },
+  };
 }

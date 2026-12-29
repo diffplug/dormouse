@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import type { OpenHandler } from 'dor/commands/types';
 import { ExternalLinkModal } from './ExternalLinkModal';
@@ -22,15 +22,27 @@ export function ExternalLinkModalHost() {
     subscribeExternalLinkConfirmation,
     getExternalLinkConfirmationSnapshot,
   );
-  useDialogKeyboardOwner(pending !== null);
+  const actions = useContext(WallActionsContext);
+  // A link to a page a browser pane already shows brings that pane forward
+  // instead: nothing new loads, so nothing asks, whatever the link's text.
+  // Only a click that meant the link moves the focus there. Decided before
+  // the first paint, so the dialog never shows.
+  const [askedId, setAskedId] = useState<number>();
+  useLayoutEffect(() => {
+    if (!pending || askedId === pending.id) return;
+    if (!pending.answer && actions.onShowOpenPage?.(pending.uri, pending.deliberate === true)) clearExternalLinkConfirmation();
+    else setAskedId(pending.id);
+  });
+  const asking = pending !== null && askedId === pending.id;
+  useDialogKeyboardOwner(asking);
   // Each click owns its lookup, selection and launch result, even for the same URL.
-  if (!pending) return null;
+  if (!asking) return null;
   return pending.answer ? <PendingAnswerDialog key={pending.id} request={pending} /> : <PendingLinkDialog key={pending.id} request={pending} />;
 }
 
 /** A question another flow awaits: confirming only answers it. A Tool's page
- *  or its own `open` can raise it with no click of the user's, so no number
- *  key answers it and it starts on Cancel. */
+ *  or its own `open` can raise it with no click of the user's, so it starts
+ *  on Cancel. */
 function PendingAnswerDialog({ request }: { request: PendingExternalLink }) {
   const confirm = () => {
     if (getExternalLinkConfirmationSnapshot() !== request) return;
@@ -40,19 +52,15 @@ function PendingAnswerDialog({ request }: { request: PendingExternalLink }) {
   return <ExternalLinkModal request={request} onCancel={clearExternalLinkConfirmation} onConfirm={confirm} />;
 }
 
-/** The request as this host can act on it: a host that cannot hand a link to
- *  another app shows that link blocked. */
-function forHost(request: PendingExternalLink): PendingExternalLink {
-  const d = request.decision;
-  if (d.status !== 'openable' || !d.otherApp || getPlatform().opensOtherApps !== false) return request;
-  // `tel:` is outside STANDARD_SCHEMES but inside standalone's shell-open scope.
-  if (d.scheme === 'tel') return request;
-  const reason = `This app cannot hand ${d.scheme}: links to another app.`;
-  return { ...request, decision: { status: 'blocked', scheme: d.scheme, displayUri: d.displayUri, reason } };
-}
-
 function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
-  const [shown] = useState(() => forHost(request));
+  // A host that cannot hand a link to another app shows that link blocked.
+  const [shown] = useState<PendingExternalLink>(() => {
+    const d = request.decision;
+    // `tel:` is outside STANDARD_SCHEMES but inside standalone's shell-open scope.
+    if (d.status !== 'openable' || !d.otherApp || d.scheme === 'tel' || getPlatform().opensOtherApps !== false) return request;
+    const reason = `This app cannot hand ${d.scheme}: links to another app.`;
+    return { ...request, decision: { status: 'blocked', scheme: d.scheme, displayUri: d.displayUri, reason } };
+  });
   const decision = shown.decision.status === 'openable' && shown.verdict !== 'deceptive' ? shown.decision : null;
   // A `file:` link opens through `dor open`, never the system URL opener.
   const [source] = useState(() => decision?.scheme === 'file' ? fileLinkSource(request.source) : null);

@@ -177,46 +177,47 @@ export function responseFrom(port: MessagePort, finished: () => void, abandoned?
       wake = null;
     };
 
-    const responseOf = (head: Extract<ResponseMessage, { kind: 'head' }>): Response => {
-      // A status `Response` refuses: an upstream's nonsense must not throw here.
-      if (head.status < 200 || head.status > 599) {
-        cancel();
-        return failure(502, `The page answered with status ${head.status}.`);
-      }
-      const headers = new Headers();
-      for (const [name, value] of head.headers) {
-        try {
-          headers.append(name, value);
-        } catch {
-          // A field the browser will not hold; the page goes without it.
-        }
-      }
-      // Nor a reason phrase it refuses (a C0 control other than tab, or DEL),
-      // which a server can write and nothing here reads.
-      const statusText = /^[\t\x20-\x7e\x80-\xff]*$/.test(head.statusText) ? head.statusText : '';
-      if (NULL_BODY_STATUS.has(head.status)) {
-        cancel();
-        return new Response(null, { status: head.status, statusText, headers });
-      }
-      alive = setInterval(() => send({ kind: 'alive' }), WORKER_ALIVE_MS);
-      const body = new ReadableStream<Uint8Array>({
-        start: (c) => { controller = c; },
-        pull: () => new Promise<void>((done) => {
-          wake = done;
-          send({ kind: 'pull' });
-        }),
-        cancel,
-      }, { highWaterMark: 0 });
-      return new Response(body, { status: head.status, statusText, headers });
-    };
 
     port.onmessage = (event: MessageEvent<ResponseMessage>) => {
       const message = event.data;
       switch (message.kind) {
-        case 'head':
+        case 'head': {
           clearTimeout(timer);
-          resolve(responseOf(message));
+          // A status `Response` refuses: an upstream's nonsense must not throw here.
+          if (message.status < 200 || message.status > 599) {
+            cancel();
+            resolve(failure(502, `The page answered with status ${message.status}.`));
+            return;
+          }
+          const headers = new Headers();
+          for (const [name, value] of message.headers) {
+            try {
+              headers.append(name, value);
+            } catch {
+              // A field the browser will not hold; the page goes without it.
+            }
+          }
+          // Nor a reason phrase it refuses (a C0 control other than tab, or DEL),
+          // which a server can write and nothing here reads.
+          const statusText = /^[\t\x20-\x7e\x80-\xff]*$/.test(message.statusText) ? message.statusText : '';
+          const init = { status: message.status, statusText, headers };
+          if (NULL_BODY_STATUS.has(message.status)) {
+            cancel();
+            resolve(new Response(null, init));
+            return;
+          }
+          alive = setInterval(() => send({ kind: 'alive' }), WORKER_ALIVE_MS);
+          const body = new ReadableStream<Uint8Array>({
+            start: (c) => { controller = c; },
+            pull: () => new Promise<void>((done) => {
+              wake = done;
+              send({ kind: 'pull' });
+            }),
+            cancel,
+          }, { highWaterMark: 0 });
+          resolve(new Response(body, init));
           return;
+        }
         case 'chunk':
           controller?.enqueue(message.bytes);
           settlePull();

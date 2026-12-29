@@ -1,10 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { flushWindowSession } from "dormouse-lib/lib/window-session-aggregator";
 import { finalizePendingKills } from "dormouse-lib/lib/pending-kills";
-
-/** A pending Workspace closes its members before the capture; bounded so it
- *  never holds the quit. */
-const PENDING_KILL_FINALIZE_MS = 2000;
 import { DEFAULT_RECOVERY_WAIT_MS } from "dormouse-lib/host/recovery-capture";
 import type { TauriAdapter } from "./tauri-adapter";
 import { dismissQuitConfirm, quitRunningWork } from "./quit-confirm-store";
@@ -12,6 +8,10 @@ import { createTeardownFlow, type TeardownConfirmGate } from "./teardown-flow";
 import { hasPendingUpdate, installPendingUpdate } from "./updater";
 import { withTimeout } from "./with-timeout";
 import { listenToWindow } from "./window-label";
+
+/** A pending Workspace closes its members before the capture; bounded so it
+ *  never holds the quit. */
+const PENDING_KILL_FINALIZE_MS = 2000;
 
 /**
  * Quit orchestrator — this window's half of it.

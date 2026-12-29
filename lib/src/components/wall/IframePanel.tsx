@@ -68,14 +68,6 @@ const WEBVIEW_REMEDY: Remedy = { label: 'webview', open: 'dor webview' };
  * and so does a second real click inside the same activation window. The flag
  * clears once that activation lapses. */
 let openedThisActivation = false;
-function clearWhenActivationLapses() {
-  const timer = setInterval(() => {
-    if (navigator.userActivation?.isActive) return;
-    openedThisActivation = false;
-    clearInterval(timer);
-  }, 250);
-}
-
 type Resolution =
   | { kind: 'empty' }
   | { kind: 'resolving' }
@@ -166,11 +158,10 @@ function redirectHistory(history: IframeHistory, fromUrl: string | null, nextUrl
 const IFRAME_HISTORY_MAX_ENTRIES = 50;
 
 function appendHistory(history: IframeHistory, nextUrl: string): IframeHistory {
-  const current = history.entries[history.index] ?? '';
-  if (!nextUrl || sameUrl(current, nextUrl)) return history;
-  const entries = [...history.entries.slice(0, history.index + 1), nextUrl];
-  const dropped = Math.max(0, entries.length - IFRAME_HISTORY_MAX_ENTRIES);
-  return { entries: entries.slice(dropped), index: entries.length - 1 - dropped };
+  if (!nextUrl || sameUrl(history.entries[history.index] ?? '', nextUrl)) return history;
+  const entries = history.entries.slice(Math.max(0, history.index + 2 - IFRAME_HISTORY_MAX_ENTRIES), history.index + 1);
+  entries.push(nextUrl);
+  return { entries, index: entries.length - 1 };
 }
 
 /** The page's `replaceState`: the current entry becomes `nextUrl`. */
@@ -192,11 +183,6 @@ function traverseHistory(history: IframeHistory, nextUrl: string): IframeHistory
   if (at(index - 1)) return { entries, index: index - 1 };
   if (at(index + 1)) return { entries, index: index + 1 };
   return replaceHistory(history, nextUrl);
-}
-
-/** How a `location` report's `nav` moves the history. */
-function historyStep(nav: unknown): (history: IframeHistory, nextUrl: string) => IframeHistory {
-  return nav === 'replace' ? replaceHistory : nav === 'traverse' ? traverseHistory : appendHistory;
 }
 
 /** The upstream address of a frame at `frameUrl`: the page framed, when the
@@ -259,8 +245,6 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // Mirror the live index into a ref so the back/forward actions stay stable —
   // otherwise chromeActions (and the screen registration depending on it) would
   // churn on every navigation.
-  const historyIndexRef = useRef(history.index);
-  historyIndexRef.current = history.index;
   const historyRef = useRef(history);
   historyRef.current = history;
   // Bumped by the header's reload button to re-resolve the proxy (a cross-origin
@@ -288,46 +272,19 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     if (!nextUrl) return;
     setLiveUrl(nextUrl);
     setHistory((prev) => step(prev, nextUrl));
-    if (persist) paneWrite.updateParams(id, { url: nextUrl });
-    paneWrite.setTitle(id, hostPathDisplay(nextUrl, true));
-  }, [paneWrite, id]);
-
-  const commitUrl = useCallback((nextUrl: string) => applyFrameUrl(nextUrl, true), [applyFrameUrl]);
-  // The proxy answered a frame load's redirect off its upstream origin
-  // (docs/specs/dor-browser.md → "Iframe External Origins"): open the target
-  // here, through the same gate as the URL bar.
-  const followRedirect = useCallback((fromUrl: string | null, nextUrl: string) => {
-    setLiveUrl(nextUrl);
-    setHistory((prev) => redirectHistory(prev, fromUrl, nextUrl));
-    paneWrite.updateParams(id, { url: nextUrl });
-    paneWrite.setTitle(id, hostPathDisplay(nextUrl, true));
-    setReloadNonce((n) => n + 1);
-  }, [paneWrite, id]);
-  const observeFrameUrl = useCallback((nextUrl: string, nav: unknown) => applyFrameUrl(nextUrl, false, historyStep(nav)), [applyFrameUrl]);
-  // The first document a resolved frame reports is the entry it loaded, or
-  // where the server redirected that entry: it takes the entry's place, so
-  // Back does not land on the redirecting URL only to be sent on again.
-  const observeFrameLoad = useCallback((nextUrl: string) => {
-    setLiveUrl(nextUrl);
-    setHistory((prev) => redirectHistory(prev, prev.entries[prev.index] ?? null, nextUrl));
+    if (persist) {
+      paneWrite.updateParams(id, { url: nextUrl });
+      // Even a Back to the saved URL must reload after an observed navigation.
+      setReloadNonce(n => n + 1);
+    }
     paneWrite.setTitle(id, hostPathDisplay(nextUrl, true));
   }, [paneWrite, id]);
 
   const goToHistoryIndex = useCallback((nextIndex: number) => {
     const prev = historyRef.current;
     if (nextIndex < 0 || nextIndex >= prev.entries.length) return;
-    const nextUrl = prev.entries[nextIndex];
-    setLiveUrl(nextUrl);
-    setHistory({ ...prev, index: nextIndex });
-    paneWrite.updateParams(id, { url: nextUrl });
-    paneWrite.setTitle(id, hostPathDisplay(nextUrl, true));
-    // Force a proxy re-resolution so the frame actually reloads. After an
-    // observed in-frame navigation, params.url stays at the source URL, so a
-    // Back to that same URL is a no-op write — without bumping the nonce the
-    // proxy effect (deps: sourceUrl, reloadNonce) wouldn't re-fire and the frame
-    // would keep showing the navigated page while the chrome shows the target.
-    setReloadNonce((n) => n + 1);
-  }, [paneWrite, id]);
+    applyFrameUrl(prev.entries[nextIndex], true, () => ({ ...prev, index: nextIndex }));
+  }, [applyFrameUrl]);
 
   // Ask the host to front the target with its transparent proxy. The returned
   // URL is a loopback origin that serves the page's bytes (instrumented for
@@ -456,12 +413,13 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const chromeActions = useMemo<ChromeActions>(() => ({
     // A URL-bar Enter always loads: the pane's own params.url after an
     // in-frame navigation is a no-op write the proxy effect never sees.
-    navigate(next) { commitUrl(next); setReloadNonce((n) => n + 1); },
-    back() { goToHistoryIndex(historyIndexRef.current - 1); },
-    forward() { goToHistoryIndex(historyIndexRef.current + 1); },
+    navigate(next) { applyFrameUrl(next, true); },
+    back() { goToHistoryIndex(historyRef.current.index - 1); },
+    forward() { goToHistoryIndex(historyRef.current.index + 1); },
     reload() {
       const reload = () => {
-        const current = historyRef.current.entries[historyIndexRef.current];
+        const { entries, index } = historyRef.current;
+        const current = entries[index];
         if (current) paneWrite.updateParams(id, { url: current });
         // Unmount even a raw frame: assigning its unchanged src does not reload
         // it. The resolving effect then mounts the current page on the same lease.
@@ -470,7 +428,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       };
       if (isTool) withToolEditorConsent(id, reload); else reload();
     },
-  }), [id, isTool, paneWrite, commitUrl, goToHistoryIndex]);
+  }), [id, isTool, paneWrite, applyFrameUrl, goToHistoryIndex]);
   // The iframe src is driven only by sourceUrl; the chrome follows liveUrl.
   const { setRenderMode } = useUndrivenScreen(id, 'iframe', renderModes, liveUrl, title ?? null, chromeActions);
   // At the pane's size, as the Display modal preselects for an embed (`viewportSetting`).
@@ -544,7 +502,11 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         const activated = navigator.userActivation?.isActive ?? false;
         if (activated && !openedThisActivation && fromFocusedFrame(e)) {
           openedThisActivation = true;
-          clearWhenActivationLapses();
+          const timer = setInterval(() => {
+            if (navigator.userActivation?.isActive) return;
+            openedThisActivation = false;
+            clearInterval(timer);
+          }, 250);
           actions.onOpenBrowserPane?.(id, mapped);
         } else setPendingOpenUrl(mapped);
         return;
@@ -553,7 +515,9 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         // Any document on the proxy origin can send this, not only the proxy's
         // redirect page, so it is a URL-bar entry: re-checked, then gated.
         const next = browserSurfaceUrl(data.url);
-        if (next) followRedirect(upstreamUrlFromFrameLocation(data.from, liveUrl || sourceUrl, proxied), next);
+        if (!next) return;
+        const from = upstreamUrlFromFrameLocation(data.from, liveUrl || sourceUrl, proxied);
+        applyFrameUrl(next, true, prev => redirectHistory(prev, from, next));
         return;
       }
       if (data?.__dormouse === 'pong') {
@@ -576,13 +540,14 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         const firstLoad = data.loaded === true && lastShimReportRef.current === Number.NEGATIVE_INFINITY;
         if (data.loaded === true) lastShimReportRef.current = performance.now();
         setUninstrumented(false);
-        if (firstLoad) observeFrameLoad(nextUrl);
-        else observeFrameUrl(nextUrl, data.nav);
+        // A first load replaces the redirecting entry so Back cannot loop.
+        if (firstLoad) applyFrameUrl(nextUrl, false, prev => redirectHistory(prev, prev.entries[prev.index] ?? null, nextUrl));
+        else applyFrameUrl(nextUrl, false, data.nav === 'replace' ? replaceHistory : data.nav === 'traverse' ? traverseHistory : appendHistory);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [id, isTool, proxied, proxyOrigin, actions, liveUrl, sourceUrl, observeFrameUrl, observeFrameLoad, followRedirect]);
+  }, [id, isTool, proxied, proxyOrigin, actions, liveUrl, sourceUrl, applyFrameUrl]);
 
   // Raw fallback frames have no injected shim, but focusing a cross-origin
   // iframe still blurs the parent window while the document itself remains
@@ -633,7 +598,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // Declining an external page goes back to the page before it, or, with none,
   // closes the pane it would have opened in.
   const cancelExternal = () => {
-    if (historyIndexRef.current > 0) goToHistoryIndex(historyIndexRef.current - 1);
+    if (historyRef.current.index > 0) goToHistoryIndex(historyRef.current.index - 1);
     else actions.onKill(id);
   };
 

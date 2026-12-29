@@ -397,7 +397,7 @@ export function WorkspaceStrip({
             onEscape={() => setWorkspaceMoveError(null)} className={clsx("w-80 max-w-full overflow-auto text-sm", OVERLAY_MAX_HEIGHT.modal)}>
             <h2 id="workspace-move-error" className="mb-2 font-semibold">Move could not complete</h2>
             <p role="alert" className="mb-3 break-words">{moveError.reason}</p>
-            <ModalChoiceButton ref={moveErrorClose} choiceKey="Esc" onClick={() => setWorkspaceMoveError(null)}>Close</ModalChoiceButton>
+            <ModalChoiceButton ref={moveErrorClose} choiceKey="Esc" tone="primary" onClick={() => setWorkspaceMoveError(null)}>Close</ModalChoiceButton>
           </ModalFrame>
         )}
         {confirmation && !renamingId && (

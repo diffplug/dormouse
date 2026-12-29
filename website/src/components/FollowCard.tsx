@@ -1,7 +1,10 @@
 import type { CSSProperties } from "react";
 import { ACTION_CLASS, CARD_BASE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { Peek, PEEK_HOST_CLASS } from "dormouse-lib/site/PlanCards";
-import { DORMOUSE_X_URL, NEDSHED_URL } from "./SiteFooter";
+import { DORMOUSE_X_URL } from "./SiteFooter";
+
+/** The dev log post to start from; the footer links the log itself. */
+const DEV_LOG_POST_URL = "https://nedshed.dev/p/dormouse-snakefood-and-inner-dogfood";
 
 /** The download section's accent: the Homepage's "Get Dormouse" wears it, and
  *  so does this card wherever it is. */
@@ -56,7 +59,7 @@ export function FollowCard({ className = "" }: { className?: string }) {
             </span>
           </Peek>
         </a>
-        <a href={NEDSHED_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
+        <a href={DEV_LOG_POST_URL} target="_blank" rel="noopener" className={`${PEEK_HOST_CLASS} flex-[1_1_max-content]`}>
           <Peek peek="right" button={ACTION_CLASS}>
             <span>
               dev log on <svg viewBox="0 0 24 24" aria-hidden="true" className="inline-block size-[1em] align-[-0.1em]" fill="#ff6719">

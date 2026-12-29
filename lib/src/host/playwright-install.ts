@@ -22,12 +22,6 @@ export function resolvePlaywrightInstall(hint?: string, env: NodeJS.ProcessEnv =
   // A cached install is good while its launcher exists; an uninstall re-searches.
   if (cached && existsSync(cached.binary)) return cached;
   installs.delete(cacheKey);
-  const install = findPlaywrightInstall(hint, configured, env);
-  installs.set(cacheKey, install);
-  return install;
-}
-
-function findPlaywrightInstall(hint: string | undefined, configured: string | undefined, env: NodeJS.ProcessEnv): PlaywrightInstall {
   const candidates = [isAllowedPlaywrightBinary(hint, configured) ? hint : undefined, configured, DEFAULT_PLAYWRIGHT_BIN];
   for (const candidate of candidates) {
     if (!candidate) continue;
@@ -41,8 +35,13 @@ function findPlaywrightInstall(hint: string | undefined, configured: string | un
     const launcher = localRealpathOrUndefined(binary);
     const cliRoot = launcher === undefined ? undefined : launcherPackage(launcher);
     if (cliRoot === undefined) continue;
-    const coreDirs = playwrightCoreDirs(cliRoot);
-    if (coreDirs.length === 0) continue;
+    // Only nested or hoisted beside the CLI, never an ancestor's install.
+    const dirs = [path.join(cliRoot, 'node_modules', 'playwright-core')];
+    const scope = path.dirname(cliRoot);
+    const modules = path.dirname(scope);
+    if (path.basename(scope) === '@playwright' && path.basename(modules) === 'node_modules') dirs.push(path.join(modules, 'playwright-core'));
+    const coreDirs = dirs.flatMap(dir => localRealpathOrUndefined(dir) ?? []);
+    if (!coreDirs.length) continue;
     try {
       const require = createRequire(path.join(cliRoot, 'package.json'));
       // Node's own lookup continues into every ancestor's node_modules, so accept
@@ -51,7 +50,9 @@ function findPlaywrightInstall(hint: string | undefined, configured: string | un
       if (libraryPath === undefined || !coreDirs.some(dir => samePath(dir, libraryPath))) continue;
       const library = require('playwright-core') as typeof Playwright;
       if (typeof library.chromium?.connect !== 'function') continue;
-      return { binary, libraryPath, library };
+      const install = { binary, libraryPath, library };
+      installs.set(cacheKey, install);
+      return install;
     } catch { /* Try the next candidate. */ }
   }
   throw new Error(`playwright CLI installation unavailable or incompatible. Install npm i -g @playwright/cli (tested with 0.1.19), or set ${PLAYWRIGHT_BIN_ENV}.`);
@@ -80,7 +81,16 @@ function launcherPackage(launcher: string): string | undefined {
     if (real !== undefined && isCliPackage(real)) return real;
   }
   // A shim naming a bin file below its own directory (`pnpm add -g`).
-  const target = shimTarget(launcher);
+  let text: string;
+  try {
+    if (statSync(launcher).size > MAX_SHIM_BYTES) return undefined;
+    text = readFileSync(launcher, 'utf8');
+  } catch { return undefined; }
+  const targets = new Set(Array.from(text.matchAll(SHIM_TARGET), match => match[1]));
+  if (targets.size !== 1) return undefined;
+  const segments = [...targets][0].split(/[\\/]/);
+  if (segments.includes('..')) return undefined;
+  const target = localRealpathOrUndefined(path.join(dir, ...segments));
   return target === undefined ? undefined : binOwner(target);
 }
 
@@ -107,37 +117,6 @@ function isCliPackage(root: string, bin?: string): boolean {
 // the shim's own directory.
 const SHIM_TARGET = /"(?:\$basedir|%~dp0|%dp0%)[\\/]([^"]*node_modules[^"]*)"/g;
 const MAX_SHIM_BYTES = 64 * 1024;
-
-/**
- * The bin file a shim runs, when it names exactly one script and that script
- * lies below the shim's own directory. The shim is the launcher itself, so
- * reading it trusts nothing the spawn does not.
- */
-function shimTarget(shim: string): string | undefined {
-  let text: string;
-  try {
-    if (statSync(shim).size > MAX_SHIM_BYTES) return undefined;
-    text = readFileSync(shim, 'utf8');
-  } catch { return undefined; }
-  const targets = new Set(Array.from(text.matchAll(SHIM_TARGET), match => match[1]));
-  if (targets.size !== 1) return undefined;
-  const segments = [...targets][0].split(/[\\/]/);
-  if (segments.includes('..')) return undefined;
-  return localRealpathOrUndefined(path.join(path.dirname(shim), ...segments));
-}
-
-/**
- * Where an installation's `playwright-core` may live: nested in the CLI package,
- * or beside it in the same node_modules (npm and yarn hoisting, pnpm's linked
- * dependencies).
- */
-function playwrightCoreDirs(cliRoot: string): string[] {
-  const dirs = [path.join(cliRoot, 'node_modules', 'playwright-core')];
-  const scope = path.dirname(cliRoot);
-  const modules = path.dirname(scope);
-  if (path.basename(scope) === '@playwright' && path.basename(modules) === 'node_modules') dirs.push(path.join(modules, 'playwright-core'));
-  return dirs.flatMap(dir => localRealpathOrUndefined(dir) ?? []);
-}
 
 function localRealpathOrUndefined(file: string): string | undefined {
   try { return localRealpathSync(file).path; } catch { return undefined; }

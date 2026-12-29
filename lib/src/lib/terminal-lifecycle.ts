@@ -100,16 +100,6 @@ const IMAGE_ADDON_OPTIONS = {
   kittySizeLimit: 33_554_432,
 } satisfies IImageAddonOptions;
 
-function makePromptLineReader(terminal: Terminal): PromptLineReader {
-  return {
-    readLine() {
-      const buffer = terminal.buffer?.active;
-      if (!buffer) return null;
-      return readLogicalLineFromBuffer(buffer, buffer.baseY + buffer.cursorY, buffer.cursorX);
-    },
-  };
-}
-
 const processCwdRequests = new WeakMap<TerminalEntry, symbol>();
 
 function seedProcessCwdAfterSpawn(id: string, entry: TerminalEntry): void {
@@ -304,15 +294,19 @@ function wireXtermHandlers(
   terminal: Terminal,
   selection: SelectionWatch,
 ): () => void {
+  const prompt: PromptLineReader = {
+    readLine() {
+      const buffer = terminal.buffer?.active;
+      return buffer ? readLogicalLineFromBuffer(buffer, buffer.baseY + buffer.cursorY, buffer.cursorX) : null;
+    },
+  };
   const inputDisposable = terminal.onData((data) => {
     // While an override is active the reports must not reach the PTY at all
     // (belt and braces behind DOM interception), so the stripped chunk *is* the
     // input; with no override the inside program that asked for them gets them.
-    let input = data;
-    if (getMouseSelectionState(id).override !== 'off') {
-      input = stripMouseReportsFromInput(data);
-      if (input.length === 0) return;
-    }
+    const override = getMouseSelectionState(id).override !== 'off';
+    const input = override ? stripMouseReportsFromInput(data) : data;
+    if (override && !input) return;
 
     const isReplayTerminalReport = inputIsReplayTerminalReport(input);
 
@@ -330,9 +324,7 @@ function wireXtermHandlers(
 
     // CSI/SS3 can encode real keys. The broader filter protects the prompt
     // recorder only.
-    if (!inputIsSyntheticTerminalReport(input)) {
-      recordTerminalUserInput(id, input, makePromptLineReader(terminal));
-    }
+    if (!inputIsSyntheticTerminalReport(input)) recordTerminalUserInput(id, input, prompt);
     writeUserInput(id, input);
   });
 
@@ -506,9 +498,12 @@ function spawnSize(entry: TerminalEntry): TerminalGrid {
 /** The cell a terminal settles on. The GPU renderer floors a cell's width to device
  *  pixels, so one whose mount has yet to try it still measures the DOM's wider cell. */
 function settledCell({ terminal: { dimensions }, webglRenderer }: TerminalEntry): { width: number; height: number } | undefined {
-  if (!dimensions || webglRenderer?.kept || !webglEnabled()) return dimensions?.css.cell;
-  const { width, height } = dimensions.device.cell;
-  return { width: Math.floor(width) / window.devicePixelRatio, height: height / window.devicePixelRatio };
+  if (!dimensions) return;
+  const { device } = dimensions;
+  const cell = webglRenderer?.kept || !webglEnabled()
+    ? dimensions.css.cell
+    : { width: Math.floor(device.cell.width) / window.devicePixelRatio, height: device.cell.height / window.devicePixelRatio };
+  if (cell.width > 0 && cell.height > 0) return cell;
 }
 
 /** The grid `id` fits to a `width`x`height` CSS-pixel box, by FitAddon's rule: its
@@ -518,7 +513,11 @@ export function fitGrid(id: string, box: { width: number; height: number }): Ter
   const entry = registry.get(id);
   if (!entry) return null;
   // One with no cell yet borrows another's: every terminal shares one font.
-  const cell = [entry, ...registry.values()].map(settledCell).find((c) => c && c.width > 0 && c.height > 0);
+  let cell = settledCell(entry);
+  for (const other of registry.values()) {
+    if (cell) break;
+    if (other !== entry) cell = settledCell(other);
+  }
   if (!cell) return null;
   const { scrollback, scrollbar } = entry.terminal.options;
   // 14: xterm's `DEFAULT_SCROLL_BAR_WIDTH`, which the package does not export.
@@ -588,11 +587,12 @@ export function resumeTerminal(
     seedPromptShapeFromScrollback(id, replayData);
   }
   if (isDead) {
-    entry.terminal.write(`\r\n[Process exited with code ${exitInfo.exitCode ?? -1}]\r\n`);
+    const exitCode = exitInfo.exitCode ?? -1;
+    entry.terminal.write(`\r\n[Process exited with code ${exitCode}]\r\n`);
     entry.exited = true;
     // As a live exit does: an exited buffer can replay a command start its
     // process never finished, and that command must not read as running.
-    applyTerminalSemanticEvents(id, [{ type: 'commandFinish', exitCode: exitInfo.exitCode ?? -1 }]);
+    applyTerminalSemanticEvents(id, [{ type: 'commandFinish', exitCode }]);
   }
   const savedTitle = exitInfo?.title?.trim();
   if (savedTitle && savedTitle !== UNNAMED_PANEL_TITLE) {
@@ -678,11 +678,9 @@ export function restoreTerminal(
   return entry;
 }
 
-const REAPED_NOTICE = `${DIM}⏾ Stopped while idle; it restarts when shown${RESET}`;
-
 /** Write a reaped Tool's notice where its prompt would be. */
 function writeReapedNotice(entry: TerminalEntry): void {
-  entry.terminal.write(`\r\n${REAPED_NOTICE}\r\n`);
+  entry.terminal.write(`\r\n${DIM}⏾ Stopped while idle; it restarts when shown${RESET}\r\n`);
 }
 
 /**
@@ -894,37 +892,24 @@ export function getTerminalInstance(id: string): Terminal | null {
 export function getTerminalOverlayDims(id: string): TerminalOverlayDims | null {
   const entry = registry.get(id);
   if (!entry) return null;
-  const elementRect = entry.element.getBoundingClientRect();
-  const screen = entry.element.querySelector<HTMLElement>('.xterm-screen');
-  let cellWidth: number;
-  let cellHeight: number;
-  let gridLeft: number;
-  let gridTop: number;
-  if (screen) {
-    const screenRect = screen.getBoundingClientRect();
-    cellWidth = screenRect.width / entry.terminal.cols;
-    cellHeight = screenRect.height / entry.terminal.rows;
-    gridLeft = screenRect.left - elementRect.left;
-    gridTop = screenRect.top - elementRect.top;
-  } else {
-    cellWidth = elementRect.width / entry.terminal.cols;
-    cellHeight = elementRect.height / entry.terminal.rows;
-    gridLeft = 0;
-    gridTop = 0;
-  }
+  const { terminal, element } = entry;
+  const elementRect = element.getBoundingClientRect();
+  // Without a screen yet, the grid fills the element.
+  const screen = element.querySelector<HTMLElement>('.xterm-screen');
+  const gridRect = screen?.getBoundingClientRect();
   return {
-    cols: entry.terminal.cols,
-    rows: entry.terminal.rows,
-    viewportY: entry.terminal.buffer.active.viewportY,
-    baseY: entry.terminal.buffer.active.baseY,
+    cols: terminal.cols,
+    rows: terminal.rows,
+    viewportY: terminal.buffer.active.viewportY,
+    baseY: terminal.buffer.active.baseY,
     elementLeft: elementRect.left,
     elementTop: elementRect.top,
     elementWidth: elementRect.width,
     elementHeight: elementRect.height,
-    cellWidth,
-    cellHeight,
-    gridLeft,
-    gridTop,
+    cellWidth: (gridRect ?? elementRect).width / terminal.cols,
+    cellHeight: (gridRect ?? elementRect).height / terminal.rows,
+    gridLeft: gridRect ? gridRect.left - elementRect.left : 0,
+    gridTop: gridRect ? gridRect.top - elementRect.top : 0,
   };
 }
 

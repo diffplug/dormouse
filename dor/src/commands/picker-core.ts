@@ -22,7 +22,7 @@ const DOUBLE_CLICK_MS = 400;
 const PANEL_MIN_COLUMNS = 100;
 
 /** Whether a terminal `columns` wide shows a panel beside the list. */
-export const hasPanel = (columns: number) => columns >= PANEL_MIN_COLUMNS;
+const hasPanel = (columns: number) => columns >= PANEL_MIN_COLUMNS;
 /** Columns the list takes: all of them, or its share beside a panel. */
 export const listWidth = (columns: number) => (hasPanel(columns) ? Math.floor(columns * 0.55) : columns);
 /** A list row and the panel line beside it, which is `columns - width - 3` wide. */
@@ -33,24 +33,16 @@ export function statusLine(head: string, rest: string, columns: number): string 
   return `${SGR.bold}${clip(head, columns)}${SGR.reset}${dim(clip(rest, columns - displayWidth(head)))}`;
 }
 
-export interface PickerScreen {
-  /** Draws `lines` from the top row, then puts the cursor on the query row at
-   *  `cursorColumn` (1-based). */
-  paint(lines: readonly string[], columns: number, rows: number, cursorColumn: number): void;
-  /** Stops input and leaves the alternate screen. */
-  close(): void;
-}
-
 /** Takes the terminal over: the alternate screen, mouse and paste reporting,
  *  and raw input as picker keys, until `close`. */
-export function openPickerScreen(terminal: PickerTerminal, onKeys: (keys: Key[]) => void, onResize: () => void): PickerScreen {
+export function openPickerScreen(terminal: PickerTerminal, onKeys: (keys: Key[]) => void, onResize: () => void) {
   let previousLines: readonly string[] = [];
   let previousSize = '';
   terminal.write(ENTER_SCREEN);
   const parse = keyParser();
   const stop = terminal.listen(chunk => onKeys(parse(chunk)), onResize);
   return {
-    paint(lines, columns, rows, cursorColumn) {
+    paint({ lines, columns, rows, cursorColumn }: ReturnType<PickerList['layout']>) {
       // Frames that change nothing visible stay silent, and real updates leave
       // unchanged rows alone. A resize invalidates the cache because the
       // terminal may reflow rows. Erasing before writing keeps a character in
@@ -110,11 +102,12 @@ export class PickerList {
     if (ranker.count > 0) ranker.select(Math.max(0, Math.min(ranker.count - 1, ranker.cursor + delta)));
   }
 
-  /** Selects what a click on list `row` lands on; true when it is a second
-   *  click on the selected item, the double-click that accepts it. */
-  click(row: number): boolean {
+  /** Selects what a click lands on in the list of a terminal `columns` wide;
+   *  true when it is a second click on the selected item, the double-click
+   *  that accepts it. */
+  click(row: number, column: number, columns: number): boolean {
     const index = this.scroll + row - 1;
-    if (row < 1 || row > this.rows || index >= this.ranker.count) return false;
+    if (column >= listWidth(columns) || row < 1 || row > this.rows || index >= this.ranker.count) return false;
     const now = Date.now();
     const repeat = this.lastClick.row === row && now - this.lastClick.at < DOUBLE_CLICK_MS && index === this.ranker.cursor;
     this.lastClick = { row, at: now };
@@ -122,23 +115,20 @@ export class PickerList {
     return repeat;
   }
 
-  /** Lays the list out in `rows` rows, scrolled to keep the selection on
-   *  screen; the selection's position. */
-  layout(rows: number): number {
-    this.rows = rows;
+  /** Keep the selection visible. Narrow terminals reserve two rows for
+   *  status and hints that would otherwise go in the side panel. */
+  layout(terminal: PickerTerminal, count: string) {
+    const available = terminal.columns();
+    const columns = Math.max(20, available);
+    const rows = Math.max(4, terminal.rows());
+    const panel = hasPanel(available);
+    this.rows = rows - (panel ? 1 : 3);
     const cursor = this.ranker.cursor;
     if (cursor < this.scroll) this.scroll = cursor;
-    if (cursor >= this.scroll + rows) this.scroll = cursor - rows + 1;
-    return cursor;
-  }
-
-  /** The query row: the prompt and query, the count right-aligned. */
-  queryRow(columns: number, count: string): { line: string; cursorColumn: number } {
+    if (cursor >= this.scroll + this.rows) this.scroll = cursor - this.rows + 1;
     const shown = clip(printable(this.query), columns - 4 - count.length);
-    return {
-      line: padTo(`${SGR.accent}>${SGR.reset} ${shown}`, columns - count.length) + dim(count),
-      cursorColumn: 3 + displayWidth(shown),
-    };
+    const line = padTo(`${SGR.accent}>${SGR.reset} ${shown}`, columns - count.length) + dim(count);
+    return { columns, rows, panel, width: listWidth(available), cursor, lines: [line], cursorColumn: 3 + displayWidth(shown) };
   }
 
   private setQuery(next: string): void {
@@ -174,16 +164,6 @@ export const parseKeys = (chunk: string): Key[] => keyParser()(chunk);
  *  parameters after it, or `ESC O`. */
 const UNFINISHED_SEQUENCE = /^\x1b(?:\[[0-9;<]*|O)$/;
 
-/** The longest end of `text` that begins `PASTE_END`. */
-function pasteEndPrefix(text: string): number {
-  for (let length = Math.min(PASTE_END.length - 1, text.length); length > 0; length--) {
-    if (PASTE_END.startsWith(text.slice(-length))) return length;
-  }
-  return 0;
-}
-
-const pasteText = (text: string): Key => ({ kind: 'text', text: stripControls(text.replace(/[\r\n\t]+/g, ' ')) });
-
 /**
  * Raw terminal input as picker keys, one stdin read at a time. A paste and an
  * escape sequence may span reads: the parser stays inside a paste until its
@@ -204,10 +184,12 @@ export function keyParser(): (chunk: string) => Key[] {
         const end = chunk.indexOf(PASTE_END, i);
         let stop = end;
         if (end < 0) {
-          stop = chunk.length - pasteEndPrefix(chunk.slice(i));
+          // Keep only the suffix that can still become a paste terminator.
+          stop = Math.max(i, chunk.length - PASTE_END.length + 1);
+          while (!PASTE_END.startsWith(chunk.slice(stop))) stop++;
           held = chunk.slice(stop);
         }
-        if (stop > i) keys.push(pasteText(chunk.slice(i, stop)));
+        if (stop > i) keys.push({ kind: 'text', text: stripControls(chunk.slice(i, stop).replace(/[\r\n\t]+/g, ' ')) });
         if (end < 0) break;
         inPaste = false;
         i = end + PASTE_END.length;
@@ -243,9 +225,9 @@ export function keyParser(): (chunk: string) => Key[] {
           held = rest;
           break;
         }
-        if (i === chunk.length - 1) keys.push({ kind: 'cancel' });
-        // Alt+key: drop the ESC and its key.
-        i += 2;
+        if (i === chunk.length - 1) { keys.push({ kind: 'cancel' }); break; }
+        // Alt+key: drop the ESC and its key, a whole code point.
+        i += chunk.codePointAt(i + 1)! > 0xffff ? 3 : 2;
         continue;
       }
       const control = CONTROL_KEYS[char];
@@ -266,43 +248,37 @@ export function keyParser(): (chunk: string) => Key[] {
 /** One drawn character of a list row. */
 export interface Cell { text: string; style: string; width: number }
 
-/** `text` as cells, each character passed through `escape` and styled by
- *  `styleAt` with its UTF-16 index, as match positions count. */
-export function textCells(text: string, styleAt: (index: number) => string, escape: (char: string) => string = printable): Cell[] {
+/** Match positions and the prefix boundary use UTF-16 offsets. A match can
+ *  land inside a surrogate pair, so skip offsets the character loop passed. */
+export function textCells(text: string, matches: readonly number[], dimBefore = 0, escape: (char: string) => string = printable): Cell[] {
   const cells: Cell[] = [];
-  let index = 0;
+  let index = 0, next = 0;
   for (const char of text) {
     const shown = escape(char);
-    cells.push({ text: shown, style: styleAt(index), width: displayWidth(shown) });
+    while (next < matches.length && matches[next] < index) next++;
+    const style = matches[next] === index ? SGR.match : index < dimBefore ? SGR.dim : '';
+    // Unescaped input is already one code point, including a surrogate pair.
+    const width = shown === char ? clusterWidth(char) : displayWidth(shown);
+    cells.push({ text: shown, style, width });
     index += char.length;
   }
   return cells;
 }
 
-const cellsWidth = (cells: readonly Cell[]) => cells.reduce((sum, cell) => sum + cell.width, 0);
-
-/** `cells` cut to `width` columns, losing their `cut` end to a `…`. */
-export function fitCells(cells: readonly Cell[], width: number, cut: 'start' | 'end'): Cell[] {
-  let total = cellsWidth(cells);
-  if (total <= width) return [...cells];
-  const ellipsis: Cell = { text: '…', style: SGR.dim, width: 1 };
-  if (cut === 'start') {
-    const kept = [...cells];
-    while (kept.length > 0 && total > width - 1) total -= kept.shift()!.width;
-    return [ellipsis, ...kept];
+/** Reserve two columns for the pointer. A clipped row loses its `cut` end to an ellipsis. */
+export function renderRow(cells: readonly Cell[], selected: boolean, columns: number, cut: 'start' | 'end'): string {
+  const width = columns - 2;
+  let total = cells.reduce((sum, cell) => sum + cell.width, 0);
+  if (total > width) {
+    let start = 0;
+    let end = cells.length;
+    while (start < end && total > width - 1) {
+      total -= (cut === 'start' ? cells[start++] : cells[--end]).width;
+    }
+    const ellipsis = { text: '…', style: SGR.dim, width: 1 };
+    const kept = cells.slice(start, end);
+    cells = cut === 'start' ? [ellipsis, ...kept] : [...kept, ellipsis];
   }
-  const kept: Cell[] = [];
-  let used = 0;
-  for (const cell of cells) {
-    if (used + cell.width > width - 1) break;
-    kept.push(cell);
-    used += cell.width;
-  }
-  return [...kept, ellipsis];
-}
-
-/** A list row: the pointer when selected, then the cells, bold when selected. */
-export function renderRow(cells: readonly Cell[], selected: boolean): string {
   const pointer = selected ? `${SGR.accent}›${SGR.reset} ` : '  ';
   let body = '';
   let style: string | undefined;
@@ -339,15 +315,22 @@ export function clusterWidth(cluster: string): number {
   return 1;
 }
 
-/** Columns `text` fills, its SGR escapes taking none. */
-export function displayWidth(text: string): number {
-  let width = 0;
-  for (const cluster of clusters(stripSgr(text))) width += clusterWidth(cluster);
-  return width;
+/** `line` less its last grapheme cluster, and the echo that erases every
+ *  column the cluster fills; null for an empty line. A line editor's Backspace. */
+export function backspace(line: string): { line: string; echo: string } | null {
+  const last = clusters(line).pop();
+  if (!last) return null;
+  const back = '\b'.repeat(clusterWidth(last));
+  return { line: line.slice(0, -last.length), echo: `${back}${' '.repeat(back.length)}${back}` };
 }
 
-function stripSgr(text: string): string {
-  return text.replace(/\x1b\[[0-9;]*m/g, '');
+/** Columns `text` fills, its SGR escapes taking none. */
+export function displayWidth(text: string): number {
+  if (text.length === 1) return clusterWidth(text);
+  const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
+  let width = 0;
+  for (const { segment } of graphemes.segment(plain)) width += clusterWidth(segment);
+  return width;
 }
 
 /** Plain text cut to `width` columns, ending in `…` when cut. */
@@ -356,7 +339,7 @@ export function clip(text: string, width: number): string {
   if (displayWidth(text) <= width) return text;
   let out = '';
   let used = 0;
-  for (const cluster of clusters(text)) {
+  for (const { segment: cluster } of graphemes.segment(text)) {
     const next = clusterWidth(cluster);
     if (used + next > width - 1) break;
     out += cluster;
@@ -366,7 +349,7 @@ export function clip(text: string, width: number): string {
 }
 
 /** Styled text padded with spaces to `width` columns. */
-export function padTo(text: string, width: number): string {
+function padTo(text: string, width: number): string {
   return text + SGR.reset + ' '.repeat(Math.max(0, width - displayWidth(text)));
 }
 
@@ -390,7 +373,7 @@ export function wrap(text: string, width: number): string[] {
     const candidate = line ? `${line} ${word}` : word;
     if (displayWidth(candidate) <= width) { line = candidate; continue; }
     if (line) lines.push(line);
-    line = displayWidth(word) <= width ? word : clip(word, width);
+    line = clip(word, width);
   }
   if (line) lines.push(line);
   return lines;

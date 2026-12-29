@@ -875,7 +875,7 @@ describe('WorkspaceStrip', () => {
 
 it('keeps a move refusal visible and releases the keyboard when dismissed', async () => {
   await render();
-  await act(async () => setWorkspaceMoveError({ id: 'workspace:1', reason: 'Wait for the Tool browser to connect before moving this Workspace' }));
+  await act(async () => setWorkspaceMoveError({ id: 'workspace:1', reason: 'Wait for the Tool browser to connect before moving it' }));
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('Wait for the Tool browser');
   expect(chromeKeyboardHeld()).toBe(true);
   // Focused, so Enter closes it and no typing reaches a terminal behind it.
@@ -1129,11 +1129,10 @@ describe('tab context menu', () => {
 
   it('hides the shown tab, even when last, by showing the first main tab', async () => {
     for (const n of [2, 3]) createWorkspace({ id: `workspace:${n}`, activate: false });
-    const order = () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id);
     await render();
     await rightClick('workspace:1');
     await key(menuEl()!, { key: 'h', code: 'KeyH' });
-    expect(order()).toEqual(['workspace:2', 'workspace:3', 'workspace:1']);
+    expect(getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id)).toEqual(['workspace:2', 'workspace:3', 'workspace:1']);
     expect(getActiveWorkspaceId()).toBe('workspace:2');
 
     await act(async () => { setActiveWorkspace('workspace:1'); });

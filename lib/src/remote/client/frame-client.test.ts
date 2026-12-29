@@ -6,7 +6,7 @@
  * agree: nothing wedges, whatever the page does.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as http from 'node:http';
 import { WebSocketServer } from 'ws';
 import {
@@ -46,7 +46,8 @@ function listen(handler: http.RequestListener): Promise<{ port: number; server: 
 
 /** A session whose one surface embeds `url`, with every message a macrotask away. */
 function connect(pages: Map<string, string>) {
-  let inFlight = 0;
+  let held = false;
+  let ended = 0;
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
   const events = new Map<string, (event: RemoteEventMsg) => void>();
   const watchers = new Set<() => void>();
@@ -68,9 +69,7 @@ function connect(pages: Map<string, string>) {
     frames: { host: createBurrowFrameHost({ create: createIframeProxyUrl, release: releaseIframeProxyLease, isLocal: (url) => isUpstreamOnThisMachine(url) }), isDirect: () => true },
     send: (payload) => {
       const wire = JSON.stringify(payload);
-      inFlight += wire.length;
       setImmediate(() => {
-        inFlight -= wire.length;
         const message = JSON.parse(wire) as RemoteResponse & RemoteEventMsg;
         if (message.requestId !== undefined) {
           const waiting = pending.get(message.requestId);
@@ -78,6 +77,7 @@ function connect(pages: Map<string, string>) {
           if (message.ok) waiting?.resolve(message.result);
           else waiting?.reject(new Error(message.error));
         } else {
+          if (message.event === FRAME_EVENTS.httpEnd) ended++;
           events.get(message.subId)?.(message);
         }
       });
@@ -86,6 +86,7 @@ function connect(pages: Map<string, string>) {
   sessions.push(api);
   const request = <T,>(method: string, params?: unknown, requestId: string = globalThis.crypto.randomUUID()) =>
     new Promise<T>((resolve, reject) => {
+      if (method === FRAME_METHODS.flowPause) held = (params as { paused: boolean }).paused;
       pending.set(requestId, { resolve: resolve as (value: unknown) => void, reject });
       setImmediate(() => api.handle(JSON.parse(JSON.stringify({ requestId, method, params }))));
     });
@@ -104,7 +105,7 @@ function connect(pages: Map<string, string>) {
   };
   const client = new FrameClient(session);
   pagesOf.set(client, pages);
-  return { client, notify: () => watchers.forEach((watcher) => watcher()), inFlight: () => inFlight };
+  return { client, notify: () => watchers.forEach((watcher) => watcher()), flow: () => ({ held, ended }) };
 }
 
 async function open(client: FrameClient, onClosed?: () => void): Promise<OpenFrame> {
@@ -156,22 +157,19 @@ describe('FrameClient', () => {
 
   it('never lets a page that stopped reading starve another', async () => {
     const payload = pattern(FRAME_FLOW_WINDOW_BYTES * 48);
-    let upstreamFinished = false;
-    const { port } = await listen((req, res) => {
-      if (req.url === '/stalled') res.on('finish', () => { upstreamFinished = true; });
-      res.end(req.url === '/stalled' ? payload : 'small');
-    });
-    const { client } = connect(new Map([['surface:1', `http://localhost:${port}/`]]));
+    const { port } = await listen((req, res) => res.end(req.url === '/stalled' ? payload : 'small'));
+    const { client, flow } = connect(new Map([['surface:1', `http://localhost:${port}/`]]));
     const frame = await open(client);
     // Answered, and never read.
     const stalled = await frame.request({ method: 'GET', path: '/stalled', headers: [], destination: 'video' });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    // Held: it is not buffering the whole body on the phone.
-    expect(upstreamFinished).toBe(false);
+    // TCP may buffer the entire upstream write. Observe the hold and the actual tunnel ends.
+    await vi.waitFor(() => expect(flow()).toEqual({ held: true, ended: 0 }));
     const other = await frame.request({ method: 'GET', path: '/other', headers: [], destination: 'script' });
     expect(Buffer.from(await readAll(other.body)).toString()).toBe('small');
+    expect(flow()).toEqual({ held: true, ended: 1 });
     // And the stalled one still finishes once read.
     expect(Buffer.compare(await readAll(stalled.body), payload)).toBe(0);
+    expect(flow().ended).toBe(2);
   });
 
   it('keeps the window whole across a cancelled response', async () => {

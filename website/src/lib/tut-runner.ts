@@ -20,7 +20,6 @@ import type { InteractiveProgram } from "./tutorial-shell";
 import { displayWidth } from "dor/commands/picker-core";
 import {
   DESKTOP_TUTORIAL_PROFILE,
-  type Item,
   type TutorialProfile,
 } from "./tut-items";
 import type { TutorialState } from "./tutorial-state";
@@ -429,14 +428,6 @@ export class TutRunner implements InteractiveProgram {
     return !this.disposed && this.profile.id === "pocket" && this.screen === "section" && this.sectionId === "gesture";
   }
 
-  /** Pocket draws the starfield behind its Gesture navigation screen alone; the
-   *  desktop behind every screen but FlappyTerm, which paints its own grid, and
-   *  Copy paste, whose text the user selects and would copy stars with. */
-  private isStarfieldScreen(): boolean {
-    if (this.profile.id === "pocket") return this.isPocketGestureScreen();
-    return !this.disposed && this.screen !== "flappy" && !(this.screen === "section" && this.sectionId === "copy");
-  }
-
   handleGestureScroll(lines: number): void {
     if (!this.isPocketGestureScreen() || !lines) return;
     this.gestureScrollDirections.add(Math.sign(lines));
@@ -561,11 +552,6 @@ export class TutRunner implements InteractiveProgram {
 
   // --- Input ---
 
-  private menuLength(): number {
-    // Sections + GitHub star + Flappy Term + the trailing "Reset progress" entry
-    return this.profile.sections.length + 3;
-  }
-
   private starPromptIndex(): number {
     return this.profile.sections.length;
   }
@@ -590,14 +576,9 @@ export class TutRunner implements InteractiveProgram {
       return;
     }
     if (this.screen !== "menu") return;
-    const len = this.menuLength();
-    if (letter === "A") {
-      this.menuIndex = (this.menuIndex - 1 + len) % len;
-    } else if (letter === "B") {
-      this.menuIndex = (this.menuIndex + 1) % len;
-    } else {
-      return;
-    }
+    if (letter !== "A" && letter !== "B") return;
+    const len = this.resetIndex() + 1;
+    this.menuIndex = (this.menuIndex + (letter === "A" ? len - 1 : 1)) % len;
     this.render();
   }
 
@@ -703,51 +684,53 @@ export class TutRunner implements InteractiveProgram {
       this.renderFlappy();
       return;
     }
-    const lines =
-      this.screen === "menu"
-        ? this.renderMenu()
-        : this.screen === "reset"
-        ? this.renderReset()
-        : this.renderSection();
-    if (starfieldScreen) {
-      this.renderOverStarfield(lines);
+    let lines: string[];
+    if (this.screen === "menu") {
+      const total = this.state.totalProgress();
+      const label = (index: number, title: string, dim = false) => {
+        if (index === this.menuIndex) return `  ${fg(36)}❯${RESET} ${BOLD}${title}${RESET}`;
+        return dim ? `    ${DIM}${title}${RESET}` : `    ${title}`;
+      };
+      lines = [
+        "",
+        `  ${BOLD}${this.profile.title}${RESET}`,
+        `  ${DIM}\`Esc\`/\`q\` to exit · \`Enter\` to open · \`↑↓\` to navigate${RESET}`,
+        "",
+      ];
+      this.profile.sections.forEach((section, index) => {
+        const { done, total } = this.state.sectionProgress(section.id);
+        lines.push(`${label(index, section.title)}  ${done === total ? fg(32) : DIM}[${done}/${total} complete]${RESET}`);
+      });
+      const star = this.state.isStarPromptResolved() ? `${fg(32)}[thanks ⭐]` : `${DIM}[not yet]`;
+      const flappy = total.done === total.total
+        ? `${fg(32)}[High score: ${this.state.getFlappyHighScore()}]`
+        : `${DIM}[LOCKED ${total.done}/${total.total}]`;
+      lines.push(`${label(this.starPromptIndex(), STAR_PROMPT_TITLE)}  ${star}${RESET}`);
+      lines.push(`${label(this.flappyIndex(), FLAPPY_TITLE)}  ${flappy}${RESET}`);
+      lines.push("", label(this.resetIndex(), "Reset progress", true), "");
+    } else if (this.screen === "reset") {
+      lines = [
+        "",
+        `  ${BOLD}Reset progress${RESET}`,
+        `  ${DIM}\`Esc\` to cancel${RESET}`,
+        "",
+        "  This will clear all checkmarks, the GitHub star prompt, and your",
+        "  FlappyTerm high score.",
+        `  ${DIM}Type \`reset\` and press \`Enter\` to confirm.${RESET}`,
+        "",
+        `   ${fg(36)}>${RESET} ${this.resetBuffer}${fg(33)}_${RESET}`,
+      ];
+      if (this.resetMismatch) lines.push("", `  ${fg(31)}That didn't match. Type "reset" exactly.${RESET}`);
+    } else {
+      lines = this.renderSection();
+    }
+
+    if (!starfieldScreen) {
+      let out = `${CURSOR_HOME}${CLEAR_SCREEN}`;
+      for (const line of lines) out += `${highlightKeys(line)}\r\n`;
+      this.write(out);
       return;
     }
-    let out = `${CURSOR_HOME}${CLEAR_SCREEN}`;
-    for (const line of lines) {
-      out += `${highlightKeys(line)}\r\n`;
-    }
-    this.write(out);
-  }
-
-  /** Level-triggered from render and cleanup: the Pocket gesture screen alone
-   *  captures the mouse, and the starfield animates only behind its screens. */
-  private syncScreenModes(): boolean {
-    const gestureScreen = this.isPocketGestureScreen();
-    if (gestureScreen !== this.capturingMouse) {
-      this.capturingMouse = gestureScreen;
-      this.write(gestureScreen ? MOUSE_ENABLE : MOUSE_DISABLE);
-    }
-    const starfieldScreen = this.isStarfieldScreen();
-    if (starfieldScreen !== this.starfieldShown) {
-      this.starfieldShown = starfieldScreen;
-      this.starColors = null;
-      if (starfieldScreen) {
-        this.themeUnsub = this.subscribeToTerminalTheme?.(() => {
-          this.starColors = null;
-          this.render();
-        }) ?? null;
-        if (this.shown && !prefersReducedMotion()) this.startBackgroundTicks();
-      } else {
-        this.themeUnsub?.();
-        this.themeUnsub = null;
-        this.stopBackgroundTicks();
-      }
-    }
-    return starfieldScreen;
-  }
-
-  private renderOverStarfield(lines: string[]): void {
     const { cols, rows } = this.adapter.getPtySize(this.terminalId);
     // Lay the text out as the terminal will, soft wraps included, and keep
     // stars off each row's text plus the cell after it. Text taller than the
@@ -757,12 +740,12 @@ export class TutRunner implements InteractiveProgram {
     let first = 0;
     while (height > rows) height -= Math.max(1, Math.ceil(widths[first++] / cols));
     const textEnds = new Array<number>(rows).fill(0);
-    const textRows: { row: number; line: string }[] = [];
+    // Absolute cursor positions prevent a final newline from scrolling the screen.
+    let foreground = "";
     let row = 0;
-    for (const [index, line] of lines.entries()) {
-      if (index < first) continue;
+    for (let index = first; index < lines.length; index++) {
       const width = widths[index];
-      if (width) textRows.push({ row, line });
+      if (width) foreground += `${moveTo(row + 1, 1)}${RESET}${highlightKeys(lines[index])}`;
       const height = Math.max(1, Math.ceil(width / cols));
       for (let i = 0; i < height && row + i < rows; i++) {
         textEnds[row + i] = width ? Math.min(cols, width - i * cols) + 1 : 0;
@@ -782,69 +765,36 @@ export class TutRunner implements InteractiveProgram {
         }
       }
     }
-    out += RESET;
-    // Absolute cursor positions keep the foreground fixed and prevent a final
-    // newline at the bottom of the viewport from scrolling the whole screen.
-    for (const text of textRows) out += `${moveTo(text.row + 1, 1)}${RESET}${highlightKeys(text.line)}`;
-    this.write(out);
+    this.write(out + RESET + foreground);
   }
 
-  private renderMenu(): string[] {
-    const total = this.state.totalProgress();
-    const lines: string[] = [];
-    lines.push("");
-    lines.push(`  ${BOLD}${this.profile.title}${RESET}`);
-    lines.push(
-      `  ${DIM}\`Esc\`/\`q\` to exit · \`Enter\` to open · \`↑↓\` to navigate${RESET}`,
-    );
-    lines.push("");
-    this.profile.sections.forEach((section, index) => {
-      const { done, total: t } = this.state.sectionProgress(section.id);
-      const marker = index === this.menuIndex ? `${fg(36)}❯${RESET}` : " ";
-      const label = index === this.menuIndex
-        ? `${BOLD}${section.title}${RESET}`
-        : section.title;
-      const progress =
-        done === t
-          ? `${fg(32)}[${done}/${t} complete]${RESET}`
-          : `${DIM}[${done}/${t} complete]${RESET}`;
-      lines.push(`  ${marker} ${label}  ${progress}`);
-    });
-
-    const starIndex = this.starPromptIndex();
-    const starResolved = this.state.isStarPromptResolved();
-    const starMarker = this.menuIndex === starIndex ? `${fg(36)}❯${RESET}` : " ";
-    const starLabel =
-      this.menuIndex === starIndex
-        ? `${BOLD}${STAR_PROMPT_TITLE}${RESET}`
-        : STAR_PROMPT_TITLE;
-    const starStatus = starResolved
-      ? `${fg(32)}[thanks ⭐]${RESET}`
-      : `${DIM}[not yet]${RESET}`;
-    lines.push(`  ${starMarker} ${starLabel}  ${starStatus}`);
-
-    const flappyIndex = this.flappyIndex();
-    const flappyUnlocked = total.done === total.total;
-    const flappyMarker = this.menuIndex === flappyIndex ? `${fg(36)}❯${RESET}` : " ";
-    const flappyLabel =
-      this.menuIndex === flappyIndex
-        ? `${BOLD}${FLAPPY_TITLE}${RESET}`
-        : FLAPPY_TITLE;
-    const flappyStatus = flappyUnlocked
-      ? `  ${fg(32)}[High score: ${this.state.getFlappyHighScore()}]${RESET}`
-      : `  ${DIM}[LOCKED ${total.done}/${total.total}]${RESET}`;
-    lines.push(`  ${flappyMarker} ${flappyLabel}${flappyStatus}`);
-
-    const resetIndex = this.resetIndex();
-    const resetMarker = this.menuIndex === resetIndex ? `${fg(36)}❯${RESET}` : " ";
-    const resetLabel =
-      this.menuIndex === resetIndex
-        ? `${BOLD}Reset progress${RESET}`
-        : `${DIM}Reset progress${RESET}`;
-    lines.push("");
-    lines.push(`  ${resetMarker} ${resetLabel}`);
-    lines.push("");
-    return lines;
+  /** Level-triggered from render and cleanup: the Pocket gesture screen alone
+   *  captures the mouse, and the starfield animates only behind its screens. */
+  private syncScreenModes(): boolean {
+    const gestureScreen = this.isPocketGestureScreen();
+    if (gestureScreen !== this.capturingMouse) {
+      this.capturingMouse = gestureScreen;
+      this.write(gestureScreen ? MOUSE_ENABLE : MOUSE_DISABLE);
+    }
+    // Desktop keeps selectable copy text and FlappyTerm's own grid free of stars.
+    const starfieldScreen = this.profile.id === "pocket" ? gestureScreen
+      : !this.disposed && this.screen !== "flappy" && !(this.screen === "section" && this.sectionId === "copy");
+    if (starfieldScreen !== this.starfieldShown) {
+      this.starfieldShown = starfieldScreen;
+      this.starColors = null;
+      if (starfieldScreen) {
+        this.themeUnsub = this.subscribeToTerminalTheme?.(() => {
+          this.starColors = null;
+          this.render();
+        }) ?? null;
+        if (this.shown && !prefersReducedMotion()) this.startBackgroundTicks();
+      } else {
+        this.themeUnsub?.();
+        this.themeUnsub = null;
+        this.stopBackgroundTicks();
+      }
+    }
+    return starfieldScreen;
   }
 
   private renderFlappy(): void {
@@ -974,49 +924,59 @@ export class TutRunner implements InteractiveProgram {
     return moveTo(row, c) + color + text + RESET;
   }
 
-  private renderReset(): string[] {
-    const lines: string[] = [];
-    lines.push("");
-    lines.push(`  ${BOLD}Reset progress${RESET}`);
-    lines.push(`  ${DIM}\`Esc\` to cancel${RESET}`);
-    lines.push("");
-    lines.push(
-      `  This will clear all checkmarks, the GitHub star prompt, and your`,
-    );
-    lines.push(
-      `  FlappyTerm high score.`,
-    );
-    lines.push(
-      `  ${DIM}Type \`reset\` and press \`Enter\` to confirm.${RESET}`,
-    );
-    lines.push("");
-    lines.push(`   ${fg(36)}>${RESET} ${this.resetBuffer}${fg(33)}_${RESET}`);
-    if (this.resetMismatch) {
-      lines.push("");
-      lines.push(`  ${fg(31)}That didn't match. Type "reset" exactly.${RESET}`);
-    }
-    return lines;
-  }
-
   private renderSection(): string[] {
     const section = this.profile.sections.find((s) => s.id === this.sectionId);
     if (!section) {
       throw new Error(`renderSection: unknown sectionId ${this.sectionId}`);
     }
     const { done, total } = this.state.sectionProgress(section.id);
-    const lines: string[] = [];
-    lines.push("");
-    lines.push(`  ${BOLD}${section.title}${RESET}  ${DIM}${done}/${total} complete${RESET}`);
-    lines.push(`  ${DIM}\`Esc\` to go back${RESET}`);
-    lines.push("");
-
+    const lines = [
+      "",
+      `  ${BOLD}${section.title}${RESET}  ${DIM}${done}/${total} complete${RESET}`,
+      `  ${DIM}\`Esc\` to go back${RESET}`,
+      "",
+    ];
     if (this.profile.id === "pocket" && section.id === "copy") {
-      lines.push(...this.renderPocketCopyModePrompt());
+      const mode = this.getPocketTouchMode?.() ?? "gestures";
+      if (mode === "selection") {
+        lines.push(`   ${fg(32)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Select is active — drag-to-copy is enabled${RESET}`, "");
+      } else {
+        lines.push(
+          `   ${fg(33)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Tap "Select" to enable drag-to-copy${RESET}`,
+          `        ${ITALIC}Current touch mode is \`${mode === "cursor" ? "Mouse" : "Gestures"}\`.${RESET}`,
+        );
+      }
     }
 
-    const activeIndex = section.items.findIndex((i) => !this.state.isComplete(i.id));
-    section.items.forEach((item, index) => {
-      lines.push(...this.renderItem(item, index, activeIndex));
+    const gesture = this.isPocketGestureScreen();
+    let foundActive = false;
+    section.items.forEach((item) => {
+      const complete = this.state.isComplete(item.id);
+      const isActive = !complete && !foundActive;
+      if (isActive) foundActive = true;
+      const mark = complete ? DONE_MARK : isActive ? ACTIVE_MARK : `${DIM}·${RESET}`;
+      const style = complete ? DIM : isActive ? BOLD : "";
+      // Wrapping keeps a long title's continuation clear of the gesture screen's mark column.
+      if (gesture) {
+        this.wrapText(item.title, 6).forEach((part, i) => {
+          lines.push(`${i === 0 ? `   ${mark}  ` : "      "}${style}${part}${RESET}`);
+        });
+      } else {
+        lines.push(`   ${mark}  ${style ? `${style}${item.title}${RESET}` : item.title}`);
+      }
+      if (item.id === "gn-arrows" && (isActive || complete)) {
+        const arrows = GESTURE_ARROWS.map((direction) => {
+          const sent = complete || this.gestureArrows.has(direction);
+          return `${sent ? DONE_MARK : ACTIVE_MARK}${fg(37)}${sent ? "" : BOLD}${direction}${RESET}`;
+        });
+        lines.push(`        ${arrows.join(" ")}`);
+      }
+      if (isActive && item.hint) {
+        const indent = "        ";
+        for (const wrapped of this.wrapText(item.hint, indent.length)) {
+          lines.push(`${indent}${ITALIC}${wrapped}${RESET}`);
+        }
+      }
     });
 
     if (section.id === "copy" && this.onTogglePlaceToPaste) {
@@ -1049,45 +1009,6 @@ export class TutRunner implements InteractiveProgram {
     return lines;
   }
 
-  private renderPocketCopyModePrompt(): string[] {
-    const mode = this.getPocketTouchMode?.() ?? "gestures";
-    if (mode === "selection") {
-      return [
-        `   ${fg(32)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Select is active — drag-to-copy is enabled${RESET}`,
-        ``,
-      ];
-    }
-    return [
-      `   ${fg(33)}${ACTIVE_ITEM_GLYPH}${RESET}  ${BOLD}Tap "Select" to enable drag-to-copy${RESET}`,
-      `        ${ITALIC}Current touch mode is \`${mode === "cursor" ? "Mouse" : "Gestures"}\`.${RESET}`,
-    ];
-  }
-
-  private renderItem(item: Item, index: number, activeIndex: number): string[] {
-    const complete = this.state.isComplete(item.id);
-    const isActive = !complete && index === activeIndex;
-    const mark = complete ? DONE_MARK : isActive ? ACTIVE_MARK : `${DIM}·${RESET}`;
-    const style = complete ? DIM : isActive ? BOLD : "";
-    // Wrapping keeps a long title's continuation clear of the gesture screen's mark column.
-    const lines = this.isPocketGestureScreen()
-      ? this.wrapText(item.title, 6).map((part, i) => `${i === 0 ? `   ${mark}  ` : "      "}${style}${part}${RESET}`)
-      : [`   ${mark}  ${style ? `${style}${item.title}${RESET}` : item.title}`];
-    if (item.id === "gn-arrows" && (isActive || complete)) {
-      const arrows = GESTURE_ARROWS.map((direction) => {
-        const sent = complete || this.gestureArrows.has(direction);
-        return `${sent ? DONE_MARK : ACTIVE_MARK}${fg(37)}${sent ? "" : BOLD}${direction}${RESET}`;
-      });
-      lines.push(`        ${arrows.join(" ")}`);
-    }
-    if (isActive && item.hint) {
-      const indent = "        ";
-      for (const wrapped of this.wrapText(item.hint, indent.length)) {
-        lines.push(`${indent}${ITALIC}${wrapped}${RESET}`);
-      }
-    }
-    return lines;
-  }
-
   /**
    * Word-wrap text to fit the current pty width, leaving `indentCols`
    * columns for the leading indent the caller will prefix. Backtick
@@ -1097,28 +1018,21 @@ export class TutRunner implements InteractiveProgram {
   private wrapText(text: string, indentCols: number): string[] {
     const { cols } = this.adapter.getPtySize(this.terminalId);
     const max = Math.max(20, cols - indentCols);
-    const visibleLen = (s: string) => {
-      let n = 0;
-      for (const ch of s) if (ch !== "`") n++;
-      return n;
-    };
     const words = text.split(/\s+/).filter(Boolean);
     const lines: string[] = [];
     let line = "";
     let lineVis = 0;
     for (const word of words) {
-      const wv = visibleLen(word);
-      if (line === "") {
-        line = word;
-        lineVis = wv;
-      } else if (lineVis + 1 + wv <= max) {
+      let width = 0;
+      for (const ch of word) if (ch !== "`") width++;
+      if (line && lineVis + 1 + width <= max) {
         line += " " + word;
-        lineVis += 1 + wv;
-      } else {
-        lines.push(line);
-        line = word;
-        lineVis = wv;
+        lineVis += 1 + width;
+        continue;
       }
+      if (line) lines.push(line);
+      line = word;
+      lineVis = width;
     }
     if (line) lines.push(line);
     return lines;

@@ -25,21 +25,15 @@ export function getDropCaretX(): number | null {
   return caretX;
 }
 
-function set(next: number | null): void {
-  if (next === caretX) return;
-  caretX = next;
-  for (const listener of listeners) listener();
-}
-
-/** Where the tab would be inserted, as a viewport x. */
-function caretFor(point: { x: number; y: number }): number | null {
-  const { index, rect } = workspaceDropTarget(point.x);
-  if (!rect) return null;
-  return index === undefined ? rect.right : rect.left;
-}
-
 export function initDropCaret(): void {
   void listenToWindow<{ x: number; y: number } | null>("dormouse://workspace-drop-hover", (event) => {
-    set(event.payload ? caretFor(event.payload) : null);
+    let next: number | null = null;
+    if (event.payload) {
+      const { index, rect } = workspaceDropTarget(event.payload.x);
+      if (rect) next = index === undefined ? rect.right : rect.left;
+    }
+    if (next === caretX) return;
+    caretX = next;
+    for (const listener of listeners) listener();
   });
 }

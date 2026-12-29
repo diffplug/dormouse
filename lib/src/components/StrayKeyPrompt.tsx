@@ -1,11 +1,6 @@
 import { useRef } from 'react';
 import { ModalFrame, Shortcut } from './design';
 
-/** How the prompt names the key that raised it. */
-export function strayKeyLabel(key: string): string {
-  return key === ' ' ? 'Space' : key;
-}
-
 /** The bare command-mode keys, as the prompt lists them, space-separated.
  *  Every key here is dispatched by the command-mode chain, so none of them
  *  raises this prompt (pinned in `wall/keyboard/handle-stray-key.test.ts`). */
@@ -60,7 +55,7 @@ export function StrayKeyModal({
         That&apos;s not a shortcut
       </h2>
       <p className="text-sm text-muted mb-3 max-w-xs">
-        <span className="font-mono text-foreground">{strayKeyLabel(strayKey)}</span> does nothing in command mode.
+        <span className="font-mono text-foreground">{strayKey === ' ' ? 'Space' : strayKey}</span> does nothing in command mode.
       </p>
       <div className="text-sm text-muted leading-relaxed grid grid-cols-[auto_auto] gap-x-2 justify-center mb-3">
         <Shortcut className="justify-self-end">Enter</Shortcut>

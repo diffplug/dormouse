@@ -31,7 +31,14 @@ export async function devWorkspace(prefix) {
   await mkdir(path.join(standalone, 'src'));
   await mkdir(path.join(root, 'scripts'));
   await mkdir(bin);
-  await mirrorNodeModules(standalone);
+  // Only link dependencies. Vite must keep its optimizer cache inside the fixture.
+  const real = path.resolve(scripts, '../node_modules');
+  const target = path.join(standalone, 'node_modules');
+  await mkdir(target);
+  const entries = await readdir(real);
+  await Promise.all(entries
+    .filter(name => !name.startsWith('.vite'))
+    .map(name => symlink(path.join(real, name), path.join(target, name), 'junction')));
   await Promise.all([
     copyFile(path.resolve(scripts, '../vite.config.ts'), path.join(standalone, 'vite.config.ts')),
     copyFile(path.resolve(scripts, '../../scripts/relay-origin.mjs'), path.join(root, 'scripts/relay-origin.mjs')),
@@ -45,23 +52,6 @@ export async function devWorkspace(prefix) {
     writeFile(path.join(standalone, 'app.js'), 'console.log(import.meta.env.VITE_DORMOUSE_BROWSER_DEV_HOST);'),
   ]);
   return { root, standalone, bin };
-}
-
-/**
- * Entry-by-entry symlinks rather than one symlink of the whole directory:
- * Vite writes its dep-optimizer cache to `node_modules/.vite`, so a whole-tree
- * symlink would have every test run overwrite the real app's warm cache with a
- * fixture-sized one and leave `deps_temp_*` directories behind. Resolution is
- * unchanged — pnpm's `node_modules` is itself a directory of symlinks.
- */
-async function mirrorNodeModules(standalone) {
-  const real = path.resolve(scripts, '../node_modules');
-  const target = path.join(standalone, 'node_modules');
-  await mkdir(target);
-  const entries = await readdir(real);
-  await Promise.all(entries
-    .filter(name => !name.startsWith('.vite'))
-    .map(name => symlink(path.join(real, name), path.join(target, name), 'junction')));
 }
 
 /** A `<bin>/<name>` shim per name, each running `cli` on this Node. */

@@ -44,22 +44,15 @@ export interface AlertClient {
   dispose(): void;
 }
 
-/**
- * A short random component for this realm's `awaitId`s: a standalone host
- * answers from one process for every window, so a plain counter would let two
- * realms mint the same id.
- */
-function randomTag(): string {
-  const uuid = globalThis.crypto?.randomUUID?.();
-  return uuid ? uuid.slice(0, 8) : Math.random().toString(36).slice(2, 10);
-}
-
 export function createAlertClient(send: (command: AlertCommand) => void): AlertClient {
   const stateHandlers = new Set<(detail: AlertStateDetail) => void>();
   const settingsHandlers = new Set<(settings: AlertSettings) => void>();
   const speakHandlers = new Set<(speak: AlertSpeak) => void>();
   const awaits = new Map<string, { resolve: (outcome: AwaitOutcome) => void; startedAt: number }>();
-  const tag = randomTag();
+  // A standalone host answers every window from one process, so a bare counter
+  // would let two realms mint the same `awaitId`: each realm prefixes its own tag.
+  const uuid = globalThis.crypto?.randomUUID?.();
+  const tag = uuid ? uuid.slice(0, 8) : Math.random().toString(36).slice(2, 10);
   let awaitSeq = 0;
   /** The Sessions this realm shows, as it last published them. */
   let shown: string[] = [];

@@ -3,7 +3,6 @@ import { sameAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert
 import { subscribeToAlertDeliveryPolicy } from './alert-delivery-policy';
 import { startAlertSpeech } from './alert-speech';
 import { getPlatform } from './platform';
-import { getActivitySnapshot, subscribeToActivity } from './session-activity-store';
 import { deriveSessionLabels } from './session-label';
 import { getTerminalPaneStateSnapshot, subscribeToTerminalPaneState } from './terminal-state-store';
 import { getWorkspace, getWorkspacesSnapshot } from './workspace-store';
@@ -28,24 +27,10 @@ const SILENCED: AlertDeliveryOverrides = { speakEnabled: false, pushEnabled: fal
 export function startAlertDelivery(): () => void {
   const platform = getPlatform();
   const speaker = startAlertSpeech();
-  const stopPublishing = publishAlertSessions((sessions) => platform.alertPublishSessions(sessions));
-  const stopSpeaking = platform.onAlertSpeak(({ id, episodeId }) => speaker.speak(id, episodeId));
-  return () => {
-    stopSpeaking();
-    stopPublishing();
-    speaker.stop();
-  };
-}
-
-/**
- * Publish every member Session whenever what the host reads of it changed: a
- * membership or override change at the end of the task that made it, so
- * disabling a sink consumes its pending work at once, and a label change on a
- * trailing throttle.
- */
-function publishAlertSessions(send: (sessions: Record<string, AlertSessionInfo>) => void): () => void {
+  // Publish membership and policy changes at the end of this task, so disabling
+  // consumes pending delivery at once. Label changes alone can wait.
   let sent = new Map<string, AlertSessionInfo>();
-  /** The snapshots the last pass read; the same five mean nothing changed. */
+  /** The snapshots the last pass read; the same four mean nothing changed. */
   let inputs: readonly unknown[] = [];
   /** Sessions whose label may have changed since that pass; `null` for all. */
   let stale: Set<string> | null = null;
@@ -72,7 +57,7 @@ function publishAlertSessions(send: (sessions: Record<string, AlertSessionInfo>)
     timer = null;
     const surfaces = getWorkspaceSurfacesSnapshot();
     const pending = getPendingKills();
-    const next = [surfaces, getWorkspacesSnapshot(), getTerminalPaneStateSnapshot(), getActivitySnapshot(), pending];
+    const next = [surfaces, getWorkspacesSnapshot(), getTerminalPaneStateSnapshot(), pending];
     if (next.every((input, index) => input === inputs[index])) return;
     inputs = next;
 
@@ -106,19 +91,20 @@ function publishAlertSessions(send: (sessions: Record<string, AlertSessionInfo>)
     }
     if (!changed && published.size === sent.size) return;
     sent = published;
-    send(Object.fromEntries(published));
+    platform.alertPublishSessions(Object.fromEntries(published));
   }
 
   const stops = [
     subscribeToAlertDeliveryPolicy(() => schedule(0)),
     subscribeToTerminalPaneState(labelMayChange),
-    subscribeToActivity(labelMayChange),
   ];
   // Folded into the first membership change when the Wall is still mounting.
   schedule(0);
+  const stopSpeaking = platform.onAlertSpeak(({ id, episodeId }) => speaker.speak(id, episodeId));
   return () => {
+    stopSpeaking();
     stops.forEach((stop) => stop());
     if (timer !== null) clearTimeout(timer);
-    timer = null;
+    speaker.stop();
   };
 }

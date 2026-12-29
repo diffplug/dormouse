@@ -89,10 +89,10 @@ function arm(): void {
 function expire(): void {
   timer = null;
   const now = Date.now();
-  const due = [...entries.entries()].filter(([, { kill }]) => kill.resumedAt !== null && timeLeft(kill, now) <= 0);
-  for (const [key] of due) finalizePendingKill(key);
-  // Each finalize re-arms; a timer that fired early has nothing due yet.
-  if (due.length === 0) arm();
+  for (const [key, { kill }] of entries) {
+    if (kill.resumedAt !== null && timeLeft(kill, now) <= 0) finalizePendingKill(key);
+  }
+  if (timer === null && entries.size) arm(); // The timer may have fired early.
 }
 
 export function pendingKillKey(kind: PendingKillKind, id: string): string {

@@ -55,7 +55,7 @@ export const SaveFailed: Story = {
 };
 
 /** A Tool's own navigation away from a dirty document asks too, with no click
- *  of the user's: no numbers, and Cancel takes the focus. */
+ *  of the user's: Cancel takes the focus, and Enter. */
 export const AskedByTool: Story = {
   args: { userGesture: false },
 };

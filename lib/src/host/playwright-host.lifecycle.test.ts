@@ -95,12 +95,13 @@ test("a new-headless Chrome window Playwright sized to the viewport gets the fra
   page.setViewportSize = vi.fn(async () => {});
   // Playwright below 1.66 leaves the window at the viewport, until a later
   // one adds the frame itself.
+  const frame = process.platform === 'win32' ? 90 : 87;
   let addsFrame = false;
   cdp.send.mockImplementation(async (method: string) => {
     if (method === 'Browser.getVersion') return { product: 'Chrome/158.0.8127.88' };
     if (method === 'Browser.getWindowForTarget') {
       const { width, height } = vi.mocked(page.setViewportSize).mock.lastCall![0];
-      return { windowId: 7, bounds: { width, height: height + (addsFrame ? 87 : 0) } };
+      return { windowId: 7, bounds: { width, height: height + (addsFrame ? frame : 0) } };
     }
     return {};
   });
@@ -110,8 +111,8 @@ test("a new-headless Chrome window Playwright sized to the viewport gets the fra
   expect((await pw({ op: 'viewport', width: 900, height: 600 })).ok).toBe(true);
   expect(cdp.send.mock.calls.filter(([method]) => method === 'Browser.getVersion')).toHaveLength(1);
   expect(cdp.send.mock.calls.filter(([method]) => method === 'Browser.setWindowBounds').map(([, params]) => params)).toEqual([
-    { windowId: 7, bounds: { width: 640, height: 567 } },
-    { windowId: 7, bounds: { width: 300, height: 687 } },
+    { windowId: 7, bounds: { width: 640, height: 480 + frame } },
+    { windowId: 7, bounds: { width: 300, height: 600 + frame } },
   ]);
 });
 
@@ -388,6 +389,23 @@ test('with no workspace left above it, a removed directory closes an unscoped se
   registry(path.join(realGone + '-elsewhere', 'other'));
   expect((await pw({ op: 'close' }, { cwd: gone, session: 'test' })).ok).toBe(true);
   expect(closes().map(([, , options]) => options.cwd)).toEqual([neutralBrowserCwd()]);
+});
+
+test('a neutral directory removed mid-session is made again, never left for a workspace above it', async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'dor-pw-home-'));
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+  try {
+    const neutral = neutralBrowserCwd();
+    expect(neutral.startsWith(home)).toBe(true);
+    rmSync(neutral, { recursive: true });
+    expect((await pw({ op: 'close' }, { cwd: neutral, session: 'test' })).ok).toBe(true);
+    expect(mocks.cli.mock.calls.length).toBeGreaterThan(0);
+    for (const [, , options] of mocks.cli.mock.calls) expect(options.cwd).toBe(neutral);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('a removed directory that held its own workspace inside an outer one is not closed in the outer scope', async () => {

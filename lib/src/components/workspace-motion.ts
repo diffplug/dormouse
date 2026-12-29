@@ -1,5 +1,5 @@
 import { LATH_EASING, LATH_MOTION_MS } from '../lib/lath/animator';
-import { motionIsInstant, prefersReducedMotion } from '../lib/ui-geometry';
+import { prefersReducedMotion } from '../lib/ui-geometry';
 import { cfg } from '../cfg';
 import { MOTION_MS } from './design';
 import { workspaceTabElement } from './workspace-tab-elements';
@@ -10,7 +10,6 @@ const START_SCALE = 0.9;
 
 const controllers = new Map<string, ReturnType<typeof createWorkspaceMotion>>();
 const listeners = new Set<() => void>();
-const notify = () => listeners.forEach(listener => listener());
 
 export function subscribeWorkspaceMotionFrames(listener: () => void): () => void {
   listeners.add(listener);
@@ -64,7 +63,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     }
     element.style.opacity = progress * alpha === 1 ? '' : String(progress * alpha);
     element.style.pointerEvents = departing ? 'none' : '';
-    notify();
+    listeners.forEach(listener => listener());
   };
   const cancel = () => {
     if (raf !== null) cancelAnimationFrame(raf);
@@ -93,7 +92,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     const measurable = () => (progress > 0 && progress < 1) || measure();
     // Reduced motion keeps the switch's crossfade and drops its travel.
     still = cfg.layout.animate && prefersReducedMotion();
-    if ((motionIsInstant() && !still) || (progress === to && alpha === toAlpha) || (!still && !measurable())) {
+    if (!cfg.layout.animate || (progress === to && alpha === toAlpha) || (!still && !measurable())) {
       progress = to;
       alpha = toAlpha;
       paint();

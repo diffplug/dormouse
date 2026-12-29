@@ -152,10 +152,9 @@ export class FileToolTrustStore {
   async isTrusted(keys: readonly string[]): Promise<boolean> {
     for (const key of keys) {
       try {
-        const path = this.#pathFor(key);
-        // Reject special entries before opening: a FIFO must not block lookup.
-        if (!(await lstat(path)).isFile()) continue;
-        const grant = JSON.parse(await readToolFile(path)) as Partial<TrustGrant> | null;
+        // `readToolFile` refuses a special entry before opening it, so a FIFO
+        // cannot block lookup.
+        const grant = JSON.parse(await readToolFile(this.#pathFor(key))) as Partial<TrustGrant> | null;
         if (grant?.version === 1 && grant.key === key
           && (grant.kind === 'folder' || grant.kind === 'upstream')
           && key.startsWith(`${grant.kind}:`) && typeof grant.grantedAt === 'string') return true;
@@ -193,8 +192,6 @@ export type ToolTrustStore = FileToolTrustStore | MemoryToolTrustStore;
 export interface ProjectWalkOptions {
   /** The user `dormouse.yml` path the host uses; its directory ends the walk. */
   readonly userPath: string;
-  /** Test seam. */
-  readonly readTextFile?: (path: string) => Promise<string>;
 }
 
 /**
@@ -211,7 +208,7 @@ export interface ProjectWalkOptions {
  */
 export async function findToolFile(
   startDir: string,
-  { userPath, readTextFile = readToolFile }: ProjectWalkOptions,
+  { userPath }: ProjectWalkOptions,
 ): Promise<{ path: string; dir: string; text: string } | null> {
   const userDir = resolve(dirname(userPath));
   const userDirs = new Set([userDir, await canonicalLocalDirectory(userDir) ?? userDir]);
@@ -225,17 +222,7 @@ export async function findToolFile(
     // follow: a level that does not resolve on this machine is skipped.
     if (canonical !== null) {
       try {
-        const text = await readTextFile(join(canonical, TOOL_FILE_NAME));
-        // Backstop for an injected reader that caps nothing; the default reader
-        // refuses at `stat` first. Distinct wording so a test can name which
-        // check fired. `byteLength`, not `.length` — the cap is bytes, and
-        // multi-byte characters would slip past a UTF-16 count.
-        if (Buffer.byteLength(text, 'utf-8') > TOOL_FILE_MAX_BYTES) {
-          throw new ToolFileError(
-            `${path}: tool file content exceeds ${TOOL_FILE_MAX_BYTES} bytes after reading`,
-          );
-        }
-        return { path, dir, text };
+        return { path, dir, text: await readToolFile(join(canonical, TOOL_FILE_NAME)) };
       } catch (error) {
         if (error instanceof ToolFileError) throw error;
         // Not here (or unreadable) — keep walking.
@@ -305,35 +292,21 @@ export async function lookupTool(
     throw error;
   }
   if (!found) return { status: 'no-file' };
-  const { file } = found;
-
+  const { dir: projectRoot, path, file } = found;
   const entry = file.tools.get(name);
-  if (!entry) {
-    return {
-      status: 'unknown-tool',
-      projectRoot: found.dir,
-      path: found.path,
-      names: [...file.tools.keys()].sort(),
-    };
-  }
-
+  if (!entry) return { status: 'unknown-tool', projectRoot, path, names: [...file.tools.keys()].sort() };
   let input: ToolInput;
   try {
-    input = await resolveToolInput(entry, { here: found.dir, cwd, args });
+    input = await resolveToolInput(entry, { here: projectRoot, cwd, args });
   } catch (error) {
     return { status: 'error', message: error instanceof Error ? error.message : String(error) };
   }
 
-  const grant = await projectGrant(found.dir, trust, resolveUpstream);
-  if (grant.trusted) return { status: 'ok', projectRoot: found.dir, path: found.path, file, entry, input };
+  const grant = await projectGrant(projectRoot, trust, resolveUpstream);
+  if (grant.trusted) return { status: 'ok', projectRoot, path, file, entry, input };
   return {
-    status: 'untrusted',
-    projectRoot: found.dir,
-    path: found.path,
-    name: entry.name,
-    run: input.run,
-    upstreamUrl: grant.upstreamUrl,
-    warnings: [...file.warnings],
+    status: 'untrusted', projectRoot, path, name: entry.name, run: input.run,
+    upstreamUrl: grant.upstreamUrl, warnings: [...file.warnings],
   };
 }
 

@@ -54,7 +54,7 @@ Source of truth: `TutRunner` and `Starfield` in `website/src/lib/tut-runner.ts`;
 
 **Must consume unsupported CSI/SS3 key sequences without treating their prefix as Esc**; arrows accept CSI and application-mode SS3. Pinned by `website/src/lib/tut-runner.test.ts`.
 
-Extras: `Starred on GitHub` (persisted separately), FlappyTerm, `Reset progress` — **none of the three ever counts toward a section's progress**.
+**Never count `Starred on GitHub`, FlappyTerm or `Reset progress` toward section progress.** **Must store the star prompt separately.**
 
 ### Runner-local intercepts
 
@@ -62,7 +62,7 @@ Extras: `Starred on GitHub` (persisted separately), FlappyTerm, `Reset progress`
 
 ### Pocket Copy paste specifics
 
-Pocket reuses `cp-select` / `cp-raw` / `cp-rewrap` but drops `cp-override`: Select mode auto-overrides mouse capture for every Pocket session whose TUI captures the mouse (`docs/specs/mobile-terminal-ui.md` → "Touch mode selector"), so it never asks the user to click the cursor icon. A live prompt reflects the touch mode, neither stored nor counted.
+Pocket reuses `cp-select` / `cp-raw` / `cp-rewrap` but drops `cp-override`: Select mode auto-overrides mouse capture for every Pocket session whose TUI captures the mouse (`docs/specs/mobile-terminal-ui.md` → "Touch mode selector"), so it never asks the user to click the cursor icon. **Must reflect the live touch mode in the prompt without storing it or counting it toward progress.**
 
 ## Fake shell behavior
 
@@ -70,7 +70,7 @@ Pocket reuses `cp-select` / `cp-raw` / `cp-rewrap` but drops `cp-override`: Sele
 
 * **Shell integration must be reported for every command it runs** — `OSC 633 ; A/B` around the prompt, `633 ; E` + `633 ; C` on launch, `633 ; D` on exit. The inferred working spinner is keyed on the running command's name (`docs/specs/alert.md` → Output tracker), and the OSCs also keep `docs/specs/terminal-state.md`'s keystroke fallback from engaging here (rationale).
 * **The Alerts section's programs, which both pages run, must ring for their own reasons, never through a tutorial hook**: `agent` works one turn, then asks with an `OSC 9`; `agent --status` reports the same turn over `OSC 7501` — `working`, `blocked` on its question, `done` once answered, `clear` on quit — and sends no `OSC 9` (rationale); `build` exits after its run. Source of truth: `startAlertProgram` in `website/src/lib/alert-programs.ts`.
-* **While a program runs, every input byte goes to it** — `\x03` included, which the runners treat as quit — as do bytes left in the chunk after the Enter that launched it. On exit the terminal returns to the prompt instead of restarting the program. At the prompt, `\x03` abandons the line for a new prompt and runs nothing.
+* **Must forward every byte to a running program**, including `\x03` and the remainder of the chunk that launched it. The runners treat `\x03` as quit. Exit returns to the prompt, where `\x03` abandons the line without running it.
 
 **The only commands are the ones `startProgram` knows** and the desktop's filesystem builtins ([Playground filesystem](#playground-filesystem)); anything else prints an "Unknown command" line and exits `127`.
 
@@ -85,7 +85,7 @@ The desktop shells share one filesystem, a snapshot of the tracked files of `dor
 - **The playground `dor` must run the real CLI (`runCli` in `dor/src/cli-core.ts`) over a playground `CliHost` and a `ControlClient` that sends each request to the Wall; what needs Node must fail `UNSUPPORTED IN PLAYGROUND`.** It serves the `__view-*` entries itself. `FakePtyAdapter.toolControl` answers `open` and `open-handlers` from the snapshot as a host with no user `dormouse.yml` does.
 - **Must abandon a playground `dor` run on interruption or disposal**, including a pending CLI load, picker, and control requests; never send later requests or output.
 - **A `__view-*` entry must report its port before announcing it, and withdraw it on exit.** **The shell must run a Tool's launch line as its bare command, redeeming its launch through `FakePtyAdapter.redeemToolLaunch` after the start**, so a viewer tells its host under the run's key as a Node one does, and nothing without one (`docs/specs/dor-tool.md` → OSC 367).
-- **Must serve the real viewer pages, CSPs, and contracts on the Node viewers' routes** (`docs/specs/dor-tools-suite.md`); a PNG or JPEG the image editor can edit opens in it, and view-only images and other non-text formats are refused. **An editor's announcement carries `save`, which `saveTool` answers in the window from that viewer's pages.** **A Markdown `__view-file` must read the state handed in its first page request and write its reading position as it stops, as the Node viewer does** (`docs/specs/dor-tool.md` → Document navigation).
+- **Must serve the real viewer pages, CSPs, and contracts on the Node viewers' routes** (`docs/specs/dor-tools-suite.md`); a PNG or JPEG the image editor can edit opens in it, and view-only images and other non-text formats are refused. **An editor's announcement carries `save`, which `saveTool` answers in the window from that viewer's pages.** **`__view-markdown` must read the state handed in its first page request and write its reading position as it stops, as the Node viewer does** (`docs/specs/dor-tool.md` → Document navigation).
 - **`createIframeProxyUrl` must map only a loopback URL under `/playground-fs/` to this origin, preserving path, query, and fragment, and frame only the music video's embed otherwise, for its URL or a running `npm run dev` port**, refusing others (`scheme`). The viewer pages carry the shim from `instrumentHtml`, so theme connects as behind a proxy, and are same-origin with the Wall: first-party pages over the window's own files.
 - **The `/playground-fs/` service worker must stay stateless**, relaying each viewer request as below, bodies as Blobs (rationale), and **must post `playground-fs-closed` on a save poll's channels once its page is gone**, aborting its `closed`. It registers when the first viewer starts; without one, `__view-*` exits `1`.
 

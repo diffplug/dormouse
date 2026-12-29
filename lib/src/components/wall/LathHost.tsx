@@ -54,9 +54,6 @@ const Z_ZOOMED = 40;
 /** The drop-preview overlay floats above every tiled/dying leaf (a drag can't start
  *  while a leaf is zoomed, so it never competes with `Z_ZOOMED`). */
 const Z_PREVIEW = 45;
-/** Soft app-chrome halo separates the elevated pane from tiled content below. */
-export const LATH_ZOOM_SHADOW = ELEVATED_PANE_SHADOW;
-
 const PANE_HEADER_STYLE: CSSProperties = {
   flex: `0 0 ${PANE_HEADER_HEIGHT_PX}px`,
   height: PANE_HEADER_HEIGHT_PX,
@@ -611,7 +608,7 @@ export function LathHost({
         const opacity = dragController.opacityFor(id, f.opacity);
         el.style.opacity = opacity >= 1 ? '' : `${opacity}`;
         el.style.zIndex = `${zIndexForLayer(f.layer)}`;
-        el.style.boxShadow = f.layer >= LATH_LAYER_ELEVATED ? LATH_ZOOM_SHADOW : '';
+        el.style.boxShadow = f.layer >= LATH_LAYER_ELEVATED ? ELEVATED_PANE_SHADOW : '';
         // Elevated zoom is interactive; only the animator's dying state makes a
         // pane inert while it fades.
         el.style.pointerEvents = animator.isDying(id) ? 'none' : '';
@@ -694,13 +691,6 @@ export function LathHost({
     [],
   );
 
-  const resolveBody = (component: string): ComponentType<PaneProps> | undefined =>
-    componentsOverride?.bodies?.[component] ?? BODY_COMPONENTS[component];
-  const resolveTab = (tabComponent: string): ComponentType<PaneProps> | undefined =>
-    componentsOverride?.tabs?.[tabComponent] ?? TAB_COMPONENTS[tabComponent];
-  const resolveOverlay = (component: string): ComponentType<PaneProps> | undefined =>
-    componentsOverride?.overlays?.[component] ?? OVERLAY_COMPONENTS[component];
-
   const content = (
     <div ref={containerRef} className="lath-host">
       {sortedIds.map((id) => {
@@ -733,9 +723,9 @@ export function LathHost({
             key={id}
             id={id}
             meta={meta}
-            Body={meta ? resolveBody(meta.component) : undefined}
-            Tab={meta ? resolveTab(meta.tabComponent) : undefined}
-            Overlay={meta ? resolveOverlay(meta.component) : undefined}
+            Body={meta && (componentsOverride?.bodies?.[meta.component] ?? BODY_COMPONENTS[meta.component])}
+            Tab={meta && (componentsOverride?.tabs?.[meta.tabComponent] ?? TAB_COMPONENTS[meta.tabComponent])}
+            Overlay={meta && (componentsOverride?.overlays?.[meta.component] ?? OVERLAY_COMPONENTS[meta.component])}
             {...geom}
             receded={recedeFor !== undefined && id !== recedeFor}
             registerEl={cb.registerEl}

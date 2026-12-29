@@ -168,7 +168,7 @@ Source of truth: `resize` in `standalone/sidecar/pty-core.js`, shared by both ho
 
 #### Attachment invariants
 
-* **Only the current attachment is writable.** A `terminal.write` / `terminal.resize` for a detached surface — or a background one listed in the directory but not attached by this session — is rejected, reaching neither the PTY nor its size.
+* **Reject `terminal.write` and `terminal.resize` unless the target is this session’s current attachment.** A detached or merely listed surface receives neither input nor a size change.
 * **The attachment is pinned to a terminal, not a registry slot** — bound to the terminal resolved at `surface.attach`, so a Burrow-side pane swap leaves the stream and both input methods on the same PTY, never re-resolving `surfaceId`.
 * **Exit drops the attachment.** The Burrow emits `terminal.closed` and *then* drops it, so a later write/resize is rejected rather than reaching the disposed terminal.
 * **A late resolution never becomes an attachment.** Disposing the Viewer, and any newer `surface.attach`, invalidate an in-flight resolution; a handle arriving afterwards is ignored without subscribing or replacing the current attachment. (rationale)

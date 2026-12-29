@@ -91,16 +91,17 @@ export async function prepareWorkspaceTransfer(
   const panes = allIds.filter((id) => deps.hasTerminal(id) && !isToolReaped(id));
   // An aux terminal rides with its source, in that order: the target's resume needs the
   // parent in the same slice to re-parent it.
-  const auxTerminals = new Map<string, string>();
+  const terminalIds: string[] = [];
+  const auxParents: string[] = [];
   for (const id of panes) {
     const aux = getAux(id);
     if (aux?.promoting) throw new Error('Wait for aux terminal promotion before moving this Workspace');
-    if (aux) auxTerminals.set(id, aux.id);
+    terminalIds.push(id);
+    if (aux) {
+      terminalIds.push(aux.id);
+      auxParents.push(id);
+    }
   }
-  const terminalIds = panes.flatMap((id) => {
-    const aux = auxTerminals.get(id);
-    return aux ? [id, aux] : [id];
-  });
 
   const tools = deps.captureTools?.();
 
@@ -116,7 +117,7 @@ export async function prepareWorkspaceTransfer(
       dismissWorkspaceUi(deps.workspaceId);
       // Forgotten before its Session goes, so the status poller stops and the
       // source pane does not re-open the aux terminal it no longer holds.
-      for (const parentId of auxTerminals.keys()) forgetAux(parentId);
+      for (const parentId of auxParents) forgetAux(parentId);
       // A browser's session lives in the host, and the target attaches to it
       // from the persisted params; this Window only lets go of its viewer, or
       // a popped-out one would keep streaming here and both would auto-revert

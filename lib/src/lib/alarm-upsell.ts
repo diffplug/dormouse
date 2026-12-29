@@ -104,12 +104,9 @@ export async function takeAlarmUpsell(
   const network = getNetworkPolicySnapshot();
   if (network.kind !== 'ready' || alarmUpsellShownToday(now)) return null;
   const nothing = network.network.policy.level === 'nothing';
-  let upsell: AlarmUpsell | null;
-  if (sink === 'speech') {
-    upsell = chooseVoiceUpsell(managedVoiceStatus(), nothing);
-  } else {
-    upsell = choosePushUpsell(await readStatusCapped(), nothing);
-  }
+  const upsell = sink === 'speech'
+    ? chooseVoiceUpsell(managedVoiceStatus(), nothing)
+    : choosePushUpsell(await readStatusCapped(), nothing);
   if (!upsell || !stillShown()) return null;
   saveJson(ALARM_UPSELL_SHOWN_AT_KEY, now);
   return upsell;

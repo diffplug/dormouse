@@ -43,21 +43,6 @@ export type BlockNode =
   | { type: "thematicBreak" };
 
 /**
- * Same-site links stay in the tab; anything else opens safely in a new one.
- *
- * A scheme is the whole test because same-site links reach here root-relative:
- * the generator localizes the absolute URLs the canonical sources are required
- * to use (`localizeSiteLinks` in website/scripts/generate-docs.js).
- *
- * Spelled out rather than importing `hasScheme` from the parser that owns the
- * policy: that module is Node-side build code, and pulling it in would ship the
- * whole Markdown parser to the browser to share one regex.
- */
-function isExternal(href: string): boolean {
-  return /^[a-z][a-z0-9+.-]*:/i.test(href);
-}
-
-/**
  * An inline code span, wrappable at the separators inside it.
  *
  * A path like `~/Library/LaunchAgents/sh.dormouse.relay.plist` is one
@@ -129,7 +114,8 @@ function Inline({ nodes }: { nodes: InlineNode[] }): ReactNode {
           />
         );
       case "link": {
-        const external = isExternal(node.href);
+        // The generator localizes same-site links. Keep the Node parser out of the browser bundle.
+        const external = /^[a-z][a-z0-9+.-]*:/i.test(node.href);
         return (
           <a
             key={i}

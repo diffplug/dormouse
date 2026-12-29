@@ -5,10 +5,10 @@ import {
   pickDynamicPalette,
   type DynamicPaletteSnapshot,
 } from './dynamic-palette';
-import type { BundledOrigin, InstalledOrigin } from './types';
 import { getMaterializedVscodeThemeVars } from './vscode-color-observer';
 import {
   inferVscodeThemeKind,
+  normalized,
   RESOLVABLE_VSCODE_VAR_NAMES,
   traceThemeVars,
   type VscodeThemeKind,
@@ -99,16 +99,6 @@ const TERMINAL_COLOR_SOURCES: Array<{ label: string; sourceVar: string }> = [
   { label: 'bright white', sourceVar: '--vscode-terminal-ansiBrightWhite' },
 ];
 
-function normalized(value: string | null | undefined): string {
-  return value?.trim() ?? '';
-}
-
-function serializeThemeOrigin(themeOrigin: BundledOrigin | InstalledOrigin): string {
-  return themeOrigin.kind === 'installed'
-    ? `installed:${themeOrigin.extensionId}`
-    : themeOrigin.kind;
-}
-
 function readVar(styles: CSSStyleDeclaration, name: string): string | null {
   return normalized(styles.getPropertyValue(name)) || null;
 }
@@ -144,38 +134,18 @@ function captureVisibleVars(
 ): VisibleVscodeVarSnapshot[] {
   const materialized = getMaterializedVscodeThemeVars();
 
-  return RESOLVABLE_VSCODE_VAR_NAMES.map((name) => {
+  return RESOLVABLE_VSCODE_VAR_NAMES.map((name): VisibleVscodeVarSnapshot => {
     const value = readVar(styles, name);
-    let origin: VisibleVarOrigin = value ? 'host-provided' : 'missing';
-
-    if (value && materialized.get(name) === value) {
-      origin = 'dormouse-materialized';
-    } else if (value && applied && !applied.theme.vars[name] && applied.resolvedVars[name] === value) {
-      origin = 'dormouse-materialized';
-    }
-
+    if (!value) return { name, value, origin: 'missing', declaredOn: 'missing' };
+    const materializedHere = materialized.get(name) === value
+      || (applied !== null && !applied.theme.vars[name] && applied.resolvedVars[name] === value);
     return {
       name,
       value,
-      origin,
-      declaredOn: value ? declaredOn(name) : 'missing',
+      origin: materializedHere ? 'dormouse-materialized' : 'host-provided',
+      declaredOn: declaredOn(name),
     };
   });
-}
-
-function traceInputFromVisibleVars(
-  visibleVars: VisibleVscodeVarSnapshot[],
-  applied: AppliedThemeSnapshot | null,
-): Record<string, string> {
-  if (applied) return applied.theme.vars;
-
-  const vars: Record<string, string> = {};
-  for (const item of visibleVars) {
-    if (item.origin === 'host-provided' && item.value) {
-      vars[item.name] = item.value;
-    }
-  }
-  return vars;
 }
 
 function captureSemanticTokens(styles: CSSStyleDeclaration, dynamicPalette: DynamicPaletteSnapshot): SemanticTokenSnapshot[] {
@@ -213,23 +183,6 @@ function captureSemanticTokens(styles: CSSStyleDeclaration, dynamicPalette: Dyna
   }
 
   return tokens;
-}
-
-function captureTerminalColors(styles: CSSStyleDeclaration): TerminalColorSnapshot[] {
-  return TERMINAL_COLOR_SOURCES.map((item) => ({
-    ...item,
-    value: readVar(styles, item.sourceVar),
-  }));
-}
-
-function activeThemeMetadata(applied: AppliedThemeSnapshot | null): ThemeMetadataSnapshot | null {
-  if (!applied) return null;
-  return {
-    id: applied.theme.id,
-    label: applied.theme.label,
-    type: applied.theme.type,
-    origin: serializeThemeOrigin(applied.theme.origin),
-  };
 }
 
 function formatValue(value: string | null): string {
@@ -292,20 +245,33 @@ export function captureThemeDiagnostics(): ThemeDiagnosticSnapshot {
   const styles = getComputedStyle(document.body);
   const applied = getAppliedThemeSnapshot();
   const visibleVars = captureVisibleVars(styles, applied);
-  const resolver = traceThemeVars(traceInputFromVisibleVars(visibleVars, applied), themeKind);
+  // Trace what the theme supplied; under the host theme, only what the host
+  // itself declared (not what Dormouse materialized on top).
+  const traceInput = applied?.theme.vars ?? Object.fromEntries(visibleVars
+    .filter((item) => item.origin === 'host-provided' && item.value)
+    .map((item) => [item.name, item.value!]));
+  const resolver = traceThemeVars(traceInput, themeKind);
   // `applyTheme` paints more than the resolver gives (selection backgrounds
   // flattened to opaque), so report the value the page actually carries.
   const resolverTraces = applied
     ? resolver.traces.map((trace) => ({ ...trace, resolvedValue: applied.resolvedVars[trace.name] ?? trace.resolvedValue }))
     : resolver.traces;
   const dynamicPalette = captureDynamicPalette(styles);
-  const terminalColors = captureTerminalColors(styles);
+  const terminalColors: TerminalColorSnapshot[] = TERMINAL_COLOR_SOURCES.map((item) => ({
+    ...item,
+    value: readVar(styles, item.sourceVar),
+  }));
   const semanticTokens = captureSemanticTokens(styles, dynamicPalette);
 
   const snapshotWithoutReport = {
     capturedAt,
     themeKind,
-    activeTheme: activeThemeMetadata(applied),
+    activeTheme: applied ? {
+      id: applied.theme.id,
+      label: applied.theme.label,
+      type: applied.theme.type,
+      origin: applied.theme.origin.kind === 'installed' ? `installed:${applied.theme.origin.extensionId}` : applied.theme.origin.kind,
+    } : null,
     visibleVars,
     resolverTraces,
     semanticTokens,

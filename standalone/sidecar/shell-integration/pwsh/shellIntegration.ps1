@@ -2,7 +2,7 @@
 #
 # Delivered by `pwsh -NoExit -Command` (also `powershell.exe` for Windows
 # PowerShell), which dot-sources this file's *text* as a script block so no
-# execution policy blocks it (`powerShellLoad` in pty-core.js); so
+# execution policy blocks it (`powerShellIntegratedArgs` in pty-core.js); so
 # `$PSScriptRoot` and `$PSCommandPath` are empty here. Dormouse omits
 # `-NoProfile`, so the user's profile loads first and defines their `prompt`;
 # this script then captures that prompt and wraps it so every render emits the

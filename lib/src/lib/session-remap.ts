@@ -14,51 +14,43 @@ import { surfaceIdMinter } from './surface-ids';
 export async function withFreshSurfaceIds(sessions: readonly PersistedSession[]): Promise<PersistedSession[]> {
   const count = sessions.reduce((sum, session) => sum + new Set(sessionSurfaceIds(session)).size, 0);
   const mint = await surfaceIdMinter(count);
-  return sessions.map((session) => remapSurfaceIds(session, mint));
-}
-
-/** `session` with each Surface renamed by `mint`, once per distinct id. */
-function remapSurfaceIds(session: PersistedSession, mint: () => string): PersistedSession {
-  const ids = new Map<string, string>();
-  const fresh = (id: string): string => {
-    let next = ids.get(id);
-    if (next === undefined) ids.set(id, next = mint());
-    return next;
-  };
-  for (const id of sessionSurfaceIds(session)) fresh(id);
-  // An id outside the record (a token's sibling that has since closed) maps to
-  // nothing live either way, so it is left as written.
-  const rename = (id: unknown): unknown => typeof id === 'string' ? ids.get(id) ?? id : id;
-  // A token's fingerprints embed leaf ids too; restore's exact tier compares
-  // them against the renamed tree.
-  const renameFp = (fp: string): string => renameFingerprint(fp, id => ids.get(id) ?? id);
-  const renameNode = (node: LathNode): LathNode => node.kind === 'leaf'
-    ? { ...node, id: rename(node.id) as string }
-    : { ...node, children: node.children.map(child => ({ ...child, node: renameNode(child.node) })) };
-  const layout = session.lathLayout;
-  return {
-    ...session,
-    panes: session.panes.map(pane => ({ ...pane, id: fresh(pane.id) })),
-    ...(session.doors ? {
-      doors: session.doors.map(door => ({
-        ...door,
-        id: fresh(door.id),
-        ...(isRecord(door.token) ? { token: {
-          ...door.token,
-          leafId: rename(door.token.leafId),
-          siblingId: rename(door.token.siblingId),
-          ...(Array.isArray(door.token.siblingLeafIds) ? { siblingLeafIds: door.token.siblingLeafIds.map(rename) } : {}),
-          ...(typeof door.token.fingerprint === 'string' ? { fingerprint: renameFp(door.token.fingerprint) } : {}),
-          ...(typeof door.token.siblingFingerprint === 'string' ? { siblingFingerprint: renameFp(door.token.siblingFingerprint) } : {}),
-        } } : {}),
-      })),
-    } : {}),
-    ...(isLathPersistedLayout(layout) ? {
-      lathLayout: {
-        ...layout,
-        tree: { root: layout.tree.root && renameNode(layout.tree.root) },
-        leafMeta: Object.fromEntries(Object.entries(layout.leafMeta).map(([id, meta]) => [rename(id) as string, meta])),
-      },
-    } : {}),
-  };
+  return sessions.map(session => {
+    const ids = new Map<string, string>();
+    for (const id of sessionSurfaceIds(session)) if (!ids.has(id)) ids.set(id, mint());
+    // An id outside the record (a token's sibling that has since closed) maps to
+    // nothing live either way, so it is left as written.
+    const rename = (id: unknown): unknown => typeof id === 'string' ? ids.get(id) ?? id : id;
+    // A token's fingerprints embed leaf ids too; restore's exact tier compares
+    // them against the renamed tree.
+    const renameFp = (fp: string): string => renameFingerprint(fp, id => ids.get(id) ?? id);
+    const renameNode = (node: LathNode): LathNode => node.kind === 'leaf'
+      ? { ...node, id: rename(node.id) as string }
+      : { ...node, children: node.children.map(child => ({ ...child, node: renameNode(child.node) })) };
+    const layout = session.lathLayout;
+    return {
+      ...session,
+      panes: session.panes.map(pane => ({ ...pane, id: ids.get(pane.id)! })),
+      ...(session.doors ? {
+        doors: session.doors.map(door => ({
+          ...door,
+          id: ids.get(door.id)!,
+          ...(isRecord(door.token) ? { token: {
+            ...door.token,
+            leafId: rename(door.token.leafId),
+            siblingId: rename(door.token.siblingId),
+            ...(Array.isArray(door.token.siblingLeafIds) ? { siblingLeafIds: door.token.siblingLeafIds.map(rename) } : {}),
+            ...(typeof door.token.fingerprint === 'string' ? { fingerprint: renameFp(door.token.fingerprint) } : {}),
+            ...(typeof door.token.siblingFingerprint === 'string' ? { siblingFingerprint: renameFp(door.token.siblingFingerprint) } : {}),
+          } } : {}),
+        })),
+      } : {}),
+      ...(isLathPersistedLayout(layout) ? {
+        lathLayout: {
+          ...layout,
+          tree: { root: layout.tree.root && renameNode(layout.tree.root) },
+          leafMeta: Object.fromEntries(Object.entries(layout.leafMeta).map(([id, meta]) => [rename(id) as string, meta])),
+        },
+      } : {}),
+    };
+  });
 }

@@ -104,15 +104,16 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
   return `frame-ancestors 'self' ${embedderOrigins.join(' ')}`;
 }
 
-// The fixed, Dormouse-owned shim — like agent-browser's EDIT_SCRIPTS, never
+// The fixed, Dormouse-owned shim — like the browser host's EDIT_SCRIPTS, never
 // user-supplied, so it is not an eval vector. Injected inline into served HTML;
 // this is why the default drops upstream CSP whole rather than per-directive (an
 // inline script needs `script-src` gone as much as the frame needs
-// `frame-ancestors` gone). It posts nine message kinds to the Wall and nothing
+// `frame-ancestors` gone). It posts these message kinds to the Wall and nothing
 // else (every keystroke but the sidebar chord flows to the page). A nested
-// document relays the four pane-level kinds through its same-origin proxy
-// parents until the outer document reaches the app; its document-level location
-// stays inside the outer frame:
+// document relays the pane-level kinds (`leader`, `pointerdown`,
+// `sidebar-toggle`, `open-window`) through its same-origin proxy parents until
+// the outer document reaches the app; its document-level location stays inside
+// the outer frame:
 //   - `leader`: the app's command-mode gesture, detected by the Wall's own
 //     `dualTap` embedded as source, so the global chord keeps working with the
 //     frame focused. No key completes it until the gesture arrives.
@@ -153,8 +154,8 @@ export function iframeShim(embedderOrigin: string): string {
   if(!P||P===window)return;
   // Address each hop to the proxy's own origin and the app origin, never '*'.
   // Exactly one matches: a nested frame reaches its same-origin parent, while
-  // the outer frame reaches the app. Relays accept only the three pane-level
-  // shapes below, so unrelated same-origin application messages and a nested
+  // the outer frame reaches the app. Relays accept only the pane-level shapes
+  // below, so unrelated same-origin application messages and a nested
   // document's location never escape.
   function send(m){try{P.postMessage(m,location.origin);}catch(e){}try{P.postMessage(m,TARGET);}catch(e){}}
   function post(t,d){var m={__dormouse:t};if(d)for(var k in d)m[k]=d[k];send(m);}
@@ -230,14 +231,6 @@ export function iframeShim(embedderOrigin: string): string {
     return 'push';
   }
   function postLoaded(e){post('location',{url:String(location.href),loaded:true,nav:loadNav(e)});post('theme-request');}
-  function anchorHref(e){
-    var n=e&&e.target;
-    while(n&&n.nodeType===1){
-      if(n.tagName&&String(n.tagName).toLowerCase()==='a'&&n.href)return n;
-      n=n.parentElement;
-    }
-    return null;
-  }
   // Bound by position: a minifier may rename the function itself.
   var dualTap=${dualTap},taps=(${newDualTapState})(),isChord=${isSidebarChord};
   addEventListener('keydown',function(e){
@@ -248,8 +241,12 @@ export function iframeShim(embedderOrigin: string): string {
   },true);
   addEventListener('pointerdown',function(){if(!document.hasFocus())window.focus();post('pointerdown');},true);
   addEventListener('click',function(e){
-    var a=anchorHref(e);
-    if(!a||a.hasAttribute('download'))return;
+    var a=e&&e.target;
+    while(a&&a.nodeType===1){
+      if(a.tagName&&String(a.tagName).toLowerCase()==='a'&&a.href)break;
+      a=a.parentElement;
+    }
+    if(!a||a.nodeType!==1||a.hasAttribute('download'))return;
     if(a.target&&a.target!=='_self'){
       // New-tab/window link: the iframe renderer is single-frame, so hand the
       // URL to Dormouse to open as a new pane instead of letting it vanish.
@@ -394,12 +391,17 @@ export function instrumentHtml(body: string, embedderOrigin: string, preserveCsp
     '',
   );
   const shimTag = `<script>${iframeShim(embedderOrigin)}</script>`;
-  // Ahead of the page's own scripts, which may open a socket as they run.
-  const at = prologueEnd(html);
-  const page = tunneled ? `${html.slice(0, at)}<script>${tunnelSocketShim()}</script>${html.slice(at)}` : html;
-  if (HEAD_CLOSE.test(page)) return page.replace(HEAD_CLOSE, (tag) => shimTag + tag);
-  if (BODY_OPEN.test(page)) return page.replace(BODY_OPEN, (tag) => tag + shimTag);
+  let at: number | undefined;
+  let page = html;
+  // The tunnel's socket shim must precede the page's own scripts.
+  if (tunneled) {
+    at = prologueEnd(html);
+    page = `${html.slice(0, at)}<script>${tunnelSocketShim()}</script>${html.slice(at)}`;
+  }
+  if (HEAD_CLOSE.test(page)) return page.replace(HEAD_CLOSE, tag => shimTag + tag);
+  if (BODY_OPEN.test(page)) return page.replace(BODY_OPEN, tag => tag + shimTag);
   // Both tags are optional in valid HTML.
+  at ??= prologueEnd(page);
   return page.slice(0, at) + shimTag + page.slice(at);
 }
 

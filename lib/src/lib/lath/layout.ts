@@ -150,18 +150,11 @@ export function nodeRectAtPath(tree: LathTree, rect: Rect, opts: LayoutOpts, pat
   if (!node) return null;
   let cur = nonnegativeRect(rect);
   for (const idx of path) {
-    if (node.kind !== 'split') return null;
-    if (idx < 0 || idx >= node.children.length) return null;
-    // Collect the child at `idx` via the shared walk (TS can't narrow a
-    // closure-assigned local, so gather into an array and read the first).
-    const match: Array<{ node: LathNode; rect: Rect }> = [];
-    forEachChildRect(node, cur, opts, (child, childRect, i) => {
-      if (i === idx) match.push({ node: child.node, rect: childRect });
+    if (node.kind !== 'split' || !node.children[idx]) return null;
+    forEachChildRect(node, cur, opts, (_, childRect, i) => {
+      if (i === idx) cur = childRect;
     });
-    const found = match[0];
-    if (!found) return null;
-    cur = found.rect;
-    node = found.node;
+    node = node.children[idx].node;
   }
   return cur;
 }
@@ -228,8 +221,7 @@ export function nearestInDirection(
  *  `'right'`, else `'bottom'`. Missing leaf → `'right'`. */
 export function autoEdge(tree: LathTree, rect: Rect, id: LeafId, opts: LayoutOpts): Edge {
   const r = layout(tree, rect, opts).get(id);
-  if (!r) return 'right';
-  return r.width - r.height > 0 ? 'right' : 'bottom';
+  return !r || r.width > r.height ? 'right' : 'bottom';
 }
 
 /** One entry per adjacent child pair of every split: `boundary` is the boundary

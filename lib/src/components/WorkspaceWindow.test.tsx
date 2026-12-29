@@ -1370,7 +1370,6 @@ describe('a sidebar beside the main Workspace', () => {
     ])('ends a drag uncommitted when the sidebar %s under it', async (_, change, transition) => {
       await pinned();
       await act(async () => { workspaceStore.setSidebarWidth(300); });
-      const shielded = () => document.documentElement.hasAttribute('data-frame-shield');
       const resize = resizeContexts.get('surface:a')!;
       const woken = vi.fn();
       const unsubscribe = resize.subscribe(woken);
@@ -1378,7 +1377,7 @@ describe('a sidebar beside the main Workspace', () => {
       await pointer('pointermove', 460);
       await act(async () => { change(); });
       await flush();
-      expect(shielded()).toBe(false);
+      expect(document.documentElement.hasAttribute('data-frame-shield')).toBe(false);
       expect(sidebarResizing()).toBe(false);
       expect(resize.canFit('surface:a')).toBe(true);
       expect(woken).toHaveBeenCalled();
@@ -1933,7 +1932,7 @@ describe('Surface moves between Workspaces', () => {
     createWorkspace({ id: 'workspace:2', activate: false });
     if (kind === 'tool') terminalRegistry.applyTerminalSemanticEvents('frame', [{ type: 'commandLine', commandLine: 'file-editor' }, { type: 'commandStart', source: 'osc633_boundaries' }]);
     const meta = kind === 'browser' ? browserLeafMeta('Frame', { surfaceType: 'browser', renderMode: 'iframe', url: 'http://localhost:3000/saved' })
-      : toolLeafMeta('Editor', { surfaceType: 'tool', command: 'file-editor', toolArgv: ['dor', 'builtin:file', '/tmp/file.txt'], renderMode: 'iframe', toolRender: 'iframe', url: 'http://localhost:3000/saved' });
+      : toolLeafMeta('Editor', { surfaceType: 'tool', command: 'file-editor', toolArgv: ['dor', '__view-code', '/tmp/file.txt'], renderMode: 'iframe', toolRender: 'iframe', url: 'http://localhost:3000/saved' });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { restoredLathLayout: { version: 1, tree: leafTree('frame'), leafMeta: { frame: meta } } }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /></>);
     await act(async () => { await expect(moveSurface('frame', request({ workspace: 'workspace:2' }))).rejects.toThrow('dangerously-destroy'); });
     let pending!: Promise<Awaited<ReturnType<typeof moveSurface>>>;
@@ -2066,7 +2065,7 @@ describe('Surface moves between Workspaces', () => {
     const source = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', activate: false });
     terminalRegistry.applyTerminalSemanticEvents('editor', [{ type: 'commandLine', commandLine: 'file-editor' }, { type: 'commandStart', source: 'osc633_boundaries' }]);
-    const meta = toolLeafMeta('Editor', { surfaceType: 'tool', command: 'file-editor', toolArgv: ['dor', 'builtin:file', '/tmp/file.txt'], renderMode: 'iframe', toolRender: 'iframe', url: 'http://localhost:3000/saved' });
+    const meta = toolLeafMeta('Editor', { surfaceType: 'tool', command: 'file-editor', toolArgv: ['dor', '__view-code', '/tmp/file.txt'], renderMode: 'iframe', toolRender: 'iframe', url: 'http://localhost:3000/saved' });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { restoredLathLayout: { version: 1, tree: leafTree('editor'), leafMeta: { editor: meta } } }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /></>);
     const handle = getWallHandle(source)!;
     const prepare = handle.prepareSurfaceMove;
@@ -2383,6 +2382,34 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     await flush();
     expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only, replacement]);
     expect(getWallHandle(replacement)?.surfaceIds()).toEqual(members);
+  });
+
+  it('keeps a replacement that owns a pending kill, which stays undoable', async () => {
+    const only = getActiveWorkspaceId();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { requestWorkspaceClose(only); });
+    await flush();
+    const replacement = getActiveWorkspaceId();
+    const handle = getWallHandle(replacement)!;
+    const [shell] = handle.surfaceIds();
+    // Only the replacement's first shell is untouched; the split's has been typed into.
+    vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation(id => id === shell);
+    await act(async () => {
+      await handle.handleDorControl({ requestId: 'split', method: SURFACE_CONTROL_METHODS.split, surfaceId: shell, params: {}, respond: vi.fn() });
+    });
+    await flush();
+    const typed = handle.surfaceIds().find(id => id !== shell)!;
+    await act(async () => {
+      wallFor(replacement).querySelector<HTMLButtonElement>(`[data-lath-leaf="${typed}"] button[aria-label="Kill"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await flush();
+    expect(getPendingKills().map(kill => kill.id)).toContain(typed);
+    const dispose = vi.spyOn(terminalRegistry, 'disposeSession');
+    await act(async () => { restorePendingKill(pendingKillKey('workspace', only)); });
+    await flush();
+    expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual([only, replacement]);
+    expect(getPendingKills().map(kill => kill.id)).toEqual([typed]);
+    expect(dispose).not.toHaveBeenCalledWith(typed);
   });
 
   it('takes back the unused replacement for a pended last Workspace beside the sidebar', async () => {

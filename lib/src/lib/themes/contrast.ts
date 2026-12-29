@@ -58,8 +58,8 @@ function luminance([r, g, b]: Rgb): number {
 }
 
 export function contrastRatio(a: Rgb, b: Rgb): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
+  const left = luminance(a), right = luminance(b);
+  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
 }
 
 /** The opaque colour CSS paints when `foreground` is drawn over `background`
@@ -90,6 +90,32 @@ function flatten(
   const bg = parseHex(background);
   if (!fg || !bg) return null;
   return { base: fg.alpha < 1 ? mix(bg.rgb, fg.rgb, fg.alpha) : fg.rgb, bg: bg.rgb };
+}
+
+/** `color` flattened onto each of `backgrounds`: the least-contrasting pair,
+ *  which sets the walk's direction, and an AA check against every surface.
+ *  `null` when there are no surfaces or any colour is unreadable. */
+function onSurfaces(
+  color: string,
+  backgrounds: readonly string[],
+): { base: Rgb; bg: Rgb; clearsEverySurface: (candidate: Rgb) => boolean } | null {
+  const resolved: Array<{ base: Rgb; bg: Rgb }> = [];
+  for (const background of backgrounds) {
+    const flat = flatten(color, background);
+    if (!flat) return null;
+    resolved.push(flat);
+  }
+  if (resolved.length === 0) return null;
+  const limiting = resolved.reduce((worst, candidate) =>
+    contrastRatio(candidate.base, candidate.bg) < contrastRatio(worst.base, worst.bg)
+      ? candidate
+      : worst,
+  );
+  return {
+    ...limiting,
+    clearsEverySurface: (candidate) =>
+      resolved.every(({ bg }) => contrastRatio(candidate, bg) >= MIN_CONTRAST),
+  };
 }
 
 /** Walk `base` toward the higher-contrast extreme until `clears` accepts it. */
@@ -157,18 +183,9 @@ export function docsMutedTextForSurfaces(
   foreground: string,
   backgrounds: readonly string[],
 ): string | null {
-  if (backgrounds.length === 0) return null;
-  const flats = backgrounds.map((background) => flatten(foreground, background));
-  if (flats.some((flat) => flat === null)) return null;
-  const resolved = flats as Array<{ base: Rgb; bg: Rgb }>;
-  const limiting = resolved.reduce((worst, candidate) =>
-    contrastRatio(candidate.base, candidate.bg) < contrastRatio(worst.base, worst.bg)
-      ? candidate
-      : worst,
-  );
-  const clearsEverySurface = (candidate: Rgb) =>
-    resolved.every(({ bg }) => contrastRatio(candidate, bg) >= MIN_CONTRAST);
-  const { base, bg } = limiting;
+  const surfaces = onSurfaces(foreground, backgrounds);
+  if (!surfaces) return null;
+  const { base, bg, clearsEverySurface } = surfaces;
 
   // Already too faint to be body text: there is nothing to quieten, so borrow
   // the accent path's boost away from the surfaces instead.
@@ -196,17 +213,8 @@ export function docsStatusColorFor(
   color: string,
   backgrounds: readonly string[],
 ): string | null {
-  if (backgrounds.length === 0) return null;
-  const flats = backgrounds.map((background) => flatten(color, background));
-  if (flats.some((flat) => flat === null)) return null;
-  const resolved = flats as Array<{ base: Rgb; bg: Rgb }>;
-  const clearsEverySurface = (candidate: Rgb) =>
-    resolved.every(({ bg }) => contrastRatio(candidate, bg) >= MIN_CONTRAST);
-  const limiting = resolved.reduce((worst, candidate) =>
-    contrastRatio(candidate.base, candidate.bg) < contrastRatio(worst.base, worst.bg)
-      ? candidate
-      : worst,
-  );
-  if (clearsEverySurface(limiting.base)) return toHex(limiting.base);
-  return boostAway(limiting.base, limiting.bg, clearsEverySurface);
+  const surfaces = onSurfaces(color, backgrounds);
+  if (!surfaces) return null;
+  const { base, bg, clearsEverySurface } = surfaces;
+  return clearsEverySurface(base) ? toHex(base) : boostAway(base, bg, clearsEverySurface);
 }

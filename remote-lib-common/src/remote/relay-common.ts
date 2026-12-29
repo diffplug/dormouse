@@ -423,14 +423,6 @@ export async function checkRegistration(
   };
 }
 
-/** The canonical challenge an assertion's own `clientDataJSON` names, or `null`. */
-export function assertionChallenge(assertion: { readonly clientDataJSON?: unknown }): string | null {
-  const clientData = decodeClientData(assertion.clientDataJSON);
-  return clientData && typeof clientData.challenge === 'string'
-    ? normalizeChallenge(clientData.challenge)
-    : null;
-}
-
 /**
  * `POST /api/signin/finish`'s verifier, in order: the assertion's shape (400),
  * its credential's stored passkey through `findPasskey` (404), the challenge
@@ -463,14 +455,13 @@ export async function verifySigninAssertion<Passkey extends { readonly publicKey
   }
   const passkey = await findPasskey(candidate.credentialId);
   if (!passkey) return refuse(404, UNKNOWN_CREDENTIAL_ERROR);
-  const signed = assertionChallenge(candidate);
+  const signed = normalizeChallenge(decodeClientData(candidate.clientDataJSON)?.challenge);
   if (signed === null) return refuse(400, MALFORMED_CLIENT_DATA_ERROR);
   const issued = normalizeChallenge(body.challenge);
   const expected = issued === null ? null : await signinChallenge(issued).catch(() => null);
-  if (issued === null || expected === null || !(await consumeChallenge(issued))) {
+  if (issued === null || expected === null || !(await consumeChallenge(issued)) || signed !== expected) {
     return refuse(400, UNKNOWN_CHALLENGE_ERROR);
   }
-  if (signed !== expected) return refuse(400, UNKNOWN_CHALLENGE_ERROR);
   const result = await verifyPasskeyAssertion(candidate as PasskeyAssertion, passkey.publicKey, {
     ...policy,
     challenge: expected,

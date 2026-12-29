@@ -87,56 +87,42 @@ export class SocketControlClient extends MethodControlClient {
       // Until the request frame is written the host has seen nothing to run, so
       // a failure means no usable host: CONTROL_UNAVAILABLE. After it, the
       // request may have run, and the failure is the command's.
-      const failure = (message: string) =>
-        phase === 'response' ? new Error(message) : new CliError('CONTROL_UNAVAILABLE', message);
-
-      const settle = (callback: () => void) => {
+      const finish = (error?: Error, result?: T) => {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
         socket.destroy();
-        callback();
+        if (error) reject(error);
+        else resolve(result as T);
       };
-
-      const timeout = setTimeout(() => {
-        settle(() => reject(failure(`timed out waiting for ${method}`)));
-      }, timeoutMs);
+      const fail = (message: string) =>
+        finish(phase === 'response' ? new Error(message) : new CliError('CONTROL_UNAVAILABLE', message));
+      const timeout = setTimeout(() => fail(`timed out waiting for ${method}`), timeoutMs);
 
       socket.setEncoding('utf8');
       // Deliberately nothing on 'connect': the server speaks first.
       socket.on('data', (chunk) => {
+        const start = responseBuffer.length;
         responseBuffer += chunk;
-        let newlineIndex = responseBuffer.indexOf('\n');
+        let newlineIndex = responseBuffer.indexOf('\n', start);
         while (newlineIndex !== -1 && !settled) {
           const line = responseBuffer.slice(0, newlineIndex);
           responseBuffer = responseBuffer.slice(newlineIndex + 1);
-          let frame: { kind?: unknown; nonce?: unknown; proof?: unknown };
           if (phase === 'response') {
-            settle(() => {
-              try {
-                const response = JSON.parse(line) as DorControlResult<T>;
-                if (response.ok) {
-                  resolve(response.result as T);
-                } else {
-                  reject(new Error(response.error || `${method} failed`));
-                }
-              } catch (error) {
-                reject(error instanceof Error ? error : new Error(String(error)));
-              }
-            });
-            return;
-          }
-          try {
-            frame = JSON.parse(line);
-          } catch {
-            settle(() => reject(failure(HANDSHAKE_FAILURE)));
-            return;
-          }
-          if (phase === 'challenge') {
-            if (frame?.kind !== 'challenge' || typeof frame.nonce !== 'string' || !frame.nonce) {
-              settle(() => reject(failure(HANDSHAKE_FAILURE)));
-              return;
+            try {
+              const response = JSON.parse(line) as DorControlResult<T>;
+              if (!response.ok) return fail(response.error || `${method} failed`);
+              finish(undefined, response.result as T);
+            } catch (error) {
+              finish(error instanceof Error ? error : new Error(String(error)));
             }
+            return;
+          }
+          let frame: { kind?: unknown; nonce?: unknown; proof?: unknown };
+          try { frame = JSON.parse(line); }
+          catch { return fail(HANDSHAKE_FAILURE); }
+          if (phase === 'challenge') {
+            if (frame?.kind !== 'challenge' || typeof frame.nonce !== 'string' || !frame.nonce) return fail(HANDSHAKE_FAILURE);
             // Answering a challenge proves nothing about the challenger, which
             // is why this is all that is sent until the welcome comes back.
             socket.write(`${JSON.stringify({
@@ -146,36 +132,19 @@ export class SocketControlClient extends MethodControlClient {
             })}\n`);
             phase = 'welcome';
           } else {
-            if (
-              frame?.kind !== 'welcome' ||
-              !proofMatches(frame.proof, proveToken(this.token, SERVER_PROOF_DOMAIN, nonce))
-            ) {
-              settle(() => reject(failure(HANDSHAKE_FAILURE)));
-              return;
+            if (frame?.kind !== 'welcome' || !proofMatches(frame.proof, proveToken(this.token, SERVER_PROOF_DOMAIN, nonce))) {
+              return fail(HANDSHAKE_FAILURE);
             }
-            socket.write(`${JSON.stringify({
-              requestId,
-              surfaceId: this.surfaceId,
-              method,
-              params,
-              timeoutMs,
-            })}\n`);
+            socket.write(`${JSON.stringify({ requestId, surfaceId: this.surfaceId, method, params, timeoutMs })}\n`);
             phase = 'response';
           }
           newlineIndex = responseBuffer.indexOf('\n');
         }
       });
-      socket.on('error', (error) => {
-        settle(() => reject(failure(error.message)));
-      });
+      socket.on('error', error => fail(error.message));
       socket.on('end', () => {
-        if (settled) return;
-        // A peer that drops us mid-handshake is the same event as one that
-        // answers it wrongly — the server hangs up on a bad hello rather than
-        // replying — so report it the same way.
-        settle(() =>
-          reject(failure(phase === 'response' ? `connection closed before ${method} response` : HANDSHAKE_FAILURE)),
-        );
+        // The server hangs up on a bad hello, so mid-handshake EOF is a failed proof.
+        if (!settled) fail(phase === 'response' ? `connection closed before ${method} response` : HANDSHAKE_FAILURE);
       });
     });
   }

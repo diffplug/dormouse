@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
-import { ArrowSquareOutIcon, FileIcon, ProhibitIcon, WarningIcon, WarningOctagonIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, FileIcon, ProhibitIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
@@ -37,14 +37,6 @@ function RowIcon({ children }: { children: ReactNode }) {
 // the user sees what they're committing to. Another app's scheme is shown as is.
 const STANDARD_NOUNS: Record<string, string> = { http: 'URL in system browser', https: 'URL in system browser', file: 'file', mailto: 'email' };
 
-function pickOpenButtonNoun({ scheme, uri, otherApp }: { scheme: string; uri: string; otherApp: boolean }): React.ReactNode {
-  return otherApp ? <code className="font-mono">{schemePrefix(scheme, uri)}</code> : STANDARD_NOUNS[scheme];
-}
-
-function schemePrefix(scheme: string, uri: string): string {
-  return uri.slice(scheme.length + 1).startsWith('//') ? `${scheme}://` : `${scheme}:`;
-}
-
 export function ExternalLinkModal({
   request,
   onCancel,
@@ -60,10 +52,9 @@ export function ExternalLinkModal({
   onConfirm: (index?: number) => void;
   /** A web link's renderers bring their icons; a Tool brings none, so its rows, and their Cancel, go without. */
   handlers?: (Pick<OpenHandler, 'tool'> & Partial<OpenHandler> & { icon?: ReactNode })[];
-  /** Raised by a click that meant this link: its choices answer their number
-   *  keys, and the default takes the focus, so Enter opens. Any other dialog,
-   *  a program's or a plain click's on text hiding its target, leaves both off
-   *  and starts on Cancel. */
+  /** Raised by a click that meant this link: the default takes the focus, so
+   *  Enter opens. Any other dialog, a program's or a plain click's on text
+   *  hiding its target, starts on Cancel. */
   deliberate?: boolean;
   busy?: boolean;
   error?: string;
@@ -80,22 +71,22 @@ export function ExternalLinkModal({
   const displayUri = printableExact(openableDecision?.uri || request.decision.displayUri || request.uri);
   const verdict = request.verdict;
   const isDeceptive = verdict === 'deceptive';
-  const buttonNoun = openableDecision ? pickOpenButtonNoun(openableDecision) : 'URL';
+  let buttonNoun: ReactNode = 'URL';
+  if (openableDecision) {
+    const { scheme, uri, otherApp } = openableDecision;
+    buttonNoun = otherApp
+      ? <code className="font-mono">{scheme}{uri.startsWith('//', scheme.length + 1) ? '://' : ':'}</code>
+      : STANDARD_NOUNS[scheme];
+  }
   // Enter never changes meaning under the user's finger: a dialog that opens
   // while its viewers load keeps it on Cancel once they arrive.
   const [startedBusy] = useState(busy);
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
   const opensOnEnter = deliberate && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
-  const numberKey = (index: number) => deliberate ? digitKey(index) : undefined;
   // A file link's viewers load as Tool rows, which have no icon, so the wait shows none either.
   const rowIcons = !(busy && !handlers.length) && handlers.every(handler => handler.icon);
   // A file link opens inside Dormouse through `dor open`; any other hands off to another app.
   const PlainIcon = openableDecision?.scheme === 'file' ? FileIcon : ArrowSquareOutIcon;
-
-  const handleCopy = () => {
-    void writeTextToClipboard(request.uri);
-    onCancel();
-  };
 
   return (
     <ModalFrame
@@ -156,7 +147,7 @@ export function ExternalLinkModal({
               key={handler?.tool ?? ''}
               ref={index === 0 ? defaultRef : undefined}
               // Nothing answers a number while the viewers load.
-              choiceKey={busy && !handler ? undefined : numberKey(index)}
+              choiceKey={busy && !handler ? undefined : digitKey(index)}
               keyClassName={CHOICE_KEY_SLOT_CLASS}
               tone={index === 0 && opensOnEnter ? 'primary' : 'secondary'}
               disabled={busy}
@@ -171,16 +162,24 @@ export function ExternalLinkModal({
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
             </ModalChoiceButton>
           ))}
-          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={CHOICE_KEY_SLOT_CLASS} onClick={onCancel} className={ROW}>
+          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={CHOICE_KEY_SLOT_CLASS} tone={opensOnEnter ? 'secondary' : 'primary'} onClick={onCancel} className={ROW}>
             {rowIcons && <RowIcon><XIcon size={14} /></RowIcon>}
             <span className="flex-1">Cancel</span>
-            {!opensOnEnter && <Shortcut>Enter</Shortcut>}
+            {!opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
           </ModalChoiceButton>
         </div>
       ) : (
         <div className="mt-4 flex justify-end gap-2 text-xs">
           {isDeceptive && (
-            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy}>
+            <ModalChoiceButton
+              ref={copyRef}
+              choiceKey={digitKey(0)}
+              tone="primary"
+              onClick={() => {
+                void writeTextToClipboard(request.uri);
+                onCancel();
+              }}
+            >
               Copy deceptive URL to clipboard
             </ModalChoiceButton>
           )}
@@ -238,7 +237,7 @@ function OtherAppTitle({ scheme, displayText }: { scheme: string; displayText: s
 
 function DeceptiveTitle({ displayText }: { displayText: string }) {
   return (
-    <IconTitle icon={<WarningOctagonIcon size={14} weight="fill" className={TITLE_ICON} aria-hidden />}>
+    <IconTitle icon={<WarningIcon size={14} weight="fill" className={TITLE_ICON} aria-hidden />}>
       Deceptive link text was{' '}
       <span className="font-semibold">{printableExact(displayText.trim())}</span>, URL was:
     </IconTitle>

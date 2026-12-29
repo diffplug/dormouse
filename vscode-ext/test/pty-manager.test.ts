@@ -245,7 +245,8 @@ describe('PTY manager lifetime and buffers', () => {
 
     expect(manager.hasPty('pane-a')).toBe(false);
     // A spawn naming no shell records the one its fork starts.
-    expect(manager.getPtyStatus('pane-new')).toEqual({ alive: true, exitCode: undefined, shell: process.env.SHELL || '/bin/sh' });
+    const shell = process.platform === 'win32' ? process.env.ComSpec : process.env.SHELL || '/bin/sh';
+    expect(manager.getPtyStatus('pane-new')).toEqual({ alive: true, exitCode: undefined, shell });
     expect(manager.getScrollback('pane-new')).toBe('new');
     expect(replacement.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'spawn', id: 'pane-new' }));
   });

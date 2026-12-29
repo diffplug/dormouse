@@ -343,7 +343,26 @@ export class DirectPeer {
     this.#setTimer = deps.setTimer ?? realTimer;
     // Registered before either half of the negotiation runs: a connection that
     // fails while a description is still being built has nothing else watching.
-    this.#peer.addEventListener('connectionstatechange', () => this.#onConnectionState());
+    this.#peer.addEventListener('connectionstatechange', () => {
+      // ICE can transiently disconnect before the data channel reports a loss.
+      if (this.#closed) return;
+      const state = this.#peer.connectionState;
+      if (state === 'failed' || state === 'closed') {
+        this.#fail(`the direct connection ${state}`);
+        return;
+      }
+      if (state !== 'disconnected') {
+        this.#clearDisconnectedGrace();
+        this.#recheckPath();
+        return;
+      }
+      if (this.#cancelDisconnected) return;
+      this.#cancelDisconnected = this.#setTimer(() => {
+        this.#cancelDisconnected = null;
+        if (this.#closed || this.#peer.connectionState !== 'disconnected') return;
+        this.#fail('the direct connection stayed disconnected');
+      }, DIRECT_DISCONNECTED_GRACE_MS);
+    });
     // ICE can move the session onto another pair without the connection's own
     // state changing, sometimes with an ICE state change and sometimes with
     // none, which is what {@link DIRECT_PATH_RECHECK_MS} is for.
@@ -647,34 +666,6 @@ export class DirectPeer {
     }
   }
 
-  /**
-   * The connection's own state, which reaches here before the channel's does.
-   *
-   * **`disconnected` is waited out** ({@link DIRECT_DISCONNECTED_GRACE_MS}):
-   * ICE reports it on a gap that often recovers, so it is not a report of loss
-   * until it persists. `failed` and `closed` are terminal and end the attempt
-   * at once.
-   */
-  #onConnectionState(): void {
-    if (this.#closed) return;
-    const state = this.#peer.connectionState;
-    if (state === 'failed' || state === 'closed') {
-      this.#fail(`the direct connection ${state}`);
-      return;
-    }
-    if (state !== 'disconnected') {
-      this.#clearDisconnectedGrace();
-      this.#recheckPath();
-      return;
-    }
-    if (this.#cancelDisconnected) return;
-    this.#cancelDisconnected = this.#setTimer(() => {
-      this.#cancelDisconnected = null;
-      if (this.#closed || this.#peer.connectionState !== 'disconnected') return;
-      this.#fail('the direct connection stayed disconnected');
-    }, DIRECT_DISCONNECTED_GRACE_MS);
-  }
-
   #onMessage(ev: unknown): void {
     if (this.#closed) return;
     // A frame no stack should deliver before its channel's open is one whose
@@ -790,7 +781,7 @@ export class DirectPeer {
   /**
    * Check the path again while the channel is open and the connection reports
    * `connected` — on a state change, and every {@link DIRECT_PATH_RECHECK_MS}.
-   * A connection on its way down is `#onConnectionState`'s, never a refused
+   * A connection on its way down is handled by connectionstatechange, never a refused
    * path — and so, once open, is a reading of no pair: a stack with no selected
    * pair has nowhere to send, and loses the connection by its state. **A pair
    * the stack could not read is refused**, open or not: it may be one the

@@ -160,10 +160,10 @@ async function restoreWindow(
   // panes to lose: `resumeOrRestoreFrom` reads a timed-out list as "no live
   // PTYs" and cold-restores, which starts a second set of shells over the ones
   // still running (`docs/specs/transport.md` → "Reconnection").
-  const hasTerminalPanes = (saved?.workspaces ?? []).some((workspace) =>
-    workspace.session.panes.some((pane) => pane.surfaceType !== "browser"));
+  const named = (saved?.workspaces ?? []).flatMap(({ session }) =>
+    session.panes.filter(pane => pane.surfaceType !== "browser").map(pane => pane.id));
   const live: LivePtys = await collectLivePtys(platform, {
-    ...(hasTerminalPanes ? { retryTimeoutMs: LIST_RETRY_MS } : {}),
+    ...(named.length ? { retryTimeoutMs: LIST_RETRY_MS } : {}),
   });
   const restoring: Array<{ id: WorkspaceId; session: PersistedSession | null }> =
     saved?.workspaces ?? [{ id: installed.activeId, session: null }];
@@ -175,8 +175,6 @@ async function restoreWindow(
   // only when something here can actually cold-restore: a Window whose every
   // saved terminal pane is live resumes over those PTYs and never reads the
   // record. A browser pane has no PTY, so it never appears in the live list.
-  const named = (saved?.workspaces ?? []).flatMap((workspace) =>
-    workspace.session.panes.filter((pane) => pane.surfaceType !== "browser").map((pane) => pane.id));
   const liveSet = new Set(live.ptys.map((pty) => pty.id));
   if (!named.every((id) => liveSet.has(id))) await platform.recoveryReady;
 

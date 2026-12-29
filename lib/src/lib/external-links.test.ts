@@ -192,6 +192,15 @@ describe('classifyDisplayMatch', () => {
     expect(classifyDisplayMatch('file:///repo/notes.txt', 'github.com:443')).toBe('deceptive');
   });
 
+  it('keeps a web link plain when its text is the last part of its path', () => {
+    expect(classifyDisplayMatch('https://github.com/tasksmd/tasks.md', 'tasks.md')).toBe('plain');
+    expect(classifyDisplayMatch('https://evil.example/paypal.com/login', 'paypal.com/login')).toBe('deceptive');
+    expect(classifyDisplayMatch('https://evil.example/github.com/org/repo', 'github.com/org/repo (verified)')).toBe('deceptive');
+    expect(classifyDisplayMatch('https://example.com/x/caf%C3%A9.md', 'café.md')).toBe('plain');
+    expect(classifyDisplayMatch('https://github.com/tasksmd/tasks.md', 'ks.md')).toBe('deceptive');
+    expect(classifyDisplayMatch('https://github.com/tasksmd/tasks.md', 'paypal.com')).toBe('deceptive');
+  });
+
   it('keeps a file link plain when its text is one row of a link its program wrapped', () => {
     expect(classifyDisplayMatch('file:///repo/src/components/CopyEditor.tsx', 'Editor.tsx')).toBe('plain');
     expect(classifyDisplayMatch('file:///repo/README.md', 'ADME.md')).toBe('plain');
@@ -290,12 +299,20 @@ describe('namesForgeReference', () => {
     expect(namesForgeReference('https://gitlab.com/g/p/-/issues/5', 'g/p!5')).toBe(false);
   });
 
+  it('matches a bare #N or !N in any repository', () => {
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/pull/2443', '#2443')).toBe(true);
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/issues/7/', ' #7 ')).toBe(true);
+    expect(namesForgeReference('https://gitlab.com/g/sub/p/-/merge_requests/5', '!5')).toBe(true);
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/pull/2443', '#244')).toBe(false);
+    expect(namesForgeReference('https://github.com/dormouse/pull/2443', '#2443')).toBe(false);
+    expect(namesForgeReference('https://github.com/diffplug/dormouse/blob/2443', '#2443')).toBe(false);
+  });
+
   it('rejects a reference to another repo, number, or kind of page', () => {
     expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#2')).toBe(false);
     expect(namesForgeReference('https://github.com/diffplug/other/issues/23', 'diffplug/dor-tools#23')).toBe(false);
     expect(namesForgeReference('https://github.com/x/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23')).toBe(false);
     expect(namesForgeReference('https://github.com/diffplug/dor-tools/blob/23', 'diffplug/dor-tools#23')).toBe(false);
-    expect(namesForgeReference('https://github.com/diffplug/dor-tools/issues/23', '#23')).toBe(false);
     expect(namesForgeReference('vscode://x/diffplug/dor-tools/issues/23', 'diffplug/dor-tools#23')).toBe(false);
   });
 });

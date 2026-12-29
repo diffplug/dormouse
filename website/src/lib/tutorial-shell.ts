@@ -12,7 +12,7 @@ import {
   oscCwd,
   promptFor,
 } from 'dormouse-lib/lib/ansi';
-import { shortPath } from 'dor/commands/picker-core';
+import { backspace, shortPath } from 'dor/commands/picker-core';
 import { POSIX_ESCAPABLE } from 'dormouse-lib/lib/posix-escape';
 import { parseToolLaunchLine } from 'dormouse-lib/lib/tool-launch-line';
 import { HOME, textOf, type DirEntry, type VirtualFs } from './playground-fs/vfs';
@@ -74,13 +74,6 @@ const ESCAPABLE = new RegExp(POSIX_ESCAPABLE.source, 'g');
 const PROGRAMS = ['ascii-splash', 'changelog', 'tutorial', ...ALERT_PROGRAMS].sort();
 const BUILTINS = ['cat', 'cd', 'ls', 'pwd', 'rm'];
 const FS_COMMANDS = [...PROGRAMS, ...DEV_SERVER_PROGRAMS, ...BUILTINS, 'dor'].sort();
-
-/** The longest prefix every one of `names` shares. */
-function commonPrefix(names: string[]): string {
-  let prefix = names[0] ?? '';
-  for (const name of names) while (!name.startsWith(prefix)) prefix = prefix.slice(0, -1);
-  return prefix;
-}
 
 /** A shell's filesystem and working directory. */
 interface Place { fs: VirtualFs; cwd: string }
@@ -208,7 +201,7 @@ export class TutorialShell {
       if (ch === '\r' || ch === '\n') {
         this.sendOutput('\r\n');
         const command = this.lineBuffer.trim();
-        this.pushHistory(command);
+        if (command && this.history[this.history.length - 1] !== command) this.history.push(command);
         const launchedProgram = this.processCommand(command);
         this.lineBuffer = '';
         this.historyIndex = null;
@@ -229,10 +222,11 @@ export class TutorialShell {
         this.historyDraft = '';
         this.showPrompt();
       } else if (ch === '\x7f' || ch === '\b') {
-        if (this.lineBuffer.length > 0) {
-          this.lineBuffer = this.lineBuffer.slice(0, -1);
+        const erased = backspace(this.lineBuffer);
+        if (erased) {
+          this.lineBuffer = erased.line;
           this.historyIndex = null;
-          this.sendOutput('\b \b');
+          this.sendOutput(erased.echo);
         }
       } else if (ch >= ' ') {
         this.type(ch);
@@ -246,12 +240,6 @@ export class TutorialShell {
     } else if (finalByte === 'B') {
       this.recallHistory(1);
     }
-  }
-
-  private pushHistory(command: string): void {
-    if (!command) return;
-    if (this.history[this.history.length - 1] === command) return;
-    this.history.push(command);
   }
 
   private recallHistory(direction: -1 | 1): void {
@@ -301,7 +289,12 @@ export class TutorialShell {
     const matches = entries.filter(({ name, kind }) => name.startsWith(stem)
       && (stem.startsWith('.') || !name.startsWith('.')) && (before[0] !== 'cd' || kind === 'dir'));
     if (matches.length === 0) return;
-    const rest = commonPrefix(matches.map(({ name }) => name)).slice(stem.length);
+    let prefix = matches[0].name;
+    for (const { name } of matches) {
+      while (!name.startsWith(prefix)) prefix = prefix.slice(0, -1);
+      if (prefix.length === stem.length) break;
+    }
+    const rest = prefix.slice(stem.length);
     // Quoted words keep their text; bare ones escape what the shell would split on.
     let insert = /['"]/.test(raw) ? rest : rest.replace(ESCAPABLE, '\\$&');
     if (matches.length === 1) insert += matches[0].kind === 'dir' ? '/' : ' ';
@@ -381,22 +374,20 @@ export class TutorialShell {
   private builtin(place: Place, name: string, args: string[]): number {
     switch (name) {
       case 'cat': return this.cat(place, args);
-      case 'cd': return this.cd(place, args);
+      case 'cd': {
+        const target = this.resolve(place, 'cd', args[0] ?? '~');
+        if (target === null) return 1;
+        if (place.fs.kind(target) !== 'dir') {
+          this.print(`cd: not a directory: ${args[0]}`);
+          return 1;
+        }
+        place.cwd = target;
+        return 0;
+      }
       case 'ls': return this.ls(place, args);
       case 'rm': return this.rm(place, args);
       default: return this.print(place.cwd); // pwd
     }
-  }
-
-  private cd(place: Place, args: string[]): number {
-    const target = this.resolve(place, 'cd', args[0] ?? '~');
-    if (target === null) return 1;
-    if (place.fs.kind(target) !== 'dir') {
-      this.print(`cd: not a directory: ${args[0]}`);
-      return 1;
-    }
-    place.cwd = target;
-    return 0;
   }
 
   private ls(place: Place, args: string[]): number {

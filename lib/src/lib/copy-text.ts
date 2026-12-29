@@ -175,6 +175,9 @@ interface LineFacts {
    *  decoration and quote prefix blanked (spaces at the marker, so indents
    *  still line up with the columns under them) and trimmed. */
   plain: string;
+  /** The columns `plain` fills, which a wide character's continuation cell
+   *  widens past its UTF-16 length. */
+  width: number;
   /** How many quotes it is nested in. */
   depth: number;
   /** Where its quote prefix starts, or else its text. */
@@ -201,6 +204,7 @@ function line(buf: CopyBuffer, r: number): LineFacts {
   plain = plain.trimEnd();
   const f = {
     top, bottom, plain,
+    width: columnsTo(buf, top, plain.length),
     depth: d.quote ? text.slice(d.quote.from, d.quote.to).replace(/ /g, '').length : 0,
     start: d.quote ? d.quote.from : indentOf(plain),
     boundary: !text.trim() || BARS_ONLY.test(text) || isFrameOnly(text) || /^[│┃║]/.test(text),
@@ -211,11 +215,19 @@ function line(buf: CopyBuffer, r: number): LineFacts {
 
 const indentOf = (text: string) => text.length - text.trimStart().length;
 
-/** Where a wrapped continuation of this row would start. */
-function hangIndent(text: string): number {
-  const indent = indentOf(text);
-  const list = LIST_MARKER.exec(text.slice(indent));
-  return indent + (list ? list[0].length : 0);
+/** The columns the first `units` UTF-16 units of the logical line from row
+ *  `top` fill: one per cell, a wide character's continuation included. */
+function columnsTo(buf: CopyBuffer, top: number, units: number): number {
+  let at = 0;
+  let col = 0;
+  for (let r = top; r <= buf.row(top).bottom; r++) {
+    for (const cell of buf.row(r).cells) {
+      if (at >= units && cell) return col;
+      at += cell.length;
+      col++;
+    }
+  }
+  return col;
 }
 
 /** How many lines `wrapWidth` reads either side of a break, bounding its
@@ -250,7 +262,7 @@ function wrapWidth(buf: CopyBuffer, r: number): number {
   if (known && known.index <= WIDTH_REACH && known.size - known.index - 2 <= WIDTH_REACH) return known.width;
   const up = paragraphLines(buf, above, -1);
   const down = paragraphLines(buf, below, 1);
-  const width = Math.max(...[above, below, ...up, ...down].map((l) => l.plain.length));
+  const width = Math.max(...[above, below, ...up, ...down].map((l) => l.width));
   if (!above.boundary && !below.boundary && up.length < WIDTH_REACH && down.length < WIDTH_REACH) {
     const paragraph = [...up.reverse(), above, below, ...down];
     paragraph.forEach((l, index) => paragraphWidth.set(l, { width, index, size: paragraph.length }));
@@ -258,15 +270,11 @@ function wrapWidth(buf: CopyBuffer, r: number): number {
   return width;
 }
 
-/** A paragraph whose longest row is narrower than this was never wrapped:
- *  40 columns, or 60% of a narrower terminal (rationale). */
-const minWrapWidth = (buf: CopyBuffer) => Math.min(40, Math.floor(buf.cols * 0.6));
-
 /** Whether the line above `l`, in its paragraph and quote, fills the width. */
 function fillsAbove(buf: CopyBuffer, l: LineFacts): boolean {
   if (l.top === 0) return false;
   const above = line(buf, l.top - 1);
-  return !above.boundary && above.depth === l.depth && above.plain.length >= wrapWidth(buf, l.top - 1);
+  return !above.boundary && above.depth === l.depth && above.width >= wrapWidth(buf, l.top - 1);
 }
 
 export type BreakKind = 'keep' | 'space' | 'none';
@@ -285,8 +293,8 @@ const MARGIN_REACH = 8;
  *    broke at onto the row after a full one.
  * 3. Keep a break when either line has an interior run of two or more
  *    spaces: columns (`ls -l`, `ps`, a table) are laid out, never wrapped.
- * 4. Keep a break when the local longest line is under `minWrapWidth`, or
- *    when the next first word would have fit within that width.
+ * 4. Keep a break when the local longest line is under the minimum wrap
+ *    width, or when the next first word would have fit within that width.
  * 5. Delete a margin split whose last word is token-shaped and whose line
  *    reaches within `MARGIN_REACH` of the pane's width; otherwise space.
  * `wrapWidth` reads at most `WIDTH_REACH` logical lines on each side within
@@ -305,23 +313,27 @@ export function autoBreak(buf: CopyBuffer, r: number): BreakKind {
   const nextTrim = next.trimStart();
   if (LIST_MARKER.test(nextTrim)) return 'keep';
   if (/[;{}]$/.test(cur) || /^[)}\]]/.test(nextTrim)) return 'keep';
-  const hang = hangIndent(cur);
+  // Where a wrapped continuation of `cur` would start.
+  const start = indentOf(cur);
+  const hang = start + (LIST_MARKER.exec(cur.slice(start))?.[0].length ?? 0);
   const indent = indentOf(next);
   if (Math.abs(indent - hang) > 1) return 'keep';
   if (COLUMNS.test(cur) || COLUMNS.test(next)) return 'keep';
   const width = wrapWidth(buf, r);
   // A wrapper that keeps the space it broke at carries it onto the row after a
   // full one: one column deeper than the line before, and the line after.
-  const carried = indent > hang && cur.length >= width;
+  const carried = indent > hang && above.width >= width;
   if (indent !== hang && !carried && !(indent < hang && fillsAbove(buf, above))) return 'keep';
-  const firstWord = nextTrim.split(' ')[0];
-  // A break the next word would have fit before was typed, not wrapped.
-  if (width < minWrapWidth(buf) || cur.length + 1 + firstWord.length <= width) return 'keep';
+  // A paragraph narrower than 40 columns, or 60% of a narrower terminal, was
+  // never wrapped; a break the next word would have fit before was typed (rationale).
+  const space = nextTrim.indexOf(' ');
+  const firstWidth = columnsTo(buf, below.top, space < 0 ? next.length : indent + space) - columnsTo(buf, below.top, indent);
+  if (width < Math.min(40, Math.floor(buf.cols * 0.6)) || above.width + 1 + firstWidth <= width) return 'keep';
   const lastWord = cur.slice(cur.lastIndexOf(' ') + 1);
   const tokenish = /[/\\#?=&]/.test(lastWord) || /^[A-Za-z0-9+_\-.]{16,}$/.test(lastWord);
   // A token wider than the room left is split mid-token at the margin, which
   // a program wraps to sits at the pane's edge less its own gutter.
-  const atMargin = cur.length >= width && cur.length >= buf.cols - MARGIN_REACH;
+  const atMargin = above.width >= width && above.width >= buf.cols - MARGIN_REACH;
   return atMargin && tokenish && !carried ? 'none' : 'space';
 }
 
@@ -473,26 +485,28 @@ const layouts = new WeakMap<ScopeLines, Partial<Record<CopyFormat, Layout>>>();
 function layout(scopeLines: ScopeLines, format: CopyFormat): Layout {
   let byFormat = layouts.get(scopeLines);
   if (!byFormat) layouts.set(scopeLines, (byFormat = {}));
-  return (byFormat[format] ??= computeLayout(scopeLines, format));
-}
-
-function computeLayout({ buf, raw, stripped }: ScopeLines, format: CopyFormat): Layout {
+  if (byFormat[format]) return byFormat[format];
+  const { buf, raw, stripped } = scopeLines;
   const logical = format === 'exact' ? raw : stripped;
   // A blank line is a logical line with no text in the scope past its quote
   // prefix: a blank row a soft wrap joins to text is part of that text's line.
   const blanks = new Set(logical.filter((rows) => rows.every((l) => l.cells.length <= l.quote)).flat());
   const blank = (l: Line) => blanks.has(l);
   let lines = logical.flat();
-  if (format !== 'exact') {
-    while (lines.length && blank(lines[0])) lines.shift();
-    while (lines.length && blank(lines[lines.length - 1])) lines.pop();
-    if (format === 'spaces' || format === 'joined') lines = lines.filter((l) => !blank(l));
-    else lines = lines.filter((l, i) => !(blank(l) && i > 0 && blank(lines[i - 1])));
+  if (format === 'auto') {
+    // Drops leading blanks and all but the first of a run; one trailing blank
+    // can remain to pop.
+    lines = lines.filter((l, i) => !blank(l) || (i > 0 && !blank(lines[i - 1])));
+    if (lines.length && blank(lines[lines.length - 1])) lines.pop();
+  } else if (format !== 'exact') {
+    lines = lines.filter((l) => !blank(l));
   }
   // A mid-row selection still uses its full row's indent, so the next line's
   // relative indent survives. Soft-wrap continuations have no indent of their own.
-  const indents = lines.filter((l) => !blank(l) && !l.continues)
-    .map((l) => Math.min(l.startCol + leading(l.cells), contentStart(buf, l.row)));
+  let base = Infinity;
+  for (const l of lines) {
+    if (!blank(l) && !l.continues) base = Math.min(base, l.startCol + leading(l.cells), contentStart(buf, l.row));
+  }
   const auto = lines.map((line, i): BreakKind => {
     const next = lines[i + 1];
     if (!next) return 'keep';
@@ -501,7 +515,7 @@ function computeLayout({ buf, raw, stripped }: ScopeLines, format: CopyFormat): 
     return FIXED_BREAK[format] ?? (blank(line) || blank(next) || next.row !== end + 1 ? 'keep' : autoBreak(buf, end));
   });
   lines = lines.map((l, i) => (blank(l) && i > 0 && i + 1 < lines.length ? quoteBlank(buf, lines[i - 1], l, lines[i + 1]) : l));
-  return { lines, base: indents.length ? Math.min(...indents) : 0, auto };
+  return byFormat[format] = { lines, base: base === Infinity ? 0 : base, auto };
 }
 
 /** A line of bars alone between quoted lines, written with the shallower

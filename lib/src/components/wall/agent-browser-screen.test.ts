@@ -8,9 +8,7 @@ import {
   registerAgentBrowserScreen,
   subscribeAgentBrowserScreenModal,
   subscribeAgentBrowserScreenPresence,
-  type ChromeActions,
   type ChromeSnapshot,
-  type ScreenActions,
   type ScreenSnapshot,
 } from './agent-browser-screen';
 
@@ -27,20 +25,12 @@ const CHROME: ChromeSnapshot = {
   key: null,
 };
 
-function stubActions(): ScreenActions {
-  return { engageSync: vi.fn(), openModal: vi.fn() };
-}
-
-function stubChromeActions(): ChromeActions {
-  return { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() };
-}
-
 function register(id: string, overrides?: { hostCapable?: boolean }) {
   return registerAgentBrowserScreen(id, {
     snapshot: SNAPSHOT,
-    actions: stubActions(),
+    actions: { engageSync: vi.fn(), openModal: vi.fn() },
     chrome: CHROME,
-    chromeActions: stubChromeActions(),
+    chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() },
     hostCapable: overrides?.hostCapable ?? true,
   });
 }

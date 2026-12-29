@@ -7,7 +7,7 @@ const CONTROL_OR_FORMAT = new RegExp(`[${CONTROL_CHARACTERS}${FORMAT_CHARACTERS}
 /** What `JSON.stringify` leaves unescaped of the set above: it escapes C0. */
 const JSON_UNESCAPED = new RegExp(`[\\x7f-\\x9f${FORMAT_CHARACTERS}]`, 'gu');
 /** Per UTF-16 unit, so a tag character's pair still parses back from JSON. */
-export const escapeControl = (char: string) => char.split('').map(unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+const escapeControl = (char: string) => char.split('').map(unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
 
 /** The one spelling of a `dor` error line, shared by every path that prints one. */
 export function errorLine(message: string): string {
@@ -87,19 +87,4 @@ export function buildTag(metadata: VersionMetadata): string {
   return metadata.commitsSinceVersion > 0
     ? `${metadata.version}+${metadata.commitsSinceVersion}`
     : metadata.version;
-}
-
-export function renderVersion(metadata: VersionMetadata): string {
-  const tag = buildTag(metadata);
-  const suffix = tag === metadata.version ? '' : ` (${tag})`;
-  return `dor ${metadata.version} [${metadata.commit}]${suffix}\n`;
-}
-
-export function renderVersionJson(metadata: VersionMetadata): string {
-  return renderJson({
-    version: metadata.version,
-    commit: metadata.commit,
-    commits_since_version: metadata.commitsSinceVersion,
-    build: buildTag(metadata),
-  });
 }

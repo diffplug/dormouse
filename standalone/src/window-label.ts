@@ -18,7 +18,8 @@ let label = MAIN_WINDOW_LABEL;
 /** Read the host's answer. Idempotent; called once from `bootstrap()`. */
 export async function resolveWindowLabel(): Promise<string> {
   if (import.meta.env.VITE_DORMOUSE_BROWSER_DEV_HOST) {
-    label = browserDevLabel(location.search);
+    const asked = new URLSearchParams(location.search).get('window');
+    label = asked && /^(main|ws-[1-9][0-9]{0,5})$/.test(asked) ? asked : MAIN_WINDOW_LABEL;
     return label;
   }
   try {
@@ -28,12 +29,6 @@ export async function resolveWindowLabel(): Promise<string> {
     console.error('[dormouse] could not resolve the window label; assuming main', err);
   }
   return label;
-}
-
-/** A browser-dev page's `?window=`: `main` or `ws-<n>`, anything else `main`. */
-function browserDevLabel(search: string): string {
-  const asked = new URLSearchParams(search).get('window');
-  return asked && /^(main|ws-[1-9][0-9]{0,5})$/.test(asked) ? asked : MAIN_WINDOW_LABEL;
 }
 
 export function currentWindowLabel(): string {

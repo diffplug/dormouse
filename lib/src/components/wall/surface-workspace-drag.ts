@@ -17,21 +17,6 @@ let highlighted: HTMLElement | null = null;
 let previewing: WallHandle | null = null;
 
 const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-/** Read live bounds: titles, overflow and CLI reorders can change them mid-drag. */
-function targetAt(x: number, y: number): HTMLElement | null {
-  const strip = workspaceStripElement();
-  if (!strip || !inside(strip.getBoundingClientRect(), x, y)) return null;
-  const targets = [...workspaceTabElements(), workspaceTabElement(null)];
-  return targets.find(target => target && inside(target.getBoundingClientRect(), x, y)) ?? strip;
-}
-/** The shown Wall under the point other than the source's. */
-function wallAt(source: WallHandle | null, x: number, y: number): WallHandle | null {
-  for (const element of document.querySelectorAll<HTMLElement>('[data-workspace-wall][data-workspace-shown="true"]')) {
-    const handle = getWallHandle(element.dataset.workspaceWall!);
-    if (handle && handle !== source && inside(element.getBoundingClientRect(), x, y)) return handle;
-  }
-  return null;
-}
 /** The drop's destination, or null for the strip's gaps. */
 function destinationOf(target: HTMLElement): { workspace: string } | { new: true } | null {
   if (target.hasAttribute('data-workspace-new')) return { new: true };
@@ -56,10 +41,22 @@ function preview(id: string, wall: WallHandle | null, x: number, y: number): Dro
   const refused = surfaceMoveRefusal(wallHandleOwning(id), { workspace: wall.workspaceId });
   return wall.previewSurfaceDrop(refused ? null : { x, y });
 }
-/** The strip target under the point, else the other shown Wall. */
+/** The strip target under the point, else the shown Wall under it other than the
+ *  source's. Reads live bounds: titles, overflow and CLI reorders can change them
+ *  mid-drag. */
 function at(id: string, x: number, y: number): { target: HTMLElement | null; wall: WallHandle | null } {
-  const target = targetAt(x, y);
-  return { target, wall: target ? null : wallAt(wallHandleOwning(id), x, y) };
+  const strip = workspaceStripElement();
+  if (strip && inside(strip.getBoundingClientRect(), x, y)) {
+    const tabs = [...workspaceTabElements(), workspaceTabElement(null)];
+    const target = tabs.find(tab => tab && inside(tab.getBoundingClientRect(), x, y)) ?? strip;
+    return { target, wall: null };
+  }
+  const source = wallHandleOwning(id);
+  for (const element of document.querySelectorAll<HTMLElement>('[data-workspace-wall][data-workspace-shown="true"]')) {
+    const wall = getWallHandle(element.dataset.workspaceWall!);
+    if (wall && wall !== source && inside(element.getBoundingClientRect(), x, y)) return { target: null, wall };
+  }
+  return { target: null, wall: null };
 }
 function end(): void {
   highlight(null);

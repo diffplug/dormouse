@@ -53,13 +53,10 @@ const POWERSHELL_SPLIT_PARAMETER = /^-[A-Za-z_?][^:]*\./;
 const powerShellBare = (arg: string) => WINDOWS_SAFE_ARG.test(arg) && !POWERSHELL_SPLIT_PARAMETER.test(arg);
 
 export function shellCommandKind(shell: string | undefined, platformString: string): ShellCommandKind {
-  const normalizedShell = (shell ?? '').replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
-  if (!normalizedShell && /^win/i.test(platformString)) return 'cmd';
-  if (normalizedShell === 'cmd.exe' || normalizedShell === 'cmd') return 'cmd';
-  if (normalizedShell === 'powershell.exe' || normalizedShell === 'powershell' || normalizedShell === 'pwsh.exe' || normalizedShell === 'pwsh') {
-    return 'powershell';
-  }
-  return 'posix';
+  const name = (shell ?? '').replace(/^.*[\\/]/s, '').toLowerCase();
+  if (!name) return /^win/i.test(platformString) ? 'cmd' : 'posix';
+  const windowsShell = /^(cmd|powershell|pwsh)(?:\.exe)?$/.exec(name)?.[1];
+  return windowsShell === undefined ? 'posix' : windowsShell === 'cmd' ? 'cmd' : 'powershell';
 }
 
 export function buildShellCommandForKind(kind: ShellCommandKind, args: readonly string[]): string {

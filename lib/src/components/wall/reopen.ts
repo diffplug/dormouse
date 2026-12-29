@@ -1,9 +1,9 @@
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import type { ReopenResponse } from 'dor/commands/types';
 import { getPlatform } from '../../lib/platform';
-import { dropReopenRecords, newestReopenClosedAt, popReopenRecord, pushReopenRecord, type ReopenRecord, type SurfaceReopenRecord, type TabReopenRecord, type WorkspaceReopenRecord } from '../../lib/reopen-stack';
+import { dropReopenRecords, newestReopenClosedAt, popReopenRecord, pushReopenRecord, type ReopenRecord, type SurfaceReopenRecord } from '../../lib/reopen-stack';
 import { withFreshSurfaceIds } from '../../lib/session-remap';
-import { getPendingKills, pendingKillKey, restorePendingKill, type PendingKill } from '../../lib/pending-kills';
+import { getPendingKills, pendingKillKey, restorePendingKill } from '../../lib/pending-kills';
 import { restoreSession } from '../../lib/session-restore';
 import { createWorkspace, generateWorkspaceId, getActiveWorkspaceId, moveWorkspace, setActiveWorkspace } from '../../lib/workspace-store';
 import type { DorControlRequest } from './use-dor-control';
@@ -35,7 +35,11 @@ export async function reopenClosed({ gesture }: { gesture: boolean }): Promise<R
   for (const kill of getPendingKills()) {
     if (kill.startedAt < recordAt) break;
     if (await reopenWindowAfter(kill.startedAt)) return { status: 'reopened', kind: 'window' };
-    if (restorePendingKill(pendingKillKey(kill.kind, kill.id), gesture)) return restoredResponse(kill);
+    if (!restorePendingKill(pendingKillKey(kill.kind, kill.id), gesture)) continue;
+    // An aux terminal comes back on its parent, the Surface a caller can name.
+    return kill.kind === 'workspace'
+      ? { status: 'reopened', kind: 'workspace', workspaceId: kill.id }
+      : { status: 'reopened', kind: 'surface', surfaceId: kill.surfaceId ?? kill.id };
   }
   if (await reopenWindowAfter(recordAt)) return { status: 'reopened', kind: 'window' };
   const record = popReopenRecord();
@@ -43,8 +47,29 @@ export async function reopenClosed({ gesture }: { gesture: boolean }): Promise<R
     if (gesture) getWallHandle(getActiveWorkspaceId())?.showNotice(NOTHING_TO_REOPEN);
     return null;
   }
-  if (record.kind === 'tab') return reopenTab(record, gesture);
-  return record.kind === 'workspace' ? reopenWorkspace(record, gesture) : reopenSurface(record, gesture);
+  if (record.kind === 'tab') {
+    // Its Surface may have gone while the host answered.
+    const target = tabTarget(record.surfaceId);
+    if (!target || refuseTransferring(target.handle, record, gesture)) return null;
+    target.open(record.url);
+    if (gesture) {
+      setActiveWorkspace(target.handle.workspaceId);
+      target.handle.focusSurface(record.surfaceId, true);
+    }
+    return { status: 'reopened', kind: 'tab', surfaceId: record.surfaceId };
+  }
+  if (record.kind !== 'workspace') return reopenSurface(record, gesture);
+
+  // Cold restore in the original strip slot with fresh Surface ids.
+  const { name, nameIsAuto, session } = record.workspace;
+  const [savedSession] = await withFreshSurfaceIds([session]);
+  const id = generateWorkspaceId();
+  const restored = restoreSession(getPlatform(), { savedSession });
+  // Parked before the Workspace exists: its Wall mounts from this plan.
+  setWorkspaceBootPlan(id, restored ? wallBootFromResult(restored) : {});
+  createWorkspace({ id, name, nameIsAuto, activate: gesture, alertDelivery: session.alertDelivery });
+  moveWorkspace(id, record.index);
+  return { status: 'reopened', kind: 'workspace', workspaceId: id };
 }
 
 /** Where a closed tab of `surfaceId` reopens: the Surface, while a Wall here
@@ -53,21 +78,6 @@ function tabTarget(surfaceId: string): { handle: WallHandle; open(url: string): 
   const handle = wallHandleOwning(surfaceId);
   const open = getAgentBrowserScreenController(surfaceId)?.tabs?.open;
   return handle && open ? { handle, open } : null;
-}
-
-/** A closed tab comes back as a new active tab at the end of its Surface's
- *  strip; null when the Surface went while the host answered. */
-function reopenTab(record: TabReopenRecord, gesture: boolean): ReopenResponse | null {
-  const target = tabTarget(record.surfaceId);
-  if (!target) return null;
-  const { handle, open } = target;
-  if (refuseTransferring(handle, record, gesture)) return null;
-  open(record.url);
-  if (gesture) {
-    setActiveWorkspace(handle.workspaceId);
-    handle.focusSurface(record.surfaceId, true);
-  }
-  return { status: 'reopened', kind: 'tab', surfaceId: record.surfaceId };
 }
 
 /** A host that cannot answer leaves this Window's own candidates to answer. */
@@ -102,31 +112,6 @@ function refuseTransferring(handle: WallHandle, record: ReopenRecord, gesture: b
   if (!gesture) throw new Error('Workspace is transferring');
   handle.showNotice('Workspace is transferring');
   return true;
-}
-
-/**
- * A closed Workspace comes back as a new one, at its strip slot, through cold
- * restore: new Sessions and Surface ids.
- */
-async function reopenWorkspace(record: WorkspaceReopenRecord, gesture: boolean): Promise<ReopenResponse> {
-  const { name, nameIsAuto, session } = record.workspace;
-  const [savedSession] = await withFreshSurfaceIds([session]);
-  const id = generateWorkspaceId();
-  const restored = restoreSession(getPlatform(), { savedSession });
-  // Parked before the Workspace exists: its Wall mounts from this plan.
-  setWorkspaceBootPlan(id, restored ? wallBootFromResult(restored) : {});
-  createWorkspace({ id, name, nameIsAuto, activate: gesture, alertDelivery: session.alertDelivery });
-  moveWorkspace(id, record.index);
-  return { status: 'reopened', kind: 'workspace', workspaceId: id };
-}
-
-function restoredResponse(kill: PendingKill): ReopenResponse {
-  if (kill.kind === 'workspace') {
-    return { status: 'reopened', kind: 'workspace', workspaceId: kill.id };
-  }
-  // An aux terminal comes back on its parent, the Surface a caller can name.
-  const surfaceId = kill.surfaceId ?? kill.id;
-  return { status: 'reopened', kind: 'surface', surfaceId };
 }
 
 /** `dor reopen` (`window.reopen`): focus-neutral, and an empty stack refuses. */

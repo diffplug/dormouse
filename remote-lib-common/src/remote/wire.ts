@@ -962,6 +962,10 @@ export function isE2eCiphertext(value: unknown): value is string {
  * and, against real relay-minted ids, `relay/test/e2e-relay.test.mjs`.
  */
 export function isE2eClientFrame(value: unknown): value is E2eClientFrame {
+  return isFrameWithBurrowId(value, 'init');
+}
+
+function isFrameWithBurrowId(value: unknown, firstStep: 'init' | 'response'): boolean {
   if (!value || typeof value !== 'object') return false;
   const frame = value as Record<string, unknown>;
   return (
@@ -971,7 +975,7 @@ export function isE2eClientFrame(value: unknown): value is E2eClientFrame {
     isE2eId(frame.burrowId) &&
     isE2eKind(frame.kind) &&
     isE2eId(frame.id) &&
-    (frame.step === 'init' || frame.step === 'transport') &&
+    (frame.step === firstStep || frame.step === 'transport') &&
     isE2eCiphertext(frame.ct)
   );
 }
@@ -996,16 +1000,7 @@ export function isE2eRelayToBurrowFrame(value: unknown): value is E2eRelayToBurr
  * key or a base64url decode away from being work.
  */
 export function isE2eRelayToClientFrame(value: unknown): value is E2eRelayToClientFrame {
-  if (!value || typeof value !== 'object') return false;
-  const frame = value as Record<string, unknown>;
-  return (
-    frame.t === 'e2e' &&
-    isE2eId(frame.burrowId) &&
-    isE2eKind(frame.kind) &&
-    isE2eId(frame.id) &&
-    (frame.step === 'response' || frame.step === 'transport') &&
-    isE2eCiphertext(frame.ct)
-  );
+  return isFrameWithBurrowId(value, 'response');
 }
 
 /** The shape guard a relay runs on a Burrow-originated `e2e` frame. */

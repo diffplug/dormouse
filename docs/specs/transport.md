@@ -53,7 +53,7 @@ The renderer acknowledges the live output it parsed; the host pauses a PTY its r
 - **Never leave parsing to timers while the page is hidden or they starve**: each arrival parses a slice (rationale).
 - **Standalone's Rust acknowledges each `pty:data` it drops** (mid-transfer or ownerless).
 - **Must pause a PTY whose unacknowledged output passes the high watermark, and resume it at or below the low one**.
-- **Must let a PTY paused a watchdog period unacknowledged one high watermark further**, every bound alike, its debt kept; acknowledgements pay the allowance off (rationale).
+- **Must raise all bounds by one high watermark after a paused PTY goes unacknowledged one watchdog period.** Retain the debt. Acknowledgements reduce the allowance (rationale).
 - **Must forgive what a renderer owes, and resume, when it can no longer pay or need not**: a `requestInit` (its ids; every one when it names none), a transfer mark, a spawn over the id, a VS Code view leaving its PTYs running, the recovery capture's interrupt. A kill drops the count. **Must clamp it at zero**, so a stale acknowledgement owes nothing.
 - **Must resume a paused PTY once its process is gone, and before stopping it**, so node-pty reads its tail (rationale). **On macOS, must read a paused PTY once a peek, below twice the high watermark**: an exit over 1 KB unread keeps 1 KB. **Must deliver input to a paused PTY**: POSIX's line discipline reaches the blocked program; ConPTY reads none while output is blocked, so on Windows input resumes it for a grace, below the same ceiling (rationale).
 - **Only the local owning renderer exerts backpressure**: Pocket's and the fake adapter's `acknowledgePtyData` are no-ops. Its pauses slow every viewer, Clients too.
@@ -224,25 +224,27 @@ Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone);
 
 **The layout field.** A `PersistedSession` records the layout as `lathLayout` — the native Lath tree (`docs/specs/tiling-engine.md` → "Persistence"). Each `PersistedDoor` carries a Lath restore `token` as its sole restore payload.
 
-**Must carry Workspace delivery overrides in `PersistedSession.alertDelivery`**, across hosts; inheritance and validation follow `docs/specs/alert.md` → Alarm settings.
+**Must carry valid Workspace overrides across hosts in `PersistedSession.alertDelivery` and omit the field when none remain.** Inheritance and validation follow `docs/specs/alert.md` → Alarm settings.
 
 **Surface kinds in the snapshot.** Each `PersistedPane` records a `surfaceType` (`docs/specs/glossary.md`): `'terminal'` — the default, **omitted from the row** so terminal snapshots stay byte-identical — `'browser'`, or `'tool'`, whose extra `command` and `tool` fields are `docs/specs/dor-tool.md` → Persistence and hosts. **A pane lacking it reads as `'terminal'`.** A browser pane mints no PTY on restore and survives resume without one, rebuilding from the persisted layout (visible) or `PersistedDoor.params` (minimized). **Must reject a layout whose leaves differ from the visible pane set during restore or resume, and omit visible browser ids from the terminal fallback.**
 
-**Each mounted Workspace publishes its `PersistedSession` to a Window collector**, which orders them by the Workspace store and writes the whole Window at once.
+**Must persist shown titles for visible panes and user renames for minimized panes.** Minimized browsers fall back to their shown title. For Tools see `docs/specs/dor-tool.md` → "Persistence and hosts".
 
-- **A Workspace with neither a published nor a boot-seeded session is dropped rather than written empty**, so a mid-boot snapshot cannot blank a restored Workspace.
-- **A Workspace's save compares against its own previous record** — seeded from disk until its Wall publishes — never the Window's active one, or a dead PTY's retained cwd and alert would come from the wrong Workspace.
+**Must collect mounted Workspaces' `PersistedSession` records in store order for one Window write.**
+
+- **Must omit Workspaces lacking both published and boot-seeded sessions** to prevent mid-boot data loss.
+- **Must retain dead PTYs' cwd and alert from their own Workspace's previous record**, seeded from disk until its Wall publishes.
 - **Reordering, renaming, switching the active Workspace, or pinning, collapsing, resizing, or changing main beside a sidebar writes too.** **Always write `nameIsAuto`**. A Window with a sidebar writes its optional `sidebar` and `mainWorkspaceId` (`docs/specs/layout.md` → "Sidebar"), with no version change; one without writes neither.
 - **Must publish both Workspace records with a Surface move's ownership change, behind one Window write** (`pagehide` included), never overwritten by a save collected before or during the change, and retaining a departed Session's previous cwd/alert in the destination.
-- **VS Code does not use the collector** — each webview persists one bare `PersistedSession`, its single Workspace, through its own per-surface state API (`docs/specs/vscode.md`).
+- **Must bypass the collector in VS Code.** Each webview persists one bare `PersistedSession` through its per-surface state API (`docs/specs/vscode.md`).
 
 **The Window wrapping lives at the standalone adapter boundary, never in the shared save/restore code**, which still operates on a bare `PersistedSession` per Workspace (`docs/specs/standalone.md` → Persistence). **A Window-persisting adapter answers through `getWindowState` / `saveWindowState`, and answers nothing on the bare-Session `getState` / `saveState` pair** — its blob is a Window and every shared reader of `getState` wants a Session.
 
-**A save probes every non-browser pane's cwd in one host round trip where the adapter offers `getCwds`, and every save landing in one microtask shares that round trip**, falling back to one `getCwd` per id (rationale). **Must retain the latest request's options when coalescing queued saves.** **A pane persists the probe's cwd, else its reported local one (`getInheritableCwd`), else the previous record's; a save without the probe, the previous record's, else the reported one** (rationale). **A flush may say `probeCwd: false`**, skipping it — the post-kill quit flush (`docs/specs/standalone.md` → "Quit flow").
+**Must batch non-browser cwd probes across saves in one microtask** where the adapter offers `getCwds`. Each caller receives only its requested ids. Otherwise use one `getCwd` per id (rationale). **Must retain the latest request's options when coalescing queued saves.** **A pane persists the probe's cwd, else its reported local one (`getInheritableCwd`), else the previous record's; a save without the probe, the previous record's, else the reported one** (rationale). **A flush may say `probeCwd: false`**, skipping it — the post-kill quit flush (`docs/specs/standalone.md` → "Quit flow").
 
 **`PersistedSession.version` is 4 and `PersistedWindow.version` 2; a reader must discard any other version as a fresh start, never migrate it.** Every writer stamps both, pinned by `standalone/scripts/persisted-format.json`; the standalone Rust host's discard: `docs/specs/standalone.md` → Persistence.
 
-**A corrupt save must never block startup.** Every read goes through `readPersistedSession()` / `readPersistedWindow()`, which accept the canonical parsed object *or* a JSON-stringified blob and log-and-discard anything present but unreadable. `readPersistedWindow` also drops unreadable Workspace records and any `sidebar.width` but a positive finite number, restoring the default, and repairs a dangling `activeWorkspaceId` to the first Workspace; restoring repairs a dangling `sidebar` or `mainWorkspaceId` (`setWorkspaces` in `lib/src/lib/workspace-store.ts`).
+**A corrupt save must never block startup.** Every read goes through `readPersistedSession()` / `readPersistedWindow()`, which accept the canonical parsed object *or* a JSON-stringified blob and log-and-discard anything present but unreadable. **Must keep the first readable Workspace for each id in saved order** and fall back to the first survivor for a dangling `activeWorkspaceId`. Only positive finite `sidebar.width` values survive. `setWorkspaces` in `lib/src/lib/workspace-store.ts` repairs a dangling `sidebar` or `mainWorkspaceId`.
 
 **Must keep recovery commands outside `PersistedPane`.** Capture, records, and execution follow `docs/compatible-agents.md`.
 

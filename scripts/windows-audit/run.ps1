@@ -254,7 +254,7 @@ try {
     Start-Capture 'standalone-first-launch'
     $app = Start-As $ownerCredential (Join-Path $apps 'standalone\dormouse.exe') @() (Join-Path $lab 'standalone') -Visible
     Record-Processes 'standalone-first-launch'
-    Write-Host 'In the temporary-account Dormouse window, confirm Settings > Network is Nowhere. Do not enable network features.'
+    Write-Host 'In the temporary-account Dormouse window, confirm Settings > Network has Enable networking off. Do not enable network features.'
     $summary.standaloneNowhere = Read-Host 'Type NOWHERE only after observing it (anything else leaves this unverified)'
     Stop-Capture 'standalone-first-launch'
     Stop-LabProcesses
@@ -269,7 +269,7 @@ try {
     Start-Capture 'vscode-first-launch'
     $app = Start-As $ownerCredential (Join-Path $apps 'code\Code.exe') @('--user-data-dir', $fresh, '--extensions-dir', $extensions, '--new-window', '--skip-welcome', '--skip-release-notes') (Join-Path $lab 'vscode') -Visible
     Record-Processes 'vscode-first-launch'
-    Write-Host 'In the temporary-account VS Code window run Dormouse: Focus; confirm its Settings > Network is Nowhere. Leave the terminals idle.'
+    Write-Host 'In the temporary-account VS Code window run Dormouse: Focus; confirm its Settings > Network has Enable networking off. Leave the terminals idle.'
     $summary.vscodeNowhere = Read-Host 'Type NOWHERE after observing the active Dormouse pane and its network setting'
     Record-Processes 'vscode-activated'
     Stop-Capture 'vscode-first-launch'

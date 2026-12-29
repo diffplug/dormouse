@@ -1,7 +1,6 @@
 // Rules: docs/specs/hosted.md -> "Account closure".
-import { BillingError, SUBSCRIBED, purchaseStanding, type Billing, type BillingDB, type Stripe } from "@pgstencil/stripe";
+import { BillingError, SUBSCRIBED, purchaseStanding, type Billing } from "@pgstencil/stripe";
 import type { Context, Hono } from "hono";
-import type { Selectable } from "kysely";
 import { readJson } from "remote-lib-common";
 import { SUPPORT_EMAIL } from "dormouse-lib/site/hosted-withdrawal";
 import { accountQuery, cookieLogin, isRecentLogin, smallBody, type AccountHost } from "./account-gate";
@@ -100,31 +99,7 @@ async function endSubscriptions(billing: Billing<Plan>, owner: string): Promise<
   return [...new Set([...current, ...earlier.map(({ id }) => id)])];
 }
 
-/**
- * Whether closing refunds paid invoice `invoice` of subscription `ended`,
- * which the closure ended: its first payment while it ended within
- * `REFUND_DAYS` of starting, as `purchaseStanding` counts a refund, or a
- * yearly plan's renewal paid within `REFUND_DAYS` of the end. A monthly
- * renewal never; the 30-day guarantee does not cover one.
- */
-function closureRefunds(billing: Billing<Plan>, ended: Selectable<BillingDB["subscriptions"]>, invoice: Stripe.Invoice) {
-  if (invoice.billing_reason === "subscription_create")
-    return purchaseStanding(ended, { refundDays: REFUND_DAYS }) === "refund-window";
-  const paidAt = invoice.status_transitions?.paid_at;
-  const plan = billing.planOf(ended.price_id);
-  return (
-    invoice.billing_reason === "subscription_cycle" &&
-    (plan === "yearly" || plan === "founding") &&
-    !!paidAt &&
-    new Date(ended.ended_at!).getTime() < paidAt * 1000 + REFUND_DAYS * DAY_MS
-  );
-}
-
-/**
- * Refunds in full what closing `owner`'s account owes on each subscription
- * it canceled ({@link closureRefunds}), then stamps the closure settled.
- * Safe to repeat.
- */
+/** Stamp the closure settled only after every refund succeeds. Safe to repeat. */
 async function settleClosure(billing: Billing<Plan>, owner: string, canceled: readonly string[]) {
   for (const id of canceled) {
     const ended = await billing.db
@@ -134,7 +109,15 @@ async function settleClosure(billing: Billing<Plan>, owner: string, canceled: re
       .where("owner_id", "=", owner)
       .executeTakeFirst();
     if (!ended?.ended_at) throw new Error(`Closure of ${owner}: subscription ${id} has not ended`);
-    await refundPaidInvoices(billing, id, { kind: "closure", id }, (invoice) => closureRefunds(billing, ended, invoice));
+    const endedAt = new Date(ended.ended_at).getTime();
+    await refundPaidInvoices(billing, id, { kind: "closure", id }, (invoice) => {
+      if (invoice.billing_reason === "subscription_create")
+        return purchaseStanding(ended, { refundDays: REFUND_DAYS }) === "refund-window";
+      const paidAt = invoice.status_transitions?.paid_at;
+      const plan = billing.planOf(ended.price_id);
+      return invoice.billing_reason === "subscription_cycle" && (plan === "yearly" || plan === "founding") &&
+        !!paidAt && endedAt < paidAt * 1000 + REFUND_DAYS * DAY_MS;
+    });
   }
   await run(billing.db, `UPDATE public.dormouse_account_closures SET "settledAt" = $2 WHERE "userId" = $1`, [
     owner,

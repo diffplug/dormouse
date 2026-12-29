@@ -7,7 +7,7 @@
 import type { ResolvedToolListEntry, ToolListEntry, ToolListRequest, ToolListResponse } from 'dor/commands/types';
 import type { ToolEntry } from './tool-registry';
 import { loadProjectToolFile, projectGrant, type ToolTrustStore } from './tool-trust';
-import { readUserToolFile, type UserToolFile } from './tool-user-config';
+import { readUserToolFile } from './tool-user-config';
 
 export async function listTools(
   request: ToolListRequest,
@@ -15,14 +15,23 @@ export async function listTools(
 ): Promise<ToolListResponse> {
   const project = request.global ? null : await loadProjectToolFile(request.cwd, { userPath: options.userPath });
   const user = await readUserToolFile(options.userPath);
-  const projectNames = new Set(project?.file.tools.keys());
+  const tools: ToolListEntry[] = [];
+  if (project) for (const entry of project.file.tools.values()) tools.push(listEntry(entry, 'project'));
+  // Keep file order even when an import is broken.
+  if (user) for (const name of user.names) {
+    const shadowed = project?.file.tools.has(name) ?? false;
+    const broken = user.broken.get(name);
+    if (broken) {
+      tools.push({ name, scope: 'user', description: broken.description, shadowed, from: broken.path, broken: broken.reason });
+    } else {
+      const entry = user.tools.get(name)!;
+      tools.push({ ...listEntry(entry, 'user'), shadowed, ...(entry.imported ? { from: entry.path } : {}) });
+    }
+  }
   return {
     project: project && { path: project.path, approved: (await projectGrant(project.dir, options.trust)).trusted },
     user: { path: options.userPath, found: user !== null },
-    tools: [
-      ...(project ? [...project.file.tools.values()].map(entry => listEntry(entry, 'project')) : []),
-      ...(user ? userEntries(user).map(entry => ({ ...entry, shadowed: projectNames.has(entry.name) })) : []),
-    ],
+    tools,
     warnings: [...(project?.file.warnings ?? []), ...(user?.warnings ?? [])],
   };
 }
@@ -38,14 +47,4 @@ function listEntry(entry: ToolEntry, scope: ToolListEntry['scope']): ResolvedToo
     description: entry.description,
     shadowed: false,
   };
-}
-
-/** In file order, an import marked with the file it read, a broken one with why. */
-function userEntries(file: UserToolFile): ToolListEntry[] {
-  return file.names.map(name => {
-    const broken = file.broken.get(name);
-    if (broken) return { name, scope: 'user', description: broken.description, shadowed: false, from: broken.path, broken: broken.reason };
-    const entry = file.tools.get(name)!;
-    return { ...listEntry(entry, 'user'), ...(entry.imported ? { from: entry.path } : {}) };
-  });
 }

@@ -6,7 +6,7 @@ import { isReplaceableShell } from './close-kind';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
 import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getMainWorkspaceId, getWorkspace, getWorkspacesSnapshot, isSidebarWorkspace, moveWorkspace, pinSidebar, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, setSidebarCollapsed, unpinSidebar } from '../../lib/workspace-store';
-import { addPendingKill } from '../../lib/pending-kills';
+import { addPendingKill, getPendingKills, isOwnPendingKill } from '../../lib/pending-kills';
 import { getAux, auxHasWork } from '../../lib/aux-terminal';
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { workspaceRecord, type PersistedSession, type WorkspaceId } from '../../lib/session-types';
@@ -118,7 +118,7 @@ export function toggleSidebar(): void {
 
 /** Why a Workspace's name cannot change now, or null: one in flight to
  *  another Window carries the name it had when the move began. */
-export function workspaceRenameRefusal(id: WorkspaceId): string | null {
+function workspaceRenameRefusal(id: WorkspaceId): string | null {
   return isWorkspaceTransferPending(id) ? TRANSFERRING_REFUSAL : null;
 }
 
@@ -213,24 +213,20 @@ function dropFromStrip(id: WorkspaceId, selectSuccessor: boolean): boolean {
  * Begin closing a Workspace. Reveal it first; work raises the typed
  * confirmation, otherwise close immediately. A refused one (transferring,
  * or behind another close) is dropped unannounced.
- */
-export function requestWorkspaceClose(id: WorkspaceId): void {
-  const isCurrent = cancelPendingConfirmation();
-  if (workspaceCloseRefusal(id)) return;
-  void closeOnceWallRegisters(id, isCurrent);
-}
-
-/**
+ *
  * The Wall is what says whether the Workspace holds work, so a gesture landing
  * in the registration gap — the strip's `×` right after a create — waits it
  * out, as `dor workspace close` does, rather than deciding on a handle that is
- * one effect away and having the close refused where nobody reads the refusal
- * (`docs/specs/layout.md` → "Workspaces").
+ * one effect away and having the close refused where nobody reads the refusal.
  */
+export function requestWorkspaceClose(id: WorkspaceId): void {
+  const isCurrent = cancelPendingConfirmation();
+  if (!workspaceCloseRefusal(id)) void closeOnceWallRegisters(id, isCurrent);
+}
+
 async function closeOnceWallRegisters(id: WorkspaceId, isCurrent: () => boolean): Promise<void> {
   const handle = await awaitWallHandle(id);
-  if (!isCurrent() || workspaceCloseRefusal(id)) return;
-  if (!handle) return;
+  if (!handle || !isCurrent() || workspaceCloseRefusal(id)) return;
   if (workspaceNeedsCloseConfirmation(id)) {
     // Running aux terminal work refuses a close outright; it is no pending kill.
     const pend = isDelayedKillEnabled() && await busyAuxSource(handle.surfaceIds()) === null;
@@ -314,6 +310,9 @@ function pendWorkspace(id: WorkspaceId): void {
     const workspace = getWorkspace(replacement);
     const wall = getWallHandle(replacement);
     if (!workspace?.nameIsAuto || workspace.alertDelivery || !wall) return;
+    // A pending kill out of its layout is still the user's, and closing the
+    // replacement would drain it early.
+    if (getPendingKills().some(kill => isOwnPendingKill(kill, replacement))) return;
     const members = wall.surfaceIds();
     const [shell] = members;
     if (members.length === 1 && isReplaceableShell(shell, wall.surfaceMeta(shell)?.params)) {
@@ -345,7 +344,7 @@ export function workspaceCloseConfirmation(id: WorkspaceId, char = randomKillCha
   return {
     id,
     char,
-    detail: getWorkspacesSnapshot().workspaces.find(workspace => workspace.id === id)?.name,
+    detail: getWorkspace(id)?.name,
     canConfirm: () => !isWorkspaceTransferPending(id),
     answer: accepted => { if (accepted) void closeWorkspaceWithSurfaces(id); },
   };

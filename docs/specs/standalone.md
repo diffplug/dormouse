@@ -32,7 +32,7 @@ Source of truth: `bootstrap` in `standalone/src/main.tsx`, whose comments carry 
 
 Source of truth: `standalone/src-tauri/src/lib.rs` (`SidecarState`, the `#[tauri::command]` set) and `standalone/sidecar/main.js` (the dispatch table); `TauriAdapter` in `standalone/src/tauri-adapter.ts`.
 
-**stdout is the protocol**: sidecar diagnostics go to stderr. Invokes on Rust-owned state and the in-Rust clipboard calls (`docs/specs/mouse-and-clipboard.md` §8.6) never reach the sidecar; the rest are thin forwarders.
+**Must reserve stdout for protocol and stderr for diagnostics.** Rust state and native clipboard invokes bypass the sidecar (`docs/specs/mouse-and-clipboard.md` §8.6). **Must reject a `result` invoke on a sidecar `error`** (`request_from_sidecar_result`).
 
 **Managed-voice audio is the one byte payload that rides the pipe**, as base64 in its `voice:result` line (rationale; `docs/specs/transport.md` → "Managed voice").
 
@@ -92,7 +92,7 @@ Source of truth: `standalone/src-tauri/src/pe_subsystem.rs`; `withoutGuiNodeDir`
 
 Source of truth: `standalone/sidecar/main.js`. Browser cleanup is pinned by `standalone/sidecar/shutdown.test.js`.
 
-**Shutdown** (`sidecar:shutdown`, stdin EOF, or SIGTERM) **is idempotent**, and **its browser-host cleanup and the Burrow's last revocation save must finish inside Rust's `shutdown_sidecar_and_wait` grace**, after which Rust kills the process group (`docs/specs/dor-browser.md` owns the teardown contract). **The grace and the crash reaper wait for the Node process, never its Windows job**: the agent-browser daemon outlives Node.
+**Shutdown** (`sidecar:shutdown`, stdin EOF, SIGTERM, or SIGINT) **is idempotent**, and **its browser-host cleanup and the Burrow's last revocation save must finish inside Rust's `shutdown_sidecar_and_wait` grace**, after which Rust kills the process group (`docs/specs/dor-browser.md` owns the teardown contract). **The grace and the crash reaper wait for the Node process, never its Windows job**: the agent-browser daemon outlives Node.
 
 **A parent-PID watchdog self-triggers shutdown if the Tauri process disappears**: stdin EOF is not always delivered on a force-kill, and an orphaned sidecar blocks the NSIS installer (`docs/specs/auto-update.md` → "Sidecar teardown on Windows").
 
@@ -141,7 +141,7 @@ Source of truth: `install` in `standalone/src-tauri/src/macos_siri_affordance.rs
 - **Must persist the Workspace and window counters as the Surface counter persists** (`docs/specs/transport.md` → "Surface ids"), all three high-water marks in `<state root>/ids.json`. **Must hand out a window label even when the write fails**, from memory (rationale).
 - **Must allow boot and Workspace creation when reservation fails**, using `workspace:<uuid>` ids, and **retain those ids for their lifetime**, even after reservation recovers (`docs/specs/dor-cli.md` → "Handle Model").
 - **Must seed every counter at boot without ever lowering it**, above its persisted mark and every id a snapshot or retained arrival-journal record names; a window's report raises the Workspace counter too. **Never mint `workspace:1`**: it is a bare Wall's only Workspace.
-- **A `dor` request naming a Workspace or Window routes to the window holding it** (§Routing). A target the registry cannot place — one no window reports, or a name two windows carry — falls through to the caller's window, which refuses a name duplicated there and otherwise resolves its own. **A target routes as a number only when it reads as `NUMERIC_WORKSPACE_REF`** (`dor/src/protocol.ts`); `007` and `0` are names.
+- **A `dor` request naming a Workspace or Window routes to the window holding it** (§Routing). A target the registry cannot place — one no window reports, or a name two windows carry — falls through to the caller's window, which refuses a name duplicated there and otherwise resolves its own. Targets parse by the grammar in `docs/specs/dor-cli.md` → "Handle Model".
 - **Must broadcast the union, `main` first then by label number, on every report and window loss** (`dormouse://workspace-registry`); a webview pulls it once (`workspace_registry`) for what it missed booting, and lists every other window's for the Surface move picker (`docs/specs/layout.md` → Moving Surfaces between Workspaces).
 - **Must read an id's number identically in Rust and `dor/src/protocol.ts`**, which the webview and browser harness use: `dor/test/id-cases.json` holds the shared cases.
 
@@ -478,7 +478,7 @@ Source of truth: `standalone/package.json`, `standalone/src-tauri/tauri.conf.jso
 - **Must prepend the wrapper's Node directory to PATH without setting binary overrides.** Runtime requirements: `docs/specs/security-supply-chain.md` → "Bundled runtime".
 - **The sidecar bundle and the webview bake `DORMOUSE_RELAY_ORIGIN`** (`docs/specs/relay.md` → "Relay origin"); the webview CSP has no relay sources (`standalone/scripts/tauri-conf.test.mjs`).
 - **A self-host `tauri build` overlays no updater endpoint and no updater artifacts**, so the binary cannot reach `dormouse.sh` and needs no signing key. Pinned by `standalone/scripts/dev-standalone.test.mjs`.
-- **Must keep each Tauri JS binding (`@tauri-apps/api`, `@tauri-apps/plugin-*`) on its crate's major.minor**: `tauri build` and `tauri dev` reject a mismatch and CI runs neither, so Renovate's `tauri` group moves the npm and cargo halves in one PR, with `wry`, the one copy `tauri-runtime-wry` links. Pinned by `standalone/scripts/tauri-lockstep.test.mjs`.
+- **Must keep each Tauri JS binding (`@tauri-apps/api`, `@tauri-apps/plugin-*`) on its crate's major.minor**: `tauri build` and `tauri dev` reject a mismatch and CI runs neither, so one PR moves the npm and cargo halves, with `wry`, the one copy `tauri-runtime-wry` links. Pinned by `standalone/scripts/tauri-lockstep.test.mjs`.
 - The bundle ships the whole sidecar via the `../sidecar/**/*` resources glob, including node-pty's prebuilds + bundled ConPTY and the shell-integration scripts (`docs/specs/theme.md` -> "OSC color queries on Windows require the bundled ConPTY", `docs/specs/terminal-state.md` -> "Shell-integration injection").
 - **Must start native dev with Vite on an OS-assigned loopback port** (`DORMOUSE_BROWSER_DEV_VITE_PORT` may pin it) **and key the Tauri identifier to the canonical worktree path**, so parallel worktrees and the installed app never share a port or app data.
 - **Never stop another process to free a port**: an occupied pinned port fails, and Windows pre-dev cleanup touches only sidecars executing from this worktree's default debug directory, never a listener by port.
@@ -492,7 +492,7 @@ Source of truth: `standalone/package.json`, `standalone/src-tauri/tauri.conf.jso
 - **Must open through `dor agent-browser` when `DORMOUSE_SURFACE_ID` is set**, otherwise `agent-browser`, and print the app URL, the bridge token, the browser identity, and the command to drive it. **Must print a `--key` as a key, never as a session** (`docs/specs/dor-browser.md` → "Managed identity"). **Must leave the browser to the Tool when its own terminal is a Tool** and no session is pinned, printing the Tool's handle.
 - **Must give its sidecar a private `AGENT_BROWSER_SOCKET_DIR`**, since the inner app names managed sessions as the installed app does; the harness's own browser keeps the caller's. **Must stop the daemons and browsers that directory names before removing it on exit**: nothing can reach them once it is gone.
 
-The bridge is a transport shim over the same sidecar protocol, not a second PTY implementation, and mirrors the page's console output to the harness's terminal. The Burrow rides it too, against a per-run temp state directory.
+The bridge carries the sidecar protocol and mirrors the page console to the harness terminal. The Burrow uses a fresh temporary state directory for each run.
 
 **The bridge is authenticated**: its gates are `docs/specs/security-local.md` -> "Loopback Listeners". The token is per-run, attached by `BrowserSidecarHost.url()` alone, and **never the `dor` control-API `controlToken`** (rationale); **the CORS origin is never `*`** (rationale). **A CORS preflight is the one carve-out**: `OPTIONS` answers `204` with the CORS headers before the token check.
 

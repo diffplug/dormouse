@@ -397,22 +397,19 @@ const time = (s: Step) => is(s, 'wait', 'tick');
 const boundary = (s: Step) => is(s, 'start', 'finish', 'prompt', 'exit');
 /** An acknowledging gesture, with input or without (Engagement). */
 const gesture = (s: Step) => is(s, 'key', 'wheel', 'click');
-const gestureWithInput = (s: Step) => is(s, 'key', 'wheel');
 /** A user verb that acts: an aux terminal's gestures and TODO controls do not
  *  (`docs/specs/alert.md` -> Pane Header). */
 const verb = (s: Step) => s.ev.k === 'dismiss' || (is(s, 'key', 'wheel', 'click', 'pill', 't') && !s.pre.aux);
-const endProgress = (s: Step) => s.ev.k === 'progress' && !isActiveProgress(s.ev);
-function isActiveProgress(ev: Of<'progress'>): boolean {
-  return ev.state === 'warning' || ev.state === 'indeterminate' || (ev.state === 'normal' && ev.percent !== 100);
-}
+const endProgress = ({ ev }: Step) => ev.k === 'progress' && ev.state !== 'warning'
+  && ev.state !== 'indeterminate' && (ev.state !== 'normal' || ev.percent === 100);
 /** An `OSC 7501` report of any kind. */
 const programReport = (s: Step) => is(s, 'status', 'clear');
 /** Gated: the foreground command names a coding agent and the Session is not reporting. */
 const gated = (snap: Snap) => snap.agent && !snap.reporting;
-const isAttention = (state: ProgramState) => state === 'blocked' || state === 'done' || state === 'error';
 const attentionOf = (snap: Snap) => attentionRecord(snap.records);
 /** A report landing a record in an attention state: a `status` completion. */
-const statusNews = (s: Step) => s.ev.k === 'status' && isAttention(s.ev.state);
+const statusNews = ({ ev }: Step) => ev.k === 'status'
+  && (ev.state === 'blocked' || ev.state === 'done' || ev.state === 'error');
 const recordsChanged = (s: Step) => JSON.stringify(s.pre.records) !== JSON.stringify(s.post.records);
 const blockedDetail = (detail: ActivityNotification | null | undefined) => detail?.status?.state === 'blocked';
 /** Held sources going back to Dispatch: an idle lapse, or the leave grace with no viewer present. */
@@ -450,12 +447,11 @@ function latchMoved(s: Step, which: 'ring' | 'held'): boolean {
   if (before === null || after === null || before.episode !== after.episode) return false;
   return before.sources.join() !== after.sources.join() || !sameDetail(before.detail, after.detail);
 }
-const focusedS = (s: Step, viewer: string) => s.pre.viewers.get(viewer) === S;
 const viewerOfEvent = (s: Step): string | null => 'viewer' in s.ev ? s.ev.viewer : null;
 /** The viewer that moved was the one focusing S. */
 const lastFocuserMoved = (s: Step) => {
   const viewer = viewerOfEvent(s);
-  return viewer !== null && focusedS(s, viewer);
+  return viewer !== null && s.pre.viewers.get(viewer) === S;
 };
 const phaseBecameWorking = (s: Step) => s.pre.phase !== 'working' && s.post.phase === 'working';
 const workStopped = (s: Step) => s.pre.phase === 'working' && s.post.entry !== null && s.post.phase === null;
@@ -828,7 +824,7 @@ export const INVARIANTS: readonly Invariant[] = [
   },
   {
     key: 'Engagement: user input opens the echo window',
-    check: (s) => gestureWithInput(s) && s.post.entry && s.post.now >= s.post.echoUntil ? 'echo window shut after input' : null,
+    check: (s) => is(s, 'key', 'wheel') && s.post.entry && s.post.now >= s.post.echoUntil ? 'echo window shut after input' : null,
   },
   {
     key: 'Engagement: acknowledging never creates an entry',
@@ -943,8 +939,44 @@ class Checker {
       // Disposal ends every machine but the awaits it settles.
       for (const tracker of this.trackers.values()) explain(tracker, s, null);
     } else {
-      this.stepSession(s, explain);
-      this.stepDeliveries(s, explain);
+      for (const viewer of VIEWER_IDS) {
+        explain(this.tracker('Viewer', viewer), { ...s, viewer }, new Set([s.post.viewers.has(viewer) ? 'Present' : 'Absent']));
+      }
+      explain(this.tracker('Engagement', S), s, new Set([s.post.engaged ? 'Engaged' : 'NotEngaged']));
+      // A new generation starts every entry machine over.
+      const replaced = this.entry !== null && s.post.entry !== this.entry;
+      for (const machine of ENTRY_MACHINES) {
+        const tracker = this.tracker(machine, S);
+        if (replaced) explain(tracker, s, null);
+        explain(tracker, s, s.post.entry ? new Set([s.post.state[machine]!]) : null);
+      }
+      this.entry = s.post.entry;
+
+      const ring = s.post.entry ? s.world.manager['entries'].get(S)?.ring : null;
+      if (ring) {
+        for (const sink of ['speech', 'push'] as const) {
+          const key = `${ring.episode.id}:${sink}`;
+          if (this.opened.has(key)) continue;
+          this.opened.add(key);
+          const delay = sink === 'speech' ? s.world.settings.speakDelayMs : s.world.settings.pushDelayMs;
+          const instance: DeliveryInstance = {
+            key, episode: ring.episode.id, sink, dueAt: ring.episode.startedAt + delay,
+            onAtOpen: sink === 'speech' ? s.world.settings.speakEnabled : s.world.settings.pushEnabled,
+            openedStep: s.index,
+          };
+          this.deliveries.set(key, { instance, tracker: new ModelTracker(this.byId.get('Delivery')!, key, this.bindings.Delivery, this.suite.coverage) });
+        }
+      }
+      for (const [key, { instance, tracker }] of this.deliveries) {
+        const step = { ...s, delivery: instance };
+        const delivered = s.world.deliveries.some((record) => record.sink === instance.sink && record.episode === instance.episode && record.step >= instance.openedStep);
+        explain(tracker, step, new Set(delivered ? ['Delivered'] : ['Pending', 'Spent']));
+        const settled = tracker.states !== null && [...tracker.states].every((state) => state !== 'Pending');
+        if (settled && episodeEnded(step)) {
+          explain(tracker, step, null);
+          this.deliveries.delete(key);
+        }
+      }
     }
     for (const record of s.world.awaits) {
       if (record.settledStep !== null && record.settledStep < s.index) continue;
@@ -961,49 +993,6 @@ class Checker {
       if (breach) findings.push({ kind: 'invariant', key: invariant.key, step: s.index, detail: `${breach} on ${formatEvent(s.ev)}` });
     }
     return findings;
-  }
-
-  private stepSession(s: Step, explain: (tracker: ModelTracker<Step>, step: Step, observed: ReadonlySet<string> | null) => void): void {
-    for (const viewer of VIEWER_IDS) {
-      explain(this.tracker('Viewer', viewer), { ...s, viewer }, new Set([s.post.viewers.has(viewer) ? 'Present' : 'Absent']));
-    }
-    explain(this.tracker('Engagement', S), s, new Set([s.post.engaged ? 'Engaged' : 'NotEngaged']));
-    // A new generation starts every entry machine over.
-    const replaced = this.entry !== null && s.post.entry !== this.entry;
-    for (const machine of ENTRY_MACHINES) {
-      const tracker = this.tracker(machine, S);
-      if (replaced) explain(tracker, s, null);
-      explain(tracker, s, s.post.entry ? new Set([s.post.state[machine]!]) : null);
-    }
-    this.entry = s.post.entry;
-  }
-
-  private stepDeliveries(s: Step, explain: (tracker: ModelTracker<Step>, step: Step, observed: ReadonlySet<string> | null) => void): void {
-    const ring = s.post.entry ? s.world.manager['entries'].get(S)?.ring : null;
-    if (ring) {
-      for (const sink of ['speech', 'push'] as const) {
-        const key = `${ring.episode.id}:${sink}`;
-        if (this.opened.has(key)) continue;
-        this.opened.add(key);
-        const delay = sink === 'speech' ? s.world.settings.speakDelayMs : s.world.settings.pushDelayMs;
-        const instance: DeliveryInstance = {
-          key, episode: ring.episode.id, sink, dueAt: ring.episode.startedAt + delay,
-          onAtOpen: sink === 'speech' ? s.world.settings.speakEnabled : s.world.settings.pushEnabled,
-          openedStep: s.index,
-        };
-        this.deliveries.set(key, { instance, tracker: new ModelTracker(this.byId.get('Delivery')!, key, this.bindings.Delivery, this.suite.coverage) });
-      }
-    }
-    for (const [key, { instance, tracker }] of this.deliveries) {
-      const step = { ...s, delivery: instance };
-      const delivered = s.world.deliveries.some((record) => record.sink === instance.sink && record.episode === instance.episode && record.step >= instance.openedStep);
-      explain(tracker, step, new Set(delivered ? ['Delivered'] : ['Pending', 'Spent']));
-      const settled = tracker.states !== null && [...tracker.states].every((state) => state !== 'Pending');
-      if (settled && episodeEnded(step)) {
-        explain(tracker, step, null);
-        this.deliveries.delete(key);
-      }
-    }
   }
 }
 

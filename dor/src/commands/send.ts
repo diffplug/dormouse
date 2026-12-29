@@ -6,8 +6,6 @@ import { commandError } from './errors.js';
 import type {
   Command,
   DorCommandContext,
-  ParseResult,
-  SendSurfaceResponse,
   WorkspaceScopedFlags,
 } from './types.js';
 import {
@@ -28,26 +26,6 @@ interface SendFlags extends WorkspaceScopedFlags {
   readonly text?: string[];
 }
 
-/** The shared parser has consumed values into --option=value tokens; this
- * ordered walk is independent of stricli's per-flag arrays. */
-function inlineInputs(args: readonly string[]): Array<SendInputEvent | { stdin: true }> {
-  const inputs: Array<SendInputEvent | { stdin: true }> = [];
-  for (const arg of args) {
-    if (arg === '--') break;
-    if (arg === '--stdin' || /^--stdin=true$/i.test(arg)) inputs.push({ stdin: true });
-    else if (arg.startsWith('--text=')) inputs.push({ text: arg.slice(7) });
-    else if (arg.startsWith('--key=')) inputs.push({ key: arg.slice(6) });
-  }
-  return inputs;
-}
-
-function validateSendFlags(args: string[]): ParseResult<void> {
-  if (args.slice(0, args.indexOf('--') < 0 ? args.length : args.indexOf('--')).includes('--raw')) {
-    return { ok: false, message: '--raw was removed; --text is always literal' };
-  }
-  return { ok: true, value: undefined };
-}
-
 const SEND_USAGE = [
   '<surface> (--text value | --key name | --stdin)... [--json] [--workspace ref]',
   '<surface> --sequence json [--json] [--workspace ref]',
@@ -55,7 +33,13 @@ const SEND_USAGE = [
 
 export const sendCommand: Command = {
   name: 'send',
-  preParse: validateSendFlags,
+  preParse(args) {
+    const raw = args.indexOf('--raw');
+    const end = args.indexOf('--');
+    return raw >= 0 && (end < 0 || raw < end)
+      ? { ok: false, message: '--raw was removed; --text is always literal' }
+      : { ok: true, value: undefined };
+  },
   helpPatches: [
     {
       // stricli's root line puts <surface> last and lists --sequence beside
@@ -112,57 +96,48 @@ Examples:
         ],
       },
     },
-    func: runSendCommand,
+    async func(flags, surface) {
+      // Read normalized options in argv order, independent of stricli's per-flag arrays.
+      const events: SendInputEvent[] = [];
+      let stdin = -1;
+      let duplicateStdin = false;
+      for (const arg of this.commandArgs) {
+        if (arg === '--') break;
+        if (arg === '--stdin' || /^--stdin=true$/i.test(arg)) {
+          if (stdin >= 0) duplicateStdin = true;
+          stdin = events.length;
+          events.push({ text: '' });
+        } else if (arg.startsWith('--text=')) events.push({ text: arg.slice(7) });
+        else if (arg.startsWith('--key=')) events.push({ key: arg.slice(6) });
+      }
+      let batch: unknown = events;
+      if (flags.sequence !== undefined) {
+        if (events.length) return new Error('--sequence cannot be combined with --text, --key, or --stdin');
+        try { batch = JSON.parse(flags.sequence); }
+        catch (error) { return new Error(`invalid --sequence JSON: ${errorMessage(error)}`); }
+      }
+      if (duplicateStdin) return new Error('--stdin may be given only once');
+      const inputs = validateInputEvents(batch);
+      if (!inputs.ok) return new Error(inputs.message);
+      if (stdin >= 0) {
+        if (!this.options.readStdin) return new Error('stdin is not available');
+        inputs.value[stdin] = { text: await this.options.readStdin() };
+      }
+      if (!inputs.value.some(event => 'key' in event || event.text.length > 0)) return new Error('input cannot be empty');
+
+      const client = requireControlClient(this.options, SEND_INPUT_TIMEOUT_MS + 5_000);
+      if (client instanceof Error) return client;
+
+      try {
+        const { status, surfaceId, inputCount } = await client.sendSurface({
+          surface,
+          events: inputs.value,
+          ...workspaceParam(flags.workspace),
+        });
+        writeStdout(this, flags.json
+          ? renderJson({ status, surface_id: surfaceId, input_count: inputCount })
+          : `${status} ${surfaceId}  [${inputCount} ${inputCount === 1 ? 'input' : 'inputs'}]\n`);
+      } catch (error) { return commandError(error); }
+    },
   }),
 };
-
-async function runSendCommand(this: DorCommandContext, flags: SendFlags, surface: string): Promise<void | Error> {
-  const inputs = await collectSendInputs(flags, this.commandArgs, this.options.readStdin);
-  if (!inputs.ok) return new Error(inputs.message);
-
-  if (!inputs.value.some(event => 'key' in event || event.text.length > 0)) return new Error('input cannot be empty');
-
-  const client = requireControlClient(this.options, SEND_INPUT_TIMEOUT_MS + 5_000);
-  if (client instanceof Error) return client;
-
-  try {
-    const response = await client.sendSurface({
-      surface,
-      events: inputs.value,
-      ...workspaceParam(flags.workspace),
-    });
-    writeStdout(this, renderSendResponse(response, flags.json === true));
-    return undefined;
-  } catch (error) {
-    return commandError(error);
-  }
-}
-
-async function collectSendInputs(flags: SendFlags, args: readonly string[], readStdin?: () => Promise<string>): Promise<ParseResult<SendInputEvent[]>> {
-  const inline = inlineInputs(args);
-  if (flags.sequence !== undefined) {
-    if (inline.length) return { ok: false, message: '--sequence cannot be combined with --text, --key, or --stdin' };
-    try { return validateInputEvents(JSON.parse(flags.sequence)); }
-    catch (error) { return { ok: false, message: `invalid --sequence JSON: ${errorMessage(error)}` }; }
-  }
-  if (inline.filter(event => 'stdin' in event).length > 1) return { ok: false, message: '--stdin may be given only once' };
-  const checked = validateInputEvents(inline.map(event => 'stdin' in event ? { text: '' } : event));
-  if (!checked.ok) return checked;
-  if (inline.some(event => 'stdin' in event) && !readStdin) return { ok: false, message: 'stdin is not available' };
-  const events: SendInputEvent[] = [];
-  for (const event of inline) events.push('stdin' in event ? { text: await readStdin!() } : event);
-  return { ok: true, value: events };
-}
-
-function renderSendResponse(response: SendSurfaceResponse, json: boolean): string {
-  if (json) {
-    return renderJson({
-      status: response.status,
-      surface_id: response.surfaceId,
-      input_count: response.inputCount,
-    });
-  }
-
-  const noun = response.inputCount === 1 ? 'input' : 'inputs';
-  return `${response.status} ${response.surfaceId}  [${response.inputCount} ${noun}]\n`;
-}

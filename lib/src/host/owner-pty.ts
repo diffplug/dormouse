@@ -84,9 +84,8 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
       if (semanticEvents.length > 0) options.onSemanticEvents(semanticEvents);
       for (const response of collectTerminalProtocolResponses(events)) options.writeResponse(response);
       for (const text of collectTerminalClipboardOffers(events)) options.onClipboardOffer(text);
-      if (options.onResumeReport) {
-        for (const event of events) if (event.kind === 'programResume') options.onResumeReport(event.body);
-      }
+      if (!options.onResumeReport) return;
+      for (const event of events) if (event.kind === 'programResume') options.onResumeReport(event.body);
     },
     onChunk(chunk) {
       if (!chrome && outputPaints(chunk.data)) options.alerts.onData(id);

@@ -11,7 +11,7 @@ import {
   type Selection,
 } from '../lib/mouse-selection';
 import { spanOfSelection, type BreakKind, type EditorFormat, type Piece, type Rendering, type Span } from '../lib/copy-text';
-import { duplicateFormats, editorFormats, editorRendering, flipCopyBreak, formatRenderings, isEdited, setCopyFormat, setCopyScope, type FormatRenderings } from '../lib/copy-editor';
+import { editorFormats, editorRendering, flipCopyBreak, formatRenderings, isEdited, setCopyFormat, setCopyScope, type FormatRenderings } from '../lib/copy-editor';
 import { placeCopyEditor, selectionBand, type CopyEditorSide } from '../lib/copy-editor-placement';
 import { copySelection } from '../lib/copy-selection';
 import { setPortalAnchor } from '../lib/dom';
@@ -50,10 +50,6 @@ const FORMAT_BLURBS: Record<EditorFormat, string> = {
   joined: 'every line break deleted',
   program: 'the text the program itself copied',
 };
-
-/** The running program, wrappers and earlier commands skipped, for its own
- *  copy's label (spec §4.6). */
-const programName = (terminalId: string) => getRunningCommandWatchKey(terminalId) ?? 'program';
 
 const MARK_GLYPH: Record<BreakKind, string> = { keep: '⏎', space: '␣', none: '⌁' };
 const MARK_TITLE: Record<BreakKind, string> = {
@@ -186,19 +182,31 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
   // Each scope's formats are rendered once and cached on it (`copy-editor.ts`),
   // so `f`, the duplicate check, the width probe, and the copy all reuse them.
   // They read only the scope's buffer and span, so a flipped mark keeps them.
-  const rendering = useMemo(() => editorRendering(editor, programCopy), [editor, programCopy]);
-  const renderings = useMemo(() => formatRenderings(editor, programCopy), [editor.buffer, scope, programCopy]);
-  const sameAs = useMemo(() => duplicateFormats(renderings), [renderings]);
-  const onFlip = useCallback((index: number, kind: BreakKind) => flipCopyBreak(terminalId, index, kind), [terminalId]);
-  const most = useMemo(() => mostCounted(renderings), [renderings]);
-
+  const { renderings, formats, sameAs, most } = useMemo(() => {
+    const renderings = formatRenderings(editor, programCopy);
+    const formats = editorFormats(programCopy);
+    const seen = new Map<string, EditorFormat>();
+    const sameAs: Partial<Record<EditorFormat, EditorFormat>> = {};
+    const most = { lines: 0, ch: 0 };
+    for (const format of formats) {
+      const { text } = renderings[format]!;
+      const prior = seen.get(text);
+      if (prior) sameAs[format] = prior;
+      else seen.set(text, format);
+      most.lines = Math.max(most.lines, lineCount(text));
+      most.ch = Math.max(most.ch, text.length);
+    }
+    return { renderings, formats, sameAs, most };
+  }, [editor.buffer, scope, programCopy]);
   const edited = isEdited(editor);
+  const rendering = useMemo(() => edited ? editorRendering(editor, programCopy) : renderings[editor.format]!,
+    [edited, editor, programCopy, renderings]);
+  const onFlip = useCallback((index: number, kind: BreakKind) => flipCopyBreak(terminalId, index, kind), [terminalId]);
   const lines = lineCount(rendering.text);
   const fromProgram = editor.format === 'program';
   const expanded = editor.scope > 0;
   const nudgeable = selection.shape !== 'block';
-  const formats = editorFormats(programCopy);
-  const program = programCopy === null ? null : programName(terminalId);
+  const program = programCopy === null ? null : getRunningCommandWatchKey(terminalId) ?? 'program';
   const formatName = (f: EditorFormat) => (f === 'program' ? `From ${program}` : FORMAT_NAMES[f]);
   // The widest count any format, or a flipped mark past them, gives.
   const widestCount = `${Math.max(most.lines, lines)} lines · ${Math.max(most.ch, rendering.text.length)} ch`;
@@ -559,23 +567,10 @@ function Mark({ index, kind, auto, onFlip }: { index: number; kind: BreakKind; a
 }
 
 /** The clipboard lines in `text`, as the footer counts them. */
-const lineCount = (text: string) => (text ? text.split('\n').length : 0);
-
-/** The most lines and characters any format's text has. */
-function mostCounted(renderings: FormatRenderings): { lines: number; ch: number } {
-  const texts = Object.values(renderings).map((r) => r.text);
-  return { lines: Math.max(...texts.map(lineCount)), ch: Math.max(...texts.map((t) => t.length)) };
-}
-
-/** One run of pieces per clipboard line, a kept break ending its line, and
- *  the gutter's width in digits. */
-function previewLines(rendering: Rendering): { lines: Piece[][]; gutterCh: number } {
-  const lines: Piece[][] = [[]];
-  for (const p of rendering.pieces) {
-    lines[lines.length - 1].push(p);
-    if (p.t === 'break' && p.kind === 'keep') lines.push([]);
-  }
-  return { lines, gutterCh: String(lines.length).length };
+function lineCount(text: string): number {
+  let count = text ? 1 : 0;
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) count++;
+  return count;
 }
 
 /** One gutter-numbered clipboard line, `gutterCh` digits wide. */
@@ -606,7 +601,12 @@ const LinedPreview = memo(function LinedPreview({ rendering, onFlip }: {
   onFlip: (index: number, kind: BreakKind) => void;
 }) {
   if (rendering.text === '') return <div className="px-2 py-1.5 text-xs italic text-muted">(empty)</div>;
-  const { lines, gutterCh } = previewLines(rendering);
+  const lines: Piece[][] = [[]];
+  for (const piece of rendering.pieces) {
+    lines[lines.length - 1].push(piece);
+    if (endsLine(piece)) lines.push([]);
+  }
+  const gutterCh = String(lines.length).length;
   return (
     <div className={PREVIEW_LINES_CLASS}>
       {lines.map((pieces, n) => <PreviewRow key={n} n={n} gutterCh={gutterCh} pieces={pieces} onFlip={onFlip} />)}
@@ -616,53 +616,53 @@ const LinedPreview = memo(function LinedPreview({ rendering, onFlip }: {
 
 /** A line's rough width in cells, for ranking: a mark takes about two. */
 const pieceWeight = (p: Piece) => (p.t === 'text' ? p.text.length : 2);
+const endsLine = (p: Piece) => p.t === 'break' && p.kind === 'keep';
 
-/** The `count` heaviest of `lines`, heaviest first and the earlier on a tie,
- *  each weighed once. */
-function heaviestLines(lines: Piece[][], count: number): { pieces: Piece[]; n: number }[] {
-  const top: { pieces: Piece[]; n: number; weight: number }[] = [];
-  lines.forEach((pieces, n) => {
-    const weight = pieces.reduce((sum, p) => sum + pieceWeight(p), 0);
-    if (top.length === count && weight <= top[count - 1].weight) return;
-    const at = top.findIndex((t) => weight > t.weight);
-    top.splice(at < 0 ? top.length : at, 0, { pieces, n, weight });
-    if (top.length > count) top.pop();
-  });
-  return top;
-}
-
-/** `pieces` cut once they reach `cells`, weighed as `heaviestLines` weighs them. */
-function cutToCells(pieces: Piece[], cells: number): Piece[] {
-  const cut: Piece[] = [];
-  let used = 0;
-  for (const p of pieces) {
-    if (used >= cells) break;
-    if (p.t === 'text' && used + p.text.length > cells) {
-      cut.push({ ...p, text: p.text.slice(0, cells - used) });
-      break;
+/** Rank line ranges before allocating any slices. A kept break belongs to
+ *  the line it ends, even when a trailing break leaves an empty final line. */
+function probeLines({ pieces }: Rendering, cells: number) {
+  const top: { start: number; end: number; n: number; weight: number }[] = [];
+  let start = 0, n = 0, weight = 0;
+  for (let i = 0; i <= pieces.length; i++) {
+    const piece = pieces[i];
+    if (piece) weight += pieceWeight(piece);
+    if (piece && !endsLine(piece)) continue;
+    if (top.length < PROBE_LINES || weight > top[PROBE_LINES - 1].weight) {
+      const at = top.findIndex(line => weight > line.weight);
+      top.splice(at < 0 ? top.length : at, 0, { start, end: Math.min(i + 1, pieces.length), n, weight });
+      if (top.length > PROBE_LINES) top.pop();
     }
-    cut.push(p);
-    used += pieceWeight(p);
+    n++;
+    start = i + 1;
+    weight = 0;
   }
-  return cut;
-}
 
-/** The cells a probed line keeps: the widest the window could grow to, which
- *  the screen bounds, and a margin. Past that the editor is capped anyway. */
-const probeCells = () => (typeof window === 'undefined'
-  ? Infinity
-  : Math.ceil(Math.max(window.innerWidth, window.screen.width) / PROBE_MIN_CELL_PX) + PROBE_MARGIN_CELLS);
+  const lines = top.map(({ start, end, n }) => {
+    const cut: Piece[] = [];
+    let remaining = cells;
+    for (let i = start; i < end && remaining > 0; i++) {
+      const piece = pieces[i];
+      cut.push(piece.t === 'text' && piece.text.length > remaining
+        ? { ...piece, text: piece.text.slice(0, remaining) } : piece);
+      remaining -= pieceWeight(piece);
+    }
+    return { pieces: cut, n };
+  });
+  return { lines, gutterCh: String(n).length };
+}
 
 /** Each format's few longest lines, each beside its own gutter, unwrapped in
  *  the `w-max` probe: the widest of them is the editor's natural width. */
 const WidthProbe = memo(function WidthProbe({ renderings }: { renderings: FormatRenderings }) {
-  const cells = probeCells();
+  // Beyond the widest window plus a margin the editor is capped anyway.
+  const cells = typeof window === 'undefined' ? Infinity
+    : Math.ceil(Math.max(window.innerWidth, window.screen.width) / PROBE_MIN_CELL_PX) + PROBE_MARGIN_CELLS;
   return Object.entries(renderings).map(([format, rendering]) => {
-    const { lines, gutterCh } = previewLines(rendering);
+    const { lines, gutterCh } = probeLines(rendering, cells);
     return (
       <div key={format} className={PREVIEW_LINES_CLASS}>
-        {heaviestLines(lines, PROBE_LINES).map(({ pieces, n }) => (
-          <PreviewRow key={n} n={n} gutterCh={gutterCh} pieces={cutToCells(pieces, cells)} onFlip={noFlip} />
+        {lines.map(({ pieces, n }) => (
+          <PreviewRow key={n} n={n} gutterCh={gutterCh} pieces={pieces} onFlip={noFlip} />
         ))}
       </div>
     );

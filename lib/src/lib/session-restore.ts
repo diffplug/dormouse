@@ -15,10 +15,15 @@ export function isReapedToolPane(platform: PlatformAdapter, pane: PersistedPane)
 }
 
 /** Rebuild a reaped Tool's Session with no PTY, its alert shown and kept for
- *  the rehydrate's spawn, which starts it from bare args when it is seen. */
+ *  the rehydrate's spawn, which starts it from bare args when it is seen. Only
+ *  the TODO and its detail are shown, as the host's seed would leave them: the
+ *  saved `status` is diagnostic and never a ring. */
 export function restoreReapedTool(pane: PersistedPane): void {
   createReapedTerminal(pane.id, { cwd: pane.cwd, title: pane.title, shell: getDefaultShellOpts()?.shell, untouched: pane.untouched });
-  if (pane.alert) setTerminalActivity(pane.id, pane.alert);
+  if (pane.alert) {
+    const todo = pane.alert.todo === true;
+    setTerminalActivity(pane.id, { todo, notification: todo ? pane.alert.notification ?? null : null });
+  }
   markToolReaped(pane.id, { state: null, alert: pane.alert ?? null });
 }
 
@@ -113,7 +118,7 @@ export function restoreSession(platform: PlatformAdapter, sources: RestoreSource
   const saved = readPersistedSession(sources.savedSession !== undefined
     ? sources.savedSession
     : platform.getState());
-  if (!saved || !saved.panes || saved.panes.length === 0) return null;
+  if (!saved?.panes.length) return null;
   const panes = saved.panes.map(requoteToolCommand);
   const panesById = new Map(panes.map(pane => [pane.id, pane]));
   const doors = (saved.doors ?? []).map(door => {

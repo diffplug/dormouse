@@ -609,10 +609,7 @@ export class FrameTunnel {
     // Resumed only once half the window is free, or every small ack would
     // restart every source for the next chunk to stop them again.
     const full = this.#paused ? FRAME_FLOW_WINDOW_BYTES / 2 : FRAME_FLOW_WINDOW_BYTES;
-    this.#setPaused(this.#queue.length > 0 || this.#outstanding >= full);
-  }
-
-  #setPaused(paused: boolean): void {
+    const paused = this.#queue.length > 0 || this.#outstanding >= full;
     if (paused === this.#paused) return;
     this.#paused = paused;
     for (const { exchange, held } of this.#exchanges.values()) {

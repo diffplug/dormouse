@@ -32,14 +32,6 @@ import type { VSCodeWorkbenchCommand } from '../vscode-keybindings';
 import { PtyDataDispatch } from '../pty-flow';
 import { coalesceCwds } from './coalesce-cwds';
 
-/**
- * What `awaitHostReply` settles with when its caller's own deadline fired and
- * the listener was detached. A distinct sentinel rather than `null`, so a host
- * reply whose extracted value is legitimately `null` stays distinguishable from
- * "no reply came".
- */
-const DETACHED = Symbol('detached');
-
 /** How long a `voice:command` waits for the extension host: past its own request bound. */
 const MANAGED_VOICE_COMMAND_TIMEOUT_MS = MANAGED_VOICE_REQUEST_TIMEOUT_MS + 5_000;
 
@@ -211,51 +203,28 @@ export class VSCodeAdapter implements PlatformAdapter {
    */
   private requestResponse<T>(requestType: string, responseType: string, data: Record<string, unknown>, extract: (msg: any) => T, timeoutMs = 1000): Promise<T | null> {
     const requestId = `req-${++this.nextRequestId}`;
-    const reply = this.awaitHostReply(responseType, requestId, extract);
     return new Promise((resolve) => {
-      const timeout = setTimeout(() => reply.detach(), timeoutMs);
-      void reply.promise.then((value) => {
+      // The deadline settles `null` and unhooks rather than going quiet: a
+      // promise that never resolves keeps every `.then` closure on it alive for
+      // the life of the webview.
+      const finish = (value: T | null): void => {
         clearTimeout(timeout);
-        resolve(value === DETACHED ? null : value);
-      });
-      this.vscode.postMessage({ type: requestType, ...data, requestId });
-    });
-  }
-
-  /**
-   * One-shot listener for the host reply correlated by `requestId`. `detach`
-   * stops listening and settles the promise with `DETACHED` (a caller's own
-   * deadline fired). It settles rather than simply going quiet because a
-   * promise that can never resolve keeps every `.then` closure registered on it
-   * alive for the life of the webview.
-   */
-  private awaitHostReply<T>(responseType: string, requestId: string, extract: (msg: any) => T): { promise: Promise<T | typeof DETACHED>; detach(): void } {
-    let handler: ((event: MessageEvent) => void) | null = null;
-    let settle: ((value: T | typeof DETACHED) => void) | null = null;
-    const detach = (): void => {
-      if (!handler) return;
-      window.removeEventListener('message', handler);
-      handler = null;
-      settle?.(DETACHED);
-    };
-    const promise = new Promise<T | typeof DETACHED>((resolve) => {
-      settle = resolve;
-      handler = (event: MessageEvent) => {
+        window.removeEventListener('message', handler);
+        resolve(value);
+      };
+      const handler = (event: MessageEvent): void => {
         // Same guard as the main listener: a request/response reply carries
         // host-supplied data (a proxy URL, scrollback, clipboard contents), and
         // a forged one racing the real reply would win on first match.
         if (!isHostMessage(event.data, this.hostMessageToken)) return;
         const msg = event.data;
         if (msg.type !== responseType || msg.requestId !== requestId) return;
-        // The real reply is the answer, so drop the `DETACHED` fallback before
-        // unhooking — otherwise `detach` would settle the promise first and win.
-        settle = null;
-        detach();
-        resolve(extract(msg));
+        finish(extract(msg));
       };
+      const timeout = setTimeout(() => finish(null), timeoutMs);
       window.addEventListener('message', handler);
+      this.vscode.postMessage({ type: requestType, ...data, requestId });
     });
-    return { promise, detach };
   }
 
   /** Mint Surface ids from the extension host's counter, above every id this

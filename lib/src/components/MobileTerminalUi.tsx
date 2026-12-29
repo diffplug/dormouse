@@ -226,24 +226,6 @@ function terminalKeySequence(id: MobileGestureInputId, sessionId: string | undef
   return terminal?.modes.applicationCursorKeysMode ? `\x1bO${data.slice(2)}` : data;
 }
 
-/** What a physical keyboard's key sends; null leaves the key to the page.
- *  `Ctrl (+Shift) + V` is a paste chord, as on the desktop, so the page's
- *  `paste` comes back instead of `0x16`. */
-function hardwareKeySequence(event: globalThis.KeyboardEvent, sessionId: string | undefined): string | null {
-  if (event.metaKey || event.altKey) return null;
-  if (event.ctrlKey) {
-    const key = event.key.toLowerCase();
-    if (key === 'v') return null;
-    return /^[a-z]$/.test(key) ? String.fromCharCode(key.charCodeAt(0) - 96) : null;
-  }
-  let id = HARDWARE_KEYS[event.key];
-  if (event.shiftKey && id === 'enter') id = 'shiftEnter';
-  if (event.shiftKey && id === 'tab') id = 'shiftTab';
-  if (id) return terminalKeySequence(id, sessionId);
-  // One character, an astral one included; other named keys (`Shift`, `F1`) send nothing.
-  return [...event.key].length === 1 ? event.key : null;
-}
-
 /** Where a physical key reaches the terminal: nothing focused, or a non-control
  *  element of this composition. A focused field or control keeps its keys, and
  *  an inert composition (a demo on a page someone is reading) takes none. */
@@ -525,45 +507,37 @@ function SessionsPane({
       ))}
     </div>
   );
-  const groups = groupSessions(sessions);
+  // Rows by group, each group where its first row falls. Rows with no group
+  // share one unlabelled group, so a list that names none is a single group.
+  const groups = new Map<string | undefined, MobileTerminalSessionItem[]>();
+  for (const session of sessions) {
+    const items = groups.get(session.group?.id);
+    if (items) items.push(session);
+    else groups.set(session.group?.id, [session]);
+  }
 
   return (
     <div className="p-2">
-      {groups.length < 2 ? rows(sessions) : (
+      {groups.size < 2 ? rows(sessions) : (
         <div className="grid gap-3">
-          {groups.map(({ group, items }, index) => (
+          {[...groups.values()].map((items, index) => {
+            const { group } = items[0];
             // By position: rows with no group and a group whose id is '' are two groups.
-            <section key={index} aria-label={group?.label} className="grid gap-1">
-              {group ? (
-                <h3 className={clsx('truncate px-2 font-mono text-xs font-semibold text-muted', TODO_PILL_TRACKING_CLASS)}>
-                  {group.label}
-                </h3>
-              ) : null}
-              {rows(items)}
-            </section>
-          ))}
+            return (
+              <section key={index} aria-label={group?.label} className="grid gap-1">
+                {group ? (
+                  <h3 className={clsx('truncate px-2 font-mono text-xs font-semibold text-muted', TODO_PILL_TRACKING_CLASS)}>
+                    {group.label}
+                  </h3>
+                ) : null}
+                {rows(items)}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>
   );
-}
-
-/** Rows by group, each group where its first row falls. Rows with no group
- *  share one unlabelled group, so a list that names none is a single group. */
-function groupSessions(
-  sessions: MobileTerminalSessionItem[],
-): Array<{ group?: MobileTerminalSessionGroup; items: MobileTerminalSessionItem[] }> {
-  const groups = new Map<string | undefined, { group?: MobileTerminalSessionGroup; items: MobileTerminalSessionItem[] }>();
-  for (const session of sessions) {
-    const key = session.group?.id;
-    let entry = groups.get(key);
-    if (!entry) {
-      entry = { group: session.group, items: [] };
-      groups.set(key, entry);
-    }
-    entry.items.push(session);
-  }
-  return [...groups.values()];
 }
 
 /** A row is its own component so it can hold the burst hook; the mobile list has
@@ -895,8 +869,22 @@ export function MobileTerminalUi({
         event.preventDefault();
         return;
       }
-      const sequence = hardwareKeySequence(event, activeSessionId);
-      if (!sequence) return;
+      if (event.metaKey || event.altKey) return;
+      let sequence: string;
+      if (event.ctrlKey) {
+        // Ctrl (+Shift) + V is a paste chord, as on the desktop, so the page's
+        // `paste` comes back instead of 0x16.
+        const key = event.key.toLowerCase();
+        if (key === 'v' || !/^[a-z]$/.test(key)) return;
+        sequence = String.fromCharCode(key.charCodeAt(0) - 96);
+      } else {
+        let id = HARDWARE_KEYS[event.key];
+        if (event.shiftKey && id === 'enter') id = 'shiftEnter';
+        if (event.shiftKey && id === 'tab') id = 'shiftTab';
+        // One character, an astral one included; other named keys (`Shift`, `F1`) send nothing.
+        if (!id && [...event.key].length !== 1) return;
+        sequence = id ? terminalKeySequence(id, activeSessionId) : event.key;
+      }
       event.preventDefault();
       sendInput(sequence);
     };

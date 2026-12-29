@@ -80,44 +80,39 @@ export async function localGitRepository(dir: string, options: GitRepositoryOpti
     // Nearest first, as git's own discovery goes: `<level>/.git`, then
     // `<level>` itself as a bare repository.
     for (let level = start.path; ;) {
-      const found = await repositoryAt(level, options);
+      const parent = path.dirname(level);
+      // Check both candidates even if .git wins: git may pass over one we
+      // accept, and `untrustedGitEnv` stops it going higher.
+      const dotGit = await gitEntry(path.join(level, '.git'), options);
+      let found: LocalGitRepository | null;
+      if (dotGit?.stats.isFile()) {
+        // A linked worktree's or a submodule's `.git` file, where git stops
+        // whether or not it names a repository.
+        const named = /^gitdir: (.*?)[\r\n]*$/s.exec(await readFile(dotGit.path, GITFILE_LIMIT, options))?.[1];
+        if (!named) throw new Error('not a .git file');
+        if (isUncOrDevicePath(named)) throw new NonLocalPathError();
+        const dirs = await gitDirectory(path.resolve(level, named), options);
+        if (!dirs) throw new Error('the .git file names no repository');
+        found = { ...dirs, workTree: level };
+      } else {
+        const dirs = dotGit && await gitDirectory(dotGit.path, options);
+        const bare = await gitDirectory(level, options);
+        found = dirs ? { ...dirs, workTree: level } : bare && { ...bare, workTree: null };
+      }
       if (found) {
         // git splits `GIT_CEILING_DIRECTORIES` on the path-list delimiter with
         // no escape, so `untrustedGitEnv` cannot stop git above a parent
         // spelled with one.
-        if (path.dirname(level).includes(path.delimiter)) return null;
+        if (parent.includes(path.delimiter)) return null;
         await checkRepository(found, options);
         return found;
       }
-      const parent = path.dirname(level);
       if (parent === level) return null;
       level = parent;
     }
   } catch {
     return null;
   }
-}
-
-/** What git takes at `level`: `<level>/.git`, else `<level>` as a bare
- *  repository. Both candidates are checked whichever it takes, since git may
- *  pass over one this takes; `untrustedGitEnv` stops it going higher. */
-async function repositoryAt(level: string, options: GitRepositoryOptions): Promise<LocalGitRepository | null> {
-  const path = options.path ?? nodePath;
-  const dotGit = await gitEntry(path.join(level, '.git'), options);
-  if (dotGit?.stats.isFile()) {
-    // A linked worktree's or a submodule's `.git` file, where git stops
-    // whether or not it names a repository.
-    const named = /^gitdir: (.*?)[\r\n]*$/s.exec(await readFile(dotGit.path, GITFILE_LIMIT, options))?.[1];
-    if (!named) throw new Error('not a .git file');
-    if (isUncOrDevicePath(named)) throw new NonLocalPathError();
-    const dirs = await gitDirectory(path.resolve(level, named), options);
-    if (!dirs) throw new Error('the .git file names no repository');
-    return { ...dirs, workTree: level };
-  }
-  const dirs = dotGit && await gitDirectory(dotGit.path, options);
-  const bare = await gitDirectory(level, options);
-  if (dirs) return { ...dirs, workTree: level };
-  return bare && { ...bare, workTree: null };
 }
 
 /** `candidate`'s git and common directories when it holds `HEAD`, and
@@ -189,7 +184,7 @@ async function checkRepository({ gitDir, commonDir, workTree }: LocalGitReposito
     if (!PATH_KEYS.has(`${section}.${key}`)) continue;
     // The null device names no file, and reading it ends at once: no excludes
     // or attributes. Only its exact spelling; a link to it is still a device.
-    if (key !== 'worktree' && isNullDevice(value, path.sep)) continue;
+    if (key !== 'worktree' && (path.sep === '\\' ? value.toLowerCase() === '\\\\.\\nul' : value === '/dev/null')) continue;
     // git strips an excludes or attributes file's `:(optional)` and expands
     // its `~/`, `~user/`, and `%(prefix)/` (`git_config_pathname`), and takes
     // `core.worktree` as written; of those, this resolves only `~/`.
@@ -205,12 +200,6 @@ async function checkRepository({ gitDir, commonDir, workTree }: LocalGitReposito
   const objects = await gitEntry(path.join(commonDir, 'objects'), options);
   if (objects) await checkAlternates(objects.path, 0, new Set(), options);
   if (options.index !== false) await checkIndex(gitDir, hashLength, options);
-}
-
-/** Whether `value` is `os.devNull` for the platform whose separator is `sep`:
- *  `/dev/null`, or Windows' `\\.\nul` in any case. */
-function isNullDevice(value: string, sep: string): boolean {
-  return sep === '\\' ? value.toLowerCase() === '\\\\.\\nul' : value === '/dev/null';
 }
 
 /** Each file in `dir`, when it is a directory, is local. */

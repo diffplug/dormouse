@@ -20,31 +20,22 @@ export class AlertSettingsHost {
 
   /** Offered by every renderer at startup; only the first offer is taken. */
   initialize(value: unknown): void {
-    if (!this.initialized) {
-      this.initialized = true;
-      this.apply(value);
-    }
-    this.publish();
+    if (this.initialized) this.publish();
+    else this.update(value);
   }
 
   /** An explicit edit from a renderer. Always authoritative. */
   update(value: unknown): void {
     this.initialized = true;
-    this.apply(value);
+    // Renderer input is revalidated here: the host must never install a NaN or
+    // absurd timer because a webview sent one.
+    this.settings = normalizeAlertSettings(value);
     this.publish();
   }
 
   subscribe(listener: (settings: AlertSettings) => void): () => void {
     this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-
-  private apply(value: unknown): void {
-    // Renderer input is revalidated here: the host must never install a NaN or
-    // absurd timer because a webview sent one.
-    this.settings = normalizeAlertSettings(value);
+    return () => void this.listeners.delete(listener);
   }
 
   /** The canonical blob to every subscriber, or to `to` alone, once there is

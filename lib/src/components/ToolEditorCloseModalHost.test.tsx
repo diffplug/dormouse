@@ -38,12 +38,12 @@ it('starts a close of the user\'s own on Save, so Enter saves, and answers 2 wit
   expect(document.getElementById('save-tool-title')).toBeNull();
 }));
 
-// A Tool's own navigation can ask with no gesture: no stray key may discard.
-it('starts a close a Tool raised on Cancel, and answers no number', () => ask(false, async () => {
+// A Tool's own navigation can ask with no gesture: Enter cancels, the numbers still answer.
+it('starts a close a Tool raised on a filled Cancel, and answers 2 with Discard', () => ask(false, async allowed => {
   expect(document.activeElement?.textContent).toBe('[Esc] Cancel');
-  expect(primaries()).toEqual([]);
+  expect(primaries()).toEqual([document.activeElement]);
   await press('2');
-  expect(document.getElementById('save-tool-title')).not.toBeNull();
+  expect(await allowed).toBe(true);
 }));
 
 // A browser blurs a focused button when it turns disabled, as all three do

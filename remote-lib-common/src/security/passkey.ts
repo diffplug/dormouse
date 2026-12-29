@@ -88,92 +88,78 @@ export async function verifyPasskeyAssertion(
   crypto?: WebCryptoLike,
 ): Promise<PasskeyAssertionResult> {
   try {
-    return await verifyAssertion(assertion, passkeyPublicKey, expected, crypto ?? getWebCrypto());
-  } catch {
-    // Runtime failures (including missing WebCrypto and rejected digests) are
-    // denials too; callers must never retain a pending ceremony on rejection.
-    return { ok: false, reason: 'signature-invalid' };
-  }
-}
+    crypto ??= getWebCrypto();
+    let clientData: { type?: unknown; challenge?: unknown; origin?: unknown };
+    let clientDataBytes: Uint8Array;
+    try {
+      clientDataBytes = fromBase64Url(assertion.clientDataJSON);
+      const parsed: unknown = JSON.parse(utf8Decode(clientDataBytes));
+      if (typeof parsed !== 'object' || parsed === null) return { ok: false, reason: 'client-data-malformed' };
+      clientData = parsed;
+    } catch {
+      return { ok: false, reason: 'client-data-malformed' };
+    }
 
-async function verifyAssertion(
-  assertion: PasskeyAssertion,
-  passkeyPublicKey: string,
-  expected: PasskeyAssertionExpectations,
-  crypto: WebCryptoLike,
-): Promise<PasskeyAssertionResult> {
-  let clientData: { type?: unknown; challenge?: unknown; origin?: unknown };
-  let clientDataBytes: Uint8Array;
-  try {
-    clientDataBytes = fromBase64Url(assertion.clientDataJSON);
-    const parsed: unknown = JSON.parse(utf8Decode(clientDataBytes));
-    if (typeof parsed !== 'object' || parsed === null) throw new Error('not an object');
-    clientData = parsed;
-  } catch {
-    return { ok: false, reason: 'client-data-malformed' };
-  }
+    if (clientData.type !== 'webauthn.get') return { ok: false, reason: 'client-data-type' };
+    // Browsers may re-encode the challenge with padding.
+    if (typeof clientData.challenge !== 'string') return { ok: false, reason: 'challenge-mismatch' };
+    try {
+      if (!constantTimeEqual(fromBase64Url(clientData.challenge), fromBase64Url(expected.challenge))) {
+        return { ok: false, reason: 'challenge-mismatch' };
+      }
+    } catch {
+      return { ok: false, reason: 'challenge-mismatch' };
+    }
+    if (clientData.origin !== expected.origin) return { ok: false, reason: 'origin-mismatch' };
 
-  if (clientData.type !== 'webauthn.get') return { ok: false, reason: 'client-data-type' };
-  if (
-    typeof clientData.challenge !== 'string' ||
-    !base64UrlValuesEqual(clientData.challenge, expected.challenge)
-  ) {
-    return { ok: false, reason: 'challenge-mismatch' };
-  }
-  if (clientData.origin !== expected.origin) {
-    return { ok: false, reason: 'origin-mismatch' };
-  }
-
-  let authenticatorData: Uint8Array;
-  try {
-    authenticatorData = fromBase64Url(assertion.authenticatorData);
-  } catch {
-    return { ok: false, reason: 'authenticator-data-malformed' };
-  }
-  if (authenticatorData.length < AUTHENTICATOR_DATA_MIN_LENGTH) {
-    return { ok: false, reason: 'authenticator-data-malformed' };
-  }
-  const expectedRpIdHash = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', utf8Encode(expected.rpId)),
-  );
-  if (!constantTimeEqual(authenticatorData.subarray(0, 32), expectedRpIdHash)) {
-    return { ok: false, reason: 'rp-id-mismatch' };
-  }
-  const flags = authenticatorData[32]!;
-  if ((flags & FLAG_USER_PRESENT) === 0) return { ok: false, reason: 'user-presence-missing' };
-  if (expected.requireUserVerification && (flags & FLAG_USER_VERIFIED) === 0) {
-    return { ok: false, reason: 'user-verification-missing' };
-  }
-
-  let publicKey;
-  try {
-    publicKey = await crypto.subtle.importKey(
-      'spki',
-      fromBase64Url(passkeyPublicKey),
-      PASSKEY_KEY_ALGORITHM,
-      true,
-      ['verify'],
+    let authenticatorData: Uint8Array;
+    try {
+      authenticatorData = fromBase64Url(assertion.authenticatorData);
+    } catch {
+      return { ok: false, reason: 'authenticator-data-malformed' };
+    }
+    if (authenticatorData.length < AUTHENTICATOR_DATA_MIN_LENGTH) {
+      return { ok: false, reason: 'authenticator-data-malformed' };
+    }
+    const expectedRpIdHash = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', utf8Encode(expected.rpId)),
     );
-  } catch {
-    return { ok: false, reason: 'public-key-invalid' };
-  }
+    if (!constantTimeEqual(authenticatorData.subarray(0, 32), expectedRpIdHash)) {
+      return { ok: false, reason: 'rp-id-mismatch' };
+    }
+    const flags = authenticatorData[32]!;
+    if ((flags & FLAG_USER_PRESENT) === 0) return { ok: false, reason: 'user-presence-missing' };
+    if (expected.requireUserVerification && (flags & FLAG_USER_VERIFIED) === 0) {
+      return { ok: false, reason: 'user-verification-missing' };
+    }
 
-  // The authenticator signs authenticatorData || SHA-256(clientDataJSON).
-  const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes));
-  let verified: boolean;
-  try {
-    verified = await crypto.subtle.verify(
+    let publicKey;
+    try {
+      publicKey = await crypto.subtle.importKey(
+        'spki',
+        fromBase64Url(passkeyPublicKey),
+        PASSKEY_KEY_ALGORITHM,
+        true,
+        ['verify'],
+      );
+    } catch {
+      return { ok: false, reason: 'public-key-invalid' };
+    }
+
+    // The authenticator signs authenticatorData || SHA-256(clientDataJSON).
+    const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes));
+    const verified = await crypto.subtle.verify(
       PASSKEY_SIGN_ALGORITHM,
       publicKey,
       ecdsaDerToRaw(fromBase64Url(assertion.signature)),
       concatBytes(authenticatorData, clientDataHash),
     );
+    return verified ? { ok: true } : { ok: false, reason: 'signature-invalid' };
   } catch {
+    // Runtime failures (including missing WebCrypto and rejected digests) are
+    // denials too; callers must never retain a pending ceremony on rejection.
     return { ok: false, reason: 'signature-invalid' };
   }
-  if (!verified) return { ok: false, reason: 'signature-invalid' };
-
-  return { ok: true };
 }
 
 /**
@@ -186,16 +172,4 @@ export async function hashPasskeyPublicKey(
 ): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', fromBase64Url(passkeyPublicKey));
   return toBase64Url(new Uint8Array(digest));
-}
-
-/**
- * Compare two base64url strings by decoded value: browsers may re-encode the
- * challenge with padding when building clientDataJSON.
- */
-function base64UrlValuesEqual(a: string, b: string): boolean {
-  try {
-    return constantTimeEqual(fromBase64Url(a), fromBase64Url(b));
-  } catch {
-    return false;
-  }
 }

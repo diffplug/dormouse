@@ -5,6 +5,7 @@
  * itself safe to stop; a reaped one starts again once it is seen.
  */
 import { useEffect, useRef, type MutableRefObject } from 'react';
+import { hostShown, subscribeHostShown } from '../../lib/host-shown';
 import { getPlatform } from '../../lib/platform';
 import type { PtyDataDetail } from '../../lib/platform/types';
 import type { LathWallEngine } from './lath-wall-engine';
@@ -14,10 +15,6 @@ import type { DooredItem } from './wall-types';
 
 const MAX_TICK_MS = 30_000;
 const MIN_TICK_MS = 250;
-
-function webviewHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
-}
 
 export function useToolReaper({
   lath,
@@ -54,7 +51,7 @@ export function useToolReaper({
 
     evaluate.current = () => {
       const now = Date.now();
-      const hidden = !shownRef.current || webviewHidden();
+      const hidden = !shownRef.current || !hostShown() || document.visibilityState === 'hidden';
       const doorIds = new Set(doorsRef.current.map(door => door.id));
       const leaves = toolLeaves(lath, doorsRef.current);
       tools = new Set(leaves.map(leaf => leaf.id));
@@ -84,12 +81,14 @@ export function useToolReaper({
     const timer = setInterval(() => evaluate.current(), tick);
     const onVisibility = () => evaluate.current();
     document.addEventListener('visibilitychange', onVisibility);
+    const unsubscribeHostShown = subscribeHostShown(onVisibility);
     evaluate.current();
     return () => {
       evaluate.current = () => {};
       clearInterval(timer);
       platform.offPtyData(onData);
       document.removeEventListener('visibilitychange', onVisibility);
+      unsubscribeHostShown();
     };
   }, [lath, doorsRef, paused]);
 

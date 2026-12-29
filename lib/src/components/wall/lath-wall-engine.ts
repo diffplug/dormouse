@@ -40,32 +40,14 @@ export const nowMs = (): number => (typeof performance !== 'undefined' ? perform
 
 /** dor split direction → Lath edge. `'up'`/`'down'` map to the vertical axis. */
 export function edgeForDorDirection(direction: DorResolvedSplitDirection): Edge {
-  switch (direction) {
-    case 'left':
-      return 'left';
-    case 'right':
-      return 'right';
-    case 'up':
-      return 'top';
-    case 'down':
-      return 'bottom';
-  }
+  return direction === 'up' ? 'top' : direction === 'down' ? 'bottom' : direction;
 }
 
 /** Lath edge → dor resolved split direction (for `direction: 'auto'` resolution at
  *  the dor handler). `autoEdge` only ever returns `'right'`/`'bottom'`, but the full
  *  map is exhaustive. */
 export function dorDirectionForEdge(edge: Edge): DorResolvedSplitDirection {
-  switch (edge) {
-    case 'left':
-      return 'left';
-    case 'right':
-      return 'right';
-    case 'top':
-      return 'up';
-    case 'bottom':
-      return 'down';
-  }
+  return edge === 'top' ? 'up' : edge === 'bottom' ? 'down' : edge;
 }
 
 /** Keyboard arrow → Lath spatial direction. */

@@ -9,7 +9,7 @@
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -94,8 +94,13 @@ pub fn write_drop_file(name: &str, write: impl FnOnce(&mut File) -> std::io::Res
         let _ = std::fs::remove_dir(&dir);
         return None;
     }
-    schedule_cleanup(path.clone());
-    Some(path.to_string_lossy().into_owned())
+    let result = path.to_string_lossy().into_owned();
+    std::thread::spawn(move || {
+        std::thread::sleep(DROP_TTL);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir(dir);
+    });
+    Some(result)
 }
 
 /// Remove the drop directories under `temp_dir` older than `DROP_TTL`: the
@@ -119,19 +124,10 @@ pub fn sweep_stale_drops(temp_dir: &Path, now: SystemTime) {
     }
 }
 
-fn schedule_cleanup(path: PathBuf) {
-    std::thread::spawn(move || {
-        std::thread::sleep(DROP_TTL);
-        let _ = std::fs::remove_file(&path);
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::remove_dir(parent);
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn startup_sweep_removes_only_stale_drop_directories() {

@@ -53,9 +53,16 @@ impl Kind {
         }
     }
 
-    /// The counter's number in an id of this kind, if it has one.
+    /// The counter's number in an id of this kind: the ASCII digits after the
+    /// prefix, if that is all there is, read as the webview reads them
+    /// (`idNumber` in `dor/src/protocol.ts`; `dor/test/id-cases.json` holds
+    /// the cases both run).
     pub fn number(self, id: &str) -> Option<u64> {
-        numbered(id, self.prefix())
+        let suffix = id.strip_prefix(self.prefix())?;
+        if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        suffix.parse().ok().filter(|n| *n <= MAX_NUMBER)
     }
 
     /// The id of this kind numbered `n`.
@@ -144,17 +151,6 @@ impl Counters {
 /// The largest number an id carries: the webview reads every number up to it
 /// exactly (JavaScript's `Number.MAX_SAFE_INTEGER`), and none past it.
 const MAX_NUMBER: u64 = (1 << 53) - 1;
-
-/// The ASCII digits after `prefix`, if that is all there is, read as the
-/// webview reads them (`idNumber` in `dor/src/protocol.ts`;
-/// `dor/test/id-cases.json` holds the cases both run).
-fn numbered(id: &str, prefix: &str) -> Option<u64> {
-    let suffix = id.strip_prefix(prefix)?;
-    if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    suffix.parse().ok().filter(|n| *n <= MAX_NUMBER)
-}
 
 /// One past the highest number among `ids` of `kind`, 0 when none has one:
 /// what to `seed` its counter with.

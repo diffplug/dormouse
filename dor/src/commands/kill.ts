@@ -5,9 +5,6 @@ import { commandError } from './errors.js';
 import type {
   Command,
   DorCommandContext,
-  KillSurfaceConfirmation,
-  KillSurfaceResponse,
-  ParseResult,
   WorkspaceScopedFlags,
 } from './types.js';
 import {
@@ -69,56 +66,25 @@ JSON output:
         ],
       },
     },
-    func: runKillCommand,
+    async func(flags, surface) {
+      const { confirmDangerously, confirmIfRead } = flags;
+      if ((confirmDangerously === true) === (confirmIfRead !== undefined)) {
+        return new Error('dor kill requires exactly one confirmation mode');
+      }
+      const text = confirmIfRead?.trim() ?? '';
+      if (!confirmDangerously && text.replace(/\s/g, '').length < 4) {
+        return new Error('dor kill --confirm-if-read requires at least 4 non-whitespace characters');
+      }
+      const client = requireControlClient(this.options);
+      if (client instanceof Error) return client;
+
+      try {
+        const { status, surfaceId } = await client.killSurface({
+          confirmation: confirmDangerously ? { mode: 'dangerously' } : { mode: 'if-read', text },
+          surface, ...workspaceParam(flags.workspace),
+        });
+        writeStdout(this, flags.json ? renderJson({ status, surface_id: surfaceId }) : `${status} ${surfaceId}\n`);
+      } catch (error) { return commandError(error); }
+    },
   }),
 };
-
-async function runKillCommand(this: DorCommandContext, flags: KillFlags, surface: string): Promise<void | Error> {
-  const confirmation = parseConfirmation(flags);
-  if (!confirmation.ok) return new Error(confirmation.message);
-
-  const client = requireControlClient(this.options);
-  if (client instanceof Error) return client;
-
-  try {
-    const response = await client.killSurface({
-      confirmation: confirmation.value,
-      surface,
-      ...workspaceParam(flags.workspace),
-    });
-    writeStdout(this, renderKillResponse(response, flags.json === true));
-    return undefined;
-  } catch (error) {
-    return commandError(error);
-  }
-}
-
-function parseConfirmation(flags: KillFlags): ParseResult<KillSurfaceConfirmation> {
-  const confirmations = [
-    flags.confirmDangerously === true,
-    flags.confirmIfRead !== undefined,
-  ].filter(Boolean).length;
-
-  if (confirmations !== 1) {
-    return { ok: false, message: 'dor kill requires exactly one confirmation mode' };
-  }
-
-  if (flags.confirmDangerously) return { ok: true, value: { mode: 'dangerously' } };
-
-  const text = flags.confirmIfRead?.trim() ?? '';
-  if (text.replace(/\s/g, '').length < 4) {
-    return { ok: false, message: 'dor kill --confirm-if-read requires at least 4 non-whitespace characters' };
-  }
-  return { ok: true, value: { mode: 'if-read', text } };
-}
-
-function renderKillResponse(response: KillSurfaceResponse, json: boolean): string {
-  if (json) {
-    return renderJson({
-      status: response.status,
-      surface_id: response.surfaceId,
-    });
-  }
-
-  return `${response.status} ${response.surfaceId}\n`;
-}

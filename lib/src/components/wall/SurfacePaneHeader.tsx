@@ -97,12 +97,6 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   // hosts refuse anything else — so another scheme is refused here, visibly.
   const [urlRefusal, setUrlRefusal] = useState<{ rect: DOMRect; value: string } | null>(null);
   const closeUrlRefusal = useCallback(() => setUrlRefusal(null), []);
-  const submitUrl = (value: string, el: HTMLInputElement) => {
-    const url = browserSurfaceUrl(value);
-    if (url) screen?.chromeActions.navigate(url);
-    else if (value.trim()) setUrlRefusal({ rect: el.getBoundingClientRect(), value: value.trim() });
-    setEditingUrl(false);
-  };
 
   // Below the `minimal` tier the chrome lives in a popover behind one trigger;
   // resizing or a hidden Surface closes it, the latter without pulling focus
@@ -196,7 +190,12 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 className="min-w-0 flex-1 border-none bg-transparent p-0 font-medium text-inherit outline-none"
                 initialValue={urlSeed}
                 blurAction="cancel"
-                onSubmit={submitUrl}
+                onSubmit={(value, el) => {
+                  const url = browserSurfaceUrl(value);
+                  if (url) screen?.chromeActions.navigate(url);
+                  else if (value.trim()) setUrlRefusal({ rect: el.getBoundingClientRect(), value: value.trim() });
+                  setEditingUrl(false);
+                }}
                 onCancel={() => setEditingUrl(false)}
               />
             ) : (

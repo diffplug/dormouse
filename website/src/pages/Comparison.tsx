@@ -238,12 +238,6 @@ function VersusPanel({ versus }: { versus: Versus }) {
   ));
 }
 
-/** The tab a hash names, or the first when it names none. */
-function tabFromHash(hash: string): string {
-  const id = hash.replace(/^#/, "");
-  return TABS.some((tab) => tab.id === id) ? id : TABS[0].id;
-}
-
 /**
  * WAI-ARIA tabs: arrows and Home/End move between them, and only the open one
  * sits in the tab order. Before hydration, every comparison is a visible,
@@ -261,7 +255,8 @@ function ComparisonTabs() {
     // opens it and brings the tabs into view, since the browser cannot scroll
     // to a panel that was hidden when it looked.
     const followHash = () => {
-      const id = tabFromHash(window.location.hash);
+      const hash = window.location.hash.slice(1);
+      const id = TABS.find((tab) => tab.id === hash)?.id ?? TABS[0].id;
       scrollToHash.current = window.location.hash === `#${id}`;
       setActive(id);
     };

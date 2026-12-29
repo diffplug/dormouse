@@ -65,23 +65,6 @@ function headerComment(text) {
   return lines.join('');
 }
 
-/**
- * One shell function, taken from `text` by name. The last definition wins: a
- * helper the installer body and the `manage` heredoc both define is tested as
- * the installed copy.
- */
-function extractFunction(text, name) {
-  const lines = text.split('\n');
-  const open = `${name}() {`;
-  let start = -1;
-  for (let i = 0; i < lines.length; i += 1) if (lines[i] === open) start = i;
-  if (start < 0) throw new Error(`no definition of ${name}()`);
-  for (let i = start; i < lines.length; i += 1) {
-    if (lines[i] === '}') return lines.slice(start, i + 1).join('\n');
-  }
-  throw new Error(`unterminated ${name}()`);
-}
-
 /** One shell word holding `s` verbatim, newlines included. */
 const sq = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
 
@@ -433,6 +416,7 @@ export function run() {
   try {
     for (const { platform, file } of PLATFORMS) {
       const text = readRepoFile(file);
+      const lines = text.split('\n');
       let helpers;
       try {
         helpers = [
@@ -454,7 +438,14 @@ export function run() {
           'restore_workspace_state',
           'cleanup',
         ]
-          .map((name) => extractFunction(text, name))
+          .map((name) => {
+            // Test the installed copy when the installer and manage both define it.
+            const start = lines.lastIndexOf(`${name}() {`);
+            if (start < 0) throw new Error(`no definition of ${name}()`);
+            const end = lines.indexOf('}', start + 1);
+            if (end < 0) throw new Error(`unterminated ${name}()`);
+            return lines.slice(start, end + 1).join('\n');
+          })
           .join('\n\n');
         // The runtime resolution, up to the `die` a failed `pnpm exec` takes.
         // macOS names BSD mktemp by path; point it at a stub any mktemp serves.
@@ -513,7 +504,7 @@ export function run() {
       // GNU `mktemp -t` refuses a template without XXX, so macOS names BSD's.
       if (platform === 'macOS') {
         checked += 1;
-        const bare = text.split('\n').filter((line) => /(?<![\w/])mktemp (?:-d )?-t /.test(line));
+        const bare = lines.filter((line) => /(?<![\w/])mktemp (?:-d )?-t /.test(line));
         if (bare.length) failures.push(`macOS  mktemp -t by bare name:\n    ${bare.join('\n    ')}`);
       }
       // `purge` deletes state only once `uninstall` has removed bin/run-relay:
@@ -633,7 +624,8 @@ export function run() {
         // The same options `manage` sets. `pipefail` is not incidental here: it
         // is the setting that turns an early `grep -q` into a wrong answer.
         const script = `set -euo pipefail\n${helpers}\n${body}\n`;
-        const res = spawnSync('bash', ['-c', script], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+        // Git Bash on Windows can truncate a long -c argument in the middle of a helper.
+        const res = spawnSync('bash', ['-s'], { input: script, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
         const got = (res.stdout ?? '').trim();
         if (res.status !== 0 || got !== expected) {
           failures.push(

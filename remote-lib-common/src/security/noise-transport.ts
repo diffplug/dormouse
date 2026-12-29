@@ -9,7 +9,6 @@
  */
 
 import {
-  concatBytes,
   lengthPrefixedConcat,
   readUint32BE,
   utf8Decode,
@@ -140,17 +139,27 @@ export type TransportPlaintext =
 export function encodeTransportPlaintext(frame: TransportPlaintext): Uint8Array {
   switch (frame.kind) {
     case 'keepalive':
-      return concatBytes(
-        Uint8Array.of(TRANSPORT_KIND_KEEPALIVE),
-        new Uint8Array(KEEPALIVE_BODY_SIZE),
-      );
-    case 'control':
-      return concatBytes(Uint8Array.of(TRANSPORT_KIND_CONTROL), encodeControlBody(frame.value));
-    case 'stream':
+      // The keepalive kind and its entire body are zero.
+      return new Uint8Array(1 + KEEPALIVE_BODY_SIZE);
+    case 'control': {
+      const json = utf8Encode(JSON.stringify(frame.value));
+      if (json.length > CONTROL_PAYLOAD_SIZE) {
+        throw new NoiseTransportError('control message exceeds the control payload size');
+      }
+      const bytes = new Uint8Array(1 + CONTROL_PAYLOAD_SIZE);
+      bytes[0] = TRANSPORT_KIND_CONTROL;
+      bytes.set(json, 1);
+      return bytes;
+    }
+    case 'stream': {
       if (frame.body.length > MAX_STREAM_BODY_LENGTH) {
         throw new NoiseTransportError('stream body exceeds one Noise message');
       }
-      return concatBytes(Uint8Array.of(TRANSPORT_KIND_STREAM), frame.body);
+      const bytes = new Uint8Array(1 + frame.body.length);
+      bytes[0] = TRANSPORT_KIND_STREAM;
+      bytes.set(frame.body, 1);
+      return bytes;
+    }
   }
 }
 
@@ -179,42 +188,28 @@ export function decodeTransportPlaintext(plaintext: Uint8Array): TransportPlaint
       // as a `Buffer` whose `subarray` is a live view the caller may reuse.
       return { kind: 'stream', body: new Uint8Array(body) };
     }
-    case TRANSPORT_KIND_CONTROL:
-      return { kind: 'control', value: decodeControlBody(body) };
+    case TRANSPORT_KIND_CONTROL: {
+      if (body.length !== CONTROL_PAYLOAD_SIZE) {
+        throw new NoiseTransportError('control body is not the control payload size');
+      }
+      let end = body.length;
+      while (end > 0 && body[end - 1] === 0) end--;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(utf8Decode(body.subarray(0, end)));
+      } catch {
+        throw new NoiseTransportError('control message is not JSON');
+      }
+      // A plain object only: an array or a bare number would reach consumers that
+      // read named fields off whatever they were handed.
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new NoiseTransportError('control message is not an object');
+      }
+      return { kind: 'control', value: parsed as Record<string, unknown> };
+    }
     default:
       throw new NoiseTransportError('unknown transport kind');
   }
-}
-
-/** UTF-8 JSON, NUL-padded to exactly {@link CONTROL_PAYLOAD_SIZE}. */
-function encodeControlBody(value: Record<string, unknown>): Uint8Array {
-  const json = utf8Encode(JSON.stringify(value));
-  if (json.length > CONTROL_PAYLOAD_SIZE) {
-    throw new NoiseTransportError('control message exceeds the control payload size');
-  }
-  const body = new Uint8Array(CONTROL_PAYLOAD_SIZE);
-  body.set(json);
-  return body;
-}
-
-function decodeControlBody(body: Uint8Array): Record<string, unknown> {
-  if (body.length !== CONTROL_PAYLOAD_SIZE) {
-    throw new NoiseTransportError('control body is not the control payload size');
-  }
-  let end = body.length;
-  while (end > 0 && body[end - 1] === 0) end--;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(utf8Decode(body.subarray(0, end)));
-  } catch {
-    throw new NoiseTransportError('control message is not JSON');
-  }
-  // A plain object only: an array or a bare number would reach consumers that
-  // read named fields off whatever they were handed.
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new NoiseTransportError('control message is not an object');
-  }
-  return parsed as Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------

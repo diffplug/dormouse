@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import type { OpenVSXExtension } from '../../lib/themes';
 import { ModalCloseButton, modalSurface, NativeModalDialog } from '../design';
 import {
@@ -29,104 +29,38 @@ export function ThemeStoreDialog({
   const [installing, setInstalling] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Every search takes a new epoch, so only the newest search may write its
-  // outcome: an earlier query can answer after a later one.
   const searchEpoch = useRef(0);
 
-  // A debounce still pending at unmount would search for a closed store.
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+  useEffect(() => () => {
+    if (debounceRef.current !== null) clearTimeout(debounceRef.current);
   }, []);
 
-  const doSearch = useCallback(async (value: string) => {
+  const handleInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value;
+    // Supersede pending answers at the keystroke, including during the debounce.
     const epoch = ++searchEpoch.current;
-    const newest = () => searchEpoch.current === epoch;
-    if (!value.trim()) {
-      setResults([]);
-      // The request this supersedes has its `finally` gated off, so clear the
-      // spinner it left; an earlier failure's banner has no query left either.
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await searchThemes(value, 0, 20);
-      if (newest()) setResults(response.extensions);
-    } catch (reason) {
-      if (newest()) setError(reason instanceof Error ? reason.message : 'Search failed');
-    } finally {
-      if (newest()) setLoading(false);
-    }
-  }, []);
-
-  const handleInput = (value: string) => {
+    const searching = Boolean(value.trim());
     setQuery(value);
-    // Searching from the keystroke, not from when the debounce fires: until
-    // then the empty results would otherwise read as "No themes found". The
-    // new epoch keeps a search still in flight from clearing that early.
-    ++searchEpoch.current;
-    setLoading(Boolean(value.trim()));
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => doSearch(value), 300);
-  };
-
-  const handleInstall = async (extension: OpenVSXExtension) => {
-    const key = `${extension.namespace}/${extension.name}`;
-    setInstalling((current) => new Set(current).add(key));
-    setError(null);
-    try {
-      const themes = await fetchExtensionThemes(extension.namespace, extension.name);
-      // The Themes category also lists icon-theme extensions, which carry no color theme.
-      if (themes.length === 0) throw new Error('This extension has no color themes');
-      for (const theme of themes) addInstalledTheme(theme);
-      if (themes[0]) {
-        setActiveThemeId(themes[0].id);
-        applyTheme(themes[0]);
+    setLoading(searching);
+    if (debounceRef.current !== null) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(async () => {
+      setError(null);
+      if (!searching) {
+        setResults([]);
+        return;
       }
-      onThemesChanged();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Install failed');
-    } finally {
-      setInstalling((current) => {
-        const next = new Set(current);
-        next.delete(key);
-        return next;
-      });
-    }
-  };
-
-  // No `window.confirm` gate: native dialogs are not dependable in the desktop
-  // webview (DESIGN.md -> Don't), and a Remove gated on one silently did
-  // nothing there. The button is already an explicit per-extension action, and
-  // re-installing is one click away in this same dialog.
-  const handleRemoveExtension = (extensionId: string) => {
-    for (const theme of getInstalledThemes()) {
-      if (theme.origin.kind === 'installed' && theme.origin.extensionId === extensionId) {
-        removeInstalledTheme(theme.id);
+      try {
+        const response = await searchThemes(value, 0, 20);
+        if (searchEpoch.current === epoch) setResults(response.extensions);
+      } catch (reason) {
+        if (searchEpoch.current === epoch) setError(reason instanceof Error ? reason.message : 'Search failed');
+      } finally {
+        if (searchEpoch.current === epoch) setLoading(false);
       }
-    }
-    restoreActiveTheme();
-    onThemesChanged();
+    }, 300);
   };
 
-  const isInstalled = (extension: OpenVSXExtension) => {
-    const key = `${extension.namespace}/${extension.name}`;
-    return getInstalledThemes().some(
-      (theme) => theme.origin.kind === 'installed' && theme.origin.extensionId === key,
-    );
-  };
-
-  // Bundled themes came from OpenVSX with the same `<namespace>.<name>.<slug>`
-  // ids an install would write, so installing one would duplicate them.
-  const isBundled = (extension: OpenVSXExtension) => {
-    const prefix = `${extension.namespace}.${extension.name}.`;
-    return getBundledThemes().some((theme) => theme.id.startsWith(prefix));
-  };
-
+  const installedThemes = results.length ? getInstalledThemes() : [];
   return (
     <NativeModalDialog
       onClose={onClose}
@@ -142,7 +76,7 @@ export function ThemeStoreDialog({
           <input
             type="text"
             value={query}
-            onChange={(event) => handleInput(event.target.value)}
+            onChange={handleInput}
             placeholder="Search themes..."
             autoFocus
             className="w-full rounded border border-input-border bg-input-bg px-3 py-1.5 text-sm text-foreground outline-none placeholder:opacity-65"
@@ -166,8 +100,33 @@ export function ThemeStoreDialog({
           ) : null}
           {results.map((extension) => {
             const key = `${extension.namespace}/${extension.name}`;
-            const installed = isInstalled(extension);
+            // Installing a bundled extension would duplicate its <namespace>.<name>.<slug> ids.
+            const prefix = `${extension.namespace}.${extension.name}.`;
+            const bundled = getBundledThemes().some((theme) => theme.id.startsWith(prefix));
+            const installed = installedThemes.some(({ origin }) => origin.kind === 'installed' && origin.extensionId === key);
             const isInstallingThis = installing.has(key);
+            const install = async () => {
+              setInstalling((current) => new Set(current).add(key));
+              setError(null);
+              try {
+                const themes = await fetchExtensionThemes(extension.namespace, extension.name);
+                // The Themes category also lists icon-theme extensions, which carry no color theme.
+                if (themes.length === 0) throw new Error('This extension has no color themes');
+                for (const theme of themes) addInstalledTheme(theme);
+                setActiveThemeId(themes[0].id);
+                applyTheme(themes[0]);
+                onThemesChanged();
+              } catch (reason) {
+                setError(reason instanceof Error ? reason.message : 'Install failed');
+              } finally {
+                setInstalling((current) => {
+                  const next = new Set(current);
+                  next.delete(key);
+                  return next;
+                });
+              }
+            };
+
             return (
               <div key={key} className="flex items-center gap-3 rounded px-2 py-2 transition-opacity hover:opacity-85">
                 {extension.files?.icon ? (
@@ -185,12 +144,19 @@ export function ThemeStoreDialog({
                     {extension.namespace} - {extension.downloadCount.toLocaleString()} downloads
                   </div>
                 </div>
-                {isBundled(extension) ? (
+                {bundled ? (
                   <span className="shrink-0 px-2 py-1 text-sm text-muted">Built in</span>
                 ) : installed ? (
                   <button
                     type="button"
-                    onClick={() => handleRemoveExtension(key)}
+                    onClick={() => {
+                      // Re-read at click time in case another tab changed the installed set.
+                      for (const { id, origin } of getInstalledThemes()) {
+                        if (origin.kind === 'installed' && origin.extensionId === key) removeInstalledTheme(id);
+                      }
+                      restoreActiveTheme();
+                      onThemesChanged();
+                    }}
                     className="shrink-0 rounded px-2 py-1 text-sm text-muted transition-colors hover:text-foreground"
                   >
                     Remove
@@ -198,7 +164,7 @@ export function ThemeStoreDialog({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => handleInstall(extension)}
+                    onClick={install}
                     disabled={isInstallingThis}
                     className="shrink-0 rounded bg-button-bg px-2 py-1 text-sm text-button-fg transition-opacity hover:opacity-90 disabled:opacity-50"
                   >

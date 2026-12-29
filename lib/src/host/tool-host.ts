@@ -14,10 +14,8 @@ import { resolveUpstreamUrl } from './git-upstream';
 import { listTools } from './tool-list';
 import { listOpenHandlers, resolveOpenTool } from './tool-open';
 import { ensureImproveNote } from './improve-note';
-import type { ToolInput } from './tool-input';
-import { parseBrowserSection, type ToolEntry } from './tool-registry';
+import { parseBrowserSection } from './tool-registry';
 import { mergeBrowserConfig, toolViewport } from './browser-config';
-import type { BrowserViewportConfig } from 'dor-lib-common/browser-viewports';
 import { readUserBrowserConfig, readUserToolFile, resolveUserTool, userToolConfigPath } from './tool-user-config';
 import {
   FileToolTrustStore,
@@ -31,26 +29,6 @@ import {
 
 export interface ToolHost {
   handle(request: ToolHostRequest): Promise<ToolControlResult>;
-}
-
-/** The `ok` result for a project Tool after its trust gate. */
-function okResult(
-  entry: ToolEntry,
-  input: ToolInput,
-  source: { projectRoot: string; path: string; warnings: readonly string[] },
-  browserConfig: BrowserViewportConfig,
-): ToolControlResult {
-  return {
-    status: 'ok',
-    projectRoot: source.projectRoot,
-    path: source.path,
-    name: entry.name,
-    ...input,
-    render: entry.render,
-    viewport: toolViewport(entry.render, entry.viewport, browserConfig),
-    port: entry.port,
-    warnings: [...source.warnings],
-  };
 }
 
 /**
@@ -84,7 +62,8 @@ export function createToolHost(options: { stateDir?: string; userConfigPath?: st
       try {
         const userPath = options.userConfigPath ?? userToolConfigPath();
         if (request.op === 'browser-config') {
-          return { status: 'browser-config', config: await readBrowserConfig(request.cwd, userPath) };
+          const user = await readUserBrowserConfig(userPath);
+          return { status: 'browser-config', config: mergeBrowserConfig(user, await projectBrowserConfig(request.cwd, userPath)) };
         }
         if (request.op === 'open') return await resolveOpenTool(request, userPath);
         if (request.op === 'open-handlers') return { status: 'open-handlers', handlers: await listOpenHandlers(request, userPath) };
@@ -95,8 +74,12 @@ export function createToolHost(options: { stateDir?: string; userConfigPath?: st
         if (project?.status === 'ok') {
           // Only the user's browser presets: a malformed user Tool must not
           // fail a project Tool.
-          return okResult(project.entry, project.input, { projectRoot: project.projectRoot, path: project.path, warnings: project.file.warnings },
-            mergeBrowserConfig(await readUserBrowserConfig(userPath), project.file.browser));
+          const { entry, input, projectRoot, path, file } = project;
+          const config = mergeBrowserConfig(await readUserBrowserConfig(userPath), file.browser);
+          return {
+            status: 'ok', projectRoot, path, name: entry.name, ...input, render: entry.render,
+            viewport: toolViewport(entry.render, entry.viewport, config), port: entry.port, warnings: [...file.warnings],
+          };
         }
         if (project && project.status !== 'no-file' && project.status !== 'unknown-tool') return project;
 
@@ -105,8 +88,10 @@ export function createToolHost(options: { stateDir?: string; userConfigPath?: st
         const broken = file?.broken.get(request.name);
         if (broken) return { status: 'error', message: broken.message };
         const entry = file?.tools.get(request.name);
-        if (file && entry) return await resolveUserTool(file, entry, request.cwd, args,
-          request.global ? mergeBrowserConfig(file.browser) : await readBrowserConfig(request.cwd, userPath));
+        if (file && entry) {
+          const layer = request.global ? undefined : await projectBrowserConfig(request.cwd, userPath);
+          return await resolveUserTool(file, entry, request.cwd, args, mergeBrowserConfig(file.browser, layer));
+        }
         if (project && (project.status !== 'no-file' || !file)) return project;
         return { status: 'unknown-tool', projectRoot: dirname(userPath), path: userPath, names: [...(file?.names ?? [])].sort() };
       } catch (error) {
@@ -117,9 +102,7 @@ export function createToolHost(options: { stateDir?: string; userConfigPath?: st
 }
 
 /** Same bounded discovery and parsing as Tools, without their execution gate. */
-async function readBrowserConfig(cwd: string, userPath: string): Promise<BrowserViewportConfig> {
-  const user = await readUserBrowserConfig(userPath);
+async function projectBrowserConfig(cwd: string, userPath: string) {
   const found = await findToolFile(cwd, { userPath });
-  const project = found ? parseBrowserSection(found.text, found.path) : undefined;
-  return mergeBrowserConfig(user, project);
+  return found ? parseBrowserSection(found.text, found.path) : undefined;
 }

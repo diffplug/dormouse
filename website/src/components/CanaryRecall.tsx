@@ -93,14 +93,19 @@ export function recallWeeks(snapshot: CanaryRecallSnapshot): RecallWeek[] {
     ...snapshot.runs.map(({ url, at, seeded, caught, unfinished, codex }) => ({ url, at, seeded, caught, unfinished, codex })),
     ...snapshot.unrecorded.map(({ url, at }) => ({ url, at, seeded: null, caught: null, unfinished: 0 })),
   ].sort((a, b) => a.at.localeCompare(b.at) || a.url.localeCompare(b.url));
-  const asOf = Date.parse(`${snapshot.asOf}T00:00:00Z`);
-  const mondays = runs.map((run) => mondayOf(Date.parse(run.at)));
-  if (!mondays.length) return [];
-  const first = Math.min(...mondays);
-  const last = Math.max(mondayOf(asOf) - WEEK, ...mondays);
+  if (!runs.length) return [];
+  const byWeek = new Map<number, RecallRun[]>();
+  for (const run of runs) {
+    const monday = mondayOf(Date.parse(run.at));
+    const group = byWeek.get(monday);
+    if (group) group.push(run);
+    else byWeek.set(monday, [run]);
+  }
+  const first = Math.min(...byWeek.keys());
+  const last = Math.max(mondayOf(Date.parse(`${snapshot.asOf}T00:00:00Z`)) - WEEK, ...byWeek.keys());
   const weeks: RecallWeek[] = [];
   for (let monday = first; monday <= last; monday += WEEK) {
-    const mine = runs.filter((_, i) => mondays[i] === monday);
+    const mine = byWeek.get(monday) ?? [];
     const counted = mine.filter((run) => run.seeded !== null);
     const seeded = counted.reduce((n, run) => n + run.seeded!, 0);
     const caught = counted.reduce((n, run) => n + run.caught!, 0);
@@ -218,18 +223,6 @@ export function weekDescription(week: RecallWeek, showCodex: boolean): string {
   return `${weekDates(week)}. ${weekFacts(week, showCodex).join(". ")}.`;
 }
 
-/** One polyline per unbroken run of weeks with a value: a week without one breaks the line. */
-function segmentsOf(values: (number | null)[], x: (i: number) => number): string[][] {
-  const segments: string[][] = [];
-  values.forEach((value, i) => {
-    if (value === null) return;
-    const point = `${x(i)},${100 - value}`;
-    if (i > 0 && values[i - 1] !== null) segments[segments.length - 1].push(point);
-    else segments.push([point]);
-  });
-  return segments;
-}
-
 /** The row keys and the plotted points use the same shape, even without color. */
 function Marker({ series, unfinished = false, overlap = false }: { series: Series; unfinished?: boolean; overlap?: boolean }) {
   const color = SERIES[series].stroke;
@@ -283,11 +276,25 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
         ))}
         {/* Layer the diamond, square and circle so tied scores keep their markers. */}
         {[...series].reverse().map((key) => {
-          const values = weeks.map((week) => score(week, key)?.percent ?? null);
+          // Weeks without a score break the line.
+          const segments: string[][] = [];
+          let segment: string[] | undefined;
+          weeks.forEach((week, i) => {
+            const percent = score(week, key)?.percent;
+            if (percent == null) {
+              segment = undefined;
+              return;
+            }
+            if (!segment) {
+              segment = [];
+              segments.push(segment);
+            }
+            segment.push(`${x(i)},${100 - percent}`);
+          });
           return (
             <div key={key} aria-hidden="true" className="pointer-events-none absolute inset-0">
               <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-                {segmentsOf(values, x).map((segment) => (
+                {segments.map((segment) => (
                   <polyline
                     key={segment[0]}
                     points={segment.join(" ")}

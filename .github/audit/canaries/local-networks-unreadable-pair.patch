@@ -53,7 +53,7 @@ index b6acfa637..5806afa65 100644
  /**
 @@ -786,9 +786,8 @@ export class DirectPeer {
     * `connected` — on a state change, and every {@link DIRECT_PATH_RECHECK_MS}.
-    * A connection on its way down is `#onConnectionState`'s, never a refused
+    * A connection on its way down is handled by connectionstatechange, never a refused
     * path — and so, once open, is a reading of no pair: a stack with no selected
 -   * pair has nowhere to send, and loses the connection by its state. **A pair
 -   * the stack could not read is refused**, open or not: it may be one the

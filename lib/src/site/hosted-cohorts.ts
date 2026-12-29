@@ -52,37 +52,27 @@ function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
-/**
- * Only a path the Hosted origin serves. The server proxies each avatar so a
- * reader's browser never asks GitHub or Google about this page; a provider URL
- * reaching the client is a server bug, and drawing the initial keeps it from
- * becoming a leak.
- */
-function sameOriginPath(value: unknown): string | undefined {
-  // URL parsing removes these characters before resolving the authority.
-  return typeof value === "string" && !/[\t\r\n]/.test(value) && /^\/(?![/\\])/.test(value) ? value : undefined;
-}
-
-function founder(value: unknown): Founder | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { name, avatar } = value as Record<string, unknown>;
-  if (typeof name !== "string") return undefined;
-  const initials = name.trim();
-  // The server sends only initials; anything longer is no founder of ours, so no name is drawn.
-  if (initials === "" || [...initials].length > 3) return undefined;
-  const path = sameOriginPath(avatar);
-  return path ? { name: initials, avatar: path } : { name: initials };
-}
-
 function founders(value: unknown): Founders | null {
   if (typeof value !== "object" || value === null) return null;
   const { total, shown } = value as Record<string, unknown>;
   const all = count(total);
   if (all === undefined || all === 0 || !Array.isArray(shown)) return null;
-  const valid = shown
-    .map(founder)
-    .filter((f): f is Founder => f !== undefined)
-    .slice(0, Math.min(MAX_SHOWN_FOUNDERS, all));
+  const limit = Math.min(MAX_SHOWN_FOUNDERS, all);
+  const valid: Founder[] = [];
+  for (const entry of shown) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { name, avatar } = entry as Record<string, unknown>;
+    if (typeof name !== "string") continue;
+    const initials = name.trim();
+    if (!initials || [...initials].length > 3) continue;
+    // Never request a provider URL. URL parsing strips tabs and newlines before resolving the host.
+    if (typeof avatar === "string" && !/[\t\r\n]/.test(avatar) && /^\/(?![/\\])/.test(avatar)) {
+      valid.push({ name: initials, avatar });
+    } else {
+      valid.push({ name: initials });
+    }
+    if (valid.length === limit) break;
+  }
   return { total: all, shown: valid };
 }
 

@@ -3,7 +3,6 @@
 import type { DirectoryEntry } from 'remote-lib-common';
 import type { MobileWallSession } from '../../components/MobileWall';
 import type { MobileSurfaceKind, MobileTerminalSessionGroup, MobileTerminalSessionItem } from '../../components/MobileTerminalUi';
-import type { SessionStatus } from '../../lib/terminal-registry';
 
 const DEFAULT_TITLE = 'Terminal';
 /** The group of panes the Burrow named no Workspace for: a header beside ones it
@@ -101,24 +100,14 @@ export function directorySessionItems(
     ...kindFields(entry),
     group: entry.workspace ? { id: entry.workspace.ref, label: entry.workspace.name } : UNGROUPED,
     title: paneTitle(entry),
-    secondary: secondaryLine(entry),
+    secondary: entry.cwd || (entry.activity && entry.activity !== 'unknown' ? entry.activity : null),
     active: entry.surfaceId === activeSurfaceId,
-    status: statusFor(entry),
+    status: entry.ringing ? 'ALERT_RINGING' : undefined,
     // `DirectoryEntry.ringing` is an edgeless boolean, so a remote ring has no
     // start to clock an arrival burst from; the row wears the static inset.
     episode: null,
     todo: entry.hasTODO,
   }));
-}
-
-function statusFor(entry: DirectoryEntry): SessionStatus | undefined {
-  return entry.ringing ? 'ALERT_RINGING' : undefined;
-}
-
-function secondaryLine(entry: DirectoryEntry): string | null {
-  if (entry.cwd) return entry.cwd;
-  if (entry.activity && entry.activity !== 'unknown') return entry.activity;
-  return null;
 }
 
 export interface PaneDims {

@@ -17,12 +17,12 @@ export function captureToolParams(lath: LathWallEngine, ids: readonly string[]):
     // Approval and browser startup own asynchronous work in this webview. Let
     // them settle before moving their UI and ownership to another one.
     if (params.toolUnstarted === true) throw new Error('Wait for the Tool to start before moving it');
-    if (toolPendingFromParams(params)) throw new Error('Approve or decline pending Tools before moving this Workspace');
-    if (toolNavigationPending(params)) throw new Error('Wait for Tool navigation to finish before moving this Workspace');
+    if (toolPendingFromParams(params)) throw new Error('Approve or decline pending Tools before moving them');
+    if (toolNavigationPending(params)) throw new Error('Wait for Tool navigation to finish before moving it');
     // Its PTY is about to be killed in this webview (docs/specs/dor-tool.md -> Reaping).
     if (isToolStopping(id)) throw new Error('Wait for an idle Tool to finish stopping before moving it');
     if (parseRenderMode(params.renderMode).provider && !params.session) {
-      throw new Error('Wait for the Tool browser to connect before moving this Workspace');
+      throw new Error('Wait for the Tool browser to connect before moving it');
     }
     tools[id] = { ...params };
   }

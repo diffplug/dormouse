@@ -8,30 +8,26 @@ import {
 
 let materializedVars = new Map<string, string>();
 
-function readHostVars(): Record<string, string> {
-  // Inline fallbacks otherwise hide newly supplied stylesheet/inherited values.
-  // Remove only values we still own before reading the host's current cascade.
+/** Remove the inline fallbacks we wrote that nobody has since overwritten. */
+function removeOwnedVars(): void {
   for (const [name, value] of materializedVars) {
     if (normalized(document.body.style.getPropertyValue(name)) === value) {
       document.body.style.removeProperty(name);
     }
   }
-  const vars: Record<string, string> = {};
-  const styles = getComputedStyle(document.body);
-
-  for (const name of RESOLVABLE_VSCODE_VAR_NAMES) {
-    const value = normalized(styles.getPropertyValue(name));
-    if (!value) continue;
-    vars[name] = value;
-  }
-
-  return vars;
 }
 
 function recomputeDocumentVars(): void {
-  if (typeof document === 'undefined') return;
-
-  const desired = resolveMissingVscodeThemeVars(readHostVars(), inferVscodeThemeKind());
+  // Inline fallbacks otherwise hide newly supplied stylesheet/inherited values,
+  // so drop ours before reading the host's current cascade.
+  removeOwnedVars();
+  const styles = getComputedStyle(document.body);
+  const hostVars: Record<string, string> = {};
+  for (const name of RESOLVABLE_VSCODE_VAR_NAMES) {
+    const value = normalized(styles.getPropertyValue(name));
+    if (value) hostVars[name] = value;
+  }
+  const desired = resolveMissingVscodeThemeVars(hostVars, inferVscodeThemeKind());
   materializedVars = reconcileMaterializedVars(document.body.style, materializedVars, desired);
 }
 
@@ -62,11 +58,7 @@ export function installVscodeThemeVarResolver(): () => void {
   return () => {
     disposed = true;
     observer.disconnect();
-    for (const [name, value] of materializedVars) {
-      if (normalized(document.body.style.getPropertyValue(name)) === value) {
-        document.body.style.removeProperty(name);
-      }
-    }
+    removeOwnedVars();
     materializedVars = new Map();
   };
 }

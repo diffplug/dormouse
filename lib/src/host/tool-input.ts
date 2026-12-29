@@ -57,7 +57,8 @@ function localFileUrlPath(input: string): string {
     // Not a URL at all: refused below.
   }
   if (url?.protocol !== 'file:') throw new ToolFileError('expected a local path or file: URL, not another URL or a Surface handle');
-  if (!namesThisHost(url.hostname)) throw new ToolFileError(`not a file on this machine: ${input}`);
+  // The URL parser already lowercased the host and emptied `localhost`.
+  if (!namesMachine(url.hostname, hostname().toLowerCase())) throw new ToolFileError(`not a file on this machine: ${input}`);
   url.hostname = '';
   try {
     return fileURLToPath(url);
@@ -65,12 +66,6 @@ function localFileUrlPath(input: string): string {
     // An encoded separator, or a Windows URL without a drive or share.
     throw new ToolFileError(`not a local file path: ${input}`);
   }
-}
-
-/** The URL parser has already lowercased `host` and turned `localhost` into
- * the empty host. */
-function namesThisHost(host: string): boolean {
-  return namesMachine(host, hostname().toLowerCase());
 }
 
 export async function resolveToolInput(
@@ -92,7 +87,7 @@ export async function resolveToolInput(
     if (args.length) throw new ToolFileError(`tool '${entry.name}': use an argument-list run to accept arguments`);
     return { run: entry.run, key };
   }
-  const run = runList.flatMap(arg => arg === ARGS_ELEMENT ? [...args] : [substituteToolTokens(arg, substitution, entry.name)]);
+  const run = runList.flatMap(arg => arg === ARGS_ELEMENT ? args : [substituteToolTokens(arg, substitution, entry.name)]);
   if (!runHasTarget && !runList.includes(ARGS_ELEMENT)) run.push(...args);
   if (run.some(hasShellInputControls)) throw new ToolFileError('tool arguments cannot contain terminal control characters');
   if (!run[0]?.trim()) throw new ToolFileError('tool argument list must name an executable');

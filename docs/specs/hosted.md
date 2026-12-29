@@ -25,7 +25,7 @@ Every Worker but `dormouse-frames` answers `/api/health` and, but `dormouse-try`
 
 The pgstencil packages (core, auth, stripe) install from npm: `docs/specs/security-hosted.md` -> "Deployment boundary". The auth and billing migrations are owned by their packages; Dormouse's own tables migrate from `hosted/server/dormouse-migrations/`. **Never read `pgstencil_billing.accounts` or `checkouts`, or restate its access rule**: `@pgstencil/stripe`'s helpers and `owner_access` view answer those. **Never edit a merged migration**: a migrated database never reruns one, so append the next number (pinned by `hosted/server/tests/migrations.test.ts`).
 
-**Must declare every required peer dependency of the installed packages in `hosted/package.json`'s `dependencies`**, so they share Hosted's copy and Renovate updates them. **Never put an optional peer (pgstencil's tooling) in `dependencies`.**
+**Must declare every required peer dependency of the installed packages in `hosted/package.json`'s `dependencies`**, so they share Hosted's copy and dependency updates reach them. **Never put an optional peer (pgstencil's tooling) in `dependencies`.**
 
 Source of truth: `WORKERS` in `hosted/scripts/workers.mjs`; `workerApp` in `hosted/server/worker-app.ts`; `hosted/server/runtime-roles.sql`. Pinned by `hosted/server/tests/boundary.test.ts` and `hosted/server/tests/runtime-roles.test.ts`.
 
@@ -63,7 +63,7 @@ Continuing past the sign-in notice is how an account agrees to the Hosted terms 
 - **`TERMS_VERSION` is the policy pages' revision date** and changes with every revision of the terms or the privacy policy.
 - **Must keep each published version of both policies as a static file, `website/public/terms/<version>/index.html` and `website/public/privacy/<version>/index.html`, served at `https://dormouse.sh/terms/<version>/` and `https://dormouse.sh/privacy/<version>/`; never change or remove one.** The current version's file holds what its live page renders (`website/src/pages/policy-archive.test.tsx`).
 - **Must link the agreed version's archive, never the live page,** from the purchase agreement and what confirms it: checkout, the `/billing` confirmation, and the purchase email.
-- **Must record each account's first acceptance of each version**, after a sign-in that continued past the notice, current version only.
+- **Must record each account’s first acceptance of the current version** after sign-in only if the user continued past that version’s notice.
 
 Source of truth: `termsRoutes` in `hosted/server/terms.ts`; `TERMS_VERSION` and `termsArchiveUrl` in `hosted/server/policy-constants.ts`.
 
@@ -86,7 +86,7 @@ The account Worker bills through `@pgstencil/stripe` (`docs/specs/pricing.md` ->
 | `POST /api/billing/checkout` | login cookie, exact `Origin`, JSON `{ plan, ref?, terms, autoRenew, price }` | 200 `{ url }` of Stripe Checkout |
 | `POST /api/billing/confirm` | login cookie, exact `Origin`, JSON `{ checkout }` | 200, the `GET` body |
 | `POST /api/billing/portal` | login cookie, exact `Origin` | 200 `{ url }` of the customer portal |
-| `PUT /api/billing/founder` | login cookie, exact `Origin`, JSON `{ shown, name? }` | 200, the `GET` body; leaving, 204 |
+| `PUT /api/billing/founder` | login cookie, exact `Origin`, JSON `{ shown, name?, useInitials? }`, both required while `shown` | 200, the `GET` body; leaving, 204 |
 | `POST /api/billing/withdraw` | login cookie, exact `Origin`, JSON `{ subscription }` | 200, the `GET` body |
 | `POST /api/billing/webhook` | `Stripe-Signature` over the raw body | 200 once `webhook()` committed |
 | `GET /api/hosted/cohorts` | none | 200 `{ cohort?, seatsLeft?, founders: { total, shown } }` |
@@ -159,7 +159,7 @@ Errors are JSON `{ message }`; it needs no entitlement and works with billing cl
 - **Must record, so refund, what an earlier attempt ended**: a subscription ended for `closure`, or named on the hold and ended for no reason within its attempt; racing records merge. A failure lifts the hold, deleting one naming none; a closure outlives its request (rationale).
 - **Never answer a checkout URL for an account gone or under a hold younger than `CLOSING_HOLD_MINUTES`**: checked once it opened, the checkout is expired (409 `ACCOUNT_CLOSING`).
 - **Must end, and refund as closing does, a subscription the webhook finds current for an owner with no `"user"` row**, recorded unsettled on its closure first; a failed end fails the event.
-- **Must then refund what closing owes** (`docs/specs/pricing.md` -> "Checkout and entitlement"): a first payment while `purchaseStanding` counts the end a refund, a yearly or founding renewal paid within `REFUND_DAYS` of it. The closure is stamped settled once done, as a withdrawal is ("Billing").
+- **Must then refund what closing owes** (`docs/specs/pricing.md` -> "Checkout and entitlement"): a first payment while `purchaseStanding` counts the end a refund, a yearly or founding renewal paid within `REFUND_DAYS` of it. For settlement see [Billing](#billing).
 - **Must land a closed account on `/closed` on this origin**, signed out; a login there goes to `/account`. What it says: `docs/specs/pricing.md` -> "Checkout and entitlement".
 
 Source of truth: `closureRoutes`, `accountClosing`, and `endAfterClosure` in `hosted/server/closure.ts`; `CloseAccount` and `AccountClosed` in `hosted/src/Closure.tsx`.
@@ -223,13 +223,13 @@ The relay Worker serves the self-host Relay's HTTP API to many accounts: the pat
 
 | Route | On Hosted |
 |---|---|
-| `POST /api/setup/begin`, `/finish` | The passkey joins the account owning the token's Burrow, recorded as that Burrow's: `accountId` is its user ID, `existingCredentialIds` its passkeys, `accountEmail` its verified email, absent without one ([security.md](./security.md) → "What is not defended"); 409 at `MAX_PASSKEYS_PER_ACCOUNT`, naming the account page; `finish`'s session counts toward `MAX_SESSIONS_PER_ACCOUNT` as sign-in's does |
+| `POST /api/setup/begin`, `/finish` | The passkey joins the account owning the token's Burrow, recorded as that Burrow's: `accountId` is its user ID, `existingCredentialIds` its passkeys, `accountEmail` its verified email, absent without one ([security.md](./security.md) → "What is not defended"); `finish` answers 409 at `MAX_PASSKEYS_PER_ACCOUNT`, naming the account page; `finish`'s session counts toward `MAX_SESSIONS_PER_ACCOUNT` as sign-in's does |
 | `POST /api/setup/retire` | Spends only a token one of the session's account's Burrows minted |
 | `POST /api/signin/finish` | The asserted credential's account; `accountId` is its user ID. 401 `NOT_ENTITLED_ERROR`, and no session, for an account not entitled |
 | `POST /api/reauth/begin`, `/finish` | Only the session's account's credentials and nonces |
 | `GET /api/burrows` | The session's account's Burrows, each `online` while it holds a live socket in the account's `RelayRoom` ("Relay sockets") |
 | `POST /api/burrow/setup-token` | 401 for a removed Burrow, 403 `NOT_ENTITLED_ERROR` for an owner not entitled |
-| `POST /api/burrow/passkeys/removed` | As `setup-token`; held means by the token's owner with the asked key, so another account's passkey reads as removed. The `{ credentialIds }` v2.0.0 and v2.1.0 send is answered by id alone (Desktop compatibility) |
+| `POST /api/burrow/passkeys/removed` | As `setup-token`; held means by the token's owner with the asked key, so another account's passkey reads as removed. Only the legacy `{ credentialIds }` request from v2.0.0 and v2.1.0 checks IDs alone (Desktop compatibility) |
 | `POST /api/burrow/enroll` | Always 401 `UNAUTHORIZED_ERROR`: Hosted has no setup password; a Burrow enrolls by device code ("Burrow enrollment") |
 | `GET /api/push/config` | The VAPID public key, or `null` when push is off ("Push") |
 | `POST /api/push/subscribe` | 404 for a Burrow not the session's account's; 400 `endpoint must be a known push service` off the allowlist ("Push") |

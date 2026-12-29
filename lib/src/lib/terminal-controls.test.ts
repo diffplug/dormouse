@@ -186,11 +186,14 @@ describe('outputPaints', () => {
     ['a DECRQSS query, BEL being payload in a DCS', '\x1bP$q\x07m\x1b\\'],
     ['C1 forms', '\x9b?6n\x9d104\x9c'],
     ['an iTerm2 cell-size query', '\x1b]1337;ReportCellSize\x07'],
+    ['mode numbers containing partial matches', '\x1b[?55;047;10490;1:5h'],
     ['nothing', ''],
   ])('discounts %s', (_, data) => expect(outputPaints(data)).toBe(false));
 
   it.each([
     ['text', 'x'],
+    ['a printable character after an OSC', '\x1b]0;title\x07x'],
+    ['a screen switch between inert modes', '\x9b?25;1047;2004l'],
     ['a space', ' '],
     ['a line feed', '\n'],
     ['text inside a synchronized frame', '\x1b[?2026h\x1b[1;1Hhi\x1b[?2026l'],

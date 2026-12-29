@@ -87,24 +87,15 @@ const ROOT_DIAGONAL_LAYOUT: Partial<Record<
 
 const SELECT_TICK_DIRECTIONS: MobileGestureDirection[] = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 
-function translateForPlacement(placement: ChipPlacement): string {
-  switch (placement) {
-    case 'left':
-      return 'translate(-100%, -50%)';
-    case 'right':
-      return 'translate(0, -50%)';
-    case 'topLeft':
-      return 'translate(0, 0)';
-    case 'topRight':
-      return 'translate(-100%, 0)';
-    case 'bottomLeft':
-      return 'translate(0, -100%)';
-    case 'bottomRight':
-      return 'translate(-100%, -100%)';
-    case 'center':
-      return 'translate(-50%, -50%)';
-  }
-}
+const CHIP_TRANSLATE: Record<ChipPlacement, string> = {
+  left: 'translate(-100%, -50%)',
+  right: 'translate(0, -50%)',
+  topLeft: 'translate(0, 0)',
+  topRight: 'translate(-100%, 0)',
+  bottomLeft: 'translate(0, -100%)',
+  bottomRight: 'translate(-100%, -100%)',
+  center: 'translate(-50%, -50%)',
+};
 
 /** A label at `anchor`, which tracks the finger untweened (`translate` is not
  *  in `ROSE_TWEEN`), plus its eased offset, placement, and scale: one function
@@ -118,7 +109,7 @@ function chipStyle(
 ): CSSProperties {
   return {
     translate: `${anchor.x}px ${anchor.y}px`,
-    transform: `translate(${offset.x}px, ${offset.y}px) ${translateForPlacement(placement)} scale(${scale})`,
+    transform: `translate(${offset.x}px, ${offset.y}px) ${CHIP_TRANSLATE[placement]} scale(${scale})`,
     opacity,
   };
 }
@@ -179,34 +170,6 @@ function directionPoint(
 }
 
 type ActiveGestureState = Exclude<MobileGestureTrackingState, { phase: 'idle' }>;
-
-function activeRootDirection(state: ActiveGestureState): MobileGestureDirection | undefined {
-  switch (state.phase) {
-    case 'root': return state.highlightedDirection;
-    case 'options':
-    case 'complete': return state.selectedDirection;
-    case 'quit': return state.parentDirection;
-  }
-}
-
-function activeTickDirection(state: ActiveGestureState): MobileGestureDirection | undefined {
-  switch (state.phase) {
-    case 'root':
-      return state.highlightedDirection;
-    case 'options':
-      return state.candidate?.direction
-        ?? (state.highlightedOptionIndex !== undefined
-          ? MOBILE_GESTURE_OPTION_DIRECTIONS[state.selectedDirection][state.highlightedOptionIndex]
-          : undefined);
-    case 'quit':
-      return state.candidate?.direction
-        ?? (state.highlightedOptionIndex !== undefined
-          ? MOBILE_GESTURE_OPTION_DIRECTIONS[state.baseDirection][state.highlightedOptionIndex]
-          : undefined);
-    case 'complete':
-      return state.candidate.direction;
-  }
-}
 
 function OptionChip({
   label,
@@ -322,8 +285,11 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           entry: offsetBy(state.displayParentEntry, state.displayOrigin),
         }
       : undefined;
-  const rootDirection = activeRootDirection(state);
-  const tickDirection = activeTickDirection(state);
+  let tickDirection = state.phase === 'root' ? state.highlightedDirection : state.candidate?.direction;
+  if (!tickDirection && (state.phase === 'options' || state.phase === 'quit') && state.highlightedOptionIndex !== undefined) {
+    const base = state.phase === 'quit' ? state.baseDirection : state.selectedDirection;
+    tickDirection = MOBILE_GESTURE_OPTION_DIRECTIONS[base][state.highlightedOptionIndex];
+  }
   const selectTicks = SELECT_TICK_DIRECTIONS.map((direction) => {
     const vector = MOBILE_GESTURE_DIRECTION_VECTORS[direction];
     const active = tickDirection === direction;
@@ -365,7 +331,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           }
         : rootOptionLayout(direction, index);
       const active = state.phase === 'root'
-        ? rootDirection === direction
+        ? state.highlightedDirection === direction
         : isCompletingRootOption || (isSelectedGroup && state.phase === 'options' && (
           state.highlightedOptionIndex === optionIndex
           || state.candidate?.optionIndex === optionIndex

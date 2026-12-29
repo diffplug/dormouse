@@ -127,14 +127,12 @@ export function createPtyFlowControl(
     clearTimeout(graces.get(id));
     graces.delete(id);
   };
-  const armGrace = (id: string) => {
+  const clearDebt = (id: string) => {
+    owed.delete(id);
+    allowances.delete(id);
+    stopWatchdog(id);
+    reported.delete(id);
     endGrace(id);
-    const timer = setTimeout(() => {
-      graces.delete(id);
-      if ((owed.get(id) ?? 0) > PTY_HIGH_WATERMARK_CHARS + allowance(id) && !paused.has(id)) pause(id);
-    }, PTY_INPUT_GRACE_MS);
-    (timer as { unref?: () => void }).unref?.();
-    graces.set(id, timer);
   };
 
   return {
@@ -182,28 +180,26 @@ export function createPtyFlowControl(
         if ((owed.get(id) ?? 0) >= PTY_INPUT_CEILING_CHARS + allowance(id)) return;
         resume(id);
       } else if (!graces.has(id)) return;
-      armGrace(id);
+      endGrace(id);
+      const timer = setTimeout(() => {
+        graces.delete(id);
+        if ((owed.get(id) ?? 0) > PTY_HIGH_WATERMARK_CHARS + allowance(id) && !paused.has(id)) pause(id);
+      }, PTY_INPUT_GRACE_MS);
+      (timer as { unref?: () => void }).unref?.();
+      graces.set(id, timer);
     },
 
     reset(ids) {
       for (const id of ids ?? [...new Set([...owed.keys(), ...paused])]) {
-        owed.delete(id);
-        allowances.delete(id);
-        stopWatchdog(id);
-        reported.delete(id);
-        endGrace(id);
+        clearDebt(id);
         resume(id);
       }
     },
 
     forget(id) {
-      owed.delete(id);
+      clearDebt(id);
       paused.delete(id);
-      endGrace(id);
       stopPeeks(id);
-      stopWatchdog(id);
-      allowances.delete(id);
-      reported.delete(id);
     },
 
     unacknowledged: (id) => owed.get(id) ?? 0,

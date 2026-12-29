@@ -88,13 +88,12 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): NavHistoryRef {
       const leader = dualTap(gesture, taps, e);
       // Before every branch: the sidebar chord works in both modes and contexts.
       if (handleSidebarChord(e)) return;
-      const context = (e.target as HTMLElement | null)?.closest?.('[data-terminal-context]');
-      if (context) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-terminal-context]')) {
         // Only the completing press: other bare modifiers inside a context are its own.
         if (leader && handleDualTap(e, c, leader, gesture)) return;
-        if (handleContextCopy(e)) return;
-        if (handleEditableClipboard(e)) return;
-        const terminalElement = (e.target as HTMLElement).closest<HTMLElement>('[data-aux-terminal], [data-context-terminal]');
+        if (handleContextCopy(e) || handleEditableClipboard(e)) return;
+        const terminalElement = target.closest<HTMLElement>('[data-aux-terminal], [data-context-terminal]');
         const auxId = terminalElement?.dataset.auxTerminal ?? terminalElement?.dataset.contextTerminal;
         // A focused context terminal takes the keyboard whatever the Wall's
         // mode, so its copy editor gets its passthrough keys.
@@ -107,19 +106,13 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): NavHistoryRef {
       if (handleDualTap(e, c, leader, gesture)) return;
       // Before every mode/renaming gate below: a focused text field owns its
       // clipboard chords no matter what the wall is doing.
-      if (handleEditableClipboard(e)) return;
-      if (handleMouseSelectionKeys(e, c)) return;
-      if (c.modeRef.current === 'passthrough') return;
+      if (handleEditableClipboard(e) || handleMouseSelectionKeys(e, c) || c.modeRef.current === 'passthrough') return;
       // A pane rename, or chrome outside every Wall holding the lease (the
       // Workspace strip's rename editor / close confirmation).
       if (c.renamingRef.current || chromeKeyboardHeld()) return;
-      if (handleKillConfirm(e, c)) return;
-      if (handleStrayKeyPrompt(e, c)) return;
-      if (c.dialogKeyboardActiveRef.current) return;
-      if (handleInterrupt(e, c)) return;
-      if (handleWorkspaceShortcuts(e, c)) return;
-      if (handlePaneShortcuts(e, c, navHistory)) return;
-      if (handlePaneNavigation(e, c, navHistory)) return;
+      if (handleKillConfirm(e, c) || handleStrayKeyPrompt(e, c) || c.dialogKeyboardActiveRef.current) return;
+      if (handleInterrupt(e, c) || handleWorkspaceShortcuts(e, c)) return;
+      if (handlePaneShortcuts(e, c, navHistory) || handlePaneNavigation(e, c, navHistory)) return;
       handleStrayKey(e, c);
     };
 

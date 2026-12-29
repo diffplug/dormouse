@@ -47,16 +47,6 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
-function normalizeVersionParam(version: string) {
-  const normalized = version.trim().replace(/^v/i, "");
-  return /^\d+\.\d+\.\d+$/.test(normalized) ? normalized : null;
-}
-
-function formatDate(date: string | null) {
-  if (!date) return null;
-  return DATE_FORMATTER.format(new Date(`${date}T00:00:00Z`));
-}
-
 /** The inline Markdown CHANGELOG.md uses: code spans, links, bold, and backslash escapes. */
 export function renderInlineMarkdown(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -134,7 +124,7 @@ function ReleaseSection({ section }: { section: ChangelogSection }) {
 }
 
 function ReleaseArticle({ release }: { release: ChangelogRelease }) {
-  const date = formatDate(release.date);
+  const date = release.date ? DATE_FORMATTER.format(new Date(`${release.date}T00:00:00Z`)) : null;
 
   return (
     <article id={release.tag} className={`${SCROLL_MT_CLASS} border-t border-[var(--color-text)]/10 py-8`}>
@@ -206,7 +196,8 @@ function FilterNotice({ children }: { children: ReactNode }) {
 
 export default function Changelog() {
   const { version: versionParam } = useParams();
-  const requestedVersion = versionParam ? normalizeVersionParam(versionParam) : null;
+  const version = versionParam?.trim().replace(/^v/i, "");
+  const requestedVersion = version && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
   const baselineIndex = requestedVersion
     ? RELEASES.findIndex((release) => release.version === requestedVersion)
     : -1;

@@ -31,20 +31,15 @@ type Token = { text: string; column: number };
 
 const OPERATOR: ReadonlyMap<string, 'row' | 'col'> = new Map([['|', 'row'], ['/', 'col']]);
 
-function tokenize(text: string): Token[] {
+class LayoutSyntaxError extends Error {}
+
+/** Parse a layout expression; a failure says what is wrong and at which column. */
+export function parseLayout(text: string): LayoutParseResult {
   const tokens: Token[] = [];
   const pattern = /[|/()%]|[^\s|/()%]+/g;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     tokens.push({ text: match[0], column: match.index + 1 });
   }
-  return tokens;
-}
-
-class LayoutSyntaxError extends Error {}
-
-/** Parse a layout expression; a failure says what is wrong and at which column. */
-export function parseLayout(text: string): LayoutParseResult {
-  const tokens = tokenize(text);
   let index = 0;
   let restSeen = false;
   const end = { text: '', column: text.length + 1 };

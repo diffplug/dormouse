@@ -45,36 +45,27 @@ export function computeRects(
   cellHeight: number,
 ): Rect[] {
   const n = normalizeSelection(sel);
-
-  const viewportStart = viewportY;
-  const viewportEnd = viewportY + rows;
+  // The selection's visible rows.
+  const firstRow = Math.max(viewportY, n.r0);
+  const lastRow = Math.min(viewportY + rows - 1, n.r1);
 
   if (sel.shape === 'block') {
-    const top = Math.max(viewportStart, n.r0);
-    const bottom = Math.min(viewportEnd - 1, n.r1);
-    if (top > bottom) return [];
-    const left = n.c0;
-    const right = n.c1;
-    return [{
-      top: (top - viewportStart) * cellHeight,
-      left: left * cellWidth,
-      width: (right - left + 1) * cellWidth,
-      height: (bottom - top + 1) * cellHeight,
+    return firstRow > lastRow ? [] : [{
+      top: (firstRow - viewportY) * cellHeight,
+      left: n.c0 * cellWidth,
+      width: (n.c1 - n.c0 + 1) * cellWidth,
+      height: (lastRow - firstRow + 1) * cellHeight,
     }];
   }
 
-  // Linewise — one rect per visible row in [r0..r1].
+  // Linewise — one rect per visible row.
   const rects: Rect[] = [];
-  const firstRow = Math.max(viewportStart, n.r0);
-  const lastRow = Math.min(viewportEnd - 1, n.r1);
   for (let r = firstRow; r <= lastRow; r++) {
-    let c0 = 0;
-    let c1 = cols;
-    if (r === n.r0) c0 = n.c0;
-    if (r === n.r1) c1 = n.c1 + 1;
+    const c0 = r === n.r0 ? n.c0 : 0;
+    const c1 = r === n.r1 ? n.c1 + 1 : cols;
     if (c1 <= c0) continue;
     rects.push({
-      top: (r - viewportStart) * cellHeight,
+      top: (r - viewportY) * cellHeight,
       left: c0 * cellWidth,
       width: (c1 - c0) * cellWidth,
       height: cellHeight,

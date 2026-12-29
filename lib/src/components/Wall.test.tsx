@@ -47,7 +47,7 @@ import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-st
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
-import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
+import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 import { installSurfaceIdPool, resetSurfaceIdPool } from '../lib/surface-ids';
 import { cfg } from '../cfg';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -162,7 +162,7 @@ describe('Wall on the Lath engine', () => {
   it('names a dirty Tool in the close prompt by its target, else its title, with no frame mounted', async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
       id: 'surface:file-door', title: 'file', component: 'tool', tabComponent: 'tool',
-      params: { surfaceType: 'tool', command: 'dor __view-file /repo/notes.md', cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolTarget: '/repo/notes.md' },
+      params: { surfaceType: 'tool', command: 'dor __view-markdown /repo/notes.md', cwd: '/repo', toolScope: 'builtin', toolName: 'markdown', toolTarget: '/repo/notes.md' },
     }, {
       id: 'surface:tool-door', title: 'storybook', component: 'tool', tabComponent: 'tool',
       params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
@@ -605,6 +605,41 @@ describe('Wall on the Lath engine', () => {
       expect(respond.mock.calls[0][0].error).toMatch(/requires OSC 633 shell integration/);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('fails an ensure whose new shell exits before its command is written as an ended shell, not missing integration', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
+    });
+    await flush();
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(false);
+    vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/zsh' });
+    const spawned: string[] = [];
+    const stop = fake.onPtySpawn(({ id }) => { spawned.push(id); });
+    const respond = vi.fn();
+    try {
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+          detail: {
+            method: SURFACE_CONTROL_METHODS.ensure,
+            params: { command: ['pnpm', 'dev'], cwd: '/repo', surface: 'surface:a' },
+            respond,
+          },
+        }));
+      });
+      await waitUntil(() => spawned.length > 0);
+      // The stubbed pane registers no entry; this one exits as `handleExit` marks it.
+      const entry = { untouched: true, cleanup() {}, element: document.createElement('div'), terminal: { dispose() {} } } as unknown as TerminalEntry;
+      registry.set(spawned[0], entry);
+      await flush();
+      expect(respond).not.toHaveBeenCalled();
+      entry.exited = true;
+      await waitUntil(() => respond.mock.calls.length > 0);
+      expect(respond.mock.calls[0][0]).toEqual({ ok: false, error: "the new surface's shell ended before its command was written" });
+    } finally {
+      stop();
+      registry.delete(spawned[0]);
     }
   });
 
@@ -2202,6 +2237,20 @@ describe('Wall on the Lath engine', () => {
     expect(flashed(id)).toBe(true);
   });
 
+  it('brings forward the webview tab a terminal link names, deceptive text or not, without a dialog', async () => {
+    installPaneWebview(fake);
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+    await flush();
+    const id = (await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://a.example/', focus: false }))!.result!.surfaceId as string;
+    await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://b.example/', focus: false });
+    act(() => requestExternalLinkConfirmation('https://a.example/', 'https://trusted.example/', { surfaceId: 'surface:a' }, true));
+    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+    expect(webviewTabUrls(id)).toEqual(['*https://a.example/', 'https://b.example/']);
+    act(() => requestExternalLinkConfirmation('https://c.example/', 'https://trusted.example/', { surfaceId: 'surface:a' }, true));
+    expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
+    act(() => clearExternalLinkConfirmation());
+  });
+
   it('selects the tab already showing a dor webview URL, fragment aside, rather than open another', async () => {
     installPaneWebview(fake);
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
@@ -2645,7 +2694,6 @@ describe('Wall on the Lath engine', () => {
         ? { ok: true, session: 'gui-pw', stream: 4321 }
         : { ok: true, session: 'gui-ab', stream: 4322 },
     });
-    const playwrightRequests = () => browser.mock.calls.filter(([request]) => request.provider === 'playwright');
     // Serving: a Tool whose command is not running retires its browser.
     terminalRegistry.applyTerminalSemanticEvents('surface:tool-a', [
       { type: 'commandLine', commandLine: 'pnpm storybook' },
@@ -2686,7 +2734,7 @@ describe('Wall on the Lath engine', () => {
         await act(async () => { controller()?.actions.setRenderMode?.(mode); });
         await flush();
       }
-      expect(playwrightRequests()).toEqual([]);
+      expect(browser.mock.calls.filter(([request]) => request.provider === 'playwright')).toEqual([]);
       expect(requests('launch')).toEqual([]);
       expect(controller()?.snapshot().renderMode).toBe('iframe');
 
@@ -3436,12 +3484,12 @@ describe('Wall on the Lath engine', () => {
     vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     const target = '/repo/docs/readme.md';
-    const command = `dor __view-file ${target}`;
+    const command = `dor __view-markdown ${target}`;
     const toolControl = vi.fn(async (request: { op: string; global?: boolean }) => ({
       status: 'ok' as const,
       scope: request.op === 'open' ? 'builtin' as const : request.global ? 'user' as const : undefined,
-      projectRoot: '/repo', path: '/repo/dormouse.yml', name: 'file',
-      run: ['dor', '__view-file', target], key: [target],
+      projectRoot: '/repo', path: '/repo/dormouse.yml', name: 'markdown',
+      run: ['dor', '__view-markdown', target], key: [target],
       render: 'iframe' as const, port: 'announced' as const, warnings: [],
       // As an import answers: the user file importing it, and its name in `path`.
       ...(request.op !== 'open' && request.global ? { entry: 'viewer', importedBy: '/config/dormouse.yml' } : {}),
@@ -3461,7 +3509,7 @@ describe('Wall on the Lath engine', () => {
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
       await flush();
-      for (const params of [{ name: 'file' }, { name: 'file', global: true }, { file: 'docs/readme.md' }]) {
+      for (const params of [{ name: 'markdown' }, { name: 'markdown', global: true }, { file: 'docs/readme.md' }]) {
         const result = await requestTool(params);
         expect(result.status).toBe('created');
         ids.push(result.surfaceId);
@@ -3483,9 +3531,9 @@ describe('Wall on the Lath engine', () => {
         const row = listed.find(surface => surface.id === id)!;
         return [row.toolName, row.toolScope, row.toolOrigin];
       })).toEqual([
-        ['file', 'project', { file: '/repo/dormouse.yml' }],
-        ['file', 'user', { file: '/repo/dormouse.yml', entry: 'viewer', importedBy: '/config/dormouse.yml' }],
-        ['file', 'builtin', undefined],
+        ['markdown', 'project', { file: '/repo/dormouse.yml' }],
+        ['markdown', 'user', { file: '/repo/dormouse.yml', entry: 'viewer', importedBy: '/config/dormouse.yml' }],
+        ['markdown', 'builtin', undefined],
       ]);
       expect(listed.find(surface => surface.id === 'surface:a')).not.toHaveProperty('toolName');
 
@@ -5488,6 +5536,10 @@ describe('Wall on the Lath engine', () => {
       pending.mockRestore();
       expect(killAux).not.toHaveBeenCalled();
 
+      for (const lines of [0, -1, 1.5, '2']) {
+        expect(await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a', lines }))
+          .toEqual({ ok: false, error: 'lines must be a positive integer' });
+      }
       const read = await control(SURFACE_CONTROL_METHODS.read, { surface: 'surface:aux-a' });
       expect(read).toMatchObject({ ok: true, result: { surfaceId: 'surface:aux-a' } });
       const killed = await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:aux-a', confirmation: { mode: 'dangerously' } });
@@ -5720,7 +5772,6 @@ describe('Wall on the Lath engine', () => {
       ];
       const focus = vi.spyOn(terminalRegistry, 'focusSession');
       const last = (type: string) => onEvent.mock.calls.filter(([event]) => event.type === type).at(-1)?.[0];
-      const selection = () => last('selectionChange');
       const next = async (kind: NextMemberKind = 'todo') => {
         let found: string | null = null;
         await act(async () => { found = handle.enterNextMember(kind); });
@@ -5730,7 +5781,7 @@ describe('Wall on the Lath engine', () => {
       };
       /** Passthrough on `id` with DOM focus asked for, as its click leaves it. */
       const entered = (id: string) => {
-        expect(selection()).toEqual({ type: 'selectionChange', id, kind: 'pane' });
+        expect(last('selectionChange')).toEqual({ type: 'selectionChange', id, kind: 'pane' });
         expect(last('modeChange')).toEqual({ type: 'modeChange', mode: 'passthrough' });
         expect(focus).toHaveBeenLastCalledWith(id, true);
         expect(acknowledge).toHaveBeenLastCalledWith(id);
@@ -6601,8 +6652,6 @@ it('labels the properties\' keys for every opening, and takes `!` into the aux t
     await flushFrame();
   };
   const modes = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange').map(([event]) => event.mode);
-  const opens = () => onEvent.mock.calls.filter(([event]) => event.type === 'contextOpen').map(([event]) => event);
-
   await key({ key: '?' });
   await flush();
   expect(context()!.dataset.contextMode).toBe('properties');
@@ -6621,7 +6670,7 @@ it('labels the properties\' keys for every opening, and takes `!` into the aux t
   await flushFrame();
   expect(context()!.dataset.contextMode).toBe('aux');
   // Each opening tells the embedder, in the mode it opened on.
-  expect(opens()).toEqual([
+  expect(onEvent.mock.calls.filter(([event]) => event.type === 'contextOpen').map(([event]) => event)).toEqual([
     { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
     { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
     { type: 'contextOpen', id: 'surface:keys', mode: 'aux' },
@@ -6918,7 +6967,7 @@ describe('dor set', () => {
       initialDoors={[
         { id: 'surface:door-a', title: 'A' },
         { id: 'surface:slot', title: 'notes', component: 'tool', tabComponent: 'tool',
-          params: { surfaceType: 'tool', command: 'dor __view-file /repo/notes.md', cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolTarget: '/repo/notes.md', toolPreview: true } },
+          params: { surfaceType: 'tool', command: 'dor __view-markdown /repo/notes.md', cwd: '/repo', toolScope: 'builtin', toolName: 'markdown', toolTarget: '/repo/notes.md', toolPreview: true } },
         { id: 'surface:web', title: 'example.com', component: 'browser', tabComponent: 'surface',
           params: { surfaceType: 'browser', renderMode: 'iframe', url: 'https://example.com' } },
       ]}
@@ -6933,14 +6982,12 @@ describe('dor set', () => {
     const before = await views();
     expect(before).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'paned', 'surface:door-a': 'minimized' });
     onEvent.mockClear();
-    const moved = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange' || event.type === 'selectionChange');
-
     expect(await set(['surface:b', 'surface:door-a'], { view: 'minimized' })).toEqual({ ok: true, result: { status: 'set', surfaceIds: ['surface:b', 'surface:door-a'] } });
     expect(await views()).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'minimized', 'surface:door-a': 'minimized' });
 
     expect(await set(['surface:b', 'surface:door-a', 'surface:a'], { view: 'paned' })).toMatchObject({ ok: true });
     expect(await views()).toMatchObject({ 'surface:a': 'paned*', 'surface:b': 'paned', 'surface:door-a': 'paned' });
-    expect(moved()).toEqual([]);
+    expect(onEvent.mock.calls.filter(([event]) => event.type === 'modeChange' || event.type === 'selectionChange')).toEqual([]);
     expect(acknowledge).not.toHaveBeenCalled();
   });
 

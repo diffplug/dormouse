@@ -298,6 +298,20 @@ describe('copy-text autoBreak', () => {
     ], 60);
     expect([1, 3].map((r) => autoBreak(typed, r))).toEqual(['space', 'keep']);
   });
+
+  it('measures a line holding wide characters in columns, not UTF-16 units', () => {
+    const wide = (rows: readonly string[], cols: number): CopyBuffer => {
+      const parts = rows.map((row) => bufferLine([...row].map((ch) => [ch, /[\p{scx=Han}　-〿＀-｠]/u.test(ch) ? 2 : 1] as const)));
+      return terminalCopyBuffer({ cols, buffer: { active: { length: parts.length, getLine: (r: number) => parts[r] } } } as unknown as Terminal);
+    };
+    // A URL split where its line, 14 columns of them wide, reaches the margin.
+    const url = 'https://github.com/diffplug/dormouse/pull/853/files#diff-7c1f3e9a2b8d4f6e0a5c7b9d1e3f5a7c9b1d3e5f';
+    const split = wide([`  文档在这里：${url.slice(0, 62)}`, `  ${url.slice(62)}`], 80);
+    expect(text(split, span(0, 2, 1, 36), 'auto')).toBe(`文档在这里：${url}`);
+    // A greedy wrap at 60 columns: the 60-column middle line left no room for `of`.
+    const prose = wide(['The flake comes from a race between the PTY exit and a flush', 'flush of 输出缓冲区的最后一块数据 when the child exits early', 'of the output.'], 80);
+    expect(autoBreak(prose, 1)).toBe('space');
+  });
 });
 
 describe('copy-text scopes', () => {

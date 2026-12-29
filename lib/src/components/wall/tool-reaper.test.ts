@@ -173,9 +173,8 @@ describe('stopTool', () => {
 
   it('keeps the designation through its own kill, which a Session exiting on its own ends', async () => {
     const lath = servingTool();
-    const params = () => lath.getMeta(ID)?.params;
     const ended: boolean[] = [];
-    const unsubscribe = subscribeToTerminalPaneState(() => { ended.push(toolRunEnded(ID, params())); });
+    const unsubscribe = subscribeToTerminalPaneState(() => { ended.push(toolRunEnded(ID, lath.getMeta(ID)?.params)); });
     try {
       const stopped = stopTool(lath, ID);
       await finishStop();

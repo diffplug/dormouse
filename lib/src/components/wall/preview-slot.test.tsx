@@ -1416,7 +1416,6 @@ describe('a switching slot', () => {
   const frames = () => inSlot<HTMLIFrameElement>('iframe');
   const layerOf = (element: Element) => element.closest<HTMLElement>('[data-browser-layer]')!;
   const terminalHalf = () => inSlot<HTMLElement>('[data-tool-half="terminal"]')[0];
-  const browserHalf = () => inSlot<HTMLElement>('[data-tool-half="browser"]')[0];
   const ghosted = (element: Element) => /\bpreview-ghost\b/.test(element.className);
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
@@ -1439,7 +1438,7 @@ describe('a switching slot', () => {
     // Retired, the Tool has no URL, yet its terminal face never shows.
     expect((await paramsOf('surface:slot'))?.url).toBeUndefined();
     expect(terminalHalf().style.visibility).toBe('hidden');
-    expect(browserHalf().style.visibility).toBe('');
+    expect(inSlot<HTMLElement>('[data-tool-half="browser"]')[0].style.visibility).toBe('');
     expect(container.querySelector('[data-lath-leaf="surface:slot"] [data-browser-display-trigger]')).not.toBeNull();
     expect(frames()).toEqual([old]);
 
@@ -1659,7 +1658,7 @@ describe('Tool document navigation', () => {
 
   it('records no `dor` launch for a page\'s navigation of a built-in viewer', async () => {
     installHost();
-    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file', toolLaunch: { cwd: '/repo' } }) }]);
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'markdown', toolLaunch: { cwd: '/repo' } }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
     expect(await answer(await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
@@ -1964,7 +1963,7 @@ it('holds no other launch while asking to discard edits, and focuses a destinati
 
 it.each([
   { scope: 'user', name: 'viewer', handler: 'viewer' },
-  { scope: 'builtin', name: 'file', handler: 'builtin:file' },
+  { scope: 'builtin', name: 'markdown', handler: 'builtin:markdown' },
 ])('Back resolves the original $scope handler through open dispatch in its original lookup directory', async ({ scope, name, handler }) => {
   const host = installHost();
   await mountWall([{ id: 'surface:slot', params: viewerParams('docs/a.md', { toolPreview: undefined, toolScope: scope, toolName: name }) }]);

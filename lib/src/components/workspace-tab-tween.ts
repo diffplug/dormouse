@@ -19,15 +19,11 @@ export function subscribeStripTweenFrames(listener: () => void): () => void {
   return () => { frameListeners.delete(listener); };
 }
 
-function notifyFrames(): void {
-  for (const listener of frameListeners) listener();
-}
-
 /** An item's width once its tween lands, which is its natural width: a fit
  *  measuring mid-tween would see the width it is leaving. */
 export function settledWidth(element: HTMLElement): number {
   // The latest width tween wins; jsdom has no Web Animations.
-  for (const animation of [...element.getAnimations?.() ?? []].reverse()) {
+  for (const animation of (element.getAnimations?.() ?? []).reverse()) {
     const keyframes = (animation.effect as KeyframeEffect | null)?.getKeyframes() ?? [];
     const width = keyframes[keyframes.length - 1]?.width;
     if (typeof width === 'string') return parseFloat(width);
@@ -67,11 +63,16 @@ function createStripTween(strip: () => HTMLElement | null) {
   let pump = 0;
   const tweens = new WeakMap<HTMLElement, Animation[]>();
 
-  let started: Animation[] = [];
   function animate(element: HTMLElement, keyframes: Keyframe[]): void {
     const animation = element.animate(keyframes, { duration: TWEEN_DURATION_MS, easing: TWEEN_EASING });
     tweens.set(element, [...tweens.get(element) ?? [], animation]);
-    started.push(animation);
+    running.push(animation);
+  }
+
+  function tick(): void {
+    running = running.filter((animation) => animation.playState === 'running');
+    for (const listener of frameListeners) listener();
+    pump = running.length ? requestAnimationFrame(tick) : 0;
   }
 
   function play(): void {
@@ -111,19 +112,8 @@ function createStripTween(strip: () => HTMLElement | null) {
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
       animate(element, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }]);
     });
-    if (started.length) pumpFrames(started);
-    started = [];
-  }
-
-  function pumpFrames(animations: Animation[]): void {
-    running = [...running, ...animations];
-    if (pump) return;
-    const tick = () => {
-      running = running.filter((animation) => animation.playState === 'running');
-      notifyFrames();
-      pump = running.length ? requestAnimationFrame(tick) : 0;
-    };
-    pump = requestAnimationFrame(tick);
+    // A frame is pumping exactly while anything runs.
+    if (running.length && !pump) pump = requestAnimationFrame(tick);
   }
 
   function capture(): void {

@@ -15,25 +15,19 @@ export interface AgentBrowserTab {
 /** A tab as the daemon lists it, with the browser target it binds when it says. */
 export type ListedTab = AgentBrowserTab & { targetId?: string };
 
-export function parseTabRecord(record: unknown): ListedTab | null {
-  if (!record || typeof record !== 'object') return null;
-  const t = record as Record<string, unknown>;
-  const tabId = typeof t.tabId === 'string'
-    ? t.tabId
-    : typeof t.id === 'string'
-      ? t.id
-      : null;
-  if (!tabId) return null;
-  return {
-    tabId,
-    title: typeof t.title === 'string' ? t.title : null,
-    url: typeof t.url === 'string' ? t.url : '',
-    active: t.active === true,
-    ...(typeof t.targetId === 'string' ? { targetId: t.targetId } : {}),
-  };
-}
-
 export function parseAgentBrowserTabs(raw: unknown): ListedTab[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map(parseTabRecord).filter((tab): tab is ListedTab => !!tab);
+  const tabs: ListedTab[] = [];
+  if (!Array.isArray(raw)) return tabs;
+  for (const tab of raw) {
+    const tabId = typeof tab?.tabId === 'string' ? tab.tabId : tab?.id;
+    if (typeof tabId !== 'string' || !tabId) continue;
+    tabs.push({
+      tabId,
+      title: typeof tab.title === 'string' ? tab.title : null,
+      url: typeof tab.url === 'string' ? tab.url : '',
+      active: tab.active === true,
+      ...(typeof tab.targetId === 'string' ? { targetId: tab.targetId } : {}),
+    });
+  }
+  return tabs;
 }

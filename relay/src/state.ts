@@ -621,7 +621,13 @@ export class PushSubscriptionStore extends JsonFileStore {
     const rows = await this.read<unknown>([]);
     if (!Array.isArray(rows)) return [];
     const kept = rows.filter(isStoredPushSubscription);
-    if (kept.length !== rows.length) warnOnceAboutDroppedRows();
+    if (kept.length !== rows.length && !warnedAboutDroppedRows) {
+      warnedAboutDroppedRows = true;
+      console.warn(
+        'push-subscriptions.json: dropped rows this Relay cannot use (pre-end-to-end or ' +
+          'hand-edited). Re-register push on each phone to replace them.',
+      );
+    }
     // An absent `burrows.json` is not an empty one — the same distinction the
     // relay's revocation sweep makes, and it matters more here because
     // `upsert` writes this answer back: joining against `[]` inside the rename
@@ -806,15 +812,6 @@ function isStoredPushSubscription(row: unknown): row is StoredPushSubscription {
  * a loop under a phone that retries.
  */
 let warnedAboutDroppedRows = false;
-
-function warnOnceAboutDroppedRows(): void {
-  if (warnedAboutDroppedRows) return;
-  warnedAboutDroppedRows = true;
-  console.warn(
-    'push-subscriptions.json: dropped rows this Relay cannot use (pre-end-to-end or ' +
-      'hand-edited). Re-register push on each phone to replace them.',
-  );
-}
 
 /** The VAPID keypair as stored in `vapid.json`. Both values are base64url. */
 export interface StoredVapidKeys {

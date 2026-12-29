@@ -1,6 +1,16 @@
 import { useEffect } from 'react';
-import { computeDynamicPalette } from './dynamic-palette';
+import { computeDynamicPalette, type DynamicPaletteVars } from './dynamic-palette';
 import { createRefCount } from '../ref-count';
+
+const PUBLISHED_VARS: ReadonlyArray<keyof DynamicPaletteVars> = [
+  '--color-door-bg',
+  '--color-door-fg',
+  '--color-focus-ring',
+  '--color-alarm-vs-header-active',
+  '--color-alarm-vs-header-inactive',
+  '--color-alarm-vs-door',
+  '--color-alarm-vs-terminal',
+];
 
 /**
  * Publish the derived palette onto `document.body` and keep it in step with the
@@ -16,16 +26,12 @@ function start(): () => void {
   const ctx = document.createElement('canvas').getContext('2d');
   if (!ctx) return () => {};
 
-  const publish = (name: string, value: string) => {
-    // Hydration or another publisher can remove a value we already wrote.
-    if (document.body.style.getPropertyValue(name) === value) return;
-    document.body.style.setProperty(name, value);
-  };
-
   const update = () => {
     const dynamicPalette = computeDynamicPalette(getComputedStyle(document.body), ctx);
     for (const [name, value] of Object.entries(dynamicPalette)) {
-      publish(name, value);
+      // Compare with the live style, not a cache: hydration or another
+      // publisher can remove a value we already wrote.
+      if (document.body.style.getPropertyValue(name) !== value) document.body.style.setProperty(name, value);
     }
   };
 
@@ -35,13 +41,7 @@ function start(): () => void {
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
   return () => {
     mo.disconnect();
-    document.body.style.removeProperty('--color-door-bg');
-    document.body.style.removeProperty('--color-door-fg');
-    document.body.style.removeProperty('--color-focus-ring');
-    document.body.style.removeProperty('--color-alarm-vs-header-active');
-    document.body.style.removeProperty('--color-alarm-vs-header-inactive');
-    document.body.style.removeProperty('--color-alarm-vs-door');
-    document.body.style.removeProperty('--color-alarm-vs-terminal');
+    for (const name of PUBLISHED_VARS) document.body.style.removeProperty(name);
   };
 }
 

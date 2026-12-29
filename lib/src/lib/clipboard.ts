@@ -6,12 +6,6 @@ import { getPlatform, PLATFORM_STRING } from './platform';
 import { shellEscapePath } from './shell-escape';
 import { getDefaultShellOpts, getTerminalShellKind, writeUserInput } from './terminal-registry';
 
-/** Replace ESC with visible U+241B so clipboard text cannot close a bracketed
- * paste early. Never apply this to unbracketed input; see spec §8.5. */
-function defangPasteEscapes(text: string): string {
-  return text.replace(/\x1b/g, '\u241b');
-}
-
 function writePasteToPty(terminalId: string, text: string): void {
   if (!text) return;
   const bracketed = getMouseSelectionState(terminalId).bracketedPaste;
@@ -19,7 +13,8 @@ function writePasteToPty(terminalId: string, text: string): void {
   // it: ConPTY reads a CRLF's LF as a second key, and a raw-mode program reads
   // a bare LF as `^J`.
   const lines = text.replace(/\r?\n/g, '\r');
-  const payload = bracketed ? `\x1b[200~${defangPasteEscapes(lines)}\x1b[201~` : lines;
+  // Make ESC visible only inside bracketed paste so text cannot end it early.
+  const payload = bracketed ? `\x1b[200~${lines.replace(/\x1b/g, '\u241b')}\x1b[201~` : lines;
   // Paste input bypasses xterm's onData handler, so it takes the
   // keystroke path's write here: touched, acknowledged, then written.
   writeUserInput(terminalId, payload);

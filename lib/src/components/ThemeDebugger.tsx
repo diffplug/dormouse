@@ -90,10 +90,10 @@ function SurfaceHierarchy({ snapshot }: { snapshot: ThemeDiagnosticSnapshot }) {
 }
 
 function ResolvedVars({ snapshot }: { snapshot: ThemeDiagnosticSnapshot }) {
-  const originByVar = useMemo(() => {
-    const map = new Map(snapshot.visibleVars.map((item) => [item.name, item.origin]));
-    return map;
-  }, [snapshot.visibleVars]);
+  const originByVar = useMemo(
+    () => new Map(snapshot.visibleVars.map((item) => [item.name, item.origin])),
+    [snapshot.visibleVars],
+  );
 
   return (
     <div className="max-h-64 overflow-auto rounded border border-border bg-app-bg">

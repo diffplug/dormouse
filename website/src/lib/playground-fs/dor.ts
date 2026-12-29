@@ -35,7 +35,6 @@ export interface PlaygroundDorOptions {
 let nextPort = 40000;
 
 const errorText = (error: unknown) => `${errorLine(printable(errorMessage(error)))}\r\n`;
-const crlf = (text: string) => text.replace(/\r?\n/g, "\r\n");
 
 export function startPlaygroundDor(options: PlaygroundDorOptions): InteractiveProgram {
   const [verb = "", ...rest] = options.args;
@@ -90,7 +89,7 @@ class DorCli extends DorProgram {
       .then(async ({ runPlaygroundCli }) => {
         if (this.finished) return;
         const { exitCode, stdout, stderr } = await runPlaygroundCli(args, { fs, cwd, terminalId, client: this.client, terminal });
-        this.finish(exitCode, crlf(stdout + stderr));
+        this.finish(exitCode, (stdout + stderr).replace(/\r?\n/g, "\r\n"));
       }).catch((error: unknown) => this.finish(1, errorText(error)));
   }
 
@@ -107,7 +106,7 @@ class DorCli extends DorProgram {
   }
 }
 
-/** `dor __view-file|__view-code|__view-folder <path>` and `dor __view-error
+/** `dor __view-<kind> <path>`, one of the built-ins' verbs, and `dor __view-error
  * <target> <message>`: serves a virtual viewer until Ctrl+C, like the real
  * process serving a loopback port. */
 class DorViewer extends DorProgram {

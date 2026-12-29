@@ -70,6 +70,8 @@ test('parseKeys decodes keys, mouse, paste, and a lone escape', () => {
   ]);
   assert.deepEqual(parseKeys('\x1b[200~a\nb\x1b\x1b[201~'), [{ kind: 'text', text: 'a b' }]);
   assert.deepEqual(parseKeys('\x1b'), [{ kind: 'cancel' }]);
+  // Alt+key drops the whole key, never half of a surrogate pair.
+  assert.deepEqual(parseKeys('\x1bqa\x1b😀b'), [{ kind: 'text', text: 'ab' }]);
   assert.deepEqual(parseKeys('\x1b[5~\x1b[6~\x7f\x15\x17'), [
     { kind: 'pageUp' }, { kind: 'pageDown' }, { kind: 'backspace' }, { kind: 'clear' }, { kind: 'word' },
   ]);
@@ -95,8 +97,8 @@ test('keyParser carries a paste and a cut-off sequence across chunks', () => {
 });
 
 const HANDLERS = [
-  { tool: 'builtin:file', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
-  { tool: 'builtin:code', description: 'code editor (source)', reason: 'built-in' },
+  { tool: 'builtin:markdown', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
+  { tool: 'builtin:code', description: 'code editor', reason: 'built-in' },
 ];
 
 function pickerClient({ handlers = async () => ({ handlers: HANDLERS, config: '/home/me/.config/dormouse/dormouse.yml' }) } = {}) {
@@ -120,7 +122,7 @@ test('picker redraws only changed rows, skips identical frames, and repaints aft
   const terminal = fakeTerminal({ columns: 60, rows: 8 });
   const result = runFilePicker({
     terminal,
-    fixedTool: 'builtin:file',
+    fixedTool: 'builtin:code',
     async listFiles(onFiles) { onFiles(['a'.repeat(58), 'b.ts']); return { truncated: false }; },
     async handlers() { assert.fail('fixed handler needs no lookup'); },
   });
@@ -170,7 +172,7 @@ test('handler replies leave unchanged file rows alone', async () => {
     await until(() => reply !== undefined, 'handler request');
     terminal.take();
     reply({ handlers: HANDLERS, config: '/config', warnings: [], target: '/a.ts', directory: false });
-    await until(() => terminal.output.includes('builtin:file'), 'handler reply');
+    await until(() => terminal.output.includes('builtin:markdown'), 'handler reply');
     const update = terminal.take();
     assert.doesNotMatch(update, /a\.ts|b\.ts/);
     assert.deepEqual(paintedRows(update), [19, 20]);
@@ -230,7 +232,7 @@ test('the default handler opens without --tool, and a narrow terminal shows it o
   await withTree(async (dir) => {
     const { terminal, client, result } = await startPicker(dir, ['open', '--preview'], { terminal: fakeTerminal({ columns: 60 }) });
     terminal.send('readme');
-    await until(() => terminal.output.includes('→ builtin:file (1/2)'), 'the status line');
+    await until(() => terminal.output.includes('→ builtin:markdown (1/2)'), 'the status line');
     assert.doesNotMatch(terminal.output, /Opens with/);
     terminal.send('\r');
     await result;
@@ -303,15 +305,20 @@ test('a host without the handler read still opens the default', async () => {
 });
 
 test('file names cannot write terminal controls', async () => {
-  await withTree(async (dir) => {
-    await writeFile(join(dir, 'evil\x1b]0;pwned\x07.md'), '');
-    const { terminal, result } = await startPicker(dir, ['o']);
-    terminal.send('evil');
-    await until(() => terminal.output.includes('evil\\u001b]0;pwned\\u0007.md'), 'the sanitized name');
-    assert.equal(terminal.output.includes('\x1b]0;pwned'), false);
-    terminal.send('\x1b');
-    await result;
+  // Windows cannot create a filename containing ESC or BEL.
+  const terminal = fakeTerminal();
+  const result = runFilePicker({
+    terminal,
+    fixedTool: 'builtin:markdown',
+    async listFiles(onFiles) { onFiles(['evil\x1b]0;pwned\x07.md']); return { truncated: false }; },
+    async handlers() { assert.fail('fixed handler needs no lookup'); },
   });
+  await until(() => terminal.output.includes('1/1'), 'the file list');
+  terminal.send('evil');
+  await until(() => terminal.output.includes('evil\\u001b]0;pwned\\u0007.md'), 'the sanitized name');
+  assert.equal(terminal.output.includes('\x1b]0;pwned'), false);
+  terminal.send('\x1b');
+  await result;
 });
 
 // Windows file names cannot hold a colon.

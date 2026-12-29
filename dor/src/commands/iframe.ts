@@ -131,7 +131,7 @@ JSON output:
           ],
         },
       },
-      async func(this: DorCommandContext, flags: UrlPaneFlags, target: string): Promise<void | Error> {
+      async func(flags, target) {
         const conflict = focusMinimizeConflict(flags);
         if (conflict) return conflict;
         const client = requireControlClient(this.options);
@@ -147,7 +147,7 @@ JSON output:
         }
 
         try {
-          const response = await pane.open(client, {
+          const { status, surfaceId, url: opened, minimized } = await pane.open(client, {
             minimized: flags.minimize === true,
             focus: flags.focus === true,
             surface: flags.from,
@@ -155,11 +155,10 @@ JSON output:
             ...(flags.fresh ? { fresh: true } : {}),
             ...workspaceParam(flags.workspace),
           });
-          writeStdout(this, renderResponse(response, flags.json === true));
-          return undefined;
-        } catch (error) {
-          return commandError(error);
-        }
+          writeStdout(this, flags.json
+            ? renderJson({ status, surface_id: surfaceId, url: opened, minimized })
+            : `${status} ${surfaceId}${minimized ? '  [minimized]' : ''}  ${JSON.stringify(opened)}\n`);
+        } catch (error) { return commandError(error); }
       },
     }),
   };
@@ -171,18 +170,4 @@ JSON output:
 // non-http(s) scheme or otherwise unparseable input is rejected.
 function parseOpenTarget(input: string): string {
   return isSurfaceOpenTarget(input) ? input : normalizeConcreteOpenUrl(input);
-}
-
-function renderResponse(response: IframeSurfaceResponse, json: boolean): string {
-  if (json) {
-    return renderJson({
-      status: response.status,
-      surface_id: response.surfaceId,
-      url: response.url,
-      minimized: response.minimized,
-    });
-  }
-
-  const minimized = response.minimized ? '  [minimized]' : '';
-  return `${response.status} ${response.surfaceId}${minimized}  ${JSON.stringify(response.url)}\n`;
 }

@@ -62,10 +62,10 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 ## Tabs
 
-The screencasts and `webview` are tabbed, `webview` with a pane webview per tab (`docs/specs/webview-pane.md` -> "Lifetime"); `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names. A `webview` tab drags to a new place, which its params keep.
+Screencasts and `webview` support tabs (`docs/specs/webview-pane.md` -> "Lifetime"). An `iframe` shows one page ([Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs in params. **Must persist `webview` tab order after a drag.**
 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
-- **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
+- **Never close the last tab from the pane.** Next and previous wrap. A position past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
 - **Must offer on a tab's right-click Reload, Duplicate, Close, Close other tabs, and Close tabs to the right**, a row that does not apply disabled with its reason (`docs/specs/layout.md` -> "Menus"). Reload keeps the selection, but a screencast's CLI reloads only the active tab. Duplicate opens the page in a new active tab, after the original where tabs move. Every close is the strip's, run right to left so Reopen restores strip order.
 - **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, its header included, so none reaches the page; a pane webview's host reports them instead (`docs/specs/webview-pane.md` -> "Keyboard and pointer").
@@ -155,7 +155,7 @@ Source of truth: `lib/src/components/wall/AgentBrowserScreenModal.tsx`, `offered
 
 **Must resolve the nearest ancestor `dormouse.yml` browser settings over user configuration over built-ins**, from the browser's bound working directory. A named preset replaces its whole lower-priority definition; `pane-sync` is reserved and cannot be redefined; `browser.default_viewport` defaults to `desktop`; a Tool's explicit viewport wins. User-only Tool lookup excludes project settings. Browser configuration is data and grants no Tool execution authority. **Must parse browser preferences independently of Tool declarations**; invalid YAML or browser settings still fail explicitly.
 
-**Must preserve the current device-pixel ratio when DPR is omitted.** A ratio the provider cannot apply fails before changing dimensions; Playwright accepts only its context's current ratio. **Never turn an observed Playwright DPR into an explicit request for future contexts.** Presets describe viewport geometry, not devices.
+**Must preserve the current device-pixel ratio when DPR is omitted.** A missing measurement or unsupported ratio fails before changing dimensions. Playwright accepts only its context’s current ratio. **Never turn an observed Playwright DPR into an explicit request for future contexts.** Presets describe viewport geometry, not devices.
 
 **Must size managed CLI, GUI and Tool browsers before destination scripts run.** **Must preserve launch settings during preparation and stream discovery; apply `--state` once, on the blank page** (rationale). Deferred `pane-sync` starts fixed until placement. **Must engage sync when resolving that preset**, sending actual pane dimensions on first attach. Failed initialization never navigates at a substituted size. **Must apply a renderer and viewport chosen together to the new renderer.**
 
@@ -225,7 +225,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 ### Viewer Socket
 
-**Must reach a browser from the webview only through its host's viewer socket**, never a daemon's stream or CDP: one loopback listener in the host serves a socket per Surface onto the browser at the stream `view` names. Its upgrade gate and upstream dials are `docs/specs/security-local.md` → "Loopback Listeners".
+**Must reach a browser from the webview only through the host's viewer socket**. One loopback listener serves a socket per Surface for the requested stream (`docs/specs/security-local.md` → "Loopback Listeners").
 
 - **Must send state only on change, and current state to a connecting socket**, except `sync`, which answers each size sent, and agent-browser's `url`, a commit edge sent even when unchanged, since a reload commits the same URL (rationale).
 - **Must report a browser that goes on its own as `status { connected: false }` before its socket closes**, ending a headless pane and auto-reverting a headed one seen connected; a headed browser left with no page is gone after a grace (rationale). A launch or close of the browser ends every socket on it.
@@ -234,7 +234,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 A headed agent-browser window is followed over its browser's CDP, held host-side (rationale): its pages, as `tabs` in the daemon's order and ids with the shown one active, and the shown page's viewport and ratio, which replace the daemon's own in `status` (rationale). Playwright's headed active tab is its visible page. **Must bound every upstream dial.**
 
-Source of truth: `createViewerServer` and `BrowserView` in `lib/src/host/browser-viewer.ts`; `ViewerState` in `lib/src/lib/platform/browser-automation.ts`; `viewStream` and `observeWindow` in `lib/src/host/agent-browser-host.ts`.
+Source of truth: `createViewerServer` and `BrowserView` in `lib/src/host/browser-viewer.ts`; `ViewerState` in `lib/src/lib/platform/browser-automation.ts`; `viewStream` in `lib/src/host/agent-browser-host.ts`.
 
 ### Pop-Out
 
@@ -244,7 +244,7 @@ A pop-out or pop-in is a `launch` of the bound session ([Browser Host](#browser-
 
 A window seen connected that goes auto-reverts to the pane. **Must fix the screencast at the window's last reported viewport and ratio on a pop-in**: sync disengages, and that size waits as the pending intent for the headless browser.
 
-Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`fixViewport`), `killDaemon` in `lib/src/host/agent-browser-host.ts`.
+Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`fixViewport`), `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`.
 
 ### Browser Host
 
@@ -282,7 +282,7 @@ agent-browser alone has a per-session daemon, state files beside its socket, and
 - **Must mirror a page's nonempty text copy only for a viewer click or keyboard activation**, discarding pending results on tab change or disconnect. **Never grant clipboard access or send local clipboard contents without a paste.**
 - **Must restart a headless daemon's screencast (`screencast_stop`, `screencast_start`) when its first viewer connects or its active tab changes**, once per change per browser, and stop it when its last viewer closes. **Never change the active tab during a restart** (rationale). **Must leave the stream unchanged on refusal.**
 - **Must close managed headless sessions at shutdown**, including in-flight launches, attaches and CLI handovers. **Never renew or close unmanaged or replaced headless sessions** ([Managed identity](#managed-identity)).
-- **Must send screencast, renewal and headless shutdown actions only to the proven daemon's Unix socket or Windows loopback port in `<session>.port`**, refusing missing, stale, or invalid port metadata.
+- **Must send screencast, renewal and headless shutdown actions only to the proven daemon's Unix socket or Windows loopback port in `<session>.port`**, refusing missing, stale, or invalid port metadata. An oversized or late reply counts as a refusal.
 - **Never spawn a daemon outside a launch's own steps**: any CLI verb starts one at `about:blank`, so `attach` reads the live port from `<session>.pid` / `<session>.stream` and a port probe, and every other verb runs only on proof of a live daemon (`liveDaemon`) — a pid file from this boot, alive, beside a stream port that accepts.
 - **Never signal a pid without that proof** (rationale).
 - **Must drop a stream frame repeating the last's image and size**, whatever its timestamp (rationale).
@@ -298,11 +298,11 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must connect with the validated installation's own Playwright client**, accepting only a unique registry entry matching session, workspace and library, with a local pipe endpoint and Chromium engine. **Never load modules from the registry's library path.** `attach` relaunches at the page only when the registry lists no browser for the session. **Must apply a host-reported headedness before the new stream**, so sync never sizes a headed window. Native CLI tabs and the pane share the selected tab. **Must name a tab by a key its page keeps for life (`pageKey`), translated to the CLI's index when an operation runs**, since an index shifts when an earlier tab closes (rationale).
 
-**Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. A viewer disconnect leaves the CLI browser alive; a browser that disconnects on its own is reported gone to its viewers.
+**Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. **Must leave the CLI browser alive when a viewer disconnects** and notify remaining viewers when the browser disconnects.
 
 **Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must add new-headless Chrome's frame to the page's window after a viewport write that left the window at the viewport's height** (rationale). **Must warn below playwright-cli 0.1.24** as [agent-browser](#agent-browser) warns below its floor (rationale).
 
-Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `versionFloor` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `followParamsHeadedness` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
+Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `versionFloor` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `updateParams` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
 
 ## Iframe Renderer
 
@@ -368,8 +368,8 @@ Source of truth: `mintGrant`, `offMachineRefusal`, and `offOriginRedirect` in `l
 **Must mint every grant under a lease**, refusing a request without one; each mounted `IframePanel` mints its own, held under an owner the host transport names (VS Code router, standalone window label), never the webview. A remote session's frame holds its own lease under that session, which no window's end releases, whose upstream is on this machine, and whose pages carry a socket shim (`docs/specs/remote-api.md` -> "Frames").
 
 - **Never give a grant an idle TTL or evict it.** It ends, with every connection and upgraded pipe, when its lease is released (unmount), its owner reinitializes or ends, or the lease moves to another upstream origin (rationale).
-- The same lease, upstream origin and embedder chain reuse the grant, so Reload, Back and Forward keep the page's origin and storage.
-- **Must bound leases by `MAX_IFRAME_LEASES`**; past it a new one is refused, never made room for.
+- **Must reuse a grant for the same lease, origin and embedder chain while policy permits.** Release during a policy check ends the request.
+- **Must refuse new leases at `MAX_IFRAME_LEASES`.**
 
 Source of truth: `createIframeProxyUrl` and `releaseIframeProxyLease` in `lib/src/host/iframe-proxy.ts`, `attachRouter` in `vscode-ext/src/message-router.ts`, `iframe_release_proxy` in `standalone/src-tauri/src/lib.rs`.
 
@@ -413,7 +413,7 @@ A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layo
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):
 
 - Stable agent-browser profile/state persistence so pop-out preserves logins, cookies, DOM state, and scroll.
-- Upstream support for stream keyboard `commands`, replacing the host edit workaround and enabling undo/redo.
+- Replacing the host edit workaround (`EDIT_OPS`) with stream keyboard `commands`, as undo/redo already are.
 - General per-surface teardown hook for future Dormouse-owned backend processes; agent-browser surfaces already dispose their controller on kill/swap, and iframe views release their leases.
 - Process-backed targets are owned by the **dor-tools** scope (`docs/specs/dor-tool.md` `## Future`), which subsumes the plugin/backend target axis formerly staged here.
 - Optional terminal-side "this port is viewed by surface:N" indicator.

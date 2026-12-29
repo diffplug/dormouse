@@ -125,27 +125,33 @@ export function spawnAndCapture(
   options: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; maxOutputBytes?: number; windowsVerbatimArguments?: boolean; input?: string; stdin?: 'inherit'; newSession?: boolean } = {},
 ): Promise<SpawnCaptureResult> {
   return new Promise((resolve) => {
+    const { signal, timeoutMs, input, cwd, env, windowsVerbatimArguments } = options;
+    const aborted = (): SpawnCaptureFailure => ({ ok: false, error: { code: 'ABORT_ERR', message: `${binary} was aborted` } });
+    if (signal?.aborted) return resolve(aborted());
     let child: ReturnType<typeof spawn>;
     // cmd.exe cannot start in a UNC cwd (a WSL caller's): run the shim's own
     // target there instead, else keep cmd.exe and its %SystemRoot% fallback.
-    const shim = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(binary) && isUncOrDevicePath(options.cwd ?? process.cwd())
-      ? cmdShimTarget(binary, options.env ?? process.env)
-      : undefined;
     try {
-      child = withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, { stdio: [options.input === undefined ? (options.stdin ?? 'ignore') : 'pipe', 'pipe', 'pipe'], windowsHide: true, cwd: options.cwd, env: options.env, windowsVerbatimArguments: options.windowsVerbatimArguments, detached: options.newSession === true && process.platform !== 'win32' }));
+      const shim = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(binary) && isUncOrDevicePath(cwd ?? process.cwd())
+        ? cmdShimTarget(binary, env ?? process.env)
+        : undefined;
+      child = withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, {
+        stdio: [input === undefined ? options.stdin ?? 'ignore' : 'pipe', 'pipe', 'pipe'],
+        windowsHide: true, cwd, env, windowsVerbatimArguments,
+        detached: options.newSession === true && process.platform !== 'win32',
+      }));
     } catch (error) {
       // Invalid argv (for example a NUL in an eval string) throws before a child
       // exists; preserve the same result contract as an asynchronous ENOENT.
-      const cause = error as NodeJS.ErrnoException;
-      resolve({ ok: false, error: { code: cause.code, message: cause.message } });
-      return;
+      const { code, message } = error as NodeJS.ErrnoException;
+      return resolve({ ok: false, error: { code, message } });
     }
-    if (options.input !== undefined) {
+    if (input !== undefined) {
       // A child that exits without reading all its input fails our write with
       // EPIPE; its exit status is the answer, and an unheard stream error would
       // throw out of this never-throwing call.
       child.stdin?.on('error', () => {});
-      child.stdin?.end(options.input);
+      child.stdin?.end(input);
     }
     let stdout = '';
     let stderr = '';
@@ -154,68 +160,54 @@ export function spawnAndCapture(
     let settled = false;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
-    const settle = (apply: () => void): void => {
+    const settle = (result: SpawnCaptureResult, kill = false) => {
       if (settled) return;
       settled = true;
-      if (graceTimer !== undefined) clearTimeout(graceTimer);
-      if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
-      options.signal?.removeEventListener('abort', abort);
+      clearTimeout(graceTimer);
+      clearTimeout(timeoutTimer);
+      signal?.removeEventListener('abort', abort);
       // Capture is over. In the grace fallback a daemon still owns the write
       // ends: leaving our readers open retains both the caller's event loop and
       // the data listeners that keep accumulating ignored output.
       child.stdout?.destroy();
       child.stderr?.destroy();
-      apply();
-    };
-    const killChild = () => {
-      const killer = child.pid === undefined ? null : treeKillCommand(child.pid, options.env ?? process.env, process.platform === 'win32');
-      if (!killer) {
-        child.kill('SIGKILL');
-        return;
-      }
+      resolve(result);
+      if (!kill) return;
+      const killer = child.pid === undefined ? null : treeKillCommand(child.pid, env ?? process.env, process.platform === 'win32');
+      if (!killer) return child.kill('SIGKILL');
       const taskkill = spawn(killer.binary, killer.args, { stdio: 'ignore', windowsHide: true });
       // Best effort: a failed tree kill still leaves the shell to end.
       taskkill.on('error', () => child.kill('SIGKILL'));
     };
-    function abort(): void {
-      settle(() => resolve({ ok: false, error: { code: 'ABORT_ERR', message: `${binary} was aborted` } }));
-      killChild();
-    }
-    if (options.signal?.aborted) abort();
-    else options.signal?.addEventListener('abort', abort);
-    // Decode across pipe chunks so a split UTF-8 sequence stays one character.
-    child.stdout?.setEncoding('utf8');
-    child.stderr?.setEncoding('utf8');
+    const abort = () => { settle(aborted(), true); };
     let outputBudget = options.maxOutputBytes;
     const capture = (chunk: string, stderrChunk: boolean) => {
       if (settled) return;
       if (outputBudget !== undefined && (outputBudget -= Buffer.byteLength(chunk)) < 0) {
-        settle(() => resolve({ ok: false, error: { code: 'ENOBUFS', message: 'Child output exceeded the capture limit' } }));
-        killChild();
+        settle({ ok: false, error: { code: 'ENOBUFS', message: 'Child output exceeded the capture limit' } }, true);
       } else if (stderrChunk) stderr += chunk;
       else stdout += chunk;
     };
-    child.stdout?.on('data', (chunk: string) => capture(chunk, false));
-    child.stderr?.on('data', (chunk: string) => capture(chunk, true));
-    child.on('error', (error: NodeJS.ErrnoException) =>
-      settle(() => resolve({ ok: false, error: { code: error.code, message: error.message } })));
-    const finish = (code: number | null, out: string, err: string): void =>
-      settle(() => resolve({ ok: true, exitCode: code ?? 1, stdout: out, stderr: err }));
+    // Decode across pipe chunks so a split UTF-8 sequence stays one character.
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => capture(chunk, false));
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => capture(chunk, true));
+    child.on('error', ({ code, message }: NodeJS.ErrnoException) => settle({ ok: false, error: { code, message } }));
+    if (timeoutMs !== undefined) {
+      timeoutTimer = setTimeout(() => settle({
+        ok: false, error: { code: SPAWN_TIMEOUT_CODE, message: `${binary} did not finish within ${timeoutMs} ms` },
+      }, true), Math.max(0, timeoutMs));
+    }
+    // Not aborted yet: the check above ran synchronously with the spawn.
+    signal?.addEventListener('abort', abort);
     // 'close' is the clean path (process exited and stdio drained). Fall back to
     // 'exit' for the daemon-holds-the-pipe case where 'close' never fires; the
     // grace lets 'close' win first so a normal command's full output flushes, and
     // the exit-time snapshot keeps post-exit daemon noise out of the result.
-    if (options.timeoutMs !== undefined) {
-      timeoutTimer = setTimeout(() => {
-        settle(() => resolve({
-          ok: false,
-          error: { code: SPAWN_TIMEOUT_CODE, message: `${binary} did not finish within ${options.timeoutMs} ms` },
-        }));
-        killChild();
-      }, Math.max(0, options.timeoutMs));
-    }
+    const finish = (code: number | null, stdout: string, stderr: string) =>
+      settle({ ok: true, exitCode: code ?? 1, stdout, stderr });
     child.on('close', (code: number | null) => finish(code, stdout, stderr));
     child.on('exit', (code: number | null) => {
+      if (settled) return;
       const out = stdout;
       const err = stderr;
       graceTimer = setTimeout(() => finish(code, out, err), CLOSE_GRACE_MS);

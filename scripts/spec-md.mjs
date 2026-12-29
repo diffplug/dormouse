@@ -12,9 +12,6 @@ export const SOURCE_EXTENSIONS = [
   'sh', 'ps1', 'yaml', 'yml', 'toml',
 ];
 
-/** A markdown table's separator row: nothing but rule characters. */
-const isSeparatorRow = (line) => /^[|\s:-]+$/.test(line) && line.includes('---');
-
 /**
  * The word count behind the spec budgets: whitespace tokens, minus table
  * plumbing. A separator row and the `|` cell delimiters are markup, not prose,
@@ -23,13 +20,12 @@ const isSeparatorRow = (line) => /^[|\s:-]+$/.test(line) && line.includes('---')
  * measures comment density with it), where a divider line is not prose either.
  */
 export function countWords(text) {
-  return text
-    .split('\n')
-    .filter((line) => !isSeparatorRow(line))
-    .map((line) => line.replace(/\|/g, ' '))
-    .join('\n')
-    .split(/\s+/)
-    .filter(Boolean).length;
+  let count = 0;
+  for (const line of text.split('\n')) {
+    if (line.includes('---') && /^[|\s:-]+$/.test(line)) continue;
+    count += line.match(/[^\s|]+/g)?.length ?? 0;
+  }
+  return count;
 }
 
 /** The lines of a markdown text with fenced code blocks blanked, for prose-only checks. */

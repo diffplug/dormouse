@@ -17,7 +17,7 @@ const watch = process.argv.includes('--watch');
 const relay = resolveRelayOrigin(process.env, 'esbuild', { dev: watch });
 
 // Staged into `dist/node_modules` by `stage-native-direct.mjs`, so it must stay
-// a runtime `require` (`requireNative` in `native-direct-peer.ts`).
+// a runtime `require` (`createNativeDirectPeerFactory` in `native-direct-peer.ts`).
 const NATIVE_DIRECT = ['node-datachannel'];
 const assertBuilt = ({ metafile }) => {
   assertRelayOriginBaked('dist/extension.js', relay);

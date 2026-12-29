@@ -146,10 +146,6 @@ function TabStory({
   );
 }
 
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /** How long a play function keeps re-driving an interaction before giving up.
  *  Matches `waitForCondition`'s default so every gate in a story shares one
  *  patience budget. */
@@ -226,7 +222,7 @@ async function openTodoNotificationPreview() {
       clientX: rect.left + rect.width / 2,
       clientY: rect.top + rect.height / 2,
     }));
-    await wait(50);
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
     if (document.getElementById(`todo-notification-preview-${SESSION_ID}`)) return;
   }
   throw new Error('TODO notification preview never rendered');
@@ -523,7 +519,7 @@ export const BlockedWithoutMessage: Story = {
   parameters: primedPane({ status: 'IDLE', ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'question' })] }),
 };
 
-/** Blocked over a standing TODO, ringing: only the octagon shows, the pill
+/** Blocked over a standing TODO, ringing: only the warning triangle shows, the pill
  *  returning once the block ends (`docs/specs/alert.md` → UI Contract). The long
  *  blocked message truncates as the label it replaces does, before any control moves. */
 export const BlockedOverTodoLongMessageNarrow: Story = {

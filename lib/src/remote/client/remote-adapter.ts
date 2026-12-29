@@ -108,7 +108,18 @@ export class RemotePtyAdapter implements PlatformAdapter {
   // --- Lifecycle -----------------------------------------------------------
 
   async init(): Promise<void> {
-    await this.#ensureDirectoryWatch();
+    if (this.#disposed) return;
+    this.#watchPromise ??= this.#client
+      .watchDirectory((entries) => this.#onSnapshot(entries))
+      .then((subId) => {
+        if (this.#disposed) this.#client.unsubscribe(subId);
+        else this.#directorySubId = subId;
+      })
+      .catch((error: unknown) => {
+        this.#watchPromise = null;
+        throw error;
+      });
+    await this.#watchPromise;
   }
 
   /** Detach the live surface and stop watching the directory. */
@@ -150,23 +161,6 @@ export class RemotePtyAdapter implements PlatformAdapter {
     return () => {
       this.#directoryListeners.delete(listener);
     };
-  }
-
-  #ensureDirectoryWatch(): Promise<void> {
-    if (this.#disposed) return Promise.resolve();
-    if (!this.#watchPromise) {
-      this.#watchPromise = this.#client
-        .watchDirectory((entries) => this.#onSnapshot(entries))
-        .then((subId) => {
-          if (this.#disposed) this.#client.unsubscribe(subId);
-          else this.#directorySubId = subId;
-        })
-        .catch((error: unknown) => {
-          this.#watchPromise = null;
-          throw error;
-        });
-    }
-    return this.#watchPromise;
   }
 
   #onSnapshot(entries: DirectoryEntry[]): void {

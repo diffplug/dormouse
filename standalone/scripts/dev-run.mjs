@@ -17,19 +17,19 @@ export async function worktreeId() {
   return createHash('sha256').update(await realpath(repoRoot)).digest('hex').slice(0, 16);
 }
 
-// Own Vite in this process: listen() reports the actual bound port and close()
+// Own Vite in this process: the bound port is read off its listener and close()
 // tears down its watchers too. A TCP readiness probe could find another run.
 // `define` is injected into the page only, never process.env.
 export async function startDevVite(define) {
-  const vite = await createServer({
+  const port = Number(process.env.DORMOUSE_BROWSER_DEV_VITE_PORT || 0);
+  const options = {
     root: standaloneDir,
     define,
     server: {
-      // Bind port 0 directly: probing and then releasing a free port races
-      // other runs. strictPort so a pinned port that is taken fails the run
-      // instead of silently drifting onto its neighbour's.
+      // Bound below; these are for Vite's own rebind on a config restart.
+      // strictPort so a taken port fails that rebind instead of drifting.
       host: '127.0.0.1',
-      port: Number(process.env.DORMOUSE_BROWSER_DEV_VITE_PORT || 0),
+      port,
       strictPort: true,
       // Vite owns this listener's request path, so the bridge's guard module
       // cannot run on it; these two stand in for it, pinned here rather than
@@ -47,7 +47,19 @@ export async function startDevVite(define) {
       // Share Vite's listener, including when TAURI_DEV_HOST is inherited.
       ws: { host: 'localhost', port: 0, protocol: 'ws' },
     },
+  };
+  const vite = await createServer(options);
+  // Never `vite.listen()`: Vite resolves port 0 by probing a free port and
+  // releasing it before binding, which races other runs (a parallel run took
+  // the port in between, "Port N is already in use"). The listener's own
+  // listen(0) binds atomically, and Vite wraps it to start its environments
+  // first. A pinned port that is taken fails with EADDRINUSE. A restart
+  // re-resolves `options`, so it must name the bound port or the page moves.
+  const { httpServer } = vite;
+  await new Promise((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(port, '127.0.0.1', () => { httpServer.off('error', reject); resolve(); });
   });
-  await vite.listen();
-  return { vite, origin: `http://localhost:${vite.httpServer.address().port}` };
+  options.server.port = httpServer.address().port;
+  return { vite, origin: `http://localhost:${options.server.port}` };
 }

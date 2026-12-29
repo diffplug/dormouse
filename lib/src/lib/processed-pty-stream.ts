@@ -99,51 +99,39 @@ export function createProcessedPtyStream(options: ProcessedPtyStreamOptions): Pr
   const parser = new TerminalProtocolParser(options.colorProvider, options.localHost, options.shellNonce, options.signed);
   const subscriptions = new Set<Subscription>();
 
-  function deliver(piece: string): void {
-    const { visibleData, textData, events, resumedStringEnd } = parser.process(piece);
-    if (events.length > 0) options.onEvents(events);
-    const chunk = visibleData === '' ? null : chunkOf(visibleData, textData);
-    // The owner first, and unguarded: it is the local pipe, and a fault there is
-    // the owner's own to surface.
-    if (chunk) options.onChunk(chunk);
-    // Iterated live rather than copied: a sink can only unsubscribe itself from
-    // here, which a Set tolerates mid-iteration.
-    for (const subscription of subscriptions) {
-      if (!subscription.held) {
-        if (chunk) emit(subscription, chunk);
-        continue;
-      }
-      if (resumedStringEnd === null) continue;
-      subscription.held = false;
-      const ground = visibleData.slice(resumedStringEnd);
-      if (ground !== '') emit(subscription, chunkOf(ground, textData));
-    }
-  }
-
-  /**
-   * **A sink must never break the stream.** One throwing attachment would
-   * otherwise cost every sink after it this chunk, and the rest of a split read
-   * the owner's own renderer too.
-   */
-  function emit(subscription: Subscription, chunk: ProcessedPtyChunk): void {
-    try {
-      subscription.sink(chunk);
-    } catch (error) {
-      console.error('[processed-pty-stream] sink threw; dropping its chunk', error);
-    }
-  }
-
   return {
     write(raw) {
-      for (const piece of boundPtyRead(raw)) deliver(piece);
+      for (const piece of boundPtyRead(raw)) {
+        const { visibleData, textData, events, resumedStringEnd } = parser.process(piece);
+        if (events.length) options.onEvents(events);
+        const chunk = visibleData ? chunkOf(visibleData, textData) : null;
+        // The owner's local pipe runs first and surfaces its own errors.
+        if (chunk) options.onChunk(chunk);
+        // The live Set tolerates a sink unsubscribing itself during delivery.
+        for (const subscription of subscriptions) {
+          let output = chunk;
+          if (subscription.held) {
+            if (resumedStringEnd === null) continue;
+            subscription.held = false;
+            const ground = visibleData.slice(resumedStringEnd);
+            if (!ground) continue;
+            output = chunkOf(ground, textData);
+          }
+          if (!output) continue;
+          try {
+            subscription.sink(output);
+          } catch (error) {
+            // One attachment must not cost later sinks or the owner the rest of a read.
+            console.error('[processed-pty-stream] sink threw; dropping its chunk', error);
+          }
+        }
+      }
     },
 
     subscribe(sink) {
       const subscription: Subscription = { sink, held: parser.isForwardingString };
       subscriptions.add(subscription);
-      return () => {
-        subscriptions.delete(subscription);
-      };
+      return () => { subscriptions.delete(subscription); };
     },
 
     get hasSinks(): boolean {
@@ -166,15 +154,12 @@ export function boundPtyRead(raw: string, limit = MAX_PARSER_INPUT_CHARS): strin
   const pieces: string[] = [];
   for (let start = 0; start < raw.length; ) {
     let end = Math.min(start + limit, raw.length);
-    if (end < raw.length && end - 1 > start && isHighSurrogate(raw.charCodeAt(end - 1))) end -= 1;
+    const last = raw.charCodeAt(end - 1);
+    if (end < raw.length && end - 1 > start && last >= 0xd800 && last <= 0xdbff) end--;
     pieces.push(raw.slice(start, end));
     start = end;
   }
   return pieces;
-}
-
-function isHighSurrogate(code: number): boolean {
-  return code >= 0xd800 && code <= 0xdbff;
 }
 
 function chunkOf(visibleData: string, textData: string): ProcessedPtyChunk {

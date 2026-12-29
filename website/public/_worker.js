@@ -71,23 +71,13 @@ const UPDATE_CHECK_DISTINCT_ID = "dormouse.sh update check";
 const BUILD_LABEL = /^(modified-)?\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
 /**
- * The label a check is counted under: its `Dormouse-Build` header when that is
- * a version label, `unreported` when absent (a build older than the header),
- * and `other` for anything else, so nothing a request sends is stored but a
- * label of that shape.
- */
-function buildLabelOf(request) {
-  const label = request.headers.get("dormouse-build");
-  if (label === null) return "unreported";
-  return BUILD_LABEL.test(label) ? label : "other";
-}
-
-/**
  * Tells PostHog of one check: the label and nothing else of the request's —
  * no address, agent, or header — under one shared id, with no person profile
  * and no location lookup of the Worker's own address.
  */
 function countUpdateCheck(request) {
+  const label = request.headers.get("dormouse-build");
+  const build = label === null ? "unreported" : BUILD_LABEL.test(label) ? label : "other";
   return fetch(`https://${API_HOST}/i/v0/e/`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -95,7 +85,7 @@ function countUpdateCheck(request) {
       api_key: POSTHOG_PROJECT_KEY,
       event: "update check",
       distinct_id: UPDATE_CHECK_DISTINCT_ID,
-      properties: { build: buildLabelOf(request), $process_person_profile: false, $geoip_disable: true },
+      properties: { build, $process_person_profile: false, $geoip_disable: true },
     }),
   }).catch((e) => console.error("update-check count failed", e));
 }

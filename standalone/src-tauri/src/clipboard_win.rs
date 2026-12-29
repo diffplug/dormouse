@@ -182,7 +182,10 @@ pub fn read_file_paths() -> Vec<String> {
 /// valid image either way, and the path is only handed to whatever command the
 /// user runs against it.
 pub fn read_image_as_file_path() -> Option<String> {
-    let dib = read_dib_bytes()?;
+    let dib = with_locked_clipboard(CF_DIB.0, |ptr, size| {
+        // SAFETY: ptr/size describe the locked CF_DIB block.
+        (size > 0).then(|| unsafe { std::slice::from_raw_parts(ptr, size) }.to_vec())
+    })?;
     let header = bmp_file_header(&dib)?;
     // Write the 14-byte file header and the DIB back-to-back rather than
     // allocating a third full-image buffer to concatenate them (a clipboard
@@ -190,16 +193,6 @@ pub fn read_image_as_file_path() -> Option<String> {
     crate::clipboard_read::write_drop_file("clipboard.bmp", |file| {
         file.write_all(&header)?;
         file.write_all(&dib)
-    })
-}
-
-fn read_dib_bytes() -> Option<Vec<u8>> {
-    with_locked_clipboard(CF_DIB.0, |ptr, size| {
-        if size == 0 {
-            return None;
-        }
-        // SAFETY: ptr/size describe the locked CF_DIB block.
-        Some(unsafe { std::slice::from_raw_parts(ptr, size) }.to_vec())
     })
 }
 

@@ -133,7 +133,7 @@ A Workspace's name is auto, derived from its terminals, until a user renames it;
 - One vote per member terminal, Doored ones included, with `cwdAtStart` while a command runs, else `cwd`; browsers do not vote.
 - Any vote inside a git repository wins: the name is the most common `<repo> @ <branch>`, and directories outside a repository are ignored. `<repo>` is origin's repository name, else the main checkout's folder, so every worktree shares it; a detached HEAD shows a short hash.
 - Otherwise the most common directory, counted by `cwdIdentity` and shown by basename: `~` for local home, a remote one with its host.
-- A tie keeps the current name when it is among the tied, else takes the earliest member's (Lath leaf order, then Doors).
+- **Must keep the current name on a tie** when it is among the tied, else take the earliest member's (Lath leaf order, then Doors).
 - **Must hold the current name for a never-answered path through a bounded run of unanswered lookups** (rationale), then vote "no repository"; `Workspace N` until a terminal reports a directory.
 - **Never ask git about a remote cwd.** **Must re-ask after a command finishes** (rationale). A host without `gitInfo` names by directory.
 - **Never treat a path absent from a `gitInfo` answer, or any path of a rejected request, as "no repository"**: it is unanswered. **A host failure must reject**, never answer `{}`. An unanswered path keeps its last answer, else holds the name, and is re-asked later.
@@ -242,8 +242,8 @@ One capture-phase `keydown` listener on `window` delegates in a fixed order; a h
 ```mermaid
 flowchart TD
   K["window keydown, capture phase"] --> A{"Wall active, key unanswered?"}
-  A -- yes --> X{"target inside data-terminal-context?"}
-  X -- yes --> X1["diagnostic copy → field clipboard → selection keys (context terminal)"]
+  A -- yes --> S["sidebar chord"] --> X{"target inside data-terminal-context?"}
+  X -- yes --> X1["gesture completion → diagnostic copy → field clipboard → selection keys (context terminal)"]
   X -- no --> D["dual-tap → editable-field clipboard → mouse-selection keys"]
   D --> P{"passthrough?"}
   P -- no --> R{"pane rename or chrome lease?"}
@@ -258,7 +258,7 @@ flowchart TD
 
 Every open dialog holds its own reference-counted lease on the dialog gate; command-mode dispatch resumes only once the last lease is released.
 
-**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused. **A trust prompt a program can raise in a pane must focus itself, never a choice, only while its pane holds the keyboard, not a dialog or context, answering `Esc` alone, declining** (rationale).
+**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused. **A trust prompt a program can raise in a pane must focus itself, never a choice, only while its pane holds the keyboard, not a dialog or context, answering `Esc` alone, declining** (rationale).
 
 **Must raise the stray-key prompt on a key no command-mode binding claims**: a printed character (Space included) or Backspace, with no modifier but Shift. A bound key inert on the selection (`t` on a Door) is not one, nor is a key the focused control uses (Space on a button, any key in a text field); a bare Wall's digit is. The prompt answers every key ahead of the dialog gate, so the rest of a word typed in the wrong mode reaches neither a verb nor the Session:
 
@@ -310,7 +310,7 @@ Command-mode `Ctrl+C`, without Shift, Meta, or Alt and on every platform, charge
 
 - **Never route it through the kill confirmation or a Labs pending kill**: the charge is its confirmation.
 
-Source of truth: `handleInterrupt` in `lib/src/components/wall/keyboard/handle-interrupt.ts`; `interruptSurface` in `lib/src/components/Wall.tsx`.
+Source of truth: `handleInterrupt` in `lib/src/components/wall/keyboard/handle-interrupt.ts`; `pressInterrupt` in `lib/src/components/Wall.tsx`.
 
 ## Selection overlay
 
@@ -323,7 +323,7 @@ Source of truth: `WorkspaceSelectionOverlay` in `lib/src/components/wall/Workspa
 
 ### Ring travel
 
-**Must drive the ring's travel by a per-frame JS tween, never a CSS transition, and never through per-frame React state** (rationale). A selection change glides from the ring's current position; a same-selection re-measure snaps, or retargets a tween in flight without resetting its clock. `motionIsInstant()` settles it instantly — the predicate the Lath animator uses, so ring and leaves agree.
+**Must drive the ring's travel by a per-frame JS tween, never a CSS transition, and never through per-frame React state** (rationale). **Must glide from the painted frame when selection changes.** For the same selection, track geometry directly or retarget a running tween without resetting its clock. `motionIsInstant()` settles it instantly — the predicate the Lath animator uses, so ring and leaves agree.
 
 - **Must continue from the last painted frame across Workspace activation**, not the incoming Wall's stale frame. Hidden Walls neither animate nor publish ring geometry.
 
@@ -333,7 +333,7 @@ Source of truth: `lib/src/lib/rect-tween.ts`; `lib/src/lib/ring-geometry.ts`.
 
 **Must smear each travelling edge by its own perpendicular analytic velocity**, with no smear when settled, under reduced motion, or around a source/context panel union, **separate from the crisp, unbroken outline**. **Never use an SVG `feGaussianBlur` here** (rationale).
 
-Source of truth: `writeSmear` in `lib/src/components/wall/WorkspaceSelectionOverlay.tsx`.
+Source of truth: `WorkspaceSelectionOverlay` in `lib/src/components/wall/WorkspaceSelectionOverlay.tsx`.
 
 ### Position tracking
 
@@ -420,7 +420,7 @@ On cold restore, a terminal pane with a host-captured recovery invocation runs i
 
 - **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a size-held pane acquires them without it; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release; a reattach loads a fresh addon without resizing.
 - **Must fit a mounted pane from its own task, never inside an animation-frame callback** (rationale).
-- **Must first fit a mount that will attempt WebGL on the GPU's narrower cell, and refit if it falls back to DOM** (rationale).
+- **Must size the first fit for WebGL using the GPU cell width and refit on fallback to DOM** (rationale).
 - **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until remounted (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
 - **Must preserve the addon's shared atlas cache** across compatible mounted terminals (rationale).
 - **Must align the rendered grid with mouse selection** even under device-pixel-ratio emulation (rationale).

@@ -351,8 +351,8 @@ A record `blocked`, `done`, or `error` is an *attention record*; urgency runs bl
 ### Output tracker
 
 - **Must feed only `phase`**, and through `stopped` an await: never a ring, hold, TODO, or notification (rationale).
-- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale). **Must derive the key only from the shell-reported command line through `commandWatchKey`**, never the display title, and **never route the keystroke fallback into the `AlertManager`** (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports no command line never runs the tracker.
-- **Must count only output that paints** (`outputPaints`): never a chunk of only queries, mode and color changes, or cursor motion, nor theme changes, remounts, DOM reparenting, or selection (rationale).
+- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale). **Must derive the key through `commandWatchKey` from the shell-reported line alone.** An unknown wrapper flag keys the wrapper. **Never route the keystroke fallback into the `AlertManager`** (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports no command line never runs the tracker.
+- **Must count output as work unless the entire chunk is known to be inert.** Cursor motion, queries, and color and mode changes alone are inert. Reverse video and screen-buffer switches count. Never count theme changes, remounts, DOM reparenting or selection (rationale).
 
 Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/program-status.ts`; `OutputActivity` in `lib/src/lib/output-activity.ts`; the `OSC 7501` grammar in `lib/src/lib/terminal-protocol.ts`; `commandWatchKey` in `lib/src/lib/terminal-state.ts`; `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `outputPaints` in `lib/src/lib/terminal-controls.ts`.
 
@@ -362,7 +362,7 @@ Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/progra
 
 Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here, outside reporting (Program status):
 
-- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
+- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_EVENT` (`lib/src/lib/terminal-protocol.ts`). **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
 - `OSC 9` — the message becomes the body, title null. Empty sanitized messages are ignored. A number, alone or before `;`, is a ConEmu subcommand (`9;12`, a bare `9;9`) yielding neither notification nor title — except `9;4` below and `9;9;<cwd>` (`docs/specs/terminal-state.md`).
 - `OSC 777` — only the `notify` subcommand is supported; unsupported subcommands and empty sanitized notifications are ignored.
 - `OSC 99` (kitty) — chunked notifications keyed by `i`; completion rings once if the sanitized title or body is nonempty. Management payloads (`p=?`, `p=close`, `p=alive`) contribute no content.
@@ -371,8 +371,8 @@ Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here,
   | Input | Behavior |
   |---|---|
   | active normal / warning / indeterminate | starts or updates the cycle |
-  | `state=1, progress=100`, `state=2`, or clear | ends the cycle |
-  | invalid state, missing percent for `1`/`4`, out-of-range percent | ignored |
+  | `state=1, progress=100`, `state=2`, or clear (`0` or empty) | ends the cycle |
+  | unknown nonempty state, missing or invalid percent for `1`/`4` | ignored |
 
 Source of truth: grammars, parsing, sanitization limits, and `applyTerminalEvents` in `lib/src/lib/terminal-protocol.ts`; `createOwnerPtyStream` in `lib/src/host/owner-pty.ts`; `updateProtocolProgress` in `lib/src/lib/alert-manager.ts`.
 
@@ -404,7 +404,7 @@ Source of truth: `dispatchCompletion` in `lib/src/lib/alert-manager.ts`; `resolv
 
 - **The user verbs acknowledge; a withdrawal must never acknowledge.** Each verb clears the ring and drops a hold; a withdrawal leaves `todo` and its notification as they stood.
 
-Source of truth: `raiseRing` / `withdrawRingSource` / `clearRingForUser` / `ringToTodo` in `lib/src/lib/alert-manager.ts`.
+Source of truth: `deliver` / `withdrawRingSource` / `clearRingForUser` / `ringToTodo` in `lib/src/lib/alert-manager.ts`.
 
 ## Live Workspace transfer
 
@@ -432,7 +432,7 @@ Application alarm defaults are edited in Settings (Settings dialog). **Never fol
 **The host must decide when to deliver, in `createAlertHost` beside the manager** (rationale):
 
 - **Must deliver at most once per sink per episode**, due at the episode's start plus the Session's delay, never retried; a source joining delivers nothing; a sink turned off, a ring cleared, or a demotion to aux terminal first consumes it. Due but blocked also consumes it: speech while the Session is engaged (Engagement); push while any viewer is present (VS Code's window as a viewer: `docs/specs/vscode.md` -> "Workspaces"; rationale).
-- **Enabling or promotion must never replay an episode**, one that began disabled included (rationale). Delay edits never move a deadline; speech reads the current voice at engine admission.
+- **Never replay an episode on enabling or promotion**, even if it began disabled (rationale). Delay edits never move a deadline. Speech reads the current voice at engine admission.
 - **Each realm must publish every Session it shows** — Pane label and Workspace overrides — as one `sessions` op, label changes throttled (rationale).
 - **A publication must overwrite each Session it names, whichever realm published it last, and never drop one the manager holds state for**; one its realm omits with none is forgotten (rationale). The host keeps each Session's entry until the Session is removed, through its realm's end and a respawn under its id; an unpublished Session uses the defaults.
 
@@ -492,7 +492,7 @@ The Settings dialog's Notifications topic is this spec's; Network's content is `
 
 - **Must show only application-wide settings**, excluding Workspace overrides.
 - A baseboard alarm button toggles only its own setting, as an override for that Workspace; components without a Workspace scope edit application defaults. **Must open a separate Workspace alert dialog from either button's right-click or focused `Shift+F10`/`ContextMenu`**, only with a Workspace scope, preserving per-field inheritance and reset-all.
-- **The push group's device line must name every device a push would reach**, and otherwise say why there is none; a refusing Relay's reason comes from the Burrow's status (`relayRefuses`), with the plans where the account has none.
+- **Must name every push recipient on the push group's device line or explain why none are listed.** For a refusing Relay, use the Burrow's reason (`relayRefuses`), with the plans where the account has none.
 - **Never name Hosted in a build without Hosted mode** (`docs/specs/relay.md` -> "Relay origin").
 - **The Managed voice group is shown wherever the adapter has `managedVoice`**, which only a build with Hosted mode has. **Must state what is sent to Hosted, and that ElevenLabs' copy has no guaranteed deletion time, before the enrollment that enables it.** Managed voice has its own approval and Disconnect, independent of remote control; with networking off it explains and links Network instead, changing no policy. Enabled, it offers the curated voices and Disconnect, or, where speak says the plan lapsed, the plans. **No control takes a token, and no copy names one.**
 - **Turning a baseboard alarm button on may add one live line to its preview, at most once in a rolling day per machine across both buttons**, the day spent only when a line shows; never on turning off, before the network policy answers, or for a sink already served. It points at what the sink lacks (managed voice, a Relay, or a plan, linked with the offer's `ref`), and under Nothing at the policy instead.

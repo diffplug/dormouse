@@ -33,8 +33,10 @@ test('a relative PATH entry is skipped on POSIX, whatever the cwd holds', async 
     await plant(path.join(root, 'bin', 'git'));
     await plant(path.join(root, 'git'));
     await plant(path.join(root, 'real', 'git'));
-    const env = { PATH: ['bin', '.', path.join(root, 'real')].join(':') };
-    assert.equal(resolveBinaryPath('git', env, false), path.join(root, 'real', 'git'));
+    // On Windows use a drive-rooted /path so ':' remains a POSIX separator.
+    const real = path.join(root, 'real').replace(/^[A-Za-z]:/, '').split(path.sep).join('/');
+    const env = { PATH: ['bin', '.', real].join(':') };
+    assert.equal(resolveBinaryPath('git', env, false), `${real}/git`);
     assert.equal(resolveBinaryPath('git', { PATH: 'bin:.' }, false), undefined);
   });
 });
@@ -57,6 +59,7 @@ test('a quoted PATH entry is searched unquoted on Windows, as which does', async
   await inPlantedFolder(async (root) => {
     const real = path.join(root, 'real');
     await mkdir(real);
+    await mkdir(path.join(root, 'bin'));
     await plant(`${real}\\git.EXE`);
     await plant(path.join(root, '.\\git.EXE'));
     await plant(path.join(root, 'bin\\git.EXE'));

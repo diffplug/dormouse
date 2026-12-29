@@ -452,27 +452,6 @@ async function markedCorrection(billing: Billing<Plan>, charge: Stripe.Charge): 
 }
 
 /**
- * The subscription `charge` paid for, through its invoice: the pinned API
- * version's charge names no invoice, so the invoice payments of its
- * PaymentIntent do. Null when that names no one subscription.
- */
-async function subscriptionPaidBy(billing: Billing<Plan>, charge: Stripe.Charge): Promise<string | null> {
-  const intent = idOf(charge.payment_intent);
-  if (!intent) return null;
-  const payments = await billing.stripe.invoicePayments.list({
-    payment: { type: "payment_intent", payment_intent: intent },
-    expand: ["data.invoice"],
-  });
-  const paid = new Set(
-    payments.data.flatMap((payment) => {
-      const subscription = idOf((payment.invoice as Stripe.Invoice).parent?.subscription_details?.subscription);
-      return subscription ? [subscription] : [];
-    }),
-  );
-  return paid.size === 1 ? [...paid][0]! : null;
-}
-
-/**
  * Opens or closes dispute `disputeId`'s suspension of `owner`, as `action`
  * says, recording the notice it owes in the same statement: opening it, its
  * suspension notice; closing it in the account's favor, its restoration
@@ -562,7 +541,24 @@ export async function resyncDisputes(billing: Billing<Plan>): Promise<unknown[]>
 async function endForRefund(billing: Billing<Plan>, owner: string, charge: Stripe.Charge) {
   const { subscription } = await billing.status(owner);
   if (!subscription || !SUBSCRIBED.includes(subscription.status)) return;
-  const paidFor = await subscriptionPaidBy(billing, charge);
+  // The pinned API links a charge to its invoices through the PaymentIntent.
+  const intent = idOf(charge.payment_intent);
+  let paidFor: string | null = null;
+  if (intent) {
+    const payments = await billing.stripe.invoicePayments.list({
+      payment: { type: "payment_intent", payment_intent: intent },
+      expand: ["data.invoice"],
+    });
+    for (const payment of payments.data) {
+      const id = idOf((payment.invoice as Stripe.Invoice).parent?.subscription_details?.subscription);
+      if (!id) continue;
+      if (paidFor && paidFor !== id) {
+        paidFor = null;
+        break;
+      }
+      paidFor = id;
+    }
+  }
   if (paidFor !== subscription.id) {
     console.warn(
       `Charge ${charge.id} was refunded or reversed in full, but paid for ${paidFor ?? "no one subscription"}, not ${subscription.id}; ending nothing`,

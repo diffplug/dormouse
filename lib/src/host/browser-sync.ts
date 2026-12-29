@@ -108,17 +108,14 @@ export function createViewportSync<B extends { id: string }>(deps: ViewportSyncD
     fixedSizes.delete(id);
   }
 
-  /** Stop syncing: another writer set the browser's viewport. */
-  function release(s: Sync<B>): void {
-    clearMismatch(s);
-    end(s.browser.id, s.engagement);
-    setState(s, 'off');
-  }
-
   function end(id: string, engagement: string): void {
     let engagements = ended.get(id);
     if (!engagements) ended.set(id, engagements = new Set());
     engagements.add(engagement);
+    const s = syncs.get(id);
+    if (s?.engagement !== engagement) return;
+    clearMismatch(s);
+    setState(s, 'off');
   }
 
   /** Write the pane's latest size, unless a write runs — it writes the
@@ -193,7 +190,7 @@ export function createViewportSync<B extends { id: string }>(deps: ViewportSyncD
       clearMismatch(s);
       setState(s, 'synced');
     } else {
-      s.mismatch ??= setTimeout(() => release(s), SYNC_SETTLE_MS);
+      s.mismatch ??= setTimeout(() => end(id, s.engagement), SYNC_SETTLE_MS);
     }
   }
 
@@ -239,11 +236,7 @@ export function createViewportSync<B extends { id: string }>(deps: ViewportSyncD
     fixed(id: string, engagement: string | undefined, size: FixedSize): void {
       const page = shown.get(id);
       fixedSizes.set(id, { size, pages: new Set(page === undefined ? [] : [page]) });
-      if (engagement === undefined) return;
-      end(id, engagement);
-      const s = syncs.get(id);
-      if (!s || s.engagement !== engagement) return;
-      release(s);
+      if (engagement !== undefined) end(id, engagement);
     },
 
     current(id: string): string | undefined { return syncs.get(id)?.engagement; },

@@ -1,7 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { commandError } from './errors.js';
 import { setSurfaceRefusal, SURFACE_VIEWS } from './types.js';
-import type { Command, DorCommandContext, SetSurfaceRequest, SetSurfaceResponse, SurfaceView, WorkspaceScopedFlags } from './types.js';
+import type { Command, DorCommandContext, SetSurfaceRequest, SurfaceView, WorkspaceScopedFlags } from './types.js';
 import { printable, renderPrintableJson, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
 
 interface SetFlags extends WorkspaceScopedFlags {
@@ -79,32 +79,27 @@ JSON output:
       const client = requireControlClient(this.options);
       if (client instanceof Error) return client;
       try {
-        writeStdout(this, renderSetResponse(request, await client.setSurface(request), flags.json === true));
+        const { status, surfaceIds } = await client.setSurface(request);
+        // Each Surface the host set, with the properties asked of it.
+        const { view, todo, ringing, preview } = request;
+        const title = request.title?.trim();
+        const focused = request.focus || undefined;
+        if (flags.json) {
+          return writeStdout(this, renderPrintableJson({
+            status,
+            surfaces: surfaceIds.map((id) => ({ surface_id: id, view, focused, title, todo, ringing, preview })),
+          }));
+        }
+        const properties = [
+          ...(view === undefined ? [] : [`view=${view}`]),
+          ...(focused ? ['focused'] : []),
+          ...(todo === undefined ? [] : [`todo=${todo ? 'on' : 'off'}`]),
+          ...(ringing === undefined ? [] : ['ringing=off']),
+          ...(preview === undefined ? [] : ['preview=off']),
+          ...(title === undefined ? [] : [`title=${printable(JSON.stringify(title))}`]),
+        ];
+        writeStdout(this, surfaceIds.map((id) => [`${status} ${id}`, ...properties].join('  ') + '\n').join(''));
       } catch (error) { return commandError(error); }
     },
   }),
 };
-
-const onOff = (value: boolean): string => (value ? 'on' : 'off');
-
-/** Each Surface the host set, with the properties asked of it. */
-function renderSetResponse(request: SetSurfaceRequest, result: SetSurfaceResponse, json: boolean): string {
-  const { view, todo, ringing, preview } = request;
-  const title = request.title?.trim();
-  const focused = request.focus ? true : undefined;
-  if (json) {
-    return renderPrintableJson({
-      status: result.status,
-      surfaces: result.surfaceIds.map((id) => ({ surface_id: id, view, focused, title, todo, ringing, preview })),
-    });
-  }
-  const properties = [
-    ...(view === undefined ? [] : [`view=${view}`]),
-    ...(focused ? ['focused'] : []),
-    ...(todo === undefined ? [] : [`todo=${onOff(todo)}`]),
-    ...(ringing === undefined ? [] : [`ringing=${onOff(ringing)}`]),
-    ...(preview === undefined ? [] : [`preview=${onOff(preview)}`]),
-    ...(title === undefined ? [] : [`title=${printable(JSON.stringify(title))}`]),
-  ];
-  return result.surfaceIds.map((id) => [`${result.status} ${id}`, ...properties].join('  ') + '\n').join('');
-}

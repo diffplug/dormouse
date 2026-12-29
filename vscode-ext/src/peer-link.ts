@@ -507,6 +507,15 @@ function settleRemoteSubscription(routeId: string): void {
   pendingRemoteSubscriptions.get(id)?.settle();
 }
 
+/** The routed PTY is gone: drop its route, end every sink, settle its pending subscribe. */
+function closeRemoteRoute(routeId: string, exitCode: number): void {
+  routes.delete(routeId);
+  routePtyIds.delete(routeId);
+  for (const sink of [...(remoteSinks.get(routeId) ?? [])]) sink.onExit(exitCode);
+  remoteSinks.delete(routeId);
+  settleRemoteSubscription(routeId);
+}
+
 /**
  * Wait until the owner has installed its sink and checked durable PTY liveness.
  * A silent peer is treated like a closed PTY, keeping an attach bounded and
@@ -523,17 +532,12 @@ function beginRemoteSubscription(
     resolveReady = resolve;
   });
   const timer = setTimeout(() => {
-    const pending = pendingRemoteSubscriptions.get(id);
-    if (!pending) return;
+    if (!pendingRemoteSubscriptions.has(id)) return;
     // The owner may have installed the sink even though its acknowledgement was
     // lost or delayed. Stop it while its route is still known, or timeout would
     // leave that window forwarding an orphaned stream indefinitely.
     send(client, { kind: 'unsubscribe', ptyId: ownerPtyId });
-    routes.delete(routeId);
-    routePtyIds.delete(routeId);
-    for (const sink of [...(remoteSinks.get(routeId) ?? [])]) sink.onExit(0);
-    remoteSinks.delete(routeId);
-    pending.settle();
+    closeRemoteRoute(routeId, 0);
   }, PEER_REPLY_BUDGET_MS);
   (timer as unknown as { unref?: () => void }).unref?.();
 
@@ -717,12 +721,7 @@ function dropClient(client: PeerLinkClient): void {
   const wasAuthenticated = clients.delete(client) && client.authenticated;
   // A window that went away takes its terminals with it; a later write must not
   // be routed into a dead socket.
-  for (const routeId of forgetPeerRoutes(routes, client)) {
-    routePtyIds.delete(routeId);
-    for (const sink of remoteSinks.get(routeId) ?? []) sink.onExit(0);
-    remoteSinks.delete(routeId);
-    settleRemoteSubscription(routeId);
-  }
+  for (const routeId of forgetPeerRoutes(routes, client)) closeRemoteRoute(routeId, 0);
   // Anything this window was still being asked can never be answered either,
   // and holding it open to its full reply budget stalls the whole collection it
   // belongs to — a directory or an attach that every surviving window already
@@ -794,13 +793,7 @@ function onServerFrame(client: PeerLinkClient, frame: unknown): void {
     return;
   }
   if (response.kind === 'exit') {
-    for (const routeId of matchingRoutes(client, response.ptyId)) {
-      routes.delete(routeId);
-      routePtyIds.delete(routeId);
-      for (const sink of [...(remoteSinks.get(routeId) ?? [])]) sink.onExit(response.exitCode);
-      remoteSinks.delete(routeId);
-      settleRemoteSubscription(routeId);
-    }
+    for (const routeId of matchingRoutes(client, response.ptyId)) closeRemoteRoute(routeId, response.exitCode);
     return;
   }
   if (response.kind === 'subscribed') {
@@ -888,8 +881,10 @@ async function tryBind(path: string, token: string): Promise<boolean> {
     send(client, { kind: 'challenge', nonce: client.challenge });
   });
   // A published endpoint is a fresh name of our own, bound directly: what can
-  // be displaced there is the file naming it ({@link attemptPublished}).
-  const listenPath = publishesEndpoint() ? path : privateSocketPath(path);
+  // be displaced there is the file naming it ({@link attemptPublished}). A
+  // derived path is bound under a private name beside it ({@link publishSocket}),
+  // no longer than `path`, so it fits the socket path cap wherever `path` does.
+  const listenPath = publishesEndpoint() ? path : join(dirname(path), `${randomBytes(6).toString('hex')}.bind`);
   try {
     await listenServer(nextServer, listenPath);
   } catch {
@@ -914,14 +909,6 @@ async function tryBind(path: string, token: string): Promise<boolean> {
   brokerConfirmed = false;
   serverToken = token;
   return true;
-}
-
-/**
- * A name beside `path` that only this bind knows, no longer than `path` itself
- * so it fits the platform's socket path cap wherever `path` does.
- */
-function privateSocketPath(path: string): string {
-  return join(dirname(path), `${randomBytes(6).toString('hex')}.bind`);
 }
 
 /**

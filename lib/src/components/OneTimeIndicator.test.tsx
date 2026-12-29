@@ -46,10 +46,6 @@ async function render() {
   await act(async () => root.render(<OneTimeIndicator />));
 }
 
-function endButton(): HTMLButtonElement | null {
-  return container.querySelector('button[aria-label="End the one-time connection"]');
-}
-
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -100,7 +96,7 @@ describe('OneTimeIndicator', () => {
     const command = serve({ status: 'connected', label: 'Pixel 9', since: 1 });
     await render();
 
-    await act(async () => endButton()!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="End the one-time connection"]')!.click());
     expect(command).toHaveBeenCalledWith('oneTimeEnd');
     expect(container.innerHTML).toBe('');
   });

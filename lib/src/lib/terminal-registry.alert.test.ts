@@ -184,10 +184,6 @@ function reattachDoorViaEnter(id: string): void {
   clickSession(id);
 }
 
-function reattachDoorViaD(id: string): void {
-  mountElement(id, createContainer() as unknown as HTMLElement);
-}
-
 /**
  * Declare a foreground command via shell integration. OSC-only output produces
  * no visible data, so it never counts as activity.
@@ -823,7 +819,7 @@ describe('terminal-registry alert behavior', () => {
 
     minimizeSession(id);
     driveToRingingNeedsAttention(id);
-    reattachDoorViaD(id);
+    mountElement(id, createContainer() as unknown as HTMLElement);
 
     expect(getActivity(id)).toMatchObject({
       status: 'ALERT_RINGING',

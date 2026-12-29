@@ -24,71 +24,51 @@ allowBuilds:
   sharp: true
 # An unmet peer fails the install instead of warning, so a bump that leaves a
 # shared library outside a dependent's range (pgstencil's kysely/hono, the
-# @hono adapters) goes red in its own PR. Widen deliberately below, with a reason.
+# @hono adapters) goes red in its own PR. Widen deliberately, with a reason, in
+# an `overrides` entry ending in `:peer`.
 strictPeerDependencies: true
-peerDependencyRules:
-  allowedVersions:
-    # `relay` runs @hono/node-server 2.x; no @hono/node-ws release supports it
-    # (1.3.1 is latest and declares `^1.19.11`), so this is a deliberate widening
-    # rather than a missing upgrade. It is safe because the peer is nominal:
-    # @hono/node-ws imports `hono/ws`, `ws` and `node:http` only, never
-    # @hono/node-server. What it actually needs is `env.incoming` to be a
-    # `node:http` IncomingMessage — and it supplies that env itself when
-    # `injectWebSocket` re-dispatches the upgrade request — plus a
-    # `node:http`/`node:http2` server that emits `upgrade`. node-server 2.x still
-    # types `HttpBindings.incoming` as `IncomingMessage`. Drop this the moment a
-    # node-ws release widens the range; `relay/test/*.test.mjs` covers the relay
-    # sockets that would break first.
-    "@hono/node-ws>@hono/node-server": ^2.0.0
-    # Storybook 11.0.0-alpha.5 narrowed its optional `typescript` peer to
-    # `^5.9.0 || ^6.0.0`, because only its TypeScript-API docgen engines read
-    # it and TypeScript 7 (our compiler) ships no classic compiler API. Neither
-    # Storybook config selects those engines, so stories and argTypes still
-    # come from the default react-docgen. Only the new component-manifest
-    # docgen server, which switches on whenever `typescript` resolves, meets
-    # the missing API. Drop this when Storybook's range includes 7.
-    "@storybook/react>typescript": ^7.0.0
-    "@storybook/react-vite>typescript": ^7.0.0
-    # mjml-core 5.4.1 (Hosted's email build) pins htmlnano 3.3.1 beside its own
-    # cssnano ^7.1.9, but htmlnano 3.3.1 declares its optional `cssnano` peer as
-    # ^8.0.0. Its published files are identical to 3.3.0's, which declared
-    # ^7.0.0, so the pairing mjml ships is the one htmlnano's code was released
-    # against. Drop this when mjml-core's htmlnano and cssnano agree.
-    "htmlnano>cssnano": ^7.0.0
 minimumReleaseAge: 1440
 overrides:
   # Mermaid 11's core imports KaTeX for $$ math labels. Keep its layout/appearance
   # while fixing GHSA-238p-pmpm-9mq7. The vulnerable-range selector stops applying
   # when upstream's declared range no longer overlaps it; then remove the entry.
-  "mermaid@11>katex@<0.18.2": 0.19.1
+  "mermaid@11>katex@<0.18.2": 0.19.2
   # GHSA-3g3m-2fjr-6pw4 (glob cancellation) and GHSA-g3hv-75wg-m249
   # (minimatch pattern amplification). Glob 14 also brings patched minimatch.
   # Keep these scoped to the affected consumers and vulnerable declared ranges;
   # an upstream dependency removal or fixed-only range makes its entry inactive.
-  "archiver-utils>glob@<14.0.2": 15.0.3
-  "@vscode/vsce>minimatch@<11.0.1": 11.0.13
+  "@vscode/vsce>minimatch@<11.0.1": 11.0.27
   # GHSA-qxr8-q827-836c (glob ignore brace expansion) and GHSA-c859-jr93-m5j4
   # (minimatch.escape): their declared ranges admit no fixed release.
-  "js-beautify>glob@<14.0.6": 15.0.3
-  "mjml-cli>glob@<14.0.6": 15.0.3
-  "mjml-cli>minimatch@<11.0.8": 11.0.13
-  "editorconfig>minimatch@<11.0.8": 11.0.13
+  "js-beautify>glob@<14.0.6": 15.0.15
+  "mjml-cli>glob@<14.0.6": 15.0.15
+  "mjml-cli>minimatch@<11.0.8": 11.0.27
+  "editorconfig>minimatch@<11.0.8": 11.0.27
   # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j (DOMPurify SAFE_FOR_TEMPLATES);
   # Monaco pins 3.4.17 exactly.
-  "monaco-editor>dompurify@<3.5.0": 3.5.1
-  "mermaid@11>dompurify@<3.5.0": 3.5.1
+  "monaco-editor>dompurify@<3.5.0": 3.5.2
+  "mermaid@11>dompurify@<3.5.0": 3.5.2
   # GHSA-9j36-46c5-8qff (css-what selector serialization recursion): the
   # declared ranges of css-select, cheerio-select, and svgo admit no fixed
   # release. 8.x is ESM-only; Node's require(esm) loads it for the CJS callers.
   "cheerio-select>css-what@<8.1.0": 8.1.0
   "css-select>css-what@<8.1.0": 8.1.0
   "svgo>css-what@<8.1.0": 8.1.0
-  # GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr. Miniflare pins ws 8.23.1.
-  "miniflare>ws@<8.23.2": 8.23.2
-  # formdata-node 4 depends on the deprecated node-domexception; 6 has no
-  # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
-  # Cloudflare SDK (under wrangler) imports.
-  "cloudflare>formdata-node@<6": 6.0.3
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, and
+  # GHSA-25qv-j4h4-x525. Miniflare pins ws 8.23.1.
+  "miniflare>ws@<8.23.2": 8.23.4
+  # GHSA-wp8c-jm64-5g84 (parse5 low-surrogate DoS): cheerio 1.x and its 7.x
+  # parse5 adapters declare ^7, which admits no fixed release. 8.x is ESM-only;
+  # Node's require(esm) loads it for the CJS callers.
+  "cheerio>parse5@<8.1.1": 8.1.1
+  "parse5-htmlparser2-tree-adapter@7>parse5@<8.1.1": 8.1.1
+  "parse5-parser-stream@7>parse5@<8.1.1": 8.1.1
+  # mjml-core 5.4.1 (Hosted's email build) pins htmlnano 3.3.1 beside its own
+  # cssnano ^7.1.9, but htmlnano 3.3.1 declares its optional `cssnano` peer as
+  # ^8.0.0. Its published files are identical to 3.3.0's, which declared
+  # ^7.0.0, so the pairing mjml ships is the one htmlnano's code was released
+  # against. Drop this when mjml-core's htmlnano and cssnano agree.
+  "htmlnano@3.3.1>cssnano:peer": ^7.0.0
 minimumReleaseAgeExclude:
   - pgstencil
   - "@pgstencil/*"

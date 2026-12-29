@@ -51,7 +51,7 @@ All ops are pure and synchronous and return `{ tree, ok }` plus op-specific fiel
 | `replace` / `swap` | Change leaf identities atomically, preserving geometry. |
 | `move` | Remove and reinsert atomically. Beside a single leaf the two split that leaf in half; beside a group the leaf carries its old weight, and back in its own split the siblings keep their proportions. A move that leaves the arrangement unchanged returns the input tree; a target that cannot be re-found after the removal rejects. |
 | `resize` | Move the visible boundary, clamped against recursive minimums; every other child keeps its rect. Callers pass the drag-start tree and the cumulative delta. |
-| `insert` | Insert a new leaf beside an edge target. |
+| `insert` | Insert beside an edge target. Default to halving the target leaf. |
 | `restore` | Reinsert from a persisted token through the tiers in [Restore tokens (Doors)](#restore-tokens-doors). |
 
 A `DropTarget` is a leaf swap or an edge at an ancestor path, optionally narrowed to a contiguous child range of that split. **Must normalize a range away in the committed tree**, so persistence keeps its version-1 shape.
@@ -117,9 +117,9 @@ Source of truth: `minimizePane` in `lib/src/components/Wall.tsx`; `doorLeaf` in 
 
 ## The wall store and engine
 
-**`lath-wall-store.ts` is the sole state authority** for the tree, `leafMeta`, the parked set, and `zoomedId`, and bumps a revision on every commit. **Every tree mutation commits atomically**; a rejected op commits nothing and notifies nothing. `LATH_LAYOUT_OPTS` is the one geometry both the store and the adapter lay out with.
+**Must keep `lath-wall-store.ts` authoritative** for the tree, `leafMeta`, parked set and `zoomedId`. **Must commit each mutation atomically**, publishing one frozen snapshot with the new revision before synchronous notification. **Never commit or notify on rejection.** **Must preserve untouched fields by identity** for LathHost and sash cancellation. **Must share `LATH_LAYOUT_OPTS`** between store and adapter.
 
-`lath-wall-engine.ts` is the Wall-facing handle over the store, one per mounted Wall, never shared across Workspaces. Its readers rely on two projections: `listPanes()` is tree pre-order, so **Doored and parked leaves are not listed**, while `getMeta(id)` resolves them.
+**Must create one `lath-wall-engine.ts` instance per mounted Wall**, never shared across Workspaces. **Must list only tree leaves in pre-order** through `listPanes()`. `getMeta(id)` also resolves Doored and parked leaves.
 
 Source of truth: `lib/src/components/wall/lath-wall-store.ts`; `lib/src/components/wall/lath-wall-engine.ts`.
 
@@ -128,18 +128,18 @@ Source of truth: `lib/src/components/wall/lath-wall-store.ts`; `lib/src/componen
 An adapter owns exactly three things: mapping input into Wall coordinates, applying animator frames to its scene each tick, and hosting pane content. LathHost is the engine's only non-headless part.
 
 - **Must never re-parent, reorder, or unmount a leaf's div within one Wall** except on a remove commit, and **must render leaf divs in sorted-by-id DOM order, never tree order** — moving DOM nodes blurs the xterm inside one and reloads a moved `<iframe>`.
-- **Header, body, and whole-leaf overlay slots resolve from `leafMeta` through one component registry**, never a surface-kind branch beside it; an unregistered key renders that slot empty.
+- **Must resolve header, body, and whole-leaf overlay slots from `leafMeta` through one component registry.** Never branch separately on Surface kind. An unregistered key leaves its slot empty.
 - A sash drag streams a `resize` preview and proposes one commit on release; Escape, pointer cancellation, a real window blur, or a concurrent tree or zoom change cancels it.
 
 Source of truth: `LathHost` in `lib/src/components/wall/LathHost.tsx`.
 
 ## Animation
 
-**Animation is core, not adapter.** The headless animator turns committed layout changes into frames as a pure function of a passed-in `now`, so every renderer animates identically and tests assert interpolated values against a fake clock. [layout.md → Animations](layout.md#animations) owns the user-visible behaviors.
+**Must derive presentation frames in the headless animator from committed layouts and the supplied `now`.** [layout.md → Animations](layout.md#animations) owns the user-visible behaviors.
 
 - Layers are discrete, never interpolated; adapters map `LATH_LAYER_TILED`, `LATH_LAYER_DYING`, and `LATH_LAYER_ELEVATED` to renderer z-order.
 - **A caller needing a rate must read `slope(t)` off the `Easing` `cubicBezier` returns (`LATH_EASING` for house motion)**, never differences of successive samples (rationale; [layout.md → Ring travel](layout.md#ring-travel) is the cautionary case).
-- A retarget mid-flight starts every leaf from its current interpolated frame, so motion is interruptible.
+- **Must retarget each surviving live leaf from its frame at the same instant**, unless snapping. A dying leaf continues its exit.
 - **Must derive add/insert hints from the opposite placement edge, and reattach hints from the opposite token edge.**
 - **Must prefer a parked leaf's held rect over an explicit enter hint, and an explicit hint over a derived one** (rationale).
 - **Exit is two-phase**: the leaf fades in place with its DOM still mounted, then its removal commits and survivors tween into the space. A second kill of a dying leaf is a no-op, and a dying leaf takes no pointer input.

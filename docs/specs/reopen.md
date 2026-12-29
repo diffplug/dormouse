@@ -62,11 +62,11 @@ Source of truth: `closeWorkspaceWithSurfaces` in `lib/src/components/wall/worksp
 - **Must reopen it as a new active tab at the end of its Surface's strip**; a gesture brings the pane into view as a click does.
 - **Must drop a tab record Reopen reaches once its Surface opens no tab in this Window** (closed, moved, swapped to `iframe`), going on to the next candidate; that Surface's own record holds its tabs.
 
-Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reopenTab` in `lib/src/components/wall/reopen.ts`.
+Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reopenClosed` in `lib/src/components/wall/reopen.ts`.
 
 ## Labs: No-confirm delayed kill
 
-**Offer No-confirm delayed kill only in Standalone and the desktop playground**, under Settings → Labs. It defaults off and syncs across windows. A **pending kill** removes the Surface immediately and keeps its process alive until the countdown ends.
+**Must restrict Settings → Labs → No-confirm delayed kill to Standalone and desktop playground.** It defaults off and syncs across windows. A **pending kill** immediately removes the Surface but keeps its process until its countdown expires.
 
 | Confirmation | With the toggle on |
 |---|---|
@@ -82,7 +82,7 @@ Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reope
 
 - **Must detach a pending Surface the way minimize does** (keep the token, park its page, keep the PTY Live) without creating a Door. **A pending Workspace leaves the strip** — a successor activates, or a fresh replacement if it was the last — **while its Wall stays mounted and inactive**.
 - **Restoring a pending kill reattaches the same Surface or Workspace**, id and process intact, at its slot. **Must reopen the newest restorable entry across pending kills, local records, and closed windows** ([Reopen verb](#reopen-verb)).
-- **On restore, discard a replacement only if still auto-named, without alert overrides, and holding one trivial shell without an aux terminal.**
+- **On restore, discard a replacement only if still auto-named, without alert overrides, and holding one trivial shell without an aux terminal and no pending kill of its own.**
 - **Must silence alerts from pending Sessions and omit them from `dor` listings and Clients**; a `dor` request naming one by id, made by one, or reaching a pending Workspace's Wall fails as a pending kill.
 - **Must count pending running work at quit and drain pending kills during teardown** (rationale). Window close follows [Workspaces and windows](#workspaces-and-windows). Nothing pending is persisted, so none survives a restart.
 

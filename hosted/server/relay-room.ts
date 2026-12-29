@@ -334,23 +334,23 @@ export class RelayRoom extends DurableObject implements RelayRoomRpc {
    * timed-out one leaving them to `#closeUnchecked`.
    */
   async #sweepClients(account: string | undefined, start: number): Promise<boolean> {
-    const sessions = [...new Set(this.#held("client").map(({ conn }) => conn.session))];
-    if (sessions.length === 0) return true;
+    const asked = new Set(this.#held("client").map(({ conn }) => conn.session));
+    if (asked.size === 0) return true;
     let rows: RelaySessionOwner[];
     try {
-      rows = await this.#rows((rows) => rows.sessions(sessions));
+      rows = await this.#rows((rows) => rows.sessions([...asked]));
     } catch {
       console.error("RelayRoom could not sweep its Clients");
       this.#closeUnchecked("client", start);
       return false;
     }
     // Judged on what is held now: a Client opened during the read was not asked about.
-    const asked = new Set(sessions);
-    const gone = new Set(sessions);
-    for (const row of rows) if (row.userId === account && row.entitled) gone.delete(row.tokenHash);
+    const live = new Set<string>();
+    for (const row of rows) if (row.userId === account && row.entitled) live.add(row.tokenHash);
     for (const held of this.#held("client")) {
-      if (gone.has(held.conn.session)) this.#retire(held, WS_CLOSE_UNAUTHORIZED, WS_CLOSE_UNAUTHORIZED_REASON);
-      else if (asked.has(held.conn.session)) this.#checked(held, start);
+      if (!asked.has(held.conn.session)) continue;
+      if (live.has(held.conn.session)) this.#checked(held, start);
+      else this.#retire(held, WS_CLOSE_UNAUTHORIZED, WS_CLOSE_UNAUTHORIZED_REASON);
     }
     return true;
   }
@@ -373,9 +373,8 @@ export class RelayRoom extends DurableObject implements RelayRoomRpc {
       this.#closeUnchecked("burrow", start);
       return false;
     }
-    const owned = new Map(
-      rows.filter((row) => row.userId === account).map((row) => [row.burrowId, row.entitled]),
-    );
+    const owned = new Map<string, boolean>();
+    for (const row of rows) if (row.userId === account) owned.set(row.burrowId, row.entitled);
     for (const burrowId of burrowIds) {
       const entitled = owned.get(burrowId);
       const held = this.#burrow(burrowId);

@@ -209,25 +209,31 @@ function createDorControlServer({ socketPath, socketDir, token, send, getAuxPare
     });
 
     socket.on('data', (chunk) => {
+      const start = buffer.length;
       buffer += chunk;
-      let newlineIndex = buffer.indexOf('\n');
-      while (newlineIndex !== -1) {
+      // Earlier bytes were already scanned and hold no newline.
+      for (let newlineIndex = buffer.indexOf('\n', start); newlineIndex !== -1; newlineIndex = buffer.indexOf('\n')) {
         const line = buffer.slice(0, newlineIndex);
         buffer = buffer.slice(newlineIndex + 1);
-        if (!authenticated) {
-          // Nothing is answered — not even an error — until the peer has proven
-          // it holds the token. A wrong answer is indistinguishable from a port
-          // scan, and neither deserves a reply.
-          if (!acceptHello(socket, line, challenge)) {
-            socket.destroy();
-            return;
-          }
-          authenticated = true;
-          clearTimeout(handshakeTimer);
-        } else {
-          handleRequest(socket, line);
+        let frame;
+        try { frame = JSON.parse(line); } catch { frame = undefined; }
+        if (authenticated) {
+          if (frame === undefined) writeResponse(socket, { ok: false, error: 'invalid JSON request' });
+          else handleRequest(socket, frame);
+          continue;
         }
-        newlineIndex = buffer.indexOf('\n');
+        // Nothing is answered, not even an error, until the peer proves it
+        // holds the token: a wrong answer is indistinguishable from a port scan.
+        if (frame?.kind !== 'hello' || typeof frame.nonce !== 'string' || !frame.nonce
+          || !proofMatches(frame.proof, proveToken(token, CLIENT_PROOF_DOMAIN, challenge))) {
+          socket.destroy();
+          return;
+        }
+        // Our half, over the nonce *it* chose: answering a challenge proves
+        // nothing about the challenger, so the client sends no request until it has this.
+        socket.write(`${JSON.stringify({ kind: 'welcome', proof: proveToken(token, SERVER_PROOF_DOMAIN, frame.nonce) })}\n`);
+        authenticated = true;
+        clearTimeout(handshakeTimer);
       }
     });
 
@@ -236,34 +242,9 @@ function createDorControlServer({ socketPath, socketDir, token, send, getAuxPare
     socket.write(`${JSON.stringify({ kind: 'challenge', nonce: challenge })}\n`);
   });
 
-  function acceptHello(socket, line, challenge) {
-    let hello;
-    try {
-      hello = JSON.parse(line);
-    } catch {
-      return false;
-    }
-    if (!hello || hello.kind !== 'hello' || typeof hello.nonce !== 'string' || !hello.nonce) return false;
-    if (!proofMatches(hello.proof, proveToken(token, CLIENT_PROOF_DOMAIN, challenge))) return false;
-    // Our half, over the nonce *it* chose: answering a challenge proves nothing
-    // about the challenger, so the client sends no request until it has this.
-    socket.write(
-      `${JSON.stringify({ kind: 'welcome', proof: proveToken(token, SERVER_PROOF_DOMAIN, hello.nonce) })}\n`,
-    );
-    return true;
-  }
-
   // A malformed request is answered with an error and never forwarded. Like
   // every response, the answer ends its connection; the server keeps serving.
-  function handleRequest(socket, line) {
-    let request;
-    try {
-      request = JSON.parse(line);
-    } catch {
-      writeResponse(socket, { ok: false, error: 'invalid JSON request' });
-      return;
-    }
-
+  function handleRequest(socket, request) {
     if (!request || typeof request !== 'object' || Array.isArray(request)
       || typeof request.requestId !== 'string' || !REQUEST_ID_RE.test(request.requestId)
       || pending.has(request.requestId) || typeof request.method !== 'string') {
@@ -271,24 +252,25 @@ function createDorControlServer({ socketPath, socketDir, token, send, getAuxPare
       return;
     }
 
+    const { requestId, method, params } = request;
     const surfaceId = typeof request.surfaceId === 'string' ? request.surfaceId : undefined;
     // Only the host knows an aux terminal's source before cross-window routing; the
     // renderer decides which aux terminal targets it takes (docs/specs/dor-cli.md -> Aux callers and targets).
     const auxParentId = getAuxParentId(surfaceId);
 
     const timeout = setTimeout(() => {
-      reap(request.requestId);
-      writeResponse(socket, { requestId: request.requestId, ok: false, error: `timed out waiting for ${request.method}` });
-      send('dor:controlCancel', { requestId: request.requestId });
+      reap(requestId);
+      writeResponse(socket, { requestId, ok: false, error: `timed out waiting for ${method}` });
+      send('dor:controlCancel', { requestId });
     }, serverTimeoutFor(request.timeoutMs, timeoutMs));
 
-    pending.set(request.requestId, { socket, timeout });
+    pending.set(requestId, { socket, timeout });
     send('dor:controlRequest', {
-      requestId: request.requestId,
+      requestId,
       surfaceId,
       ...(auxParentId ? { auxParentId } : {}),
-      method: request.method,
-      params: request.params ?? {},
+      method,
+      params: params ?? {},
     });
   }
 

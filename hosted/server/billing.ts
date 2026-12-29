@@ -88,15 +88,6 @@ export interface PriceChange {
 export const run = <Row>(db: Pick<Kysely<any>, "executeQuery">, text: string, values: readonly unknown[]) =>
   db.executeQuery<Row>(CompiledQuery.raw(text, [...values])).then((result) => result.rows);
 
-/** Every scheduled price change, oldest first. */
-const priceChanges = (db: Kysely<any>) =>
-  run<PriceChange>(
-    db,
-    `SELECT id, plan, "fromPriceId", "toPriceId", "fromUsd", "toUsd", "effectiveAt"
-    FROM public.dormouse_price_changes ORDER BY "createdAt", id`,
-    [],
-  );
-
 /** Every Price billing recognizes, by id, and the price changes it acts on or refuses. */
 export interface PriceCatalog {
   /**
@@ -233,15 +224,6 @@ export async function foundingLapsed(billing: Billing<Plan>, owner: string, foun
  * change's checked Prices) then outlive a request.
  */
 const clients = new Map<string, Stripe>();
-function stripeClient(secretKey: string): Stripe {
-  let client = clients.get(secretKey);
-  if (!client) {
-    client = new Stripe(secretKey, { httpClient: Stripe.createFetchHttpClient(), maxNetworkRetries: 1 });
-    clients.set(secretKey, client);
-  }
-  return client;
-}
-
 // The system clock: a test bundle's injected `Date` scopes it to the test's.
 const time = new SystemTime();
 const random = new SecureRandom();
@@ -263,11 +245,22 @@ export async function withBilling<T>(
 ): Promise<T> {
   const db = connectDatabase<BillingDB>(databaseUrl);
   try {
-    const catalog = priceCatalog(setup, await priceChanges(db));
+    const changes = await run<PriceChange>(
+      db,
+      `SELECT id, plan, "fromPriceId", "toPriceId", "fromUsd", "toUsd", "effectiveAt"
+       FROM public.dormouse_price_changes ORDER BY "createdAt", id`,
+      [],
+    );
+    const catalog = priceCatalog(setup, changes);
+    let stripe = setup.stripe ?? clients.get(setup.secretKey);
+    if (!stripe) {
+      stripe = new Stripe(setup.secretKey, { httpClient: Stripe.createFetchHttpClient(), maxNetworkRetries: 1 });
+      clients.set(setup.secretKey, stripe);
+    }
     const prices = (plan: "monthly" | "yearly") => ({ recognized: catalog.recognized(plan), offer: () => setup[plan] });
     const billing = new Billing<Plan>(
       db,
-      setup.stripe ?? stripeClient(setup.secretKey),
+      stripe,
       setup.time ?? time,
       random,
       {

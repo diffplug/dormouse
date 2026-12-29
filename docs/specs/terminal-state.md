@@ -64,7 +64,7 @@ Titles:
 
 **Supported-but-malformed semantic OSCs are consumed without changing state.**
 
-Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/terminal-protocol.ts`; `fileUriHost` / `cwdFromManualPath` / `boundedCwdValue` in `lib/src/lib/terminal-state.ts`; `seedTerminalManualCwd` and `seedLaunchedCommand` in `lib/src/lib/terminal-state-store.ts`.
+Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/terminal-protocol.ts`; `cwdFromOsc7` / `cwdFromManualPath` / `boundedCwdValue` in `lib/src/lib/terminal-state.ts`; `seedTerminalManualCwd` and `seedLaunchedCommand` in `lib/src/lib/terminal-state-store.ts`.
 
 ## Shell-integration injection
 
@@ -95,7 +95,7 @@ Source of truth: `applyShellIntegration` in `standalone/sidecar/pty-core.js`; th
 
 **Must sign every boundary and command line the shipped scripts emit**, but `P ; Cwd=`, with a trailing `;<nonce>`: a fresh one the host draws per PTY spawn, which pty-core passes as `DORMOUSE_SHELL_NONCE` only to a shell it injects, dropping any inherited one.
 
-- **The scripts must move the nonce out of the environment before any user file runs, and out of an exported `PS1`**, so no command inherits it; PowerShell's profile and a user `-Command` run before its script (`docs/specs/security-local.md` -> "Terminal output"; rationale).
+- **The scripts must move the nonce out of the environment before any user file runs, and out of an exported `PS1`**, so no command inherits it; PowerShell's profile, a user `-Command`, and zsh's system `/etc/zshenv` run before its script (`docs/specs/security-local.md` -> "Terminal output"; rationale).
 - **Once a PTY's owner parse has read one correctly signed boundary, it must ignore every other `OSC 633` boundary or command line and every `OSC 133` boundary for the rest of that PTY generation.** Until then it reads unsigned ones, so a shell Dormouse does not inject still reports (rationale).
 - **A replay sent with its PTY's nonce must be read signed from its first byte**; the host sends it once that PTY's owner parse has signed (rationale).
 - **Never sign a reported directory**: it is display and split inheritance only, never where a Tool or a restarted command runs (`docs/specs/dor-tool.md` -> "Persistence and hosts", `docs/specs/dor-cli.md` -> "Host Plumbing"; rationale).
@@ -114,7 +114,7 @@ Source of truth: `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`;
 
 **Must tokenize without selecting a shell dialect, and read back exactly the `POSIX_ESCAPABLE` set that `shellEscapePosix` writes.** **Must derive the same suffix-free program name for headers, command keys, and terminal context**: `npm.cmd` and `C:\tools\claude.exe` become `npm` and `claude`; launcher variants in one directory share a key. (rationale)
 
-**`displayCommand` is a one-line, per-program summary of those tokens.**
+**Must summarize those tokens on one line for `displayCommand`**, choosing the argument count by program.
 
 Source of truth: `reduceTerminalState` / `tokenizeCommand` / `commandProgramName` / `summarizeCommandLine` in `lib/src/lib/terminal-state.ts`; `POSIX_ESCAPABLE` in `lib/src/lib/posix-escape.ts`; pinned by `lib/src/lib/terminal-state.test.ts`.
 
@@ -144,7 +144,7 @@ Source of truth: `recordTerminalUserInput` / `recordTerminalOutput` / `seedPromp
 
 **Must scope process-CWD answers to their originating PTY run**, discarding them after exit, disposal, or respawn (pinned by `lib/src/lib/terminal-lifecycle.cwd.test.ts`).
 
-Source of truth: `seedProcessCwdAfterSpawn` in `lib/src/lib/terminal-lifecycle.ts`; precedence: `updateCwdIfAllowed` in `lib/src/lib/terminal-state-store.ts`.
+Source of truth: `seedProcessCwdAfterSpawn` in `lib/src/lib/terminal-lifecycle.ts`; precedence: `fillTerminalProcessCwd` in `lib/src/lib/terminal-state-store.ts`.
 
 ## Header Derivation
 
@@ -167,9 +167,9 @@ Header priority — first match wins:
 
 **`<idle> ${LAST_TITLE}` persists across prompt/editing transitions** until a new `commandStart` replaces it, keeping visible which program just exited; only a pane with no `lastCommand` shows plain `<idle>`.
 
-Callers showing one Session's label use `deriveSurfaceLabel()` = `deriveHeader` + `resolveDisplayPrimary()`, which substitutes the Session's saved/fallback title when the derived primary is the generic `shell` label. **`<idle>` is never substituted**, so an idle pane is not mislabeled with a stale saved title.
+**Must use `deriveSurfaceLabel()` for a single Session.** Only the generic `shell` primary yields to the saved or fallback title. **Never substitute for `<idle>`.**
 
-**Must distinguish duplicate primary labels by the shortest unique directory suffix**, from `currentCommand.cwdAtStart` while a command runs, else `pane.cwd`. Where suffixes still collide, keep the reported path and show its host at most once.
+**Must distinguish duplicate primary labels by the shortest unique directory suffix**, from `currentCommand.cwdAtStart` while a command runs, else `pane.cwd`. **Must preserve the reported spelling for unresolved collisions** and show its host at most once.
 
 Source of truth: `deriveHeader` / `deriveSurfaceLabel` / `resolveDisplayPrimary` / `meaningfulTerminalTitle` in `lib/src/lib/terminal-state.ts`.
 

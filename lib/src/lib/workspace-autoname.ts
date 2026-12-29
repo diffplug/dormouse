@@ -8,17 +8,6 @@ export interface AutoNameVote {
   git: GitDirInfo | null;
 }
 
-/** A directory's basename, but `~` for this machine's home: its basename is
- *  only the user's name. */
-function folderLabel(cwd: CwdState, homePath: string | undefined): string {
-  if (!cwd.isRemote && cwdDisplay(cwd, { style: 'full', homePath }) === '~') return '~';
-  return cwdDisplay(cwd, { style: 'basename' });
-}
-
-function gitAutoName(git: GitDirInfo): string {
-  return `${git.repo} @ ${git.branch}`;
-}
-
 /**
  * The name a Workspace's terminals give it (`docs/specs/layout.md` → "Workspace
  * names"), or null when no terminal has reported a directory, which keeps the
@@ -30,20 +19,26 @@ function gitAutoName(git: GitDirInfo): string {
  * when it is among the tied names, else goes to the earliest member's.
  */
 export function deriveWorkspaceAutoName(votes: readonly AutoNameVote[], incumbent: string, homePath?: string): string | null {
-  const gitVotes = votes.filter((vote) => vote.git !== null);
-  const counted = gitVotes.length > 0
-    ? gitVotes.map((vote) => { const name = gitAutoName(vote.git!); return { key: name, label: name }; })
-    : votes.map((vote) => ({ key: cwdIdentity(vote.cwd), label: folderLabel(vote.cwd, homePath) }));
-  if (counted.length === 0) return null;
-
-  // Map insertion order is first-appearance order, which is the member order tie-break.
+  const byRepo = votes.some(vote => vote.git !== null);
+  // Insertion order breaks ties between challengers.
   const tallies = new Map<string, { label: string; count: number }>();
-  for (const { key, label } of counted) {
-    const tally = tallies.get(key);
-    if (tally) tally.count += 1;
-    else tallies.set(key, { label, count: 1 });
+  let best = 0;
+  for (const { git, cwd } of votes) {
+    if (byRepo && !git) continue;
+    const key = git ? `${git.repo} @ ${git.branch}` : cwdIdentity(cwd);
+    let tally = tallies.get(key);
+    if (!tally) {
+      const home = !git && !cwd.isRemote && cwdDisplay(cwd, { style: 'full', homePath }) === '~';
+      tally = { label: git ? key : home ? '~' : cwdDisplay(cwd, { style: 'basename' }), count: 0 };
+      tallies.set(key, tally);
+    }
+    best = Math.max(best, ++tally.count);
   }
-  const best = Math.max(...[...tallies.values()].map((tally) => tally.count));
-  const leaders = [...tallies.values()].filter((tally) => tally.count === best);
-  return leaders.find((tally) => tally.label === incumbent)?.label ?? leaders[0].label;
+  let first: string | null = null;
+  for (const { label, count } of tallies.values()) {
+    if (count !== best) continue;
+    if (label === incumbent) return label;
+    first ??= label;
+  }
+  return first;
 }

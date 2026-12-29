@@ -14,5 +14,6 @@ test('the harness tells its host an OSC 367 serve naming its vite port', () => {
   // boots a real vite; the scaffold's and the api's own tests pin the bytes.
   assert.match(source, /tellHost\(key => serveSequence\(\{ port: vitePort \}, key\)\);/);
   assert.match(source, /const vitePort = Number\(new URL\(viteOrigin\).port\)/);
-  assert.ok(source.indexOf('await startVite();') < source.indexOf('const vitePort ='));
+  const start = source.indexOf('await startDevVite(');
+  assert.ok(start >= 0 && start < source.indexOf('const vitePort ='));
 });

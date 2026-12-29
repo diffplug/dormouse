@@ -170,9 +170,9 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
     setStatus({ kind: 'error', error });
   }, [tabs, viewId, answer]);
   const settle = useCallback((next: PaneWebviewPage) => {
-    if (!next.url && !next.loading) fail('Couldn’t open the page — it did not load.');
-    // A page nobody points at or types in still needs a still to hide behind.
-    else if (!next.loading) takeStill();
+    if (next.loading) return;
+    if (!next.url) fail('Couldn’t open the page — it did not load.');
+    else takeStill();
   }, [takeStill, fail]);
   // What the host last reported while the view was opening: it can be newer
   // than the page `open` answers with, and is not reported again.
@@ -303,30 +303,27 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
   }, [host, id, viewId, status.kind, takeKeyboard]);
 
   // With no view to navigate, a URL-bar entry is where one opens.
-  const chromeActions = useMemo<ChromeActions>(() => ({
-    navigate(next) {
+  const chromeActions = useMemo<ChromeActions>(() => {
+    const history = (dir: 'back' | 'forward' | 'reload') => {
       answer(false);
-      if (statusRef.current.kind === 'open') host.navigate(viewId, next);
-      else if (statusRef.current.kind === 'opening' && urlRef.current !== null) pendingNavRef.current = next;
-      else {
-        tabs.retarget(viewId, next);
-        setAttempt((n) => n + 1);
-      }
-    },
-    back() {
-      answer(false);
-      if (statusRef.current.kind === 'open') host.history(viewId, 'back');
-    },
-    forward() {
-      answer(false);
-      if (statusRef.current.kind === 'open') host.history(viewId, 'forward');
-    },
-    reload() {
-      answer(false);
-      if (statusRef.current.kind === 'open') host.history(viewId, 'reload');
-      else setAttempt((n) => n + 1);
-    },
-  }), [host, viewId, tabs, answer]);
+      if (statusRef.current.kind === 'open') host.history(viewId, dir);
+      else if (dir === 'reload') setAttempt(n => n + 1);
+    };
+    return {
+      navigate(next) {
+        answer(false);
+        if (statusRef.current.kind === 'open') host.navigate(viewId, next);
+        else if (statusRef.current.kind === 'opening' && urlRef.current !== null) pendingNavRef.current = next;
+        else {
+          tabs.retarget(viewId, next);
+          setAttempt((n) => n + 1);
+        }
+      },
+      back: () => history('back'),
+      forward: () => history('forward'),
+      reload: () => history('reload'),
+    };
+  }, [host, viewId, tabs, answer]);
   useLayoutEffect(() => {
     chromeRef.current = chromeActions;
     return () => { if (chromeRef.current === chromeActions) chromeRef.current = null; };

@@ -7,7 +7,7 @@ import { TerminalContextContext, WallActionsContext } from './wall-context';
 
 /** Whoever renders minimize + kill watches them for focus, because a header
  *  that relocates the pair should take focus with them. */
-export type FocusHandlers = { onFocus?: () => void; onBlur?: () => void };
+type FocusHandlers = { onFocus?: () => void; onBlur?: () => void };
 
 /**
  * Minimize + kill. One component for both headers so the labels and their

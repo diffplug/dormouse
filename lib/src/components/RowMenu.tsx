@@ -55,16 +55,6 @@ export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttri
   useLayoutEffect(() => setTriggerEl(anchorRef.current), [setTriggerEl]);
   useCloseOnOutsideAndEscape(true, menuRef, onClose, { anchor: anchorRef });
 
-  const activate = (item: RowMenuItem) => {
-    if (item.disabledReason) return;
-    // Committed before focus returns, so a remounted target is in place.
-    flushSync(() => {
-      onClose();
-      item.run();
-    });
-    if (item.restoresFocus !== false) restoreFocus();
-  };
-
   let numbered = 0;
   return portalToBody(
     <PopupButtonRow
@@ -99,7 +89,15 @@ export function RowMenu({ anchor, widthPx, items, onClose, focusReturn, rowAttri
               aria-description={item.disabledReason}
               title={item.disabledReason}
               className={POPUP_MENU_ITEM_CLASS}
-              onClick={() => activate(item)}
+              onClick={() => {
+                if (item.disabledReason) return;
+                // Committed before focus returns, so a remounted target is in place.
+                flushSync(() => {
+                  onClose();
+                  item.run();
+                });
+                if (item.restoresFocus !== false) restoreFocus();
+              }}
             >
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
               {item.hint && <span className="min-w-0 shrink truncate pl-4 text-muted">{item.hint}</span>}

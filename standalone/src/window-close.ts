@@ -57,7 +57,12 @@ async function runCloseTeardown(): Promise<void> {
   const adapter = closeAdapter;
   // First, while every Session is still here to read: the closing webview
   // dies, so the host keeps the record (docs/specs/reopen.md).
-  await pushReopenRecord().catch((err) => console.warn("[window-close] no reopen record; proceeding", err));
+  try {
+    const snapshot = windowReopenSnapshot();
+    if (snapshot) await invoke("push_closed_window", { snapshot: JSON.stringify(snapshot), closedAt: Date.now() });
+  } catch (err) {
+    console.warn("[window-close] no reopen record; proceeding", err);
+  }
   try {
     // Nothing pending outlives its window (docs/specs/reopen.md).
     await withTimeout(finalizePendingKills(undefined, { teardown: true }), GRACEFUL_KILL_MS,
@@ -81,11 +86,6 @@ async function runCloseTeardown(): Promise<void> {
   } finally {
     void invoke("close_window").catch(() => {});
   }
-}
-
-async function pushReopenRecord(): Promise<void> {
-  const snapshot = windowReopenSnapshot();
-  if (snapshot) await invoke("push_closed_window", { snapshot: JSON.stringify(snapshot), closedAt: Date.now() });
 }
 
 /** @internal Reset module state for testing. */

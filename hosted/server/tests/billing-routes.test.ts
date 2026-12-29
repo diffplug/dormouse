@@ -2112,6 +2112,43 @@ test("a renewal notice due before its price change's notice states the new price
   expect(renewal).toContain(`for another year at $${CHANGED_USD.yearly} plus any applicable tax`);
 });
 
+test("a webhook leaves a pending renewal notice to the cron, which knows the verified price changes", async ({
+  onTestFinished,
+}) => {
+  const f = await fixture();
+  onTestFinished(f.close);
+  const member = await f.account();
+  const { session, subscription } = await f.buy(member, "yearly");
+  await f.sql(
+    `INSERT INTO dormouse_price_changes (id, plan, "fromPriceId", "toPriceId", "fromUsd", "toUsd", "effectiveAt")
+    VALUES ('yearly-120', 'yearly', $1, $2, $3, $4, $5)`,
+    [f.setup.yearly, CHANGED_PRICES.yearly, LIST_ANNUAL, CHANGED_USD.yearly, f.time.now()],
+  );
+  // Inside the renewal notice's 40 days, outside the change's 21: a renewal
+  // notice an earlier cron recorded but did not send.
+  const renewsAt = new Date(subscription.items.data[0]!.current_period_end * 1000);
+  f.time.advanceMilliseconds(renewsAt.getTime() - f.time.now().getTime() - (RENEWAL_NOTICE_DAYS - 1) * DAY_MS);
+  await f.sql(
+    `INSERT INTO dormouse_billing_notices (id, "userId", kind, "subscriptionId", "renewsAt", "createdAt")
+    VALUES ('pending', $1, 'renewal', $2, $3, $4)`,
+    [member.id, subscription.id, renewsAt, f.time.now()],
+  );
+  f.disputes.set("du_pending", { status: "needs_response", customer: session.customer as string, paymentIntent: "pi_du_pending" });
+  const opened = f.event("charge.dispute.updated", {
+    id: "du_pending",
+    object: "dispute",
+    charge: "ch_for_du_pending",
+    status: "needs_response",
+  });
+  expect((await f.send(opened)).status).toBe(200);
+  const renewals = () => f.email.all().filter((mail) => mail.subject.includes("renews"));
+  expect(renewals()).toHaveLength(0);
+
+  await resyncBilling(f.setup, f.database.url, origin, f.mail);
+  expect(renewals()).toHaveLength(1);
+  expect(renewals()[0]!.text).toContain(`for another year at $${CHANGED_USD.yearly} plus any applicable tax`);
+});
+
 test("a dispute's suspension and restoration are each emailed once to the billing email, and the cron retries a failed send", async ({
   onTestFinished,
 }) => {

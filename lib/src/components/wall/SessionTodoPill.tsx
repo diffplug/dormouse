@@ -129,5 +129,7 @@ function formatNotificationPreview(notification: ActivityNotification | null): s
   const parts = [notificationHeading(notification), notification.body].filter((part): part is string => !!part);
   if (parts.length === 0) return undefined;
   const preview = parts.join('\n');
-  return preview.length > 512 ? `${preview.slice(0, 509)}...` : preview;
+  // By code point, so the cut never splits a surrogate pair.
+  const points = Array.from(preview);
+  return points.length > 512 ? `${points.slice(0, 509).join('')}...` : preview;
 }

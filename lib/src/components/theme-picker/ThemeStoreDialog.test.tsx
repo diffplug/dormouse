@@ -17,7 +17,7 @@ vi.mock('../../lib/themes', () => ({
   setActiveThemeId: vi.fn(),
 }));
 
-import { fetchExtensionThemes, searchThemes, type OpenVSXExtension, type OpenVSXSearchResult } from '../../lib/themes';
+import { fetchExtensionThemes, getInstalledThemes, removeInstalledTheme, searchThemes, type OpenVSXExtension, type OpenVSXSearchResult } from '../../lib/themes';
 import { ThemeStoreDialog } from './ThemeStoreDialog';
 import { setNativeFieldValue } from '../../lib/dom';
 import { ensureDialogModal } from '../wall/wall-test-utils';
@@ -48,6 +48,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  vi.useFakeTimers();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -56,6 +57,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -63,10 +65,6 @@ function render() {
   act(() => {
     root.render(<ThemeStoreDialog onClose={() => {}} onThemesChanged={() => {}} />);
   });
-}
-
-function unmount() {
-  act(() => { root.render(null); });
 }
 
 async function search(query: string) {
@@ -92,34 +90,24 @@ function typeQuery(value: string) {
 
 describe('ThemeStoreDialog', () => {
   it('cancels a pending debounce when unmounted before it fires', () => {
-    vi.useFakeTimers();
-    try {
-      render();
-      typeQuery('dracula'); // schedules doSearch in 300ms
+    render();
+    typeQuery('dracula');
 
-      unmount(); // close within the debounce window
-      act(() => {
-        vi.advanceTimersByTime(300); // the cancelled timer must not fire
-      });
+    act(() => { root.render(null); }); // close within the debounce window
+    act(() => {
+      vi.advanceTimersByTime(300); // the cancelled timer must not fire
+    });
 
-      expect(searchThemesMock).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(searchThemesMock).not.toHaveBeenCalled();
   });
 
   it('shows Searching, not No themes found, while the debounce is pending', () => {
-    vi.useFakeTimers();
-    try {
-      render();
-      typeQuery('dracula');
+    render();
+    typeQuery('dracula');
 
-      expect(searchThemesMock).not.toHaveBeenCalled();
-      expect(container.textContent).toContain('Searching...');
-      expect(container.textContent).not.toContain('No themes found');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(searchThemesMock).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Searching...');
+    expect(container.textContent).not.toContain('No themes found');
   });
 
   it('keeps Searching when an earlier search settles before the next debounce fires', async () => {
@@ -128,24 +116,19 @@ describe('ThemeStoreDialog', () => {
       () => new Promise((resolve) => { resolveSearch = resolve; }),
     );
 
-    vi.useFakeTimers();
-    try {
-      render();
-      typeQuery('zzz');
-      act(() => { vi.advanceTimersByTime(300); });
+    render();
+    typeQuery('zzz');
+    act(() => { vi.advanceTimersByTime(300); });
 
-      // The next keystroke supersedes the in-flight search, so its empty
-      // answer must neither end Searching nor read as this query's result.
-      typeQuery('zzzq');
-      await act(async () => {
-        resolveSearch(results());
-      });
+    // The next keystroke supersedes the in-flight search, so its empty
+    // answer must neither end Searching nor read as this query's result.
+    typeQuery('zzzq');
+    await act(async () => {
+      resolveSearch(results());
+    });
 
-      expect(container.textContent).toContain('Searching...');
-      expect(container.textContent).not.toContain('No themes found');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container.textContent).toContain('Searching...');
+    expect(container.textContent).not.toContain('No themes found');
   });
 
   it('stops searching when the box is emptied while a request is in flight', async () => {
@@ -154,26 +137,21 @@ describe('ThemeStoreDialog', () => {
       () => new Promise((resolve) => { resolveSearch = resolve; }),
     );
 
-    vi.useFakeTimers();
-    try {
-      render();
-      typeQuery('dracula');
-      act(() => { vi.advanceTimersByTime(300); });
+    render();
+    typeQuery('dracula');
+    act(() => { vi.advanceTimersByTime(300); });
 
-      // Emptying the box supersedes the in-flight request, so nothing it
-      // resolves with may show — but the spinner it turned on must still go.
-      typeQuery('');
-      act(() => { vi.advanceTimersByTime(300); });
-      await act(async () => {
-        resolveSearch(results(extension('dracula', 'Dracula Official')));
-      });
+    // Emptying the box supersedes the in-flight request, so nothing it
+    // resolves with may show — but the spinner it turned on must still go.
+    typeQuery('');
+    act(() => { vi.advanceTimersByTime(300); });
+    await act(async () => {
+      resolveSearch(results(extension('dracula', 'Dracula Official')));
+    });
 
-      expect(container.textContent).not.toContain('Searching...');
-      expect(container.textContent).not.toContain('Dracula Official');
-      expect(container.textContent).toContain('Search for a VS Code theme to install');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container.textContent).not.toContain('Searching...');
+    expect(container.textContent).not.toContain('Dracula Official');
+    expect(container.textContent).toContain('Search for a VS Code theme to install');
   });
 
   it('clears a failed search\'s error banner when the box is emptied', async () => {
@@ -182,26 +160,21 @@ describe('ThemeStoreDialog', () => {
       () => new Promise((_resolve, reject) => { rejectSearch = reject; }),
     );
 
-    vi.useFakeTimers();
-    try {
-      render();
-      typeQuery('dracula');
-      act(() => { vi.advanceTimersByTime(300); });
-      await act(async () => {
-        rejectSearch(new Error('OpenVSX is unreachable'));
-      });
-      expect(container.textContent).toContain('OpenVSX is unreachable');
+    render();
+    typeQuery('dracula');
+    act(() => { vi.advanceTimersByTime(300); });
+    await act(async () => {
+      rejectSearch(new Error('OpenVSX is unreachable'));
+    });
+    expect(container.textContent).toContain('OpenVSX is unreachable');
 
-      // An emptied box has no query for the banner to be about, and its own
-      // empty state is what should be showing instead.
-      typeQuery('');
-      act(() => { vi.advanceTimersByTime(300); });
+    // An emptied box has no query for the banner to be about, and its own
+    // empty state is what should be showing instead.
+    typeQuery('');
+    act(() => { vi.advanceTimersByTime(300); });
 
-      expect(container.textContent).not.toContain('OpenVSX is unreachable');
-      expect(container.textContent).toContain('Search for a VS Code theme to install');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container.textContent).not.toContain('OpenVSX is unreachable');
+    expect(container.textContent).toContain('Search for a VS Code theme to install');
   });
 
   it('reports a failed install', async () => {
@@ -211,20 +184,15 @@ describe('ThemeStoreDialog', () => {
       () => new Promise((_resolve, reject) => { rejectInstall = reject; }),
     );
 
-    vi.useFakeTimers();
-    try {
-      render();
-      await search('dracula');
-      act(() => { installButton('Dracula Official').click(); });
+    render();
+    await search('dracula');
+    act(() => { installButton('Dracula Official').click(); });
 
-      await act(async () => {
-        rejectInstall(new Error('Install failed: 503'));
-      });
+    await act(async () => {
+      rejectInstall(new Error('Install failed: 503'));
+    });
 
-      expect(container.textContent).toContain('Install failed: 503');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container.textContent).toContain('Install failed: 503');
   });
 
   it('reports an extension that has no color themes', async () => {
@@ -232,35 +200,42 @@ describe('ThemeStoreDialog', () => {
     vi.mocked(fetchExtensionThemes).mockResolvedValueOnce([]);
     const onThemesChanged = vi.fn();
 
-    vi.useFakeTimers();
-    try {
-      act(() => {
-        root.render(<ThemeStoreDialog onClose={() => {}} onThemesChanged={onThemesChanged} />);
-      });
-      await search('icons');
-      await act(async () => { installButton('Some Icon Theme').click(); });
+    act(() => {
+      root.render(<ThemeStoreDialog onClose={() => {}} onThemesChanged={onThemesChanged} />);
+    });
+    await search('icons');
+    await act(async () => { installButton('Some Icon Theme').click(); });
 
-      expect(container.textContent).toContain('This extension has no color themes');
-      expect(onThemesChanged).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container.textContent).toContain('This extension has no color themes');
+    expect(onThemesChanged).not.toHaveBeenCalled();
   });
 
   it('offers no Install for an extension whose themes are bundled', async () => {
     searchThemesMock.mockImplementationOnce(async () => results({ ...extension('theme-monokai', 'Monokai Theme'), namespace: 'vscode' }));
 
-    vi.useFakeTimers();
-    try {
-      render();
-      await search('monokai');
+    render();
+    await search('monokai');
 
-      expect(container.textContent).toContain('Monokai Theme');
-      expect(container.textContent).toContain('Built in');
-      expect([...container.querySelectorAll('button')].map((button) => button.textContent)).not.toContain('Install');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container.textContent).toContain('Monokai Theme');
+    expect(container.textContent).toContain('Built in');
+    expect([...container.querySelectorAll('button')].map((button) => button.textContent)).not.toContain('Install');
+  });
+
+  it('reads installed themes once for the rows and again on removal', async () => {
+    const theme = {
+      id: 'test.nord.dark', label: 'Dark', type: 'dark', vars: {}, swatch: '', accent: '',
+      origin: { kind: 'installed', extensionId: 'test/nord', installedAt: '2026-01-01T00:00:00Z' },
+    } as const;
+    vi.mocked(getInstalledThemes)
+      .mockReturnValueOnce([theme])
+      .mockReturnValueOnce([theme, { ...theme, id: 'test.nord.light' }]);
+    searchThemesMock.mockResolvedValueOnce(results(extension('nord', 'Nord'), extension('other', 'Other')));
+    render();
+    await search('theme');
+    expect(getInstalledThemes).toHaveBeenCalledTimes(1);
+    const remove = [...container.querySelectorAll('button')].find(button => button.textContent === 'Remove');
+    act(() => remove!.click());
+    expect(vi.mocked(removeInstalledTheme).mock.calls).toEqual([['test.nord.dark'], ['test.nord.light']]);
   });
 
   it('keeps a row installing while another install settles', async () => {
@@ -270,21 +245,16 @@ describe('ThemeStoreDialog', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = () => resolve([]); }))
       .mockImplementationOnce(() => new Promise(() => {}));
 
-    vi.useFakeTimers();
-    try {
-      render();
-      await search('dracula');
-      const nord = installButton('Nord Theme');
-      act(() => { installButton('Dracula Official').click(); });
-      act(() => { nord.click(); });
+    render();
+    await search('dracula');
+    const nord = installButton('Nord Theme');
+    act(() => { installButton('Dracula Official').click(); });
+    act(() => { nord.click(); });
 
-      await act(async () => { resolveFirst(); });
+    await act(async () => { resolveFirst(); });
 
-      expect(nord.disabled).toBe(true);
-      expect(nord.textContent).toBe('Installing...');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(nord.disabled).toBe(true);
+    expect(nord.textContent).toBe('Installing...');
   });
 
   it('ignores a superseded search whose response arrives last', async () => {
@@ -294,27 +264,22 @@ describe('ThemeStoreDialog', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
       .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
 
-    vi.useFakeTimers();
-    try {
-      render();
-      typeQuery('dra');
-      act(() => { vi.advanceTimersByTime(300); });
-      typeQuery('nord');
-      act(() => { vi.advanceTimersByTime(300); });
-      expect(searchThemesMock).toHaveBeenCalledTimes(2);
+    render();
+    typeQuery('dra');
+    act(() => { vi.advanceTimersByTime(300); });
+    typeQuery('nord');
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(searchThemesMock).toHaveBeenCalledTimes(2);
 
-      // The newer query answers first; the older one lands afterwards.
-      await act(async () => {
-        resolveSecond(results(extension('nord', 'Nord Theme')));
-      });
-      await act(async () => {
-        resolveFirst(results(extension('dracula', 'Dracula Official')));
-      });
+    // The newer query answers first; the older one lands afterwards.
+    await act(async () => {
+      resolveSecond(results(extension('nord', 'Nord Theme')));
+    });
+    await act(async () => {
+      resolveFirst(results(extension('dracula', 'Dracula Official')));
+    });
 
-      expect(container.textContent).toContain('Nord Theme');
-      expect(container.textContent).not.toContain('Dracula Official');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container.textContent).toContain('Nord Theme');
+    expect(container.textContent).not.toContain('Dracula Official');
   });
 });

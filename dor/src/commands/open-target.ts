@@ -42,14 +42,6 @@ export function inferredUrl(target: string, portless: boolean): string | null {
   }
 }
 
-/** A target dor resolves/normalizes itself before it becomes a URL the browser
- *  surface can open — a Surface handle, a bare `:port`, or a schemeless
- *  `host:port`. A URL with an explicit scheme is not special and is forwarded
- *  verbatim. */
-export function isSpecialOpenTarget(target: string): boolean {
-  return isSurfaceOpenTarget(target) || inferredUrl(target, false) !== null;
-}
-
 /**
  * Normalize a concrete (non-Surface) browser-open target to a URL: a schemeless
  * one (`inferredUrl`), or an absolute http(s) URL. Throws `SyntaxError` for

@@ -66,64 +66,61 @@ With --global, the JSON is \`{ "agents": [...] }\`, each agent's id, label, stat
 };
 
 function runSkillCommand(this: DorCommandContext, flags: SkillFlags, topic?: string): void | Error {
-  const json = flags.json === true;
-  if (flags.install === true && flags.remove === true) return new Error('choose --install or --remove');
-  if (flags.install === true || flags.remove === true) {
-    if (topic !== undefined) return new Error(`--${flags.install === true ? 'install' : 'remove'} takes no topic`);
-    if (flags.global === true) return changeGlobal(this, flags.install === true ? 'install' : 'remove', json);
-    return flags.install === true ? installStub(this, json) : removeStub(this, json);
+  const { host } = this.options;
+  if (flags.install && flags.remove) return new Error('choose --install or --remove');
+  if (flags.install || flags.remove) {
+    if (topic !== undefined) return new Error(`--${flags.install ? 'install' : 'remove'} takes no topic`);
+    if (flags.global) return changeGlobal(this, flags.install ? 'install' : 'remove', flags.json === true);
+    return changeStub(this, flags.install ? 'install' : 'remove', flags.json === true);
   }
-  if (flags.global === true) return new Error('--global goes with --install or --remove');
-  const { skillMarkdown, skillTopics } = this.options.host;
-  // Own keys only, so `constructor` is as unknown as any other word.
-  const topics = Object.keys(skillTopics);
+  if (flags.global) return new Error('--global goes with --install or --remove');
+  // Own keys only, so `constructor` is as unknown as any other word. Not
+  // `Object.hasOwn`: the website typechecks this file against ES2020.
+  const topics = Object.keys(host.skillTopics);
   if (topic !== undefined && !topics.includes(topic)) {
     return new Error(`unknown skill topic '${topic}' (known: ${topics.join(', ')})`);
   }
-  const markdown = topic === undefined ? skillMarkdown : skillTopics[topic];
-  writeStdout(this, json ? renderJson({ markdown }) : markdown);
-  return undefined;
+  const markdown = topic === undefined ? host.skillMarkdown : host.skillTopics[topic];
+  return writeStdout(this, flags.json ? renderJson({ markdown }) : markdown);
 }
 
-function projectFiles(context: DorCommandContext) {
+/** The project install: AGENTS.md or CLAUDE.md, wherever the block already lives. */
+function changeStub(context: DorCommandContext, op: 'install' | 'remove', json: boolean): void | Error {
   const { host } = context.options;
   const projectDir = callerWorkingDirectory(undefined, context.options);
-  return CANDIDATES.map((name) => {
+  const candidates = CANDIDATES.map((name) => {
     const path = host.resolvePath(projectDir, name);
     return { name, path, content: host.files.read(path) };
   });
-}
-
-function installStub(context: DorCommandContext, json: boolean): void | Error {
-  const { files } = context.options.host;
-  const candidates = projectFiles(context);
-  // Rewrite an existing block wherever it already lives; otherwise append to
-  // AGENTS.md when it exists, else CLAUDE.md unless it already imports
-  // AGENTS.md, else create AGENTS.md.
   const [agents, claude] = candidates;
-  const target = candidates.find((candidate) => hasStub(candidate.content))
-    ?? (agents.content === null && claude.content !== null && !claude.content.includes('@AGENTS.md') ? claude : agents);
-  const next = upsertStub(target.content ?? '', target.name);
-  if (next instanceof Error) return next;
-  files.write(target.path, next);
-  return renderChange(context, target.content === null ? 'created' : 'updated', target.name, json);
-}
-
-function removeStub(context: DorCommandContext, json: boolean): void | Error {
-  const { files } = context.options.host;
-  const target = projectFiles(context).find((candidate) => hasStub(candidate.content));
-  if (!target) return new Error('no dor-skill block in AGENTS.md or CLAUDE.md');
-  const next = stripStub(target.content!, target.name);
-  if (next instanceof Error) return next;
-  if (next === '') files.remove(target.path);
-  else files.write(target.path, next!);
-  return renderChange(context, next === '' ? 'removed' : 'updated', target.name, json);
+  const existing = candidates.find((candidate) => hasStub(candidate.content));
+  let status: 'created' | 'updated' | 'removed';
+  let target;
+  if (op === 'install') {
+    // Otherwise append to AGENTS.md when it exists, else CLAUDE.md unless it
+    // already imports AGENTS.md, else create AGENTS.md.
+    target = existing ?? (agents.content === null && claude.content !== null && !claude.content.includes('@AGENTS.md') ? claude : agents);
+    const next = upsertStub(target.content ?? '', target.name);
+    if (next instanceof Error) return next;
+    host.files.write(target.path, next);
+    status = target.content === null ? 'created' : 'updated';
+  } else {
+    if (!existing) return new Error('no dor-skill block in AGENTS.md or CLAUDE.md');
+    target = existing;
+    const next = stripStub(target.content!, target.name);
+    if (next instanceof Error) return next;
+    if (next === '') host.files.remove(target.path);
+    else host.files.write(target.path, next!);
+    status = next === '' ? 'removed' : 'updated';
+  }
+  // The bare file name, never the absolute path, so output is machine-independent.
+  return writeStdout(context, json ? renderJson({ status, file: target.name }) : `${status} ${target.name}\n`);
 }
 
 /** The user-level install, for every agent found; removal, for every agent. */
 function changeGlobal(context: DorCommandContext, op: 'install' | 'remove', json: boolean): void | Error {
   const { host } = context.options;
-  // Never \$HOME: Git Bash spells it as a POSIX path, and every agent reads the OS home.
+  // Never $HOME: Git Bash spells it as a POSIX path, and every agent reads the OS home.
   const home = host.homedir();
   const agents = agentSkillsStatus(host.files, home);
   const targets = op === 'remove' ? agents : agents.filter((agent) => agent.state !== 'not-found');
@@ -134,14 +131,7 @@ function changeGlobal(context: DorCommandContext, op: 'install' | 'remove', json
     const failed = op === 'install' ? installAgentSkill(host.files, home, agent.id) : removeAgentSkill(host.files, home, agent.id);
     if (failed) return failed;
   }
-  renderAgents(context, agentSkillsStatus(host.files, home), json);
-  return undefined;
-}
-
-// Report the bare file name only — never the absolute path — so output stays
-// machine-independent.
-function renderChange(context: DorCommandContext, status: 'created' | 'updated' | 'removed', file: string, json: boolean): void {
-  writeStdout(context, json ? renderJson({ status, file }) : `${status} ${file}\n`);
+  return renderAgents(context, agentSkillsStatus(host.files, home), json);
 }
 
 function renderAgents(context: DorCommandContext, agents: AgentSkillStatus[], json: boolean): void {

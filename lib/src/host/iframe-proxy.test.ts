@@ -299,6 +299,27 @@ describe('createIframeProxyUrl — an upstream off this machine needs a network 
     expect(await isListening(Number(new URL(first).port))).toBe(false);
     releaseIframeProxyLease(lease.owner, lease.id);
   });
+
+  it('does not resolve the upstream again if the lease ends during a policy recheck', async () => {
+    const lease = { owner: TEST_OWNER, id: 'policy-recheck' };
+    const url = 'http://docs.example:9/';
+    let resolutions = 0;
+    const resolve = async () => {
+      resolutions++;
+      return [{ address: '10.0.0.5', family: 4 as const }];
+    };
+    const opts = { ...NO_LOG, lease, resolve, allowedNetworks: allowing('10.0.0.0/8') };
+    await frame(url, opts);
+    const result = await createIframeProxyUrl(url, {
+      ...opts,
+      allowedNetworks: async () => {
+        releaseIframeProxyLease(lease.owner, lease.id);
+        return [];
+      },
+    });
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable', detail: 'the embedded view was closed' });
+    expect(resolutions).toBe(1);
+  });
 });
 
 describe('iframe proxy — serving', () => {

@@ -1,5 +1,5 @@
 import { withFreshSurfaceIds } from '../../lib/session-remap';
-import { PERSISTED_WINDOW_VERSION, sidebarRecord, workspaceRecord, type PersistedWindow, type PersistedWorkspace, type WorkspaceId } from '../../lib/session-types';
+import { PERSISTED_WINDOW_VERSION, sidebarRecord, workspaceRecord, type PersistedWindow, type WorkspaceId } from '../../lib/session-types';
 import { getWorkspacesSnapshot, workspaceIdMinter } from '../../lib/workspace-store';
 import { getWallHandle } from './wall-handles';
 import { pendingKillSessionIds } from '../../lib/pending-kills';
@@ -19,7 +19,6 @@ export function windowNeedsCloseConfirmation(): boolean {
     || countRunningSessionsIn(pendingKillSessionIds()) > 0;
 }
 
-
 /**
  * This Window as the snapshot a reopened window boots from, or null when its
  * close is not reopenable. It keeps this Window's ids, marked `reopened`: the
@@ -29,16 +28,10 @@ export function windowNeedsCloseConfirmation(): boolean {
 export function windowReopenSnapshot(): PersistedWindow | null {
   if (windowNeedsCloseConfirmation()) return null;
   const model = getWorkspacesSnapshot();
-  const { workspaces, activeId } = model;
-  const records: PersistedWorkspace[] = [];
-  for (const workspace of workspaces) {
-    const handle = getWallHandle(workspace.id);
-    // A Wall still mounting cannot say what it holds.
-    if (!handle) return null;
-    records.push(workspaceRecord(workspace, handle.serializeReported()));
-  }
+  // The check above confirms while any Wall is still mounting.
+  const records = model.workspaces.map(workspace => workspaceRecord(workspace, getWallHandle(workspace.id)!.serializeReported()));
   if (records.length === 0) return null;
-  return { version: PERSISTED_WINDOW_VERSION, workspaces: records, activeWorkspaceId: activeId, ...sidebarRecord(model, records), reopened: true };
+  return { version: PERSISTED_WINDOW_VERSION, workspaces: records, activeWorkspaceId: model.activeId, ...sidebarRecord(model, records), reopened: true };
 }
 
 /**

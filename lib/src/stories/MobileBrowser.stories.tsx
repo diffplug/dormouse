@@ -31,7 +31,7 @@ const SECONDARY: Record<string, string> = {
 
 const SCENARIO: FakeScenario = {
   name: 'mobile-browser',
-  chunks: [{ delay: 0, data: '\x1b[32mdor open README.md\x1b[0m\r\nServing builtin:file\r\n' }],
+  chunks: [{ delay: 0, data: '\x1b[32mdor open README.md\x1b[0m\r\nServing builtin:markdown\r\n' }],
 };
 
 /** Stands in for a framed page: a document of its own, with its own colors. */
