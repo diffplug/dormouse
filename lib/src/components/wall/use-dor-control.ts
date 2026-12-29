@@ -1194,18 +1194,13 @@ export function useDorControl({
       const matched = buildDorSurfaceList().map((surface) => (
         surface.view === 'minimized' ? surface : { ...surface, ...surfaceSize(lath.store, surface.id, hasTerminal(surface.kind)) }
       ));
+      // The layout is read with the rows, before any host lookup can let a split or close land between them.
+      const windowRef = currentWindowRef();
+      const layout = lathLayoutExpression(lath.store.getSnapshot().tree);
       const surfaces = await attachSurfaceAgents(params.includePorts === true
         ? await attachSurfacePorts(matched)
         : matched);
-      detail.respond({
-        ok: true,
-        result: {
-          surfaces,
-          workspaceId: answeringWorkspaceId,
-          windowRef: currentWindowRef(),
-          layout: lathLayoutExpression(lath.store.getSnapshot().tree),
-        },
-      });
+      detail.respond({ ok: true, result: { surfaces, workspaceId: answeringWorkspaceId, windowRef, layout } });
       return;
     }
 

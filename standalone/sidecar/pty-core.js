@@ -2209,24 +2209,25 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     }
   }
 
-  // pty -> { found } kept while that process lives, or { run } for a miss,
-  // kept for the command run (`run`, its start): a terminal whose agent is
+  // pty -> { run, fg, found }: one lookup, kept for the command run (`run`,
+  // its start) and the foreground process name node-pty reports (POSIX; fixed
+  // on Windows), and while a found process lives. A terminal whose agent is
   // never found, such as one installed as a Node script, costs one table read
-  // per run. A run younger than AGENT_SETTLE_MS keeps no miss: it is stamped
-  // before the shell forks, so its agent may not have exec'd yet. Lookups in
-  // flight together share one table read.
+  // per run. A miss read within AGENT_SETTLE_MS of the run's start is not
+  // kept: the run is stamped before the shell forks, so its agent may not have
+  // exec'd yet. Lookups in flight together share one table read.
   const AGENT_SETTLE_MS = 5000;
   const agents = new WeakMap();
   let tableRead = null;
   async function agentFor(p, commands, run) {
+    const fg = p.process;
     const known = agents.get(p);
-    if (known?.found && commands.includes(known.found.command) && processAlive(known.found.pid)) return known.found;
-    if (known && !known.found && known.run === run) return null;
-    const table = await (tableRead ??= Promise.resolve(readTable()).finally(() => { tableRead = null; }));
+    if (known?.run === run && known.fg === fg && (!known.found || processAlive(known.found.pid))) return known.found;
+    const read = (tableRead ??= { at: Date.now(), table: Promise.resolve(readTable()).finally(() => { tableRead = null; }) });
+    const table = await read.table;
     if (!table) throw new Error('Unable to inspect terminal processes');
     const found = findAgentProcess(table, p.pid, commands);
-    if (found) agents.set(p, { found });
-    else if (Date.now() - run >= AGENT_SETTLE_MS) agents.set(p, { run });
+    if (found || read.at - run >= AGENT_SETTLE_MS) agents.set(p, { run, fg, found });
     else agents.delete(p);
     return found;
   }

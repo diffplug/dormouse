@@ -16,22 +16,27 @@ export function chatHandle(owner: SurfaceAgent['owner'], id: string): string {
 /** How `dor` reads what a process has open; tests replace it. */
 export type OpenFilesReader = (pid: number) => Promise<string[]>;
 
+/** An owner's id as it can appear in a handle: one printable token. */
+const CHAT_ID = /^[\w.-]+$/;
+
 /** `NODE_HOST`'s chats, from this machine's files. */
 export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost {
   return {
     async liveChat(agent, env) {
       const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, openFiles);
-      return id === null ? null : chatHandle(agent.owner, id);
+      return id !== null && CHAT_ID.test(id) ? chatHandle(agent.owner, id) : null;
     },
   };
 }
 
-/** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
+/** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`;
+ *  a headless one (`--print`, the SDK, T3) names its `entrypoint`. */
 async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> {
   try {
     const dir = env.CLAUDE_CONFIG_DIR || join(env.HOME ?? homedir(), '.claude');
-    const record = JSON.parse(await readFile(join(dir, 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown };
-    return record.pid === pid && typeof record.sessionId === 'string' ? record.sessionId : null;
+    const record = JSON.parse(await readFile(join(dir, 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown; entrypoint?: unknown };
+    const headless = typeof record.entrypoint === 'string' && (record.entrypoint.startsWith('sdk-') || record.entrypoint === 't3-code');
+    return record.pid === pid && !headless && typeof record.sessionId === 'string' ? record.sessionId : null;
   } catch {
     return null;
   }
@@ -39,7 +44,7 @@ async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> 
 
 const ROLLOUT_FILE = /[\\/]rollout-[^\\/]+\.jsonl$/;
 
-/** Codex holds its rollouts open, its subagents' too: the newest open one that is not a subagent's. */
+/** Codex holds its rollouts open, its subagents' and `exec` runs' too: the newest open one a person drives. */
 async function codexLiveChat(pid: number, openFiles: OpenFilesReader): Promise<string | null> {
   const metas = await Promise.all((await openFiles(pid)).filter((path) => ROLLOUT_FILE.test(path)).map(codexRolloutMeta));
   let newest: RolloutMeta | null = null;
@@ -53,15 +58,14 @@ interface RolloutMeta {
 }
 
 /** A rollout's `session_meta` from its first line, or null when it is none or
- *  a subagent's (its `source` names one: spawned by another Codex thread). */
+ *  its `source` is not a person's (`cli`, `vscode`): a subagent's, `exec`'s. */
 async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
   const line = await readFirstLine(file);
   try {
     const entry = JSON.parse(line ?? '') as { type?: unknown; payload?: Record<string, unknown> };
     const payload = entry.payload;
     if (entry.type !== 'session_meta' || !payload || typeof payload.id !== 'string') return null;
-    const source = payload.source;
-    if (typeof source === 'object' && source !== null && 'subagent' in source) return null;
+    if (payload.source !== 'cli' && payload.source !== 'vscode') return null;
     return { id: payload.id, timestamp: typeof payload.timestamp === 'string' ? payload.timestamp : '' };
   } catch {
     return null;
