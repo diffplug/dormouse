@@ -24,6 +24,6 @@ export interface TerminalContextInfo {
   busy?: boolean | null;
   /** `runsIn`: null where the host cannot read the process directory (Windows). */
   runsIn?: boolean | null;
-  /** `agent`: the process found, its `command` lowercased; null when none runs. */
-  agent?: { pid: number; command: string } | null;
+  /** `agent`: the process found; null when none runs. */
+  agent?: { pid: number } | null;
 }

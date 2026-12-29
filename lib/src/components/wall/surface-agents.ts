@@ -5,7 +5,7 @@
  * call, and the host reads its process table at most once per command run.
  */
 
-import { hasTerminal, type Surface } from 'dor/commands/types';
+import type { Surface } from 'dor/commands/types';
 import { CODING_AGENTS } from '../../lib/coding-agents';
 import { getPlatform } from '../../lib/platform';
 import { commandWatchKey } from '../../lib/terminal-state';
@@ -15,7 +15,7 @@ export async function attachSurfaceAgents<T extends Surface>(surfaces: T[]): Pro
   const platform = getPlatform();
   if (!platform.terminalContext) return surfaces;
   return Promise.all(surfaces.map(async (surface) => {
-    const key = hasTerminal(surface.kind) && surface.commandLine ? commandWatchKey(surface.commandLine) : null;
+    const key = surface.commandLine ? commandWatchKey(surface.commandLine) : null;
     const agent = key === null ? undefined : CODING_AGENTS.find((candidate) => candidate.chat && candidate.commands.includes(key));
     if (!agent?.chat || surface.commandStartedAt === undefined) return surface;
     try {

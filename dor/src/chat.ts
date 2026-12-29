@@ -13,10 +13,6 @@ export function chatHandle(owner: SurfaceAgent['owner'], id: string): string {
   return `chat:${owner}_${id}`;
 }
 
-function claudeConfigDir(env: CliEnv): string {
-  return env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
-}
-
 /** How `dor` reads what a process has open; tests replace it. */
 export type OpenFilesReader = (pid: number) => Promise<string[]>;
 
@@ -33,7 +29,8 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
 /** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
 async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> {
   try {
-    const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown };
+    const dir = env.CLAUDE_CONFIG_DIR || join(env.HOME ?? homedir(), '.claude');
+    const record = JSON.parse(await readFile(join(dir, 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown };
     return record.pid === pid && typeof record.sessionId === 'string' ? record.sessionId : null;
   } catch {
     return null;
@@ -44,22 +41,19 @@ const ROLLOUT_FILE = /[\\/]rollout-[^\\/]+\.jsonl$/;
 
 /** Codex holds its rollouts open, its subagents' too: the newest open one that is not a subagent's. */
 async function codexLiveChat(pid: number, openFiles: OpenFilesReader): Promise<string | null> {
-  let newest: { id: string; timestamp: string } | null = null;
-  for (const file of (await openFiles(pid)).filter((path) => ROLLOUT_FILE.test(path))) {
-    const meta = await codexRolloutMeta(file);
-    if (meta && !meta.subagent && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
-  }
+  const metas = await Promise.all((await openFiles(pid)).filter((path) => ROLLOUT_FILE.test(path)).map(codexRolloutMeta));
+  let newest: RolloutMeta | null = null;
+  for (const meta of metas) if (meta && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
   return newest?.id ?? null;
 }
 
 interface RolloutMeta {
   id: string;
   timestamp: string;
-  /** Spawned by another Codex thread (its `source` names a subagent), not by a person. */
-  subagent: boolean;
 }
 
-/** A rollout's first line, its `session_meta`, or null when it is not one. */
+/** A rollout's `session_meta` from its first line, or null when it is none or
+ *  a subagent's (its `source` names one: spawned by another Codex thread). */
 async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
   const line = await readFirstLine(file);
   try {
@@ -67,11 +61,8 @@ async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
     const payload = entry.payload;
     if (entry.type !== 'session_meta' || !payload || typeof payload.id !== 'string') return null;
     const source = payload.source;
-    return {
-      id: payload.id,
-      timestamp: typeof payload.timestamp === 'string' ? payload.timestamp : '',
-      subagent: typeof source === 'object' && source !== null && 'subagent' in source,
-    };
+    if (typeof source === 'object' && source !== null && 'subagent' in source) return null;
+    return { id: payload.id, timestamp: typeof payload.timestamp === 'string' ? payload.timestamp : '' };
   } catch {
     return null;
   }
@@ -84,7 +75,7 @@ async function readFirstLine(file: string): Promise<string | null> {
   let handle;
   try {
     handle = await open(file, 'r');
-    const buffer = Buffer.alloc(FIRST_LINE_LIMIT);
+    const buffer = Buffer.allocUnsafe(FIRST_LINE_LIMIT);
     const { bytesRead } = await handle.read(buffer, 0, FIRST_LINE_LIMIT, 0);
     const text = buffer.subarray(0, bytesRead).toString('utf8');
     const end = text.indexOf('\n');

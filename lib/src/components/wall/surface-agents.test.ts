@@ -18,7 +18,7 @@ it('asks the host only about Surfaces running an agent with chats, by its owner'
   setPlatform(Object.assign(fake, {
     async terminalContext(request: TerminalContextRequest) {
       asked.push(request);
-      return { agent: request.op === 'agent' && request.id !== 'surface:4' ? { pid: 42, command: 'claude' } : null };
+      return { agent: request.op === 'agent' && request.id !== 'surface:4' ? { pid: 42 } : null };
     },
   }));
   const surfaces = await attachSurfaceAgents([

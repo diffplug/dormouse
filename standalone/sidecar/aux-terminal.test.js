@@ -326,7 +326,7 @@ test('runsIn compares the shell process directory canonically, so a directory re
   assert.equal(await runsIn(path.join(root, 'missing')), false);
 });
 
-test('the agent lookup reads the process table once per command run that finds none, and keeps a found agent while it lives', async () => {
+test('the agent lookup reads the process table once per settled command run that finds none, and keeps a found agent while it lives', async () => {
   const scans = [];
   let found = null;
   let alive = true;
@@ -334,7 +334,7 @@ test('the agent lookup reads the process table once per command run that finds n
   const manager = create((event, data) => events.push({ event, data }), {
     spawn: () => ({ pid: 100, write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }),
   }, {
-    findAgent: async (root, commands) => { scans.push([root, commands]); return found; },
+    readTable: async () => { scans.push(1); return found ? [[100, 1, 'zsh'], [found.pid, 100, found.command]] : [[100, 1, 'zsh']]; },
     processAlive: () => alive,
   });
   manager.spawn('shell');
@@ -346,12 +346,20 @@ test('the agent lookup reads the process table once per command run that finds n
   assert.equal(await agent(1), null);
   assert.equal(scans.length, 1);
   found = { pid: 200, command: 'claude' };
-  assert.deepEqual(await agent(2), found);
-  assert.deepEqual(await agent(3), found);
+  assert.deepEqual(await agent(2), { pid: 200 });
+  assert.deepEqual(await agent(3), { pid: 200 });
   assert.equal(scans.length, 2);
   alive = false;
   found = null;
   assert.equal(await agent(3), null);
   assert.equal(scans.length, 3);
+  // A run this young may not have exec'd its agent yet, so its miss is not kept.
+  const fresh = Date.now();
+  assert.equal(await agent(fresh), null);
+  assert.equal(await agent(fresh), null);
+  assert.equal(scans.length, 5);
+  // Lookups in flight together share one table read.
+  await Promise.all([agent(fresh), agent(fresh)]);
+  assert.equal(scans.length, 6);
   manager.killAll();
 });

@@ -214,11 +214,6 @@ function buildListCommand(): Command['command'] {
  *  to this command is refused there until it is named here. */
 const WORKSPACES_FLAGS: ReadonlySet<keyof ListFlags> = new Set(['json', 'window', 'workspaces']);
 
-/**
- * Rows for one Workspace, or every group under its Workspace header when the
- * answer spans them (`--all`). Column widths are computed across every row, so
- * the groups line up with each other.
- */
 /** Each row whose Surface runs an agent with chats gains that chat's handle (`docs/specs/chat.md` -> "dor list"). */
 async function withChats(response: ListSurfacesResponse, options: CliOptions): Promise<ListSurfacesResponse> {
   const chats = options.host.chats;
@@ -230,6 +225,11 @@ async function withChats(response: ListSurfacesResponse, options: CliOptions): P
   return { ...response, surfaces };
 }
 
+/**
+ * Rows for one Workspace, or every group under its Workspace header when the
+ * answer spans them (`--all`). Column widths are computed across every row, so
+ * the groups line up with each other.
+ */
 function renderListText(
   response: ListSurfacesResponse,
   env: Record<string, string | undefined>,
