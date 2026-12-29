@@ -391,6 +391,23 @@ test('with no workspace left above it, a removed directory closes an unscoped se
   expect(closes().map(([, , options]) => options.cwd)).toEqual([neutralBrowserCwd()]);
 });
 
+test('a neutral directory removed mid-session is made again, never left for a workspace above it', async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'dor-pw-home-'));
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+  try {
+    const neutral = neutralBrowserCwd();
+    expect(neutral.startsWith(home)).toBe(true);
+    rmSync(neutral, { recursive: true });
+    expect((await pw({ op: 'close' }, { cwd: neutral, session: 'test' })).ok).toBe(true);
+    expect(mocks.cli.mock.calls.length).toBeGreaterThan(0);
+    for (const [, , options] of mocks.cli.mock.calls) expect(options.cwd).toBe(neutral);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('a removed directory that held its own workspace inside an outer one is not closed in the outer scope', async () => {
   const outer = mkdtempSync(path.join(os.tmpdir(), 'dor-pw-outer-'));
   const gone = path.join(outer, 'pkg');

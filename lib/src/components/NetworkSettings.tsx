@@ -189,8 +189,8 @@ export function connectionsFor(facts: NetworkFacts): ConnectionRow[] {
   }
   // A phone reaches this computer directly wherever one can connect at all —
   // not under Local networks with nothing allowed, nor under `relay`
-  // once that Relay refuses this Burrow.
-  if (oneTime || (policy.level === 'relay' && !refused)) {
+  // before this computer enrolls or once that Relay refuses it.
+  if (oneTime || (policy.level === 'relay' && status.enrolled && !refused)) {
     const anywhere = policy.level === 'relay' || phoneOnAnyNetwork(policy);
     let to = 'Your phone, directly';
     if (!anywhere) to = persistent ? 'Your phone, directly, on an allowed network' : 'Your phone, on an allowed network';
@@ -286,7 +286,9 @@ export function NetworkSettings({ heading }: { heading?: ReactNode }) {
           <div className={HINT}>
             {restricted
               ? 'Directly, with both ends on an allowed network.'
-              : 'From any network, relayed through Hosted when needed.'}
+              : status.enrolled && !relayRefuses(status.connection)
+                ? 'From any network, relayed through Hosted when needed.'
+                : 'From any network, directly.'}
           </div>
         </div>
       ) : null}

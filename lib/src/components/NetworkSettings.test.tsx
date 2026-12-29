@@ -164,7 +164,9 @@ describe('connectionsFor', () => {
       ['Your phone, directly', 'While connected'],
     ]);
     const unenrolled = facts({ policy: RELAY_ON, status: SELF_HOST_UNENROLLED_STATUS });
-    expect(connectionsFor(unenrolled)[0]!.when).toBe('Always, once this computer is enrolled');
+    expect(connectionsFor(unenrolled).map((row) => [row.to, row.when])).toEqual([
+      ['ned-mac.tail9c2f1.ts.net', 'Always, once this computer is enrolled'],
+    ]);
   });
 
   it('lists no relay socket while the Relay refuses this Burrow, which opens nothing', () => {
@@ -386,7 +388,18 @@ describe('Settings → Network', () => {
     await render();
     expect(isOn(NETWORKING)).toBe(true);
     expect(isOn(RESTRICT)).toBe(false);
-    expect(text()).toContain('From any network, relayed through Hosted when needed.');
+    expect(text()).toContain('From any network, directly.');
+
+    for (const [connection, sentence] of [
+      ['connected', 'From any network, relayed through Hosted when needed.'],
+      ['not-entitled', 'From any network, directly.'],
+    ] as const) {
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      link({ status: { ...UNENROLLED_STATUS, enrolled: true, connection }, network: networkPolicyResult(ANYWHERE, 'hosted', INTERFACES) });
+      await render();
+      expect(text()).toContain(sentence);
+    }
 
     await act(async () => root.unmount());
     root = createRoot(container);
