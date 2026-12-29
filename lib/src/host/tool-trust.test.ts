@@ -345,14 +345,13 @@ describe('the pre-approval read (regression: review finding 13, PR #493 review)'
     expect(result.message).toMatch(/must be a regular file, not a symbolic link$/);
   });
 
-  it('measures bytes, not UTF-16 code units', async () => {
-    // Injected reader, so `stat` never runs and `Buffer.byteLength` is the only
-    // check standing. 100k four-byte characters: well under the cap by
-    // `.length`, well over it by bytes. Counting code units would let it through.
-    const oversized = `# ${'\u{1F600}'.repeat(100_000)}\n`;
-    const result = await lookupTool('storybook', root, new MemoryToolTrustStore(), { userPath: NO_USER, readTextFile: async () => oversized, resolveUpstream: noUpstream });
+  it('caps the file in bytes, not UTF-16 code units', async () => {
+    // 100k four-byte characters: well under the cap by `.length`, well over it
+    // by bytes. Counting code units would let it through.
+    await writeFile(join(root, 'dormouse.yml'), `# ${'\u{1F600}'.repeat(100_000)}\n${YML}`);
+    const result = await lookupTool('storybook', root, new MemoryToolTrustStore(), { userPath: NO_USER, resolveUpstream: noUpstream });
     expect(result).toMatchObject({ status: 'error' });
     if (result.status !== 'error') return;
-    expect(result.message).toMatch(/after reading$/);
+    expect(result.message).toMatch(/tool file is larger than 262144 bytes$/);
   });
 });
