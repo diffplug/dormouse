@@ -192,7 +192,7 @@ it('blocks a URL carrying a format character and shows its title and URL with ev
 const fileUri = 'file:///work/my%20report.md';
 const source = { surfaceId: 'pane-a', cwd: '/work' };
 const viewers = { handlers: [
-  { tool: 'builtin:file', description: 'Rendered document', reason: 'built-in' },
+  { tool: 'builtin:markdown', description: 'Rendered document', reason: 'built-in' },
   { tool: 'builtin:code', description: 'Source code', reason: 'built-in' },
 ], config: '/home/me/.config/dormouse/dormouse.yml' };
 /** A button by its label, without the `[1]` / `[Esc]` key hints. */
