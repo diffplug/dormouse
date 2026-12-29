@@ -17,6 +17,7 @@ import { parseTerminalColors, type TerminalColorProvider, type TerminalColors } 
 import { createAlertHost, type AlertRealm } from '../alert-host';
 import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
+import { messageOf } from '../../lib/errors';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import type { MintedLaunch } from '../../lib/platform/tool-types';
@@ -736,7 +737,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         case 'voice:command':
           voice.handle(data).then(
             (result) => send('voice:result', { result, requestId: detail.requestId }),
-            (error: unknown) => send('voice:result', { error: String(error), requestId: detail.requestId }),
+            (error: unknown) => send('voice:result', { error: messageOf(error), requestId: detail.requestId }),
           );
           return true;
         // The webview's resolved terminal theme, so the parser here can answer
