@@ -135,11 +135,11 @@ Source of truth: `LathHost` in `lib/src/components/wall/LathHost.tsx`.
 
 ## Animation
 
-**Animation is core, not adapter.** The headless animator turns committed layout changes into frames as a pure function of a passed-in `now`, so every renderer animates identically and tests assert interpolated values against a fake clock. [layout.md → Animations](layout.md#animations) owns the user-visible behaviors.
+**Must derive presentation frames in the headless animator from committed layouts and the supplied `now`.** [layout.md → Animations](layout.md#animations) owns the user-visible behaviors.
 
 - Layers are discrete, never interpolated; adapters map `LATH_LAYER_TILED`, `LATH_LAYER_DYING`, and `LATH_LAYER_ELEVATED` to renderer z-order.
 - **A caller needing a rate must read `slope(t)` off the `Easing` `cubicBezier` returns (`LATH_EASING` for house motion)**, never differences of successive samples (rationale; [layout.md → Ring travel](layout.md#ring-travel) is the cautionary case).
-- A retarget mid-flight starts every leaf from its current interpolated frame, so motion is interruptible.
+- **Must retarget each surviving live leaf from its frame at the same instant**, unless snapping. A dying leaf continues its exit.
 - **Must derive add/insert hints from the opposite placement edge, and reattach hints from the opposite token edge.**
 - **Must prefer a parked leaf's held rect over an explicit enter hint, and an explicit hint over a derived one** (rationale).
 - **Exit is two-phase**: the leaf fades in place with its DOM still mounted, then its removal commits and survivors tween into the space. A second kill of a dying leaf is a no-op, and a dying leaf takes no pointer input.

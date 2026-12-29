@@ -299,7 +299,7 @@ function hostedEnrollmentRefusal(accountOrigin: string): string {
  * Hosted build; in a dev one, `resolved` — the origin the last begin took from
  * the Relay — or `null` before any; `null` in a self-host build.
  */
-export function accountOriginFor(relay: RelayBuild, resolved: string | null = null): string | null {
+function accountOriginFor(relay: RelayBuild, resolved: string | null = null): string | null {
   return isDevHostedBuild(relay) ? resolved : hostedAccountOrigin(relay);
 }
 
@@ -410,7 +410,7 @@ export const REVOCATION_SAVE_RETRY_MS = 30_000;
  * the webview's own command budget (`BURROW_COMMAND_TIMEOUT_MS`), which would
  * otherwise answer "timed out" for a phone already refused.
  */
-export const REVOCATION_ANSWER_MS = 10_000;
+const REVOCATION_ANSWER_MS = 10_000;
 
 /** One entry of `BurrowService.#unsavedRevocations`. */
 interface HeldRevocation {
@@ -741,8 +741,8 @@ export class BurrowService {
   async #run(cmd: string, params: unknown): Promise<unknown> {
     switch (cmd) {
       // Lifecycle changes and approval writes share the chain with `start()`.
-      // `reconnect` takes
-      // the lease itself, for just the restart half (see `#reconnect`).
+      // `reconnect` takes the lease itself, for just the restart half (see
+      // `#reconnect`).
       case 'enroll':
         return this.#serialize(() => this.#enroll(params as EnrollParams));
       case 'enrollOffer':
@@ -1451,8 +1451,8 @@ export class BurrowService {
     return this.#accessLogQueue(async () => ({ entries: [...((await this.#loadAccessLog()) ?? [])] }));
   }
 
-  /** On {@link #accessLogQueue} only. */
-  /** The log, or `null` while the store cannot read it: a failed read is retried next time, never kept. */
+  /** The log, or `null` while the store cannot read it: a failed read is
+   *  retried next time, never kept. On {@link #accessLogQueue} only. */
   async #loadAccessLog(): Promise<AccessLogEntry[] | null> {
     try {
       this.#accessLog ??= await this.#store.loadAccessLog();

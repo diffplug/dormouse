@@ -649,14 +649,13 @@ fn quit_approved(app: &AppHandle) -> bool {
         .is_some_and(|state| guard(&state.machine).approved)
 }
 
-/// Whether the windows are already being torn down, in which case a `destroy`
-/// must not re-enter the quit as a fresh close.
-fn quit_walking(app: &AppHandle) -> bool {
+/// Whether the windows are already being torn down — the walk has begun, or
+/// the exit is approved — in which case a `destroy` must not re-enter the quit
+/// as a fresh close.
+fn quit_committed(app: &AppHandle) -> bool {
     app.try_state::<QuitState>().is_some_and(|state| {
-        matches!(
-            guard(&state.machine).phase,
-            quit_state::QuitPhase::Walking { .. }
-        )
+        let machine = guard(&state.machine);
+        machine.approved || matches!(machine.phase, quit_state::QuitPhase::Walking { .. })
     })
 }
 
@@ -1212,7 +1211,7 @@ fn sidecar_exited(pending: &PendingRequests, exited: &AtomicBool) {
 /// an exit notice instead of freezing. Not during a quit: the teardown's own
 /// sidecar kill ends shells that the windows are already saving or closing.
 fn deliver_sidecar_exit(app: &AppHandle) {
-    if quit_approved(app) || quit_walking(app) {
+    if quit_committed(app) {
         return;
     }
     let Some(windows) = app.try_state::<WindowState>() else {
@@ -2907,18 +2906,6 @@ fn next_window_label(windows: &WindowState) -> String {
     ids::Kind::Window.id(windows.reserve_ids(ids::Kind::Window, 1, 0).start)
 }
 
-fn payload_terminal_ids(payload: &JsonValue) -> Vec<String> {
-    payload
-        .get("terminalIds")
-        .and_then(JsonValue::as_array)
-        .map(|ids| {
-            ids.iter()
-                .filter_map(|id| id.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 // ── Pending arrivals on disk (docs/specs/standalone.md §Arrival queue) ───────
 //
 // A transferring Workspace is in neither window's snapshot: the source omits it
@@ -3261,7 +3248,11 @@ fn arrival_from(from: &str, to: &str, payload: JsonValue) -> Result<routing::Arr
         .and_then(JsonValue::as_str)
         .ok_or_else(|| "a transfer payload must name its workspaceId".to_string())?
         .to_string();
-    let terminal_ids = payload_terminal_ids(&payload);
+    let terminal_ids = payload
+        .get("terminalIds")
+        .and_then(JsonValue::as_array)
+        .map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
     Ok(routing::Arrival {
         workspace_id,
         from: from.to_string(),
@@ -4020,7 +4011,7 @@ fn quit_cancel(
     let actions = guard(&state.machine).cancel();
     apply_quit_actions(&app, actions);
     // A cancel refused mid-walk or after approval leaves the hold to the exit.
-    if !quit_walking(&app) && !quit_approved(&app) {
+    if !quit_committed(&app) {
         answer_held_terminate(&app, false);
     }
 }
@@ -4137,9 +4128,6 @@ fn sidecar_leader_try_wait(
 // bounded. The grace must exceed the sidecar's 1.5s browser-cleanup deadline
 // (`shutdown` in standalone/sidecar/main.js).
 fn shutdown_sidecar_and_wait(state: &SidecarState) {
-    const POLL_INTERVAL: Duration = Duration::from_millis(20);
-    const MAX_POLLS: u32 = 125;
-
     append_log("[sidecar] requesting graceful shutdown");
     send_to_sidecar(
         state,
@@ -4149,26 +4137,29 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
     let Ok(mut guard) = state.child.lock() else {
         return;
     };
-    for _ in 0..MAX_POLLS {
-        match sidecar_leader_try_wait(guard.as_mut()) {
-            Ok(Some(status)) => {
-                append_log(format!(
-                    "[sidecar] confirmed graceful exit (status: {status})"
-                ));
-                return;
-            }
-            Ok(None) => std::thread::sleep(POLL_INTERVAL),
-            Err(err) => {
-                append_log(format!(
-                    "[sidecar] wait error during graceful shutdown: {err}"
-                ));
-                return;
-            }
+    match poll_sidecar_exit(125, || sidecar_leader_try_wait(guard.as_mut())) {
+        Ok(Some(status)) => append_log(format!("[sidecar] confirmed graceful exit (status: {status})")),
+        Ok(None) => {
+            append_log("[sidecar] graceful shutdown timed out (~2.5s); killing");
+            let _ = guard.start_kill();
         }
+        Err(err) => append_log(format!("[sidecar] wait error during graceful shutdown: {err}")),
     }
+}
 
-    append_log("[sidecar] graceful shutdown timed out (~2.5s); killing");
-    let _ = guard.start_kill();
+/// Poll `try_wait` every 20 ms, at most `polls` times: the exit status, `None`
+/// while the sidecar still runs, or the wait's error.
+fn poll_sidecar_exit(
+    polls: u32,
+    mut try_wait: impl FnMut() -> std::io::Result<Option<std::process::ExitStatus>>,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    for _ in 0..polls {
+        if let Some(status) = try_wait()? {
+            return Ok(Some(status));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(None)
 }
 
 // Job Object on Windows / process group on Unix. On Windows the kill takes
@@ -4187,30 +4178,17 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
 // ~5s cap means a wedged sidecar can't stall quit indefinitely. Must stay under
 // `QUIT_PHASE_TIMEOUT_MS`.
 fn kill_sidecar_and_wait(child: &SharedChild) {
-    // Poll for exit at this cadence, up to ~5s total (MAX_POLLS × POLL_INTERVAL).
-    const POLL_INTERVAL: Duration = Duration::from_millis(20);
-    const MAX_POLLS: u32 = 250;
-
     let Ok(mut guard) = child.lock() else { return };
     append_log(format!(
         "[sidecar] killing and waiting for exit (pid={})",
         guard.id()
     ));
     let _ = guard.start_kill();
-    for _ in 0..MAX_POLLS {
-        match guard.try_wait() {
-            Ok(Some(status)) => {
-                append_log(format!("[sidecar] confirmed exit during kill (status: {status})"));
-                return;
-            }
-            Ok(None) => std::thread::sleep(POLL_INTERVAL),
-            Err(err) => {
-                append_log(format!("[sidecar] wait error during kill: {err}"));
-                return;
-            }
-        }
+    match poll_sidecar_exit(250, || guard.try_wait()) {
+        Ok(Some(status)) => append_log(format!("[sidecar] confirmed exit during kill (status: {status})")),
+        Ok(None) => append_log("[sidecar] kill wait timed out (~5s); proceeding anyway"),
+        Err(err) => append_log(format!("[sidecar] wait error during kill: {err}")),
     }
-    append_log("[sidecar] kill wait timed out (~5s); proceeding anyway");
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -4851,10 +4829,9 @@ pub fn run() {
                         return;
                     }
                     api.prevent_close();
-                    if quit_walking(app) {
-                        return;
+                    if !quit_committed(app) {
+                        request_close_or_quit(app, window.label());
                     }
-                    request_close_or_quit(app, window.label());
                 }
                 // The window is gone: clear its label-keyed state here, after
                 // Tauri removes it from `webview_windows()`. Journal hand-backs
@@ -4872,7 +4849,7 @@ pub fn run() {
                         // A quit's teardowns leave their stopped PTYs owned, and
                         // its exit stops the sidecar with every PTY, so a reap
                         // here would only log a false orphan.
-                        if !quit_walking(app) && !quit_approved(app) {
+                        if !quit_committed(app) {
                             reap_orphaned_ptys(app, &label, orphaned);
                         }
                         change_registry(app, &state, |registry| workspaces::forget_window(registry, &label));

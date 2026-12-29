@@ -7,7 +7,7 @@
 
 **Must make `dor tool` and `dor open` available without a feature flag or Settings opt-in.** Project execution follows [Trust](#trust).
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`.
 
 ## The tool capability set
 
@@ -62,7 +62,7 @@ Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `readUserToolF
 - **Must reuse and reveal a matching pending approval Surface unless `--fresh` is set**, matching Tool name, project root, CWD, arguments, and fresh intent; preserve its approval state and report `pending`.
 - A marked preview slot never matches ([Preview slot](#preview-slot)).
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `namespacedToolKey` in `lib/src/components/wall/browser-surface.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`; `namespacedToolKey` in `lib/src/components/wall/browser-surface.ts`.
 
 ## Trust
 
@@ -81,7 +81,7 @@ A repo-local named Tool runs only after a recorded grant; anonymous command invo
 
 **Must validate a bounded regular, non-symlink grant receipt for the requested key.** Missing, corrupt, or mismatched records grant nothing; a filename alone is never approval.
 
-**Must keep implicit file dispatch user-global and limited to user-global Tools or the built-in viewer.** Reserved: any future repo `prespawn_*` execution uses the same approval; see scope **dor-tools** under [Future](#future).
+**Must keep implicit file dispatch user-global and limited to user-global Tools or the built-ins.** Reserved: any future repo `prespawn_*` execution uses the same approval; see scope **dor-tools** under [Future](#future).
 
 Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `resolveToolApproval` in `lib/src/components/Wall.tsx`.
 
@@ -173,7 +173,7 @@ Source of truth: `useToolReaper` in `lib/src/components/wall/use-tool-reaper.ts`
 **Must name a serving Tool's Pane header from its params and a user rename alone**, never its port, page, or terminal output, so the name changes only with a retarget or a rename (rationale). The first that applies:
 
 1. A user rename.
-2. Its target's name, as the built-in viewers title it (`docs/specs/dor-tools-suite.md` → File viewer), previewed or pinned.
+2. Its target's name, as the built-in viewers title it (`docs/specs/dor-tools-suite.md` → File handlers), previewed or pinned.
 3. Its Tool name, then each dedupe-key element that adds to it, space-separated: an absolute path by its last component, an element that shows as the name skipped.
 4. An anonymous Tool's command.
 
@@ -222,7 +222,9 @@ Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `listTools` in `li
 
 **Must reject declared Tool names beginning with `builtin:` in either configuration scope**, so built-in handler names cannot be shadowed.
 
-**Must fail without fallback on an explicit unknown handler or malformed user configuration**; a built-in named for a format it cannot open reports that limitation and suggests a user Tool. Built-in identity is the canonical file path in its own scope, separate from user and project Tools. The built-in handlers `builtin:file`, `builtin:code`, and `builtin:folder` belong to `docs/specs/dor-tools-suite.md`.
+**Must fail without fallback on an explicit unknown handler or malformed user configuration**; a built-in named for a format it cannot open reports that limitation and its remedy. Built-in identity is the canonical file path in its own scope, separate from user and project Tools.
+
+**Must open an unmatched file with the first built-in supporting it** (`docs/specs/dor-tools-suite.md` → File handlers).
 
 Source of truth: `openCommand` in `dor/src/commands/open.ts`; `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 
@@ -230,7 +232,7 @@ Source of truth: `openCommand` in `dor/src/commands/open.ts`; `resolveOpenTool` 
 
 **Must match a directory as its name suffixed with `.📁` (U+1F4C1)**, in the filename and both path forms. A pattern ending in `.📁` matches only directories, and a directory matches only such patterns, so a catch-all file rule never captures one (rationale). Dot-directories follow the dotfile rule: `*.📁` skips them and `.*.📁` names them.
 
-**Must open `builtin:folder` for a directory no rule matches.** **Never let `builtin:file` or `builtin:code` open a directory, or `builtin:folder` a file**: a rule naming the other kind fails the configuration, and `--tool` fails the open, naming the handler that fits.
+**Must open `builtin:folder` for a directory no rule matches.** **Never let a file handler open a directory, or `builtin:folder` a file**: a rule naming the other kind fails the configuration, and `--tool` fails the open, naming the built-in that fits, if any.
 
 A folder viewer is any Tool that selects on single-click and activates on double-click through the [Preview slot](#preview-slot) invocations; `builtin:folder`, the default, belongs to `docs/specs/dor-tools-suite.md` → Folder viewer.
 
@@ -241,8 +243,8 @@ Source of truth: `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 **Must open a fuzzy file picker for `dor open` with no path when stdin and stdout are TTYs**, else fail asking for a path. The chosen file opens as `dor open <file>` with the invocation's flags; a cancel prints nothing and exits 1.
 
 - **Must list the files under the resolved CWD as git does in a work tree** — tracked and untracked, less ignored and deleted. Outside one, a walk lists each work tree it reaches likewise and skips dot-entries, `node_modules`, and the macOS home `Library`.
-- **Must offer the highlighted file's `tool.openHandlers` answer in order**: what [Opening local files](#opening-local-files) selects, then later matching rules' `tool` and `preview`, then each built-in offered for it (`offered` in `BUILTIN_HANDLERS`, `dor-tools/suite/src/file-viewer-format.ts`) — each once, with what it runs and the rule or built-in that offers it.
-- **Must apply query edits before navigation in the same read and retain query and selection across resizes.** **Must break ties by shorter path or name, then listing order.**
+- **Never transfer a handler choice between files.** **Must preserve `tool.openHandlers` order**: what [Opening local files](#opening-local-files) selects, then later matching rules' `tool` and `preview`, then each built-in offered for it (`offered` in `BUILTIN_HANDLERS`, `dor-tools/suite/src/file-viewer-format.ts`) — each once, with what it runs and the rule or built-in that offers it.
+- **Must apply query edits before navigation in the same read and preserve query and selection on resize.** **Must rank ties by shorter path or name, then listing order.**
 
 Source of truth: `runFilePicker` in `dor/src/commands/open-picker.ts`; `listOpenHandlers` in `lib/src/host/tool-open.ts`.
 
@@ -268,7 +270,7 @@ Source of truth: `runToolPicker` in `dor/src/commands/tool-picker.ts`; `toolComm
 - **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last `dehydrate` it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
 - **Must hold for the run a navigation starts** the destination entry's state on Back/Forward ([Serving](#serving)), never in durable saves. A heading in the document shown is its page's own to scroll (`docs/specs/dor-tools-suite.md` → "Markdown editor").
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`.
 
 ## Preview slot
 
@@ -308,7 +310,7 @@ flowchart TD
 - **Must pin at once when the slot's Tool reports unsaved changes** ([Unsaved changes](#unsaved-changes)); clean and unreported state never pin. A double-click on its Pane header, Keep open in its terminal context, or `dor set --preview off` pins too (`docs/specs/layout.md` → Pane header). **Never pin on keyboard input or focus** (rationale).
 - **Must pin without restarting when a launch without `--preview` resolves the slot's running Tool and target.**
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `decidePreviewSlot` in `lib/src/components/wall/preview-slot.ts`.
+Source of truth: `SURFACE_CONTROL_METHODS.tool` in `lib/src/components/wall/use-dor-control.ts`; `decidePreviewSlot` in `lib/src/components/wall/preview-slot.ts`.
 
 ### Keyed preview slots
 
@@ -486,7 +488,7 @@ Source of truth: `PersistedToolMetadata` in `lib/src/lib/session-types.ts`; `cap
 - **The announced `name`.** Wire the reserved [OSC 367](#osc-367) `name` into the title-candidates channel and `dor list`'s location column.
 - **Later** — `prespawn_*` beyond the dedupe literal and its substitutions: a key a command computes, and `prespawn_port`. Project-file imports, which need a containment rule because a project grant covers only the project root. Pocket/remote browser view (rides the browser-surface staging in `docs/specs/remote-api.md`; reserve the kind on the wire now). An in-pane terminal/browser strip (decide against the glossary's reserved multiple-Surfaces-per-Pane). A `boots: web` hint if the terminal flash grates. `--has terminal` / `--has browser` *filter flags* for `dor list`, whose rows already carry the fields.
 
-**Scope: open-folder** — the [Preview slot](#preview-slot)'s speed within the open rules: opt-in retarget without restart, built-in viewer first.
+**Scope: open-folder** — the [Preview slot](#preview-slot)'s speed within the open rules: opt-in retarget without restart, built-ins first.
 
 **Scope: preview-keys** — what remains of [Keyed preview slots](#keyed-preview-slots): an OSC 367 `open` naming a Tool and arguments in place of `path`, so a Tool previews another run without calling `dor`; and whether `builtin:folder` keys its previews by the folder it shows, so two folder viewers stop sharing a slot.
 

@@ -41,10 +41,10 @@ describe("TutorialShell program dispatch", () => {
     });
     const shell = new TutorialShell((data) => output.push(data), startProgram, { redeemToolLaunch });
     const launch = "0123456789abcdef0123456789abcdef";
-    shell.handleInput(`${toolLaunchLine("posix", launch, "dor __view-file README.md")}\r`);
+    shell.handleInput(`${toolLaunchLine("posix", launch, "dor __view-markdown README.md")}\r`);
     expect(redeemToolLaunch).toHaveBeenCalledWith(launch);
-    expect(startProgram).toHaveBeenCalledWith("dor", ["__view-file", "README.md"], expect.any(Function), "Kx7_-Kx7_-Kx7_-Kx7_-Kx");
-    expect(output.join("")).toContain("\x1b]633;E;dor __view-file README.md\x07");
+    expect(startProgram).toHaveBeenCalledWith("dor", ["__view-markdown", "README.md"], expect.any(Function), "Kx7_-Kx7_-Kx7_-Kx7_-Kx");
+    expect(output.join("")).toContain("\x1b]633;E;dor __view-markdown README.md\x07");
   });
 
   it("launches the program named by the first token and delegates input", () => {
@@ -356,5 +356,17 @@ describe("TutorialShell Ctrl+C", () => {
     shell.handleInput("\r");
     expect(startProgram).not.toHaveBeenCalled();
     expect(output.join("")).not.toContain("633;E");
+  });
+
+  it("erases a whole character with Backspace, over every column it fills", () => {
+    const { output, shell, startProgram } = createHarness();
+    shell.handleInput("中");
+    output.length = 0;
+    shell.handleInput("\x7f");
+    expect(output.join("")).toBe("\b\b  \b\b");
+    // A character of two UTF-16 units leaves nothing behind to run.
+    shell.handleInput("😀\x7f\r");
+    expect(startProgram).not.toHaveBeenCalled();
+    expect(output.join("")).not.toContain("Unknown command");
   });
 });

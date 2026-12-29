@@ -3,7 +3,7 @@ import { textOf } from "../../lib/playground-fs/vfs";
 import { CWD, FOLDERVIEW_JS } from "./project";
 
 /**
- * The folderview a reader improves in the /rsi demo: the product's own
+ * The folderview a reader improves in the /tools demo: the product's own
  * folder viewer page as it ships, and after the agent's edit.
  */
 

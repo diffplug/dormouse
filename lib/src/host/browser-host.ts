@@ -21,14 +21,12 @@ import {
   type BrowserAutomationProvider,
   type BrowserBinding,
 } from 'dor-lib-common/browser-providers';
-import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { isBrowserViewportSetting, isFixedBrowserViewport, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { messageOf } from '../lib/errors';
 import { settleAllWithin, within } from '../lib/settle-within';
 import {
   BROWSER_CLOSE_MAX_CANCELS,
   BROWSER_REQUEST_TIMEOUT_MS,
-  VIEWPORT_MAX_DPR,
-  VIEWPORT_MAX_SIDE,
   isBlankUrl,
   isBrowsableUrl,
   parseBrowserTabPages,
@@ -157,10 +155,6 @@ const TAB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // The most tabs a launch reopens, and the longest page one may name.
 const REOPEN_MAX = { tabs: 64, url: 8192 };
 
-function dimension(value: unknown, max: number): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max ? value : null;
-}
-
 /**
  * `raw`, as a request the providers may run, or why it may not. The request
  * arrives from webview IPC unvalidated, so the result is rebuilt field by
@@ -235,11 +229,9 @@ function parseOp(r: Record<string, unknown>): BrowserOp | string {
     case 'viewport': {
       if (r.endsSync !== undefined && (typeof r.endsSync !== 'string' || !WEBVIEW_ID.test(r.endsSync))) return 'invalid sync engagement';
       const endsSync = typeof r.endsSync === 'string' ? { endsSync: r.endsSync } : {};
-      const [width, height, dpr] = [dimension(r.width, VIEWPORT_MAX_SIDE), dimension(r.height, VIEWPORT_MAX_SIDE), r.dpr === undefined ? undefined : dimension(r.dpr, VIEWPORT_MAX_DPR)];
-      if (dpr === null) return 'invalid viewport';
-      return width && Number.isInteger(width) && height && Number.isInteger(height)
-        ? { op: 'viewport', width, height, ...(dpr === undefined ? {} : { dpr }), ...endsSync }
-        : 'invalid viewport';
+      if (!isFixedBrowserViewport(r)) return 'invalid viewport';
+      const { width, height, dpr } = r;
+      return { op: 'viewport', width, height, ...(dpr === undefined ? {} : { dpr }), ...endsSync };
     }
     case 'measure': return { op: 'measure' };
     case 'diagnostics': return { op: 'diagnostics' };

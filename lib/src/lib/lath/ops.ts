@@ -396,5 +396,8 @@ export function resize(
     weight: Math.max(spans[i], 1e-6),
   })));
   const newNode: LathNode = { kind: 'split', dir: node.dir, children };
-  return { tree: { root: normalize(replaceAtPath(tree.root as LathNode, splitPath, newNode)) }, ok: true };
+  // Splice without `normalize`: the structure is unchanged, and renormalizing
+  // ancestors whose float weights sum to 1 ± ε nudges them across a rounding
+  // edge, moving a pane outside this split by a pixel.
+  return { tree: { root: replaceAtPath(tree.root as LathNode, splitPath, newNode) }, ok: true };
 }

@@ -28,6 +28,7 @@ import type {
   WorkspaceScopedFlags,
 } from './types.js';
 import { hasBrowser, hasTerminal, SURFACE_KINDS, SURFACE_VIEWS } from './types.js';
+import { displayWidth } from './picker-core.js';
 import {
   callerWorkingDirectory,
   cwdParser,
@@ -213,11 +214,6 @@ function buildListCommand(): Command['command'] {
  *  to this command is refused there until it is named here. */
 const WORKSPACES_FLAGS: ReadonlySet<keyof ListFlags> = new Set(['json', 'window', 'workspaces']);
 
-/**
- * Rows for one Workspace, or every group under its Workspace header when the
- * answer spans them (`--all`). Column widths are computed across every row, so
- * the groups line up with each other.
- */
 /** Each row whose Surface runs an agent with chats gains that chat's handle (`docs/specs/chat.md` -> "dor list"). */
 export async function withChats(response: ListSurfacesResponse, options: CliOptions): Promise<ListSurfacesResponse> {
   const chats = options.host.chats;
@@ -229,6 +225,11 @@ export async function withChats(response: ListSurfacesResponse, options: CliOpti
   return { ...response, surfaces };
 }
 
+/**
+ * Rows for one Workspace, or every group under its Workspace header when the
+ * answer spans them (`--all`). Column widths are computed across every row, so
+ * the groups line up with each other.
+ */
 function renderListText(
   response: ListSurfacesResponse,
   env: Record<string, string | undefined>,
@@ -246,7 +247,7 @@ function renderListText(
     kindWidth = Math.max(kindWidth, surface.kind.length);
     renderModeWidth = Math.max(renderModeWidth, renderMode.length);
     viewWidth = Math.max(viewWidth, view.length);
-    locationWidth = Math.max(locationWidth, location.length);
+    locationWidth = Math.max(locationWidth, displayWidth(location));
     return { location, renderMode, view };
   });
   const rows = surfaces.map((surface, index) => {
@@ -255,7 +256,7 @@ function renderListText(
     const kind = surface.kind.padEnd(kindWidth);
     const renderMode = cells[index].renderMode.padEnd(renderModeWidth);
     const view = cells[index].view.padEnd(viewWidth);
-    const location = cells[index].location.padEnd(locationWidth);
+    const location = padColumns(cells[index].location, locationWidth);
 
     const tags = [
       ...(surface.id === env.DORMOUSE_SURFACE_ID ? ['(you)'] : []),
@@ -286,6 +287,12 @@ function renderListText(
     ...rows.filter((_, index) => surfaces[index].workspaceId === workspace.id).map((row) => `  ${row}`),
   ].join('\n'));
   return groups.length === 0 ? '' : `${groups.join('\n\n')}\n`;
+}
+
+/** `text` padded to `width` terminal columns: a path or name can hold wide or
+ *  zero-width characters, which `padEnd` would count by UTF-16 unit. */
+function padColumns(text: string, width: number): string {
+  return text + ' '.repeat(Math.max(0, width - displayWidth(text)));
 }
 
 /** The layout expression's line, which filters never remove; none from a host
@@ -331,14 +338,14 @@ function renderWorkspacesText(response: ListWorkspacesResponse): string {
   if (rows.length === 0) return '';
   const idWidth = Math.max(...rows.map((row) => row.id.length));
   const names = rows.map((row) => printable(row.name));
-  const nameWidth = Math.max(...names.map((name) => name.length));
+  const nameWidth = Math.max(...names.map(displayWidth));
   const lines = rows.map((row, index) => {
     const tags = [
       ...placementTags(row),
       ...attentionTags(row),
       ...(row.count > 0 ? [`[attention ${row.count}]`] : []),
     ];
-    return `${row.active ? '*' : ' '} ${row.id.padEnd(idWidth)}  ${names[index].padEnd(nameWidth)}${tagTrailer(tags)}`.trimEnd();
+    return `${row.active ? '*' : ' '} ${row.id.padEnd(idWidth)}  ${padColumns(names[index], nameWidth)}${tagTrailer(tags)}`.trimEnd();
   });
   return `${lines.join('\n')}\n`;
 }

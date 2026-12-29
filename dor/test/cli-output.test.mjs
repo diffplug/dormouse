@@ -1922,10 +1922,13 @@ test('list names the chat each agent terminal runs, from the agent\'s own files'
   try {
     await mkdir(join(dir, 'sessions'));
     await writeFile(join(dir, 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId: 'b06c73d8' }));
-    // Codex holds its subagents' rollouts open too; only the person's names the chat.
+    // A headless run (`claude --print`) is a chat, but never a Surface's.
+    await writeFile(join(dir, 'sessions', '9.json'), JSON.stringify({ pid: 9, sessionId: 'c0ffee00', entrypoint: 'sdk-cli' }));
+    // Codex holds its subagents' and exec runs' rollouts open too; only the person's names the chat.
     const rollout = (id, timestamp, source) => JSON.stringify({ type: 'session_meta', payload: { id, timestamp, source } }) + '\n';
     await writeFile(join(dir, 'rollout-a-01a2768e.jsonl'), rollout('01a2768e', '2026-12-14T13:56:29Z', 'cli'));
     await writeFile(join(dir, 'rollout-b-01a2855c.jsonl'), rollout('01a2855c', '2026-12-17T10:55:51Z', { subagent: { other: 'guardian' } }));
+    await writeFile(join(dir, 'rollout-c-01a2900d.jsonl'), rollout('01a2900d', '2026-12-18T09:00:00Z', 'exec'));
     const surfaces = [
       { ...fixtureSurfaces[0], agent: { owner: 'claude', pid: 4242 } },
       { ...fixtureSurfaces[1], agent: { owner: 'codex', pid: 77 } },
@@ -1935,7 +1938,7 @@ test('list names the chat each agent terminal runs, from the agent\'s own files'
     const options = {
       client: fixtureClient(surfaces),
       env: { ...listEnv, CLAUDE_CONFIG_DIR: dir },
-      host: { ...NODE_HOST, chats: nodeChats(async (pid) => (pid === 77 ? [join(dir, 'rollout-a-01a2768e.jsonl'), join(dir, 'rollout-b-01a2855c.jsonl'), '/dev/null'] : [])) },
+      host: { ...NODE_HOST, chats: nodeChats(async (pid) => (pid === 77 ? [join(dir, 'rollout-a-01a2768e.jsonl'), join(dir, 'rollout-b-01a2855c.jsonl'), join(dir, 'rollout-c-01a2900d.jsonl'), '/dev/null'] : [])) },
     };
     const json = await runCli(['list', '--json'], options);
     assert.deepEqual(
@@ -2606,6 +2609,31 @@ test('list escapes control characters in Tool commands, titles, locations, and W
   assert.equal(row.command, evil.command);
   assert.equal(row.tool_name, evil.toolName);
   assert.deepEqual(row.tool_origin, { file: evil.toolOrigin.file, entry: evil.toolOrigin.entry, imported_by: evil.toolOrigin.importedBy });
+});
+
+test('list pads its columns by terminal width, not string length', async () => {
+  // A CJK character takes 2 columns, a combining mark none, and an emoji with
+  // VS16 2 for its 3 UTF-16 units.
+  const client = fixtureClient([
+    { ...fixtureSurfaces[0], cwd: '/work/前端' },
+    { ...fixtureSurfaces[1], cwd: '/work/cafés' },
+    { ...fixtureSurfaces[2], cwd: '/work/abcdefg' },
+  ]);
+  client.listWorkspaces = async () => ({
+    workspaces: [
+      { ...fixtureWorkspaces[0], name: '前端' },
+      { ...fixtureWorkspaces[1], name: '\u{1F5A5}️ ops' },
+      { ...fixtureWorkspaces[1], id: 'workspace:3', name: 'backend' },
+    ],
+    windowRef: 'window:1',
+  });
+  // The terminal column `text` starts at in `line`.
+  const columnOf = (line, text) => [...new Intl.Segmenter().segment(line.slice(0, line.indexOf(text)))]
+    .reduce((width, { segment }) => width + (/^\p{M}/u.test(segment) ? 0 : /[一-鿿️]/u.test(segment) ? 2 : 1), 0);
+  const rows = (await runCli(['list'], { client, env: listEnv })).stdout.split('\n').filter((line) => line.includes('/work/'));
+  assert.deepEqual(rows.map((line, index) => columnOf(line, fixtureSurfaces[index].title)), [81, 81, 81], rows.join('\n'));
+  const workspaces = (await runCli(['list', '--workspaces'], { client, env: listEnv })).stdout.split('\n').filter(Boolean);
+  assert.deepEqual(workspaces.map((line) => columnOf(line, '[')), [24, 24, 24], workspaces.join('\n'));
 });
 
 test('workspace verbs escape control characters in the Workspace name', async () => {

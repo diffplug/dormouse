@@ -892,12 +892,13 @@ function parseProcStatPpid(content) {
 
 module.exports.parseProcStatPpid = parseProcStatPpid;
 
-/** Parse `ps -axo pid=,ppid=` output into [pid, ppid] pairs (macOS/Linux). */
+/** Parse `ps -axo pid=,ppid=[,comm=]` output into [pid, ppid] pairs, with the
+ *  name as a third entry when listed (it may hold spaces). */
 function parsePsPairs(output) {
   const pairs = [];
   for (const line of output.split(/\r?\n/)) {
-    const match = line.trim().match(/^(\d+)\s+(\d+)$/);
-    if (match) pairs.push([Number(match[1]), Number(match[2])]);
+    const match = line.trim().match(/^(\d+)\s+(\d+)(?:\s+(.+))?$/);
+    if (match) pairs.push(match[3] === undefined ? [Number(match[1]), Number(match[2])] : [Number(match[1]), Number(match[2]), match[3]]);
   }
   return pairs;
 }
@@ -931,49 +932,26 @@ async function shellHasWork(rootPid, shell, runtime = {}) {
 module.exports.shellHasWork = shellHasWork;
 
 /**
- * The outermost process beneath `rootPid`, breadth first and the root itself
- * excluded, whose executable is one of `commands`: `{ pid, command }`, or null.
- * Names compare by basename without `.exe`, ignoring case. Throws when the
- * process table cannot be read (docs/specs/chat.md -> "Which chat a Surface shows").
+ * The outermost process beneath `rootPid` in `table` (`readProcessTable`'s),
+ * breadth first and the root itself excluded, whose executable is one of
+ * `commands`: `{ pid, command }`, or null. Names compare by `shellStem`.
  */
-async function findAgentProcess(rootPid, commands, runtime = {}) {
-  const platform = runtime.platform || process.platform;
+function findAgentProcess(table, rootPid, commands) {
   const wanted = new Set(commands.map((command) => command.toLowerCase()));
-  // macOS's table is pids alone, so this read adds each process's name.
-  const rows = platform === 'darwin'
-    ? parsePsNamedRows(await runText(runtime, 'ps', ['-axo', 'pid=,ppid=,comm='], { timeout: OPEN_PORT_TIMEOUT_MS }))
-    : await readProcessTable(runtime);
-  if (!rows) throw new Error('Unable to inspect terminal processes');
-  const names = new Map(rows.map(([pid, , name]) => [pid, name]));
-  const fsModule = runtime.fsModule || fs;
-  for (const pid of descendantsIn(childrenIndex(rows), rootPid)) {
-    if (pid === rootPid) continue;
-    let name = names.get(pid);
-    if (name === undefined && platform === 'linux') {
-      try { name = fsModule.readFileSync(`/proc/${pid}/comm`, 'utf-8').trim(); } catch { /* gone */ }
-    }
-    const command = name?.split(/[\\/]/).pop().replace(/\.exe$/i, '').toLowerCase();
-    if (command && wanted.has(command)) return { pid, command };
+  const names = new Map(table.map(([pid, , name]) => [pid, name]));
+  for (const pid of buildDescendantSet(table, rootPid)) {
+    const command = pid === rootPid ? '' : shellStem(names.get(pid));
+    if (wanted.has(command)) return { pid, command };
   }
   return null;
 }
 
 module.exports.findAgentProcess = findAgentProcess;
 
-/** `ps -axo pid=,ppid=,comm=` rows as `[pid, ppid, name]`; a name may hold spaces. */
-function parsePsNamedRows(output) {
-  const rows = [];
-  for (const line of output.split(/\r?\n/)) {
-    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/);
-    if (match) rows.push([Number(match[1]), Number(match[2]), match[3]]);
-  }
-  return rows;
-}
-
-/** Every `[pid, ppid]` pair on this platform — `[pid, ppid, name]` on Windows,
- *  where the same query names each process (one query instead of two: ~0.3 s
- *  per scan on Windows, 2026-10-02) — or null when the scan fails or the
- *  platform is unknown. */
+/** Every process on this platform as `[pid, ppid, name]`, names read in the
+ *  same pass as the pairs (one query instead of two: ~0.3 s per scan on
+ *  Windows, 2026-10-02), or null when the scan fails or the platform is
+ *  unknown. */
 async function readProcessTable(runtime) {
   const platform = runtime.platform || process.platform;
   const fsModule = runtime.fsModule || fs;
@@ -986,15 +964,15 @@ async function readProcessTable(runtime) {
         try {
           const stat = fsModule.readFileSync(`/proc/${entry}/stat`, 'utf-8');
           const ppid = parseProcStatPpid(stat);
-          if (ppid != null) pairs.push([Number(entry), ppid]);
+          if (ppid != null) pairs.push([Number(entry), ppid, stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')'))]);
         } catch { /* process vanished mid-scan */ }
       }
       return pairs;
     }
 
-    // macOS: ps gives the whole pid/ppid table.
+    // macOS: ps gives the whole table.
     if (platform === 'darwin') {
-      const out = await runText(runtime, 'ps', ['-axo', 'pid=,ppid='], { timeout: OPEN_PORT_TIMEOUT_MS });
+      const out = await runText(runtime, 'ps', ['-axo', 'pid=,ppid=,comm='], { timeout: OPEN_PORT_TIMEOUT_MS });
       return parsePsPairs(out);
     }
 
@@ -1004,6 +982,8 @@ async function readProcessTable(runtime) {
   }
   return null;
 }
+
+module.exports.readProcessTable = readProcessTable;
 
 const WINDOWS_PROCESS_QUERY = 'Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress';
 const WINDOWS_LISTENER_QUERY = 'Get-NetTCPConnection -State Listen -ErrorAction Stop | Select-Object LocalAddress,LocalPort,OwningProcess | ConvertTo-Json -Compress';
@@ -1713,7 +1693,7 @@ function isProcessAlive(pid) {
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {}, findAgent = findAgentProcess } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {}, readTable = () => readProcessTable({ platform }) } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -1926,7 +1906,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       cancelInput(id);
       ptys.delete(id);
       ptyShells.delete(id);
-    });
+      });
 
     if (config.cwdWarning) output(`\r\n${config.cwdWarning}\r\n`, p);
 
@@ -2159,7 +2139,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       stopPty(p);
       ptys.delete(id);
       ptyShells.delete(id);
-    }
+      }
   }
 
   function killAll() {
@@ -2229,18 +2209,26 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     }
   }
 
-  // id -> { p, pid, command }: the agent process a PTY last ran, kept while it
-  // lives so a listing reads no process table for it again.
-  // A found agent is kept while it lives; a miss is kept for the command run
-  // (`run`, its start), so a terminal whose agent is never found, such as one
-  // installed as a Node script, costs one process-table read per run.
-  const agents = new Map();
-  async function agentFor(id, p, commands, run) {
-    const known = agents.get(id);
-    if (known?.p === p && known.pid !== undefined && commands.includes(known.command) && processAlive(known.pid)) return { pid: known.pid, command: known.command };
-    if (known?.p === p && known.pid === undefined && known.run === run) return null;
-    const found = await findAgent(p.pid, commands, { platform });
-    agents.set(id, found ? { p, ...found } : { p, run });
+  // pty -> { run, fg, found }: one lookup, kept for the command run (`run`,
+  // its start) and the foreground process name node-pty reports (POSIX; fixed
+  // on Windows), and while a found process lives. A terminal whose agent is
+  // never found, such as one installed as a Node script, costs one table read
+  // per run. A miss read within AGENT_SETTLE_MS of the run's start is not
+  // kept: the run is stamped before the shell forks, so its agent may not have
+  // exec'd yet. Lookups in flight together share one table read.
+  const AGENT_SETTLE_MS = 5000;
+  const agents = new WeakMap();
+  let tableRead = null;
+  async function agentFor(p, commands, run) {
+    const fg = p.process;
+    const known = agents.get(p);
+    if (known?.run === run && known.fg === fg && (!known.found || processAlive(known.found.pid))) return known.found;
+    const read = (tableRead ??= { at: Date.now(), table: Promise.resolve(readTable()).finally(() => { tableRead = null; }) });
+    const table = await read.table;
+    if (!table) throw new Error('Unable to inspect terminal processes');
+    const found = findAgentProcess(table, p.pid, commands);
+    if (found || read.at - run >= AGENT_SETTLE_MS) agents.set(p, { run, fg, found });
+    else agents.delete(p);
     return found;
   }
 
@@ -2262,7 +2250,8 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
             || (platform !== 'win32' && !!p.process && shellBasename(p.process) !== shellBasename(ptyShells.get(request.id)));
       } else if (request.op === 'agent') {
         const commands = Array.isArray(request.commands) ? request.commands.filter((command) => typeof command === 'string') : [];
-        result.agent = p && commands.length > 0 ? await agentFor(request.id, p, commands, request.run) : null;
+        const found = p && commands.length > 0 ? await agentFor(p, commands, request.run) : null;
+        result.agent = found && { pid: found.pid };
       } else if (request.op === 'runsIn') {
         // The process directory is physical and `path` may pass through a
         // link, so both are compared canonical. Null where none is readable.

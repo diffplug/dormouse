@@ -303,6 +303,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  if (vi.isFakeTimers()) vi.useRealTimers();
   // Unmounting drops the store's last subscriber, which resets it — otherwise
   // one test's status would seed the next one's first paint.
   await act(async () => root.unmount());
@@ -707,26 +708,22 @@ describe('RemoteControlSection', () => {
     // The installer can run while this dialog is open, and the 2 s poll picks
     // the offer up. Folding the form away must not empty it.
     vi.useFakeTimers();
-    try {
-      let status: unknown = SELF_HOST_NOT_ENROLLED;
-      platform = { burrow: makeLink(async () => status) };
-      await render();
-      await openPersistent();
+    let status: unknown = SELF_HOST_NOT_ENROLLED;
+    platform = { burrow: makeLink(async () => status) };
+    await render();
+    await openPersistent();
 
-      await type('input[type="password"]', TEST_SETUP_PASSWORD);
-      status = OFFER_STATUS;
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
+    await type('input[type="password"]', TEST_SETUP_PASSWORD);
+    status = OFFER_STATUS;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
 
-      expect(text()).toContain('A Dormouse Relay is installed on this machine.');
-      expect(typedForm().hidden).toBe(true);
-      expect(container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe(
-        TEST_SETUP_PASSWORD,
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(text()).toContain('A Dormouse Relay is installed on this machine.');
+    expect(typedForm().hidden).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe(
+      TEST_SETUP_PASSWORD,
+    );
   });
 
   it('still shows a failed enroll after the offer vanished under it', async () => {
@@ -735,37 +732,33 @@ describe('RemoteControlSection', () => {
     // would leave a late refusal nowhere to render — silence, with a single-use
     // token already gone.
     vi.useFakeTimers();
-    try {
-      let status: unknown = OFFER_STATUS;
-      let failEnroll: (error: Error) => void = () => {};
-      const link = makeLink(async (cmd) => {
-        if (cmd === 'enrollOffer') {
-          status = SELF_HOST_NOT_ENROLLED;
-          return new Promise<unknown>((_resolve, reject) => {
-            failEnroll = reject;
-          });
-        }
-        return status;
-      });
-      platform = { burrow: link };
-      await render();
-      await openPersistent();
+    let status: unknown = OFFER_STATUS;
+    let failEnroll: (error: Error) => void = () => {};
+    const link = makeLink(async (cmd) => {
+      if (cmd === 'enrollOffer') {
+        status = SELF_HOST_NOT_ENROLLED;
+        return new Promise<unknown>((_resolve, reject) => {
+          failEnroll = reject;
+        });
+      }
+      return status;
+    });
+    platform = { burrow: link };
+    await render();
+    await openPersistent();
 
-      await act(async () => buttonLabelled('Enroll')!.click());
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      // The card is still here, on the origin the user reviewed.
-      expect(text()).toContain(SELF_HOST_RELAY_ORIGIN);
+    await act(async () => buttonLabelled('Enroll')!.click());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    // The card is still here, on the origin the user reviewed.
+    expect(text()).toContain(SELF_HOST_RELAY_ORIGIN);
 
-      await act(async () => {
-        failEnroll(new Error('The Relay did not accept that setup password.'));
-        await Promise.resolve();
-      });
-      expect(text()).toContain('The Relay did not accept that setup password.');
-    } finally {
-      vi.useRealTimers();
-    }
+    await act(async () => {
+      failEnroll(new Error('The Relay did not accept that setup password.'));
+      await Promise.resolve();
+    });
+    expect(text()).toContain('The Relay did not accept that setup password.');
   });
 
   it('renders a one-click refusal where the typed form renders its own', async () => {
@@ -956,24 +949,20 @@ describe('RemoteControlSection', () => {
 
   it('follows the connection state, which fires no event', async () => {
     vi.useFakeTimers();
-    try {
-      let status: unknown = enrolled({ connection: 'connecting' });
-      const link = makeLink(async () => status);
-      platform = { burrow: link };
-      await render();
-      expect(text()).toContain('Connecting…');
+    let status: unknown = enrolled({ connection: 'connecting' });
+    const link = makeLink(async () => status);
+    platform = { burrow: link };
+    await render();
+    expect(text()).toContain('Connecting…');
 
-      // `connecting -> connected` does not change `enrolled`, so the service
-      // sends nothing. Only the poll notices.
-      status = enrolled({ connection: 'connected' });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      expect(text()).toContain('Connected');
-      expect(text()).not.toContain('Connecting…');
-    } finally {
-      vi.useRealTimers();
-    }
+    // `connecting -> connected` does not change `enrolled`, so the service
+    // sends nothing. Only the poll notices.
+    status = enrolled({ connection: 'connected' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(text()).toContain('Connected');
+    expect(text()).not.toContain('Connecting…');
   });
 
   it('keeps an open setup code through a failed poll, and takes the next answer', async () => {
@@ -997,22 +986,18 @@ describe('RemoteControlSection', () => {
 
   it('stops polling once nothing is watching', async () => {
     vi.useFakeTimers();
-    try {
-      const link = makeLink(async () => enrolled());
-      platform = { burrow: link };
-      await render();
-      await act(async () => root.unmount());
+    const link = makeLink(async () => enrolled());
+    platform = { burrow: link };
+    await render();
+    await act(async () => root.unmount());
 
-      const callsAtUnmount = link.command.mock.calls.length;
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
-      });
-      expect(link.command.mock.calls.length).toBe(callsAtUnmount);
-      // Re-create the root so afterEach's unmount stays valid.
-      root = createRoot(container);
-    } finally {
-      vi.useRealTimers();
-    }
+    const callsAtUnmount = link.command.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(link.command.mock.calls.length).toBe(callsAtUnmount);
+    // Re-create the root so afterEach's unmount stays valid.
+    root = createRoot(container);
   });
 
   it('renders a scannable setup code once the panel is opened', async () => {
@@ -1332,38 +1317,34 @@ describe('RemoteControlSection', () => {
     // erased the sentence unread, leaving the absolute paired count, which does
     // not move for any failure, as the only thing that had said anything.
     vi.useFakeTimers();
-    try {
-      const link = mintingLink();
-      platform = { burrow: link };
-      await render();
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
-      expect(mintCount(link)).toBe(1);
+    const link = mintingLink();
+    platform = { burrow: link };
+    await render();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    expect(mintCount(link)).toBe(1);
 
-      // An older ceremony, answered after this panel had moved on — the
-      // placement that leaves the report beside a live code in the first place.
-      await act(async () => {
-        link.emit('invitation', {
-          name: 'invitation',
-          inviteId: 'a-code-this-panel-replaced',
-          state: 'consumed',
-          outcome: 'code-mismatch',
-        });
+    // An older ceremony, answered after this panel had moved on — the
+    // placement that leaves the report beside a live code in the first place.
+    await act(async () => {
+      link.emit('invitation', {
+        name: 'invitation',
+        inviteId: 'a-code-this-panel-replaced',
+        state: 'consumed',
+        outcome: 'code-mismatch',
       });
-      expect(outcomeRegion()?.textContent).toContain('The two digits did not match');
+    });
+    expect(outcomeRegion()?.textContent).toContain('The two digits did not match');
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(290_000);
-      });
-      expect(mintCount(link)).toBe(2);
-      expect(outcomeRegion()?.textContent).toContain('The two digits did not match');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(290_000);
+    });
+    expect(mintCount(link)).toBe(2);
+    expect(outcomeRegion()?.textContent).toContain('The two digits did not match');
 
-      // The same mint, asked for, still is an acknowledgement.
-      await act(async () => buttonLabelled('New code')!.click());
-      expect(mintCount(link)).toBe(3);
-      expect(outcomeRegion()).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    // The same mint, asked for, still is an acknowledgement.
+    await act(async () => buttonLabelled('New code')!.click());
+    expect(mintCount(link)).toBe(3);
+    expect(outcomeRegion()).toBeNull();
   });
 
   it('clears the last report when the user closes the panel it was shown in', async () => {
@@ -1416,25 +1397,21 @@ describe('RemoteControlSection', () => {
     // enrollments with this dialog open, and a QR left on screen would point a
     // camera at a machine this one no longer talks to.
     vi.useFakeTimers();
-    try {
-      let status: unknown = enrolled();
-      const link = makeLink(async (cmd) => (cmd === 'setupQr' ? qr() : status));
-      platform = { burrow: link };
-      await render();
+    let status: unknown = enrolled();
+    const link = makeLink(async (cmd) => (cmd === 'setupQr' ? qr() : status));
+    platform = { burrow: link };
+    await render();
 
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
-      await settleQrChunk();
-      expect(container.querySelector('svg[role="img"]')).toBeTruthy();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    await settleQrChunk();
+    expect(container.querySelector('svg[role="img"]')).toBeTruthy();
 
-      status = enrolled({ burrowId: 'burrow-2', relayOrigin: 'https://other.tailnet.ts.net' });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      expect(container.querySelector('svg[role="img"]')).toBeNull();
-      expect(buttonLabelled(SETUP_BUTTON)).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
+    status = enrolled({ burrowId: 'burrow-2', relayOrigin: 'https://other.tailnet.ts.net' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(container.querySelector('svg[role="img"]')).toBeNull();
+    expect(buttonLabelled(SETUP_BUTTON)).toBeTruthy();
   });
 
   /** A link whose `setupQr` answers a code that always dies `ttlMs` out. */
@@ -1458,82 +1435,70 @@ describe('RemoteControlSection', () => {
 
   it('replaces the code once, shortly before it expires', async () => {
     vi.useFakeTimers();
-    try {
-      const link = mintingLink();
-      platform = { burrow: link };
-      await render();
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
-      expect(mintCount(link)).toBe(1);
+    const link = mintingLink();
+    platform = { burrow: link };
+    await render();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    expect(mintCount(link)).toBe(1);
 
-      // The panel can sit open while someone goes to find their phone, so it
-      // replaces the code rather than going quietly unscannable — and once the
-      // lead is crossed, not once per tick from there on.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(290_000);
-      });
-      expect(mintCount(link)).toBe(2);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-      expect(mintCount(link)).toBe(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    // The panel can sit open while someone goes to find their phone, so it
+    // replaces the code rather than going quietly unscannable — and once the
+    // lead is crossed, not once per tick from there on.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(290_000);
+    });
+    expect(mintCount(link)).toBe(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(mintCount(link)).toBe(2);
   });
 
   it('counts down on the minute, since minutes are all it names', async () => {
     vi.useFakeTimers();
-    try {
-      platform = { burrow: mintingLink() };
-      await render();
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
-      expect(text()).toContain('Expires in 5 min');
+    platform = { burrow: mintingLink() };
+    await render();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    expect(text()).toContain('Expires in 5 min');
 
-      // Half a minute in, there is nothing to repaint; the panel wakes on the
-      // boundary where the number actually changes rather than once a second.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-      expect(text()).toContain('Expires in 5 min');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-      expect(text()).toContain('Expires in 4 min');
-    } finally {
-      vi.useRealTimers();
-    }
+    // Half a minute in, there is nothing to repaint; the panel wakes on the
+    // boundary where the number actually changes rather than once a second.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(text()).toContain('Expires in 5 min');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(text()).toContain('Expires in 4 min');
   });
 
   it('lets New code disarm the refresh the old code armed', async () => {
     // Every mint spends a code on the Relay, so the timer armed against the
     // code being replaced must not fire on top of the replacement.
     vi.useFakeTimers();
-    try {
-      const link = mintingLink();
-      platform = { burrow: link };
-      await render();
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    const link = mintingLink();
+    platform = { burrow: link };
+    await render();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(100_000);
-      });
-      await act(async () => buttonLabelled('New code')!.click());
-      expect(mintCount(link)).toBe(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100_000);
+    });
+    await act(async () => buttonLabelled('New code')!.click());
+    expect(mintCount(link)).toBe(2);
 
-      // Past where the first code's refresh was armed for, and nothing fires:
-      // that timer belongs to a code the panel no longer shows.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(200_000);
-      });
-      expect(mintCount(link)).toBe(2);
-      // The replacement armed its own, on its own expiry.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(100_000);
-      });
-      expect(mintCount(link)).toBe(3);
-    } finally {
-      vi.useRealTimers();
-    }
+    // Past where the first code's refresh was armed for, and nothing fires:
+    // that timer belongs to a code the panel no longer shows.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200_000);
+    });
+    expect(mintCount(link)).toBe(2);
+    // The replacement armed its own, on its own expiry.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100_000);
+    });
+    expect(mintCount(link)).toBe(3);
   });
 
   it('never re-mints in a loop when the two clocks disagree', async () => {
@@ -1542,29 +1507,25 @@ describe('RemoteControlSection', () => {
     // unclamped version re-minted several times a second — each one spending a
     // real single-use token.
     vi.useFakeTimers();
-    try {
-      const link = mintingLink(-600_000);
-      platform = { burrow: link };
-      await render();
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
-      expect(mintCount(link)).toBe(1);
+    const link = mintingLink(-600_000);
+    platform = { burrow: link };
+    await render();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    expect(mintCount(link)).toBe(1);
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(29_000);
-      });
-      expect(mintCount(link)).toBe(1);
-      // One replacement on the floor, and the next not until the floor again.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2_000);
-      });
-      expect(mintCount(link)).toBe(2);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(29_000);
-      });
-      expect(mintCount(link)).toBe(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(mintCount(link)).toBe(1);
+    // One replacement on the floor, and the next not until the floor again.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(mintCount(link)).toBe(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(mintCount(link)).toBe(2);
   });
 
   it('refreshes by the real TTL when the Relay clock is far ahead', async () => {
@@ -1572,70 +1533,62 @@ describe('RemoteControlSection', () => {
     // look fifteen minutes long. It still needs replacement before its real
     // five-minute expiry, with the ordinary 20-second lead.
     vi.useFakeTimers();
-    try {
-      const link = mintingLink(900_000);
-      platform = { burrow: link };
-      await render();
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    const link = mintingLink(900_000);
+    platform = { burrow: link };
+    await render();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(279_000);
-      });
-      expect(mintCount(link)).toBe(1);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2_000);
-      });
-      expect(mintCount(link)).toBe(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(279_000);
+    });
+    expect(mintCount(link)).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(mintCount(link)).toBe(2);
   });
 
   it('keeps the old code on screen while its replacement is on the wire', async () => {
     // The refresh lead exists so a camera mid-scan still has something live to
     // read; blanking to "Getting a code…" would defeat it.
     vi.useFakeTimers();
-    try {
-      let release: ((result: unknown) => void) | null = null;
-      let minted = 0;
-      const link = makeLink(async (cmd) => {
-        if (cmd !== 'setupQr') return enrolled();
-        minted += 1;
-        if (minted === 1) return qr({ expiresAt: Date.now() + 300_000 });
-        return new Promise<unknown>((resolve) => {
-          release = resolve;
-        });
+    let release: ((result: unknown) => void) | null = null;
+    let minted = 0;
+    const link = makeLink(async (cmd) => {
+      if (cmd !== 'setupQr') return enrolled();
+      minted += 1;
+      if (minted === 1) return qr({ expiresAt: Date.now() + 300_000 });
+      return new Promise<unknown>((resolve) => {
+        release = resolve;
       });
-      platform = { burrow: link };
-      await render();
+    });
+    platform = { burrow: link };
+    await render();
 
-      await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
-      await settleQrChunk();
-      const first = container.querySelector('svg[role="img"]');
-      expect(first).toBeTruthy();
+    await act(async () => buttonLabelled(SETUP_BUTTON)!.click());
+    await settleQrChunk();
+    const first = container.querySelector('svg[role="img"]');
+    expect(first).toBeTruthy();
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(290_000);
-      });
-      expect(mintCount(link)).toBe(2);
-      // Still the old code, still scannable, no spinner copy.
-      expect(container.querySelector('svg[role="img"]')).toBe(first);
-      expect(text()).not.toContain('Getting a code…');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(290_000);
+    });
+    expect(mintCount(link)).toBe(2);
+    // Still the old code, still scannable, no spinner copy.
+    expect(container.querySelector('svg[role="img"]')).toBe(first);
+    expect(text()).not.toContain('Getting a code…');
 
-      await act(async () => {
-        release!(
-          qr({
-            url: 'https://x/#pair?token=t2&nonce=n2',
-            inviteId: 'invite-2',
-            expiresAt: Date.now() + 300_000,
-          }),
-        );
-      });
-      await settleQrChunk();
-      expect(container.querySelector('svg[role="img"]')).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
+    await act(async () => {
+      release!(
+        qr({
+          url: 'https://x/#pair?token=t2&nonce=n2',
+          inviteId: 'invite-2',
+          expiresAt: Date.now() + 300_000,
+        }),
+      );
+    });
+    await settleQrChunk();
+    expect(container.querySelector('svg[role="img"]')).toBeTruthy();
   });
 
   it('blanks only for the first mint, which has nothing to keep up', async () => {
@@ -1821,21 +1774,17 @@ describe('Paired phones and the access log', () => {
   it('lists each paired phone by label and id, with when it paired and was last seen', async () => {
     // Midday, so "an hour ago" is today wherever the suite runs.
     vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(new Date(2026, 9, 30, 12, 0));
-      const service = accessService();
-      platform = { burrow: service.link };
-      await render();
-      const [connected, idle] = service.devices;
+    vi.setSystemTime(new Date(2026, 9, 30, 12, 0));
+    const service = accessService();
+    platform = { burrow: service.link };
+    await render();
+    const [connected, idle] = service.devices;
 
-      expect(deviceRow(connected!.id).textContent).toContain(connected!.label);
-      expect(deviceRow(connected!.id).textContent).toContain('Paired today');
-      expect(deviceRow(connected!.id).textContent).toContain('Connected now');
-      // Paired 25 h ago and last seen two hours after.
-      expect(deviceRow(idle!.id).textContent).toContain('Last seen 23 h ago');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(deviceRow(connected!.id).textContent).toContain(connected!.label);
+    expect(deviceRow(connected!.id).textContent).toContain('Paired today');
+    expect(deviceRow(connected!.id).textContent).toContain('Connected now');
+    // Paired 25 h ago and last seen two hours after.
+    expect(deviceRow(idle!.id).textContent).toContain('Last seen 23 h ago');
   });
 
   it('says when the log holds nothing about a phone, rather than that it never connected', async () => {
@@ -1984,9 +1933,11 @@ describe('Paired phones and the access log', () => {
     await openAccessLog();
     expect(logLines()).toHaveLength(50);
     expect(logLines()[0]).toContain('surface:59');
+    expect(logLines().at(-1)).toContain('surface:10');
 
     await act(async () => buttonLabelled('Show all 60')!.click());
     expect(logLines()).toHaveLength(60);
+    expect(logLines().at(-1)).toContain('surface:0');
   });
 
   it('shows an un-enrolled machine its one-time log, and no button over an empty one', async () => {
@@ -2195,26 +2146,22 @@ describe('One-time connection', () => {
 
   it('counts down on the minute and never opens another link on its own', async () => {
     vi.useFakeTimers();
-    try {
-      // Single-use: a replacement would be a second link nobody asked for, and
-      // the service ends the first one `expired` on its own clock.
-      const service = oneTimeService(oneTimeWaiting({ expiresAt: Date.now() + 300_000 }));
-      await renderOneTime(service);
-      expect(text()).toContain('Expires in 5 min.');
+    // Single-use: a replacement would be a second link nobody asked for, and
+    // the service ends the first one `expired` on its own clock.
+    const service = oneTimeService(oneTimeWaiting({ expiresAt: Date.now() + 300_000 }));
+    await renderOneTime(service);
+    expect(text()).toContain('Expires in 5 min.');
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-      expect(text()).toContain('Expires in 4 min.');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(text()).toContain('Expires in 4 min.');
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(600_000);
-      });
-      expect(text()).toContain('This link has expired — get a new one.');
-      expect(oneTimeCalls(service.link, 'oneTimeOpen')).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600_000);
+    });
+    expect(text()).toContain('This link has expired — get a new one.');
+    expect(oneTimeCalls(service.link, 'oneTimeOpen')).toEqual([]);
   });
 
   it('replaces a waiting link only on New link', async () => {

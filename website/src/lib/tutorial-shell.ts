@@ -12,7 +12,7 @@ import {
   oscCwd,
   promptFor,
 } from 'dormouse-lib/lib/ansi';
-import { shortPath } from 'dor/commands/picker-core';
+import { backspace, shortPath } from 'dor/commands/picker-core';
 import { POSIX_ESCAPABLE } from 'dormouse-lib/lib/posix-escape';
 import { parseToolLaunchLine } from 'dormouse-lib/lib/tool-launch-line';
 import { HOME, textOf, type DirEntry, type VirtualFs } from './playground-fs/vfs';
@@ -222,10 +222,11 @@ export class TutorialShell {
         this.historyDraft = '';
         this.showPrompt();
       } else if (ch === '\x7f' || ch === '\b') {
-        if (this.lineBuffer.length > 0) {
-          this.lineBuffer = this.lineBuffer.slice(0, -1);
+        const erased = backspace(this.lineBuffer);
+        if (erased) {
+          this.lineBuffer = erased.line;
           this.historyIndex = null;
-          this.sendOutput('\b \b');
+          this.sendOutput(erased.echo);
         }
       } else if (ch >= ' ') {
         this.type(ch);

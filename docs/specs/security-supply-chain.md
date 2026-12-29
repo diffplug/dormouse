@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **Every npm and cargo dependency and the Node.js runtime Dormouse puts on a user's machine, or Dormouse Hosted serves to their devices or runs for them, is disclosed** at [dormouse.sh/supply-chain](https://dormouse.sh/supply-chain), and a change without the disclosure fails CI. |  | `.github/workflows/ci.yml`, `website/scripts/product-sections.test.js`, `website/scripts/dependency-workspaces.test.js`, `website/scripts/hosted-bundles.test.js` |
 
-The runtime dependency surface is kept small: a dependency is added only when necessary, each change justified against its supply-chain risk.
+A dependency is added only when necessary, justified against its supply-chain risk.
 
 **Every npm and cargo dependency and the Node.js runtime Dormouse *puts on a user's machine*, or Dormouse Hosted *serves to their devices or runs for them*, is listed at [dormouse.sh/supply-chain](https://dormouse.sh/supply-chain).** The test is narrower than "everything a user runs" (rationale). Three inventories, none of which holds the web runtime the desktop installers bring (`docs/specs/security.md` -> "Known gaps"):
 
@@ -59,7 +59,7 @@ Source of truth: `productSections` / `excludedWorkspacePackages` in `website/scr
 
 - **Its version is pinned exactly in the root `package.json` under `devEngines.runtime.version`**, and the build is the authority.
 - **The supply-chain page reads the same pin**, so the disclosed version provably equals the runtime users receive.
-- **The pin's major is deliberate and manual** — Renovate proposes patch and minor bumps only within the major `@types/node` shares (`.github/renovate.json`); workflows that do not bundle the runtime may track the same pinned major.
+- **The pin's major is deliberate and manual** — updates stay within the major `@types/node` shares (`.github/renovate.json`); workflows that do not bundle the runtime may track the same pinned major.
 
 The Windows runtime's PE Subsystem field is patched from console (3) to GUI (2) (`docs/specs/standalone.md -> "Windows node subsystem"`; rationale).
 
@@ -77,7 +77,7 @@ Source of truth: `bundle_node_runtime` / `verify_node_version` in `standalone/sr
 | --- | --- | --- |
 | **Renovate version updates and pnpm dependency resolution require at least a 24-hour cooldown**, except audited pgstencil releases approved with 2FA. |  | `scripts/supply-chain-config.test.mjs` |
 
-Cooldown limitations: `docs/specs/security.md` -> "Known gaps".
+dormouse-bot opens npm and cargo updates under `.github/renovate.json`'s policy; Renovate opens the rest. Cooldown limitations: `docs/specs/security.md` -> "Known gaps".
 
 - **FAIL IF** `S261` `pnpm-workspace.yaml` is missing `minimumReleaseAge: 1440`. Pinned by `scripts/supply-chain-config.test.mjs`.
 - **FAIL IF** `S262` `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` contains anything except `pgstencil` and `@pgstencil/*`, or a Renovate `minimumReleaseAge: null` exception is not a package rule scoped to the `npm` manager and only `pgstencil` or `@pgstencil/**` (rationale). Pinned by `scripts/supply-chain-config.test.mjs`.

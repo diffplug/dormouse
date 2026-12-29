@@ -14,7 +14,7 @@ interface InlineEditInputProps {
   onSubmit: (value: string, el: HTMLInputElement) => void;
   /** Escape, and blur when `blurAction` is `'cancel'`. */
   onCancel: () => void;
-  /** What losing focus means: pane titles commit (`'submit'`), the URL editor
+  /** What losing focus means: pane and Workspace titles commit (`'submit'`), the URL editor
    *  discards like a browser omnibox (`'cancel'`). */
   blurAction: 'submit' | 'cancel';
   /** Whether Enter or a submitting blur still submits when nothing was typed
@@ -31,7 +31,7 @@ interface InlineEditInputProps {
 }
 
 /**
- * The inline editor behind pane rename and the browser URL bar.
+ * The inline editor behind pane and Workspace rename and the browser URL bar.
  *
  * It owns the draft in its own state and mounts pre-selected exactly once. Both
  * halves matter: pane headers re-render constantly (activity, terminal state,

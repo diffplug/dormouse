@@ -129,7 +129,7 @@ describe("playgroundToolControl", () => {
 
   it("opens a file or folder with the default built-in", async () => {
     expect(await control({ op: "open", target: "README.md", cwd: PLAYGROUND_CWD })).toMatchObject({
-      status: "ok", name: "file", scope: "builtin", run: ["dor", "__view-file", README], key: [README], target: README, port: "announced",
+      status: "ok", name: "markdown", scope: "builtin", run: ["dor", "__view-markdown", README], key: [README], target: README, port: "announced",
     });
     expect(await control({ op: "open", target: "file:///home/demo/dor-tools-api/src", cwd: "/" }))
       .toMatchObject({ status: "ok", name: "folder", run: ["dor", "__view-folder", `${PLAYGROUND_CWD}/src`] });
@@ -137,7 +137,7 @@ describe("playgroundToolControl", () => {
 
   it("answers the host's errors", async () => {
     expect(await control({ op: "open", target: "nope", cwd: PLAYGROUND_CWD })).toEqual({ status: "error", message: "no such file or folder: nope" });
-    expect(await control({ op: "open", target: "src", cwd: PLAYGROUND_CWD, tool: "builtin:file" }))
+    expect(await control({ op: "open", target: "src", cwd: PLAYGROUND_CWD, tool: "builtin:markdown" }))
       .toMatchObject({ status: "error", message: expect.stringContaining("cannot open the folder") });
     expect(await control({ op: "open", target: "package.json", cwd: PLAYGROUND_CWD, tool: "mine" }))
       .toMatchObject({ status: "error", message: expect.stringContaining("no user Tool 'mine'") });
@@ -146,7 +146,7 @@ describe("playgroundToolControl", () => {
   it("offers each built-in that supports a file", async () => {
     expect(await control({ op: "open-handlers", target: "README.md", cwd: PLAYGROUND_CWD })).toMatchObject({
       status: "open-handlers",
-      handlers: { handlers: [{ tool: "builtin:file", reason: "built-in; no open rule matches" }, { tool: "builtin:code", reason: "built-in" }] },
+      handlers: { handlers: [{ tool: "builtin:markdown", reason: "built-in; no open rule matches" }, { tool: "builtin:code", reason: "built-in" }] },
     });
   });
 });
@@ -194,7 +194,7 @@ describe("PlaygroundViewers", () => {
 
   it("keeps a Markdown page's reading position and answers a heading in its own document without an open", async () => {
     const { open, writes } = harness();
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     viewer.reading!.fragment = "setup";
     expect(JSON.parse(await text(await viewer.handle(get("source")))).reading).toEqual({ fragment: "setup" });
     expect((await viewer.handle(post("position", { mode: "source", top: 30 })))!.status).toBe(200);
@@ -209,7 +209,7 @@ describe("PlaygroundViewers", () => {
 
   it("serves the editor page instrumented under the editor policy, and the file as source at its sha256", async () => {
     const { open } = harness();
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     expect(viewer.path).toBe(`/playground-fs/${viewer.token}/view`);
     expect(viewer.target).toBe(README);
     const page = (await viewer.handle(get("view")))!;
@@ -222,7 +222,7 @@ describe("PlaygroundViewers", () => {
 
   it("answers the host's save request in the window: a dirty page's Save writes the file through its poll", async () => {
     const { fs, viewers, open } = harness();
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     expect(viewer.save).toBe(`/playground-fs/${viewer.token}/host-save`);
     const ask = (path = viewer.save!, id = "t1") => viewers.hostRequest({ id, port: 1, path });
     await viewer.handle(post("state", { page: PAGE, dirty: true }));
@@ -243,7 +243,7 @@ describe("PlaygroundViewers", () => {
 
   it("saves text over its revision, refuses a stale one, and reports dirty state to the viewer's terminal", async () => {
     const { fs, open, writes } = harness();
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     const { version } = JSON.parse(await text(await viewer.handle(get("source"))));
     const saved = await viewer.handle(post("save", { text: "# saved", version }));
     expect(saved).toMatchObject({ status: 200 });
@@ -262,7 +262,7 @@ describe("PlaygroundViewers", () => {
     const { fs, viewers, open } = harness();
     const pastes = vi.fn();
     viewers.subscribeToPastes(pastes);
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     const first = await viewer.handle(upload("image", PNG, "image/png"));
     const second = await viewer.handle(upload("image", JPEG, "Image/JPEG; charset=x"));
     expect(JSON.parse(await text(first))).toEqual({ name: "image-20261003-140509.png", width: null });
@@ -280,7 +280,7 @@ describe("PlaygroundViewers", () => {
     const { fs, viewers, open } = harness();
     const pastes = vi.fn();
     viewers.subscribeToPastes(pastes);
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     expect(await viewer.handle(upload("image", JPEG, "image/png"))).toMatchObject({ status: 415, body: "The pasted data is not a valid PNG image." });
     expect(await viewer.handle(upload("image", PNG, "text/plain"))).toMatchObject({ status: 415 });
     expect(await viewer.handle(upload("image", new Uint8Array(IMAGE_BOUND.limit + 1), "image/png"))).toMatchObject({ status: 413 });
@@ -293,7 +293,7 @@ describe("PlaygroundViewers", () => {
   it("Markdown reads images but has no route that replaces their bytes", async () => {
     const { fs, open } = harness();
     fs.write(`${PLAYGROUND_CWD}/src/shot.png`, PNG);
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     expect(await bytes(await viewer.handle(get("images/src/shot.png")))).toEqual(PNG);
     const at = (path: string) => viewer.handle(get(`images/${path}`));
     expect(await bytes(await at(`${PLAYGROUND_CWD}/src/../src/shot.png`))).toEqual(PNG);
@@ -308,7 +308,7 @@ describe("PlaygroundViewers", () => {
     const { fs, open } = harness();
     fs.write(`${PLAYGROUND_CWD}/a.png`, PNG);
     fs.write(`${PLAYGROUND_CWD}/b.png`, JPEG);
-    const viewer = open("__view-file", [README]);
+    const viewer = open("__view-markdown", [README]);
     expect(await viewer.handle(post("rename", { from: "a.png", to: "b.png" }))).toMatchObject({ status: 409, body: "b.png already exists." });
     expect(await viewer.handle(post("rename", { from: "a.png", to: "src/a.png" }))).toMatchObject({ status: 400 });
     expect(await viewer.handle(post("rename", { from: "a.png", to: ".a.png" }))).toMatchObject({ status: 400 });
@@ -327,7 +327,7 @@ describe("PlaygroundViewers", () => {
     const { fs, open, writes } = harness();
     fs.write(`${PLAYGROUND_CWD}/shot.png`, PNG);
     fs.write(`${PLAYGROUND_CWD}/anim.gif`, new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]));
-    const viewer = open("__view-file", ["shot.png"], PLAYGROUND_CWD);
+    const viewer = open("__view-image", ["shot.png"], PLAYGROUND_CWD);
     expect(viewer.path).toBe(`/playground-fs/${viewer.token}/view`);
     expect((await viewer.handle(get("view")))!.body).toContain("assets/image.js");
     const source = await viewer.handle(get("source"));
@@ -339,15 +339,15 @@ describe("PlaygroundViewers", () => {
     expect(await viewer.handle(upload("image", PNG, "image/png"))).toMatchObject({ status: 404 });
     expect((await viewer.handle(post("state", { page: PAGE, dirty: false })))!.status).toBe(200);
     expect(writes).toEqual([["t1", stateSequence({ dirty: false }, KEY)]]);
-    expect(() => open("__view-file", ["anim.gif"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
+    expect(() => open("__view-image", ["anim.gif"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
     fs.write(`${PLAYGROUND_CWD}/huge.png`, HUGE_PNG);
-    expect(() => open("__view-file", ["huge.png"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
+    expect(() => open("__view-image", ["huge.png"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
   });
 
   it("hashes each stored value once: a save hashes only its new bytes", async () => {
     const { fs, open } = harness();
     fs.write(`${PLAYGROUND_CWD}/shot.png`, PNG);
-    const viewer = open("__view-file", ["shot.png"], PLAYGROUND_CWD);
+    const viewer = open("__view-image", ["shot.png"], PLAYGROUND_CWD);
     const digest = vi.spyOn(crypto.subtle, "digest");
     try {
       const version = (await viewer.handle(get("source")))!.headers[VERSION_HEADER];
@@ -410,7 +410,7 @@ describe("the window side of the viewer relay", () => {
     const fs = createPlaygroundFs();
     const other = new PlaygroundViewers(fs, () => {}, "https://dormouse.sh");
     const owner = new PlaygroundViewers(fs, () => {}, "https://dormouse.sh");
-    const viewer = owner.open("t1", "__view-file", [README], "/");
+    const viewer = owner.open("t1", "__view-markdown", [README], "/");
     if (viewer instanceof Error) throw viewer;
     const releases = [await connectViewerRelay(other), await connectViewerRelay(owner)];
     const { port1, port2 } = new MessageChannel();
@@ -431,7 +431,7 @@ describe("the window side of the viewer relay", () => {
     vi.setSystemTime(new Date(2026, 9, 3, 14, 5, 9));
     const fs = createPlaygroundFs();
     const viewers = new PlaygroundViewers(fs, () => {}, "https://dormouse.sh");
-    const viewer = viewers.open("t1", "__view-file", [README], "/");
+    const viewer = viewers.open("t1", "__view-markdown", [README], "/");
     if (viewer instanceof Error) throw viewer;
     const ask = async (request: ViewerRequest) => {
       const { port1, port2 } = new MessageChannel();
@@ -454,7 +454,7 @@ describe("the window side of the viewer relay", () => {
 
   it("drops a save poll the worker reports closed, so the host's next Save is not handed to a page that went away", async () => {
     const viewers = new PlaygroundViewers(createPlaygroundFs(), () => {}, "https://dormouse.sh");
-    const viewer = viewers.open("t1", "__view-file", [README], "/");
+    const viewer = viewers.open("t1", "__view-markdown", [README], "/");
     if (viewer instanceof Error) throw viewer;
     const { port1, port2 } = new MessageChannel();
     const answer = new Promise<ViewerResponse | null>((resolve) => { port2.onmessage = ({ data }) => resolve(data); });

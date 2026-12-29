@@ -657,7 +657,7 @@ describe('header and grouping derivation', () => {
 
   it('names a built-in viewer\'s Session by its OSC 2 file name, not its command', () => {
     const pane = reduceTerminalState(
-      runningPane('/repo/app', 'dor __view-file /repo/app/README.md'),
+      runningPane('/repo/app', 'dor __view-markdown /repo/app/README.md'),
       { type: 'title', title: { title: 'README.md', source: 'osc2', updatedAt: 2 } },
     );
 

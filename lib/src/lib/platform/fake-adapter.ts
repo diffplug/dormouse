@@ -7,6 +7,7 @@ import type { ToolControlResult, ToolHostRequest, MintedLaunch, ToolSaveRequest,
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
+import { backspace } from 'dor/commands/picker-core';
 import { normalizeExternalUri } from '../external-links';
 import { cwdPathsEqual } from '../terminal-state';
 import { createOwnerPtyStream, type OwnerPtyStream } from '../../host/owner-pty';
@@ -259,7 +260,10 @@ export class FakePtyAdapter implements PlatformAdapter {
           const result = command === 'git status' ? 'On branch main\r\nnothing to commit, working tree clean' : command.startsWith('echo ') ? command.slice(5) : command === 'pwd' ? aux.cwd : command ? `Demo shell: ${command}` : '';
           if (result) output += result + '\r\n';
           output += '\x1b]633;D;0\x07' + prompt();
-        } else if (char === '\x7f') { if (input) { input = input.slice(0, -1); output += '\b \b'; } }
+        } else if (char === '\x7f') {
+          const erased = backspace(input);
+          if (erased) { input = erased.line; output += erased.echo; }
+        }
         else { input += char; output += char; }
       }
       if (output) this.sendOutput(id, output);

@@ -44,6 +44,7 @@ import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type
 import type { BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
 import { CAPTURE_TIMEOUT_MS } from './browser-capture';
 import { measuredViewport, type MeasuredViewport, type Upstream, type ViewerSink } from './browser-viewer';
+import { messageOf } from '../lib/errors';
 
 const SESSION_ARGS = BROWSER_PROVIDERS['agent-browser'].sessionArgs;
 
@@ -965,7 +966,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         // The next observer asks the daemon again.
         if (cdpEndpoints.get(b.session)?.url === url) cdpEndpoints.delete(b.session);
       });
-    }).catch((error: unknown) => log(`[agent-browser] CDP observer: ${error instanceof Error ? error.message : String(error)}`));
+    }).catch((error: unknown) => log(`[agent-browser] CDP observer: ${messageOf(error)}`));
     return {
       capturable,
       input: clipboard.input,

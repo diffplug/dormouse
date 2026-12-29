@@ -35,7 +35,7 @@ export const SPECIAL_KEYS: Record<string, { text?: string; keyCode: number }> = 
 // are handled structurally in virtualKeyCode. Never derive a VK from
 // `key.charCodeAt(0)`: '.' is 46, which is VK_DELETE — the daemon deletes
 // instead of typing a period.
-export const OEM_VK_BY_CODE: Record<string, number> = {
+const OEM_VK_BY_CODE: Record<string, number> = {
   Space: 32,
   Semicolon: 186,
   Equal: 187,

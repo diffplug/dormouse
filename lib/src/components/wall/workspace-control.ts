@@ -42,11 +42,9 @@ import type { DorControlParams, DorControlRequest } from './use-dor-control';
  *  container verbs' own arguments. */
 export type WindowControlParams = DorControlParams & {
   scope?: unknown;
-  name?: unknown;
   force?: unknown;
   toWindow?: unknown;
   index?: unknown;
-  dangerouslyDestroyIframePageState?: unknown;
   auto?: unknown;
 };
 

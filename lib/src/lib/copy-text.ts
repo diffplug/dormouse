@@ -175,6 +175,9 @@ interface LineFacts {
    *  decoration and quote prefix blanked (spaces at the marker, so indents
    *  still line up with the columns under them) and trimmed. */
   plain: string;
+  /** The columns `plain` fills, which a wide character's continuation cell
+   *  widens past its UTF-16 length. */
+  width: number;
   /** How many quotes it is nested in. */
   depth: number;
   /** Where its quote prefix starts, or else its text. */
@@ -201,6 +204,7 @@ function line(buf: CopyBuffer, r: number): LineFacts {
   plain = plain.trimEnd();
   const f = {
     top, bottom, plain,
+    width: columnsTo(buf, top, plain.length),
     depth: d.quote ? text.slice(d.quote.from, d.quote.to).replace(/ /g, '').length : 0,
     start: d.quote ? d.quote.from : indentOf(plain),
     boundary: !text.trim() || BARS_ONLY.test(text) || isFrameOnly(text) || /^[│┃║]/.test(text),
@@ -210,6 +214,21 @@ function line(buf: CopyBuffer, r: number): LineFacts {
 }
 
 const indentOf = (text: string) => text.length - text.trimStart().length;
+
+/** The columns the first `units` UTF-16 units of the logical line from row
+ *  `top` fill: one per cell, a wide character's continuation included. */
+function columnsTo(buf: CopyBuffer, top: number, units: number): number {
+  let at = 0;
+  let col = 0;
+  for (let r = top; r <= buf.row(top).bottom; r++) {
+    for (const cell of buf.row(r).cells) {
+      if (at >= units && cell) return col;
+      at += cell.length;
+      col++;
+    }
+  }
+  return col;
+}
 
 /** How many lines `wrapWidth` reads either side of a break, bounding its
  *  work. */
@@ -243,7 +262,7 @@ function wrapWidth(buf: CopyBuffer, r: number): number {
   if (known && known.index <= WIDTH_REACH && known.size - known.index - 2 <= WIDTH_REACH) return known.width;
   const up = paragraphLines(buf, above, -1);
   const down = paragraphLines(buf, below, 1);
-  const width = Math.max(...[above, below, ...up, ...down].map((l) => l.plain.length));
+  const width = Math.max(...[above, below, ...up, ...down].map((l) => l.width));
   if (!above.boundary && !below.boundary && up.length < WIDTH_REACH && down.length < WIDTH_REACH) {
     const paragraph = [...up.reverse(), above, below, ...down];
     paragraph.forEach((l, index) => paragraphWidth.set(l, { width, index, size: paragraph.length }));
@@ -255,7 +274,7 @@ function wrapWidth(buf: CopyBuffer, r: number): number {
 function fillsAbove(buf: CopyBuffer, l: LineFacts): boolean {
   if (l.top === 0) return false;
   const above = line(buf, l.top - 1);
-  return !above.boundary && above.depth === l.depth && above.plain.length >= wrapWidth(buf, l.top - 1);
+  return !above.boundary && above.depth === l.depth && above.width >= wrapWidth(buf, l.top - 1);
 }
 
 export type BreakKind = 'keep' | 'space' | 'none';
@@ -303,18 +322,18 @@ export function autoBreak(buf: CopyBuffer, r: number): BreakKind {
   const width = wrapWidth(buf, r);
   // A wrapper that keeps the space it broke at carries it onto the row after a
   // full one: one column deeper than the line before, and the line after.
-  const carried = indent > hang && cur.length >= width;
+  const carried = indent > hang && above.width >= width;
   if (indent !== hang && !carried && !(indent < hang && fillsAbove(buf, above))) return 'keep';
   // A paragraph narrower than 40 columns, or 60% of a narrower terminal, was
   // never wrapped; a break the next word would have fit before was typed (rationale).
   const space = nextTrim.indexOf(' ');
-  const firstLength = space < 0 ? nextTrim.length : space;
-  if (width < Math.min(40, Math.floor(buf.cols * 0.6)) || cur.length + 1 + firstLength <= width) return 'keep';
+  const firstWidth = columnsTo(buf, below.top, space < 0 ? next.length : indent + space) - columnsTo(buf, below.top, indent);
+  if (width < Math.min(40, Math.floor(buf.cols * 0.6)) || above.width + 1 + firstWidth <= width) return 'keep';
   const lastWord = cur.slice(cur.lastIndexOf(' ') + 1);
   const tokenish = /[/\\#?=&]/.test(lastWord) || /^[A-Za-z0-9+_\-.]{16,}$/.test(lastWord);
   // A token wider than the room left is split mid-token at the margin, which
   // a program wraps to sits at the pane's edge less its own gutter.
-  const atMargin = cur.length >= width && cur.length >= buf.cols - MARGIN_REACH;
+  const atMargin = above.width >= width && above.width >= buf.cols - MARGIN_REACH;
   return atMargin && tokenish && !carried ? 'none' : 'space';
 }
 

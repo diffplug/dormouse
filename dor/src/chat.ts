@@ -18,12 +18,15 @@ import type { ChatHost, ChatMessage, ChatOwner, ChatRecord, CliEnv } from './com
 /** How `dor` reads what a process has open; tests replace it. */
 export type OpenFilesReader = (pid: number) => Promise<string[]>;
 
+/** An owner's id as it can appear in a handle: one printable token. */
+const CHAT_ID = /^[\w.-]+$/;
+
 /** `NODE_HOST`'s chats, from this machine's files. */
 export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost {
   return {
     async liveChat(agent, env) {
       const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, openFiles);
-      return id === null ? null : chatHandle(agent.owner, id);
+      return id !== null && CHAT_ID.test(id) ? chatHandle(agent.owner, id) : null;
     },
     async find(owner, id, env) {
       // An id names a file: never let one climb out of its owner's store.
@@ -92,8 +95,7 @@ const OWNERS: Record<ChatOwner, OwnerStore> = {
         cwd: typeof first?.cwd === 'string' ? first.cwd : null,
         transcript: path,
         updated: new Date(mtimeMs).toISOString(),
-        // SDK and headless runs (`sdk-*`) and T3's sessions (`t3-code`) are no person's terminal chat.
-        user: entrypoint !== undefined && !entrypoint.startsWith('sdk-') && entrypoint !== 't3-code' && first?.isSidechain !== true,
+        user: entrypoint !== undefined && !claudeHeadless(entrypoint) && first?.isSidechain !== true,
         parent: null,
       };
       // The latest title sits at the end of a transcript of any length.
@@ -113,7 +115,7 @@ const OWNERS: Record<ChatOwner, OwnerStore> = {
         cwd: meta.cwd,
         transcript: path,
         updated: new Date(mtimeMs).toISOString(),
-        user: meta.source === 'cli' || meta.source === 'vscode',
+        user: codexUserSource(meta.source),
         parent: meta.parent === null ? null : chatHandle('codex', meta.parent),
       };
       return accept(chat) ? { ...chat, name: (await names.codexNames(env)).get(meta.id) ?? null } : null;
@@ -125,14 +127,19 @@ const OWNERS: Record<ChatOwner, OwnerStore> = {
 // ---- Claude: `<config>/projects/<cwd slug>/<id>.jsonl`, one per session.
 
 function claudeConfigDir(env: CliEnv): string {
-  return env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+  return env.CLAUDE_CONFIG_DIR || join(env.HOME ?? homedir(), '.claude');
+}
+
+/** SDK and headless runs (`sdk-*`) and T3's sessions (`t3-code`) are no person's terminal chat. */
+function claudeHeadless(entrypoint: unknown): boolean {
+  return typeof entrypoint === 'string' && (entrypoint.startsWith('sdk-') || entrypoint === 't3-code');
 }
 
 /** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
 async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> {
   try {
-    const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown };
-    return record.pid === pid && typeof record.sessionId === 'string' ? record.sessionId : null;
+    const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown; entrypoint?: unknown };
+    return record.pid === pid && !claudeHeadless(record.entrypoint) && typeof record.sessionId === 'string' ? record.sessionId : null;
   } catch {
     return null;
   }
@@ -174,7 +181,7 @@ function claudeEntryMessages(entry: Entry): ChatMessage[] {
 // ---- Codex: `<home>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
 
 function codexHome(env: CliEnv): string {
-  return env.CODEX_HOME || join(homedir(), '.codex');
+  return env.CODEX_HOME || join(env.HOME ?? homedir(), '.codex');
 }
 
 const ROLLOUT_NAME = /^rollout-.+\.jsonl$/;
@@ -193,13 +200,11 @@ async function codexFiles(env: CliEnv): Promise<string[]> {
   return [...await walk(join(home, 'sessions'), 3), ...await walk(join(home, 'archived_sessions'), 0)];
 }
 
-/** Codex holds its rollouts open, its subagents' too: the newest open one that is not a subagent's. */
+/** Codex holds its rollouts open, its subagents' and `exec` runs' too: the newest open one a person drives. */
 async function codexLiveChat(pid: number, openFiles: OpenFilesReader): Promise<string | null> {
+  const metas = await Promise.all((await openFiles(pid)).filter((path) => ROLLOUT_NAME.test(basename(path))).map(codexRolloutMeta));
   let newest: RolloutMeta | null = null;
-  for (const file of (await openFiles(pid)).filter((path) => ROLLOUT_NAME.test(basename(path)))) {
-    const meta = await codexRolloutMeta(file);
-    if (meta && !isSubagent(meta.source) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
-  }
+  for (const meta of metas) if (meta && codexUserSource(meta.source) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
   return newest?.id ?? null;
 }
 
@@ -207,16 +212,16 @@ interface RolloutMeta {
   id: string;
   timestamp: string;
   cwd: string | null;
-  /** `cli` or `vscode` for a person's session; `{ subagent: … }` for one another thread spawned. */
   source: unknown;
   parent: string | null;
 }
 
-function isSubagent(source: unknown): boolean {
-  return typeof source === 'object' && source !== null && 'subagent' in source;
+/** A person's session; a subagent's (`{ subagent: … }`) or `exec`'s is not. */
+function codexUserSource(source: unknown): boolean {
+  return source === 'cli' || source === 'vscode';
 }
 
-/** A rollout's first line, its `session_meta`, or null when it is not one. */
+/** A rollout's `session_meta` from its first line, or null when it is none. */
 async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
   const [entry] = jsonLines(await readSlice(file, 'head'));
   const payload = entry?.payload as Entry | undefined;
@@ -306,7 +311,7 @@ async function readSlice(file: string, end: 'head' | 'tail'): Promise<string> {
     handle = await open(file, 'r');
     const { size } = await handle.stat();
     const position = end === 'head' ? 0 : Math.max(0, size - SLICE_BYTES);
-    const buffer = Buffer.alloc(Math.min(SLICE_BYTES, size));
+    const buffer = Buffer.allocUnsafe(Math.min(SLICE_BYTES, size));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
     return buffer.subarray(0, bytesRead).toString('utf8');
   } catch {

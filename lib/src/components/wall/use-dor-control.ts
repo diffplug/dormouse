@@ -458,7 +458,8 @@ const ENSURE_CANCELLED = 'ensure was cancelled';
 /** Bring a Surface back to a prompt for an in-place restart or retarget:
  *  Ctrl+C and wait, or for a shell without integration (cmd, which would ask
  *  `Terminate batch job (Y/N)?`), a fresh shell in `respawnIn`. Fails
- *  `RESTART_CANCELLED` or `INTERRUPT_OUTLIVED`. */
+ *  `RESTART_CANCELLED`, `INTERRUPT_OUTLIVED`, or, for a shell without
+ *  integration and no `respawnIn`, that it has none. */
 async function interruptToPrompt(
   id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS, respawnIn?: string,
 ): Promise<ParseResult<undefined>> {
@@ -651,10 +652,15 @@ function promptToolCommand(run: string | readonly string[], terminalId: string):
  * `minimized`, its header flashed. Else a new Surface opens at `place()`. An
  * absent `focus` (a link click) focuses what it reveals, not what it opens.
  */
-export type OpenBrowserPage = (
+type OpenBrowserPage = (
   params: { surfaceType: 'browser'; renderMode: RenderMode; url: string; launchFallback?: LaunchFallback },
   options: { minimized: boolean; focus?: boolean; fresh: boolean; place: () => ParseResult<DorSurface>; preserveSource?: boolean },
 ) => ParseResult<{ status: 'created' | 'replaced' | 'existing'; id: string; minimized: boolean }>;
+
+/** Whether a browser Surface's params hold `url` on any of its tabs. */
+function showsPage(params: unknown, url: string): boolean {
+  return (browserTabsFromParams(params)?.urls ?? [browserUrlFromParams(params) ?? '']).some((page) => samePage(page, url));
+}
 
 /**
  * The `dor` control plane: the webview handler for `dormouse:control-request`
@@ -901,10 +907,6 @@ export function useDorControl({
   const browserSurfaceIds = useCallback(() => [...lath.listPanes().map((pane) => pane.id), ...doorsRef.current.map((door) => door.id)]
     .filter((id) => isTargetable(id) && surfaceKindFromParams(lath.getMeta(id)?.params) === 'browser')
     .sort(compareSurfaceIds), [doorsRef, isTargetable, lath]);
-  const showsPage = useCallback((id: string, url: string) => {
-    const params = lath.getMeta(id)?.params;
-    return (browserTabsFromParams(params)?.urls ?? [browserUrlFromParams(params) ?? '']).some((page) => samePage(page, url));
-  }, [lath]);
   /** Shows `url` in browser Surface `id`, a webview on its tab, flashing it; whether it is on screen. */
   const showPageIn = useCallback((id: string, url: string, { minimized = false, focus }: { minimized?: boolean; focus?: boolean } = {}) => {
     const params = lath.getMeta(id)?.params;
@@ -918,18 +920,21 @@ export function useDorControl({
     // Only a webview switches tabs here, so any other shows `url` only when it is the page on screen.
     const id = browserSurfaceIds().find((candidate) => {
       const params = lath.getMeta(candidate)?.params;
-      return resolveRenderMode(params) === 'webview' ? showsPage(candidate, url) : samePage(browserUrlFromParams(params) ?? '', url);
+      return resolveRenderMode(params) === 'webview' ? showsPage(params, url) : samePage(browserUrlFromParams(params) ?? '', url);
     });
     if (id === undefined) return false;
     showPageIn(id, url, { focus });
     return true;
-  }, [browserSurfaceIds, lath, showPageIn, showsPage]);
+  }, [browserSurfaceIds, lath, showPageIn]);
 
   const openBrowserPage = useCallback<OpenBrowserPage>((params, { minimized, focus, fresh, place, preserveSource }) => {
     const { renderMode, url } = params;
     const open = fresh ? [] : browserSurfaceIds().filter((id) => resolveRenderMode(lath.getMeta(id)?.params) === renderMode);
-    const reused = open.find((id) => showsPage(id, url)) ?? (renderModeHasTabs(renderMode)
-      ? open.find((id) => id === buildDorSurfaces().find((s) => s.focused)?.id) ?? open[0] : undefined);
+    let reused = open.find((id) => showsPage(lath.getMeta(id)?.params, url));
+    if (reused === undefined && open.length > 0 && renderModeHasTabs(renderMode)) {
+      const focused = buildDorSurfaces().find((s) => s.focused)?.id;
+      reused = open.find((id) => id === focused) ?? open[0];
+    }
     if (reused) {
       const shown = showPageIn(reused, url, { minimized, focus });
       return { ok: true, value: { status: 'existing', id: reused, minimized: !shown } };
@@ -938,7 +943,7 @@ export function useDorControl({
     if (!target.ok) return target;
     const created = createContentSurface({ minimized, params, reference: target.value, preserveSource, title: hostPathDisplay(url, true), focusNeutral: !focus });
     return created.ok ? { ok: true, value: { ...created.value, minimized } } : created;
-  }, [browserSurfaceIds, buildDorSurfaces, createContentSurface, lath, showPageIn, showsPage]);
+  }, [browserSurfaceIds, buildDorSurfaces, createContentSurface, lath, showPageIn]);
 
   // A bare Wall has no Workspace id, but its managed keys must not share names
   // with another bare Wall's (every VS Code webview is one): it mints a scope
@@ -1189,18 +1194,13 @@ export function useDorControl({
       const matched = buildDorSurfaceList().map((surface) => (
         surface.view === 'minimized' ? surface : { ...surface, ...surfaceSize(lath.store, surface.id, hasTerminal(surface.kind)) }
       ));
+      // The layout is read with the rows, before any host lookup can let a split or close land between them.
+      const windowRef = currentWindowRef();
+      const layout = lathLayoutExpression(lath.store.getSnapshot().tree);
       const surfaces = await attachSurfaceAgents(params.includePorts === true
         ? await attachSurfacePorts(matched)
         : matched);
-      detail.respond({
-        ok: true,
-        result: {
-          surfaces,
-          workspaceId: answeringWorkspaceId,
-          windowRef: currentWindowRef(),
-          layout: lathLayoutExpression(lath.store.getSnapshot().tree),
-        },
-      });
+      detail.respond({ ok: true, result: { surfaces, workspaceId: answeringWorkspaceId, windowRef, layout } });
       return;
     }
 
@@ -2066,21 +2066,26 @@ export function useDorControl({
         visible: focus,
       });
       if (!result.ok) return refuse(result.message);
-      ensureLaunches.current.set(`${cwd}\0${command}`, result.value.id);
+      const { id } = result.value;
+      ensureLaunches.current.set(`${cwd}\0${command}`, id);
       // Only a shell whose integration reports the command back makes it
       // matchable and restartable: a launch prompt without it (cmd's) or none
       // at all closes the throwaway split, even when the client has gone away.
-      if (!await launchAtPrompt(result.value.id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(result.value.id) })) {
-        const reason = detail.signal?.aborted ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
-        if (ensureLaunches.current.get(`${cwd}\0${command}`) === result.value.id) ensureLaunches.current.delete(`${cwd}\0${command}`);
-        return refuse(await dropUnlaunched(result.value.id, reason));
+      if (!await launchAtPrompt(id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(id) })) {
+        // A shell that ended or a pane that closed says nothing about integration.
+        const reason = detail.signal?.aborted ? ENSURE_CANCELLED
+          : registry.get(id)?.exited ? "the new surface's shell ended before its command was written"
+          : !lath.getMeta(id) ? 'the new surface closed before its command was written'
+          : missingIntegrationError(ensureShell);
+        if (ensureLaunches.current.get(`${cwd}\0${command}`) === id) ensureLaunches.current.delete(`${cwd}\0${command}`);
+        return refuse(await dropUnlaunched(id, reason));
       }
       detail.respond({
         ok: true,
         result: {
           status: 'created',
-          commandState: observedCommandState(true, result.value.id, command, cwd),
-          surfaceId: result.value.id,
+          commandState: observedCommandState(true, id, command, cwd),
+          surfaceId: id,
           command,
           cwd,
           minimized: result.value.minimized,

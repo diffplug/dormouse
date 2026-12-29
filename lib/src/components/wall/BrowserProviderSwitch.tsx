@@ -23,21 +23,15 @@ export function useBrowserProvider(providers: readonly BrowserAutomationProvider
   return [providers.includes(chosen) ? chosen : preferredBrowserProvider(providers), setChosen] as const;
 }
 
-/** The provider a "switch to" link offers from `value`, or null when there is no other. */
-export function browserProviderSwitch(providers: readonly BrowserAutomationProvider[], value: BrowserAutomationProvider) {
-  const next = providers.find(provider => provider !== value);
-  return next ? { next, label: `switch to ${BROWSER_PROVIDER_GUI[next].label}` } : null;
-}
-
 /** A single provider choice for the automated presentations; never selects a renderer itself. */
 export function BrowserProviderSwitch({ providers, value, onChange }: {
   providers: readonly BrowserAutomationProvider[];
   value: BrowserAutomationProvider;
   onChange(provider: BrowserAutomationProvider): void;
 }) {
-  const offer = browserProviderSwitch(providers, value);
-  if (!offer) return null;
-  const { next, label } = offer;
+  const next = providers.find(provider => provider !== value);
+  if (!next) return null;
+  const label = `switch to ${BROWSER_PROVIDER_GUI[next].label}`;
   return <button type="button" aria-label={label} title={label} onClick={() => onChange(next)}
     className={`min-w-0 truncate text-xs hover:underline ${SUBTLE_ACTION_COLOR_CLASS}`}>{label}</button>;
 }

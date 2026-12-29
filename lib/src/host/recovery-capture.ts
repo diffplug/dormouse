@@ -17,6 +17,7 @@
 
 import { detectResumeCommand } from '../lib/resume-patterns';
 import { stripTerminalControls, stripTerminalControlsBothWays } from '../lib/terminal-controls';
+import { messageOf } from '../lib/errors';
 
 // An explicit ask (Claude's `Press Ctrl-C again`, Cursor's `Press Ctrl+C
 // again`, Copilot's `ctrl+c again to exit`) permits an immediate further press.
@@ -198,7 +199,7 @@ export async function captureAgentRecovery(
   for (const id of liveIds) {
     // Guarded per id, like `interrupt`: a PTY that exits just now may throw.
     try { host.resize(id, RECOVERY_SIZE.cols, RECOVERY_SIZE.rows); } catch (err) {
-      log.error(`[recovery] resize of ${id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      log.error(`[recovery] resize of ${id} failed: ${messageOf(err)}`);
     }
   }
   const totalReceived = () => liveIds.reduce((sum, id) => sum + host.receivedChars(id), 0);

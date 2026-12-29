@@ -30,7 +30,8 @@ export function fitWorkspaceTabs({ ids, widths, room, gap, moreWidth, pinned }: 
     visible.push(ids[index]);
     used += cost(ids[index]);
   }
-  for (const id of ids.slice(index)) {
+  for (; index < ids.length; index += 1) {
+    const id = ids[index];
     if (!pinned.has(id)) continue;
     // Right-most first, passing over tabs that are pinned themselves.
     while (used + cost(id) > budget) {

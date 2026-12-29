@@ -232,7 +232,7 @@ JSON output:
       const { terminal, env, host } = this.options;
       const bare = !this.commandArgs.includes('--') && !rest.length;
       const placing = flags.focus !== undefined || flags.minimize || flags.fresh || flags.from !== undefined
-        || flags.workspace !== undefined || flags.preview === true || flags.slot !== undefined;
+        || flags.workspace !== undefined || flags.preview === true;
       if (flags.list || (bare && (!terminal || flags.json))) {
         if (placing) return new Error(flags.list ? '--list takes only --global, --cwd, and --json' : 'dor tool requires a tool name or -- <command...>');
         const listing = await readToolList(this, flags);
