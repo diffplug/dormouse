@@ -147,10 +147,15 @@ test('history holds up to what agents actually write: resumed rollouts, copies, 
     // resumed in paginated mode (message items, no events).
     const rollout = lines(
       { type: 'session_meta', payload: { id, cwd: '/repo', source: 'cli', timestamp: '2026-12-17T10:00:00Z' } },
-      event('user_message', 'old ask'), event('agent_message', 'yes'),
+      event('user_message', 'old ask'),
+      { type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'git status' }) } },
+      item({ type: 'ImageView', path: '/legacy.png' }),
+      event('agent_message', 'yes'),
       item({ type: 'Plan', plan: [] }),
       event('user_message', 'more'), event('agent_message', 'done'),
       item({ type: 'UserMessage', content: [{ type: 'text', text: 'new ask' }, { type: 'local_image', path: '/s.png' }] }),
+      { type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'ls' }) } },
+      item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'ls'], parsed_cmd: [{ cmd: 'ls' }] }),
       item({ type: 'SomeFutureItem' }),
       item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'yes' }] }),
     );
@@ -162,7 +167,7 @@ test('history holds up to what agents actually write: resumed rollouts, copies, 
     assert.deepEqual((await json('list')).chats.map((chat) => chat.chat).sort(), ['chat:claude_old', `chat:codex_${id}`]);
     assert.deepEqual((await json('read', 'chat:claude_old', '--turns', '1')).messages, [{ role: 'user', text: '[image]' }, { role: 'assistant', text: 'image answer' }]);
     const codexRead = await json('read', `chat:codex_${id}`, '--full');
-    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'yes', 'more', 'done', 'new ask\n[image]', 'yes']);
+    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'exec_command: git status', 'yes', 'more', 'done', 'new ask\n[image]', 'CommandExecution: ls', 'yes']);
     // A file name's tail is not an id.
     const partial = await runCli(['chat', 'show', 'chat:codex_aaaaaaaaaaaa', '--json'], options);
     assert.match(JSON.parse(partial.stdout).error.message, /no such chat/);

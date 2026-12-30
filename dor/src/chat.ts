@@ -260,10 +260,11 @@ async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
 
 /**
  * Codex writes a message as an `event_msg` `user_message` / `agent_message`
- * event in its default (legacy) history mode, beside items only for what has
- * no event, and as an `item_completed` message item in paginated mode, with no
- * event. Neither writes both, so a rollout resumed in another mode reads in
- * file order with nothing to reconcile.
+ * event in its default (legacy) history mode, and as an `item_completed`
+ * message item in paginated mode; neither writes both. Tool calls are
+ * `response_item`s in both modes, and also tool items in paginated mode, so a
+ * turn's tool lines come from the form its message came in. A rollout resumed
+ * in another mode reads in file order.
  */
 const CODEX_ROLES: Record<string, 'user' | 'assistant' | undefined> = {
   user_message: 'user', agent_message: 'assistant', UserMessage: 'user', AgentMessage: 'assistant',
@@ -273,19 +274,44 @@ const CODEX_TOOL_ITEMS = new Set(['CommandExecution', 'McpToolCall', 'FileChange
 
 async function codexMessages(path: string): Promise<ChatMessage[]> {
   const messages: ChatMessage[] = [];
+  let paginated = false;
   await eachEntry(path, (entry) => {
     const payload = entry.payload as Entry | undefined;
-    if (entry.type !== 'event_msg' || !payload) return;
+    if (!payload) return;
+    if (entry.type === 'response_item') {
+      if (!paginated) messages.push(...codexResponseTool(payload));
+      return;
+    }
+    if (entry.type !== 'event_msg') return;
     const eventRole = CODEX_ROLES[payload.type as string];
-    if (eventRole && typeof payload.message === 'string') messages.push({ role: eventRole, text: payload.message });
+    if (eventRole && typeof payload.message === 'string') {
+      paginated = false;
+      messages.push({ role: eventRole, text: payload.message });
+    }
     const item = payload.type === 'item_completed' ? payload.item as Entry | undefined : undefined;
     if (!item || typeof item.type !== 'string') return;
     const role = CODEX_ROLES[item.type];
     const text = role && Array.isArray(item.content) ? blockText(item.content) : '';
-    if (text) messages.push({ role: role!, text });
-    else if (CODEX_TOOL_ITEMS.has(item.type)) messages.push({ role: 'tool', text: toolLine(item.type, item) });
+    if (text) {
+      paginated = true;
+      messages.push({ role: role!, text });
+    } else if (paginated && CODEX_TOOL_ITEMS.has(item.type)) {
+      messages.push({ role: 'tool', text: toolLine(item.type, item) });
+    }
   });
   return messages;
+}
+
+/** A `response_item` tool call as its tool line: a function's JSON arguments, a shell's command, a custom tool's input. */
+function codexResponseTool(payload: Entry): ChatMessage[] {
+  if (typeof payload.name === 'string' && payload.type === 'function_call') {
+    let args: unknown = {};
+    try { args = typeof payload.arguments === 'string' ? JSON.parse(payload.arguments) : {}; } catch { /* unparsed: the name alone */ }
+    return [{ role: 'tool', text: toolLine(payload.name, args) }];
+  }
+  if (typeof payload.name === 'string' && payload.type === 'custom_tool_call') return [{ role: 'tool', text: toolLine(payload.name, { input: payload.input }) }];
+  if (payload.type === 'local_shell_call') return [{ role: 'tool', text: toolLine('shell', (payload.action as Entry | undefined) ?? {}) }];
+  return [];
 }
 
 // ---- Shared.
@@ -340,7 +366,7 @@ function blockText(blocks: unknown[]): string {
 function toolLine(name: string, input: unknown): string {
   const fields = typeof input === 'object' && input !== null ? input as Entry : {};
   const parsed = Array.isArray(fields.parsed_cmd) ? (fields.parsed_cmd[0] as Entry | undefined)?.cmd : undefined;
-  const detail = [parsed, fields.command, fields.description, fields.file_path, fields.path, fields.pattern, fields.url, fields.query, fields.prompt, fields.tool, fields.kind]
+  const detail = [parsed, fields.command, fields.description, fields.file_path, fields.path, fields.pattern, fields.url, fields.query, fields.prompt, fields.tool, fields.kind, fields.cmd, fields.input]
     .map((value) => (Array.isArray(value) ? value.join(' ') : value))
     .find((value): value is string => typeof value === 'string' && value.trim() !== '');
   const line = detail === undefined ? name : `${name}: ${detail.replace(/\s+/g, ' ').trim()}`;
