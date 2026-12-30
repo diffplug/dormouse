@@ -51,12 +51,20 @@ test('codex reads its skill from ~/.agents and its instructions from ~/.codex', 
   assert.equal(states(home).codex, 'installed');
 }));
 
-test('gemini reads its skill and GEMINI.md from ~/.gemini, which Antigravity reads too', () => withHome((home) => {
+test('gemini shares codex\'s skill folder, and removing one keeps the skill the other still uses', () => withHome((home) => {
   mkdirSync(path.join(home, '.gemini'));
+  mkdirSync(path.join(home, '.codex'));
   installAgentSkill(LOCAL_FILES, home, 'gemini');
-  assert.ok(existsSync(path.join(home, '.gemini', 'skills', 'dormouse', 'SKILL.md')));
   assert.ok(readFileSync(path.join(home, '.gemini', 'GEMINI.md'), 'utf8').includes(BOOTSTRAP_STUB));
+  assert.deepEqual(states(home), { claude: 'not-found', codex: 'outdated', gemini: 'installed' });
+  installAgentSkill(LOCAL_FILES, home, 'codex');
+  const skill = path.join(home, '.agents', 'skills', 'dormouse', 'SKILL.md');
+  removeAgentSkill(LOCAL_FILES, home, 'codex');
+  assert.ok(existsSync(skill));
   assert.equal(states(home).gemini, 'installed');
+  removeAgentSkill(LOCAL_FILES, home, 'gemini');
+  assert.ok(!existsSync(skill));
+  assert.deepEqual(states(home), { claude: 'not-found', codex: 'missing', gemini: 'missing' });
 }));
 
 test('a skill or block that differs from this build is outdated, and install brings it current', () => withHome((home) => {

@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { SkillFiles } from './agent-skills.js';
+import { isDirectory } from './resolve-binary.js';
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 
@@ -27,12 +28,6 @@ export const LOCAL_FILES: SkillFiles = {
       if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(code(error) ?? '')) throw error;
     }
   },
-  isDirectory(file) {
-    try {
-      return statSync(file).isDirectory();
-    } catch {
-      return false;
-    }
-  },
+  isDirectory,
   resolve: (base, relative) => path.resolve(base, relative),
 };

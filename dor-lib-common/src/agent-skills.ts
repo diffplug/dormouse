@@ -93,10 +93,11 @@ export type AgentId = 'claude' | 'codex' | 'gemini';
 /** Home-relative and `/`-separated: each agent's home, the skill, the file it always loads. */
 const AGENTS: ReadonlyArray<{ id: AgentId; label: string; home: string; skillDir: string; instructions: string }> = [
   { id: 'claude', label: 'Claude Code', home: '.claude', skillDir: '.claude/skills/dormouse', instructions: '.claude/CLAUDE.md' },
-  // ~/.agents/skills is the cross-agent folder; the Antigravity app reads it too.
+  // ~/.agents/skills is the cross-agent folder: Codex, Gemini CLI (before its
+  // own ~/.gemini/skills), and the Antigravity app, which never reads that one.
   { id: 'codex', label: 'Codex', home: '.codex', skillDir: '.agents/skills/dormouse', instructions: '.codex/AGENTS.md' },
   // Gemini CLI reads only GEMINI.md unless configured otherwise; Antigravity reads it and AGENTS.md.
-  { id: 'gemini', label: 'Gemini and Antigravity', home: '.gemini', skillDir: '.gemini/skills/dormouse', instructions: '.gemini/GEMINI.md' },
+  { id: 'gemini', label: 'Gemini and Antigravity', home: '.gemini', skillDir: '.agents/skills/dormouse', instructions: '.gemini/GEMINI.md' },
 ];
 
 /**
@@ -169,14 +170,22 @@ export function installAgentSkill(files: SkillFiles, home: string, id: AgentId):
   files.write(paths.instructions, next);
 }
 
-/** Removes the skill and the block, and an instructions file the block alone made. */
+/**
+ * Removes the block, an instructions file the block alone made, and the skill
+ * unless another agent sharing its folder still has its block.
+ */
 export function removeAgentSkill(files: SkillFiles, home: string, id: AgentId): void | Error {
-  const paths = agentFiles(files, home, AGENTS.find((agent) => agent.id === id)!);
+  const agent = AGENTS.find((each) => each.id === id)!;
+  const paths = agentFiles(files, home, agent);
   const instructions = files.read(paths.instructions);
   const next = instructions === null ? null : stripStub(instructions, paths.instructions);
   if (next instanceof Error) return next;
-  files.remove(paths.skillFile);
-  files.remove(paths.skillDir);
+  const shared = AGENTS.some((other) => other !== agent && other.skillDir === agent.skillDir
+    && hasStub(files.read(agentFiles(files, home, other).instructions)));
+  if (!shared) {
+    files.remove(paths.skillFile);
+    files.remove(paths.skillDir);
+  }
   if (next === '') files.remove(paths.instructions);
   else if (next !== null) files.write(paths.instructions, next);
 }

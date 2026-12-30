@@ -15,7 +15,7 @@ A topic prints a further guide instead. `dor skill tools` teaches an agent to wr
 
 If AGENTS.md or CLAUDE.md already contains the block, it is rewritten in place. Otherwise the stub goes to AGENTS.md when it exists, else to CLAUDE.md when it exists and does not already import AGENTS.md (via `@AGENTS.md`), else to a newly created AGENTS.md. Everything outside the markers is left untouched, so re-running is idempotent. --remove takes the block out again, deleting a file it alone made.
 
---global installs for you rather than one project, into each coding agent whose home exists: the same block in the instructions file the agent always loads (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md), plus a `dormouse` skill pointing at `dor skill` (~/.claude/skills/dormouse, ~/.agents/skills/dormouse, ~/.gemini/skills/dormouse). --remove --global takes both out. Settings → Agent skills shows the same state.
+--global installs for you rather than one project, into each coding agent whose home exists: the same block in the instructions file the agent always loads (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md), plus a `dormouse` skill pointing at `dor skill` (~/.claude/skills/dormouse, or ~/.agents/skills/dormouse, which other agents share). --remove --global takes both out. Settings → Agent skills shows the same state.
 
 Text output:
   created AGENTS.md

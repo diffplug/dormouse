@@ -775,7 +775,7 @@ export const AgentSkills: Story = {
     primedAgentSkills: [
       skillAgent('claude', 'Claude Code', 'outdated', '.claude', '.claude/CLAUDE.md'),
       skillAgent('codex', 'Codex', 'installed', '.agents', '.codex/AGENTS.md'),
-      skillAgent('gemini', 'Gemini and Antigravity', 'missing', '.gemini', '.gemini/GEMINI.md'),
+      skillAgent('gemini', 'Gemini and Antigravity', 'missing', '.agents', '.gemini/GEMINI.md'),
     ],
   },
   play: async ({ canvasElement }) => {
@@ -794,7 +794,7 @@ export const AgentSkillsFresh: Story = {
     primedAgentSkills: [
       skillAgent('claude', 'Claude Code', 'missing', '.claude', '.claude/CLAUDE.md'),
       skillAgent('codex', 'Codex', 'not-found', '.agents', '.codex/AGENTS.md'),
-      skillAgent('gemini', 'Gemini and Antigravity', 'not-found', '.gemini', '.gemini/GEMINI.md'),
+      skillAgent('gemini', 'Gemini and Antigravity', 'not-found', '.agents', '.gemini/GEMINI.md'),
     ],
   },
   play: async ({ canvasElement }) => {

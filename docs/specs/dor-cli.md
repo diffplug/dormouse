@@ -366,7 +366,9 @@ Agents **discover the target Surface with `dor list` (filtered), then act on it 
 |---|---|---|
 | Claude Code | `~/.claude/skills/dormouse/SKILL.md` | `~/.claude/CLAUDE.md` |
 | Codex | `~/.agents/skills/dormouse/SKILL.md` | `~/.codex/AGENTS.md` |
-| Gemini and Antigravity | `~/.gemini/skills/dormouse/SKILL.md` | `~/.gemini/GEMINI.md` |
+| Gemini and Antigravity | `~/.agents/skills/dormouse/SKILL.md` | `~/.gemini/GEMINI.md` |
+
+- **Removing one agent keeps a shared skill** while another agent using it still has its block.
 
 - **An install is current only when each file matches this build byte for byte or carries a later `SKILL_REVISION`**, so an older Dormouse leaves a newer one's install alone (rationale).
 - **Never write the user's home without their action** (`dor skill`, or a Settings → Agent skills button). Both hosts read the state at startup; the Baseboard nudges, opening that topic, while no agent found has a current install or any has a stale one, and a click hides the nudge until the next launch, never saved (rationale).
