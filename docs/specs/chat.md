@@ -27,7 +27,7 @@ A *chat* is one agent conversation, named by its *owner*: the program that drive
 - **Must skip transcript entries it does not recognize**, never fail on them: the formats are the agents' own and undocumented (rationale).
 - **Never resolve an id outside its owner's store**: an id is a file name, so one holding a path separator names no chat.
 
-Source of truth: `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `nodeChats` in `dor/src/chat.ts`.
+Source of truth: `CODING_AGENTS` in `dor-lib-common/src/coding-agents.ts`; `nodeChats` in `dor/src/chat.ts`.
 
 ## Which chat a Surface shows
 
@@ -61,7 +61,7 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 
 | Owner | Resume | Fork |
 | --- | --- | --- |
-| `claude` | `claude --resume <id>` | `claude --resume <id> --fork-session` |
+| `claude` | `claude --resume <id>` | `claude --fork-session --resume <id>` |
 | `codex` | `codex resume <id>` | `codex fork <id>` |
 
 Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
@@ -73,9 +73,9 @@ Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 
 ### Handles in Surface verbs
 
-`dor read`, `send`, `await`, `kill`, `set`, and `move` take a chat handle as the Surface showing it, resolved by `dor` against this Window's Surfaces (in VS Code, the caller's Workspace) before the request: **a chat none shows fails, naming `dor chat open`; a chat several show fails, listing them.**
+Every Surface target `dor` sends its host, a verb's own or a `--from` or `--surface`, takes a chat handle as the Surface showing it (a `dor arrange` operand excepted), resolved by `dor` against this Window's Surfaces (in VS Code, the caller's Workspace) before the request: **a chat none shows fails, naming `dor chat open`; a chat several show fails, listing them.**
 
-Source of truth: `surfaceTargets` in `dor/src/commands/chat.ts`.
+Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 
 ## Future
 

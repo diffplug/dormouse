@@ -63,7 +63,7 @@
       "rules": [
         "^lib/src/components/wall/(?:use\\-session\\-persistence|reopen|window\\-reopen|close\\-kind|close\\-all|close\\-for\\-client)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/lib/(?:session\\-types|session\\-save|session\\-restore|session\\-remap|session\\-dirty|session\\-label|session\\-activity\\-store|reopen\\-stack|pending\\-kills|terminal\\-lifecycle|terminal\\-registry|terminal\\-store|terminal\\-transfer|id\\-pool|surface\\-ids|reconnect|local\\-json\\-store|resume\\-patterns|coding\\-agents|ref\\-count|settle\\-within|throttle|terminal\\-webgl|xterm\\-options|xterm\\-test\\-mock|test\\-local\\-storage|errors|is\\-record|elapsed)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
-        "^lib/src/components/(?:PendingKillOverlay|TerminalPane)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
+        "^dor-lib-common/src/coding-agents\\.ts$", "^lib/src/components/(?:PendingKillOverlay|TerminalPane)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/components/wall/(?:TerminalPanel)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/host/(?:recovery\\-capture|recovery\\-store|recovery|owner\\-pty|atomic\\-json\\-file|pty\\-flow\\-host)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$"
       ],
@@ -1229,7 +1229,7 @@
         "The glossary: terms the code and other specs use with a different meaning, terms defined and used nowhere, invariants I1–I10 cited by number elsewhere with the wrong content.",
         "`shortcuts.md` against `layout.md` (the `wall-core` reviewer checks both against code; you check that the two documents agree with each other and with `vscode-ext/package.json` keybindings and `vscode-ext/README.md`).",
         "The four `docs/stories/*.mdx` walkthroughs against the specs they narrate: \"the specs win where they disagree\", so list the disagreements.",
-        "`docs/compatible-agents.md`: the public agent guide: every agent, flag, and behavior it documents against `lib/src/lib/coding-agents.ts` and `resume-patterns.ts`.",
+        "`docs/compatible-agents.md`: the public agent guide: every agent, flag, and behavior it documents against `dor-lib-common/src/coding-agents.ts` and `resume-patterns.ts`.",
         "Root config: `package.json` scripts that call missing files or are never used and undocumented; `pnpm-workspace.yaml` packages against the directories; `tsconfig.workspace-sources.json` paths against the packages; `dormouse.yml` Tools against the scripts they run; `.gitignore` and `.gitattributes` entries for paths that no longer exist, and generated or sensitive paths that are not ignored; `.git-blame-ignore-revs` commits that exist.",
         "`.claude/`: skills that name commands, files, or section headings that no longer exist; settings that grant permissions for tools the project no longer uses.",
         "Contradictions between any two of these documents."

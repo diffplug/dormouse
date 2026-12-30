@@ -6,7 +6,7 @@
  */
 
 import type { Surface } from 'dor/commands/types';
-import { CODING_AGENTS } from '../../lib/coding-agents';
+import { CODING_AGENTS } from 'dor-lib-common/coding-agents';
 import { getPlatform } from '../../lib/platform';
 import { commandWatchKey } from '../../lib/terminal-state';
 

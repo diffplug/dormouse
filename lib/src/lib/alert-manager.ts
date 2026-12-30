@@ -1,6 +1,6 @@
 import { createAlertEpisode, type AlertEpisode } from './alert-episode';
 import { cfg } from '../cfg';
-import { CODING_AGENTS } from './coding-agents';
+import { CODING_AGENTS } from 'dor-lib-common/coding-agents';
 import { OutputActivity } from './output-activity';
 import {
   attentionRecord,

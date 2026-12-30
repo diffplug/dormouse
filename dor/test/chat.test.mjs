@@ -283,7 +283,7 @@ test('open reveals the Surface showing a chat, else resumes it where it started;
 
     assert.deepEqual(await run('chat', 'fork', 'surface:3'), { status: 'forked', command_state: 'unconfirmed', surface_id: 'surface:9', source_chat: 'chat:claude_c1' });
     const [, forked] = host.calls.pop();
-    assert.deepEqual([forked.command, forked.cwd, forked.focus], [['claude', '--resume', 'c1', '--fork-session'], '/repo', false]);
+    assert.deepEqual([forked.command, forked.cwd, forked.focus], [['claude', '--fork-session', '--resume', 'c1'], '/repo', false]);
     await run('chat', 'fork', 'surface:3', '--focus');
     assert.equal(host.calls.pop()[1].focus, true);
   });
@@ -312,6 +312,11 @@ test('Surface verbs read a chat handle as the one Surface showing it', async () 
     const one = recordingClient([terminal('surface:3', { owner: 'claude', pid: 42 })]);
     await runCli(['read', 'chat:claude_c1'], { host: NODE_HOST, env, client: one });
     assert.deepEqual(one.calls.pop(), ['read', 'surface:3']);
+    // Any Surface target, not only the Surface verbs': split's --from among them.
+    await runCli(['split', '--from', 'chat:claude_c1', '--json'], { host: NODE_HOST, env, client: one });
+    assert.equal(one.calls.pop()[1].surface, 'surface:3');
+    await runCli(['set', 'surface:7', 'chat:claude_c1', '--todo', 'on'], { host: NODE_HOST, env, client: one });
+    assert.deepEqual(one.calls.pop()[1].surfaces, ['surface:7', 'surface:3']);
 
     const error = async (surfaces, target) => JSON.parse((await runCli(['read', target, '--json'], { host: NODE_HOST, env, client: recordingClient(surfaces) })).stdout).error.message;
     assert.match(await error([], 'chat:claude_c1'), /no Surface in this Window shows chat:claude_c1; dor chat open/);

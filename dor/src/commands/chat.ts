@@ -6,6 +6,7 @@
  */
 
 import { buildCommand } from '@stricli/core';
+import { agentCommand, CODING_AGENTS } from 'dor-lib-common/coding-agents';
 import { CHAT_OWNERS, parseChatHandle } from './chat-handle.js';
 import { CliError, commandError } from './errors.js';
 import { withChats } from './list.js';
@@ -14,6 +15,7 @@ import type {
   ChatOwner,
   ChatMessage,
   ChatRecord,
+  CliHost,
   CliOptions,
   Command,
   ControlClient,
@@ -57,11 +59,6 @@ const ACTION_FLAGS: Record<ChatAction, readonly (keyof ChatFlags)[]> = {
   fork: ['json', 'focus', 'workspace'],
 };
 
-/** How each owner resumes a chat (`open`), and branches one (`fork`). */
-const OWNER_COMMANDS: Record<ChatOwner, Record<'open' | 'fork', (id: string) => string[]>> = {
-  claude: { open: (id) => ['claude', '--resume', id], fork: (id) => ['claude', '--resume', id, '--fork-session'] },
-  codex: { open: (id) => ['codex', 'resume', id], fork: (id) => ['codex', 'fork', id] },
-};
 
 const DEFAULT_LIMIT = 20;
 const DEFAULT_TURNS = 10;
@@ -96,7 +93,7 @@ read prints the chat's latest ${DEFAULT_TURNS} turns (--turns n, or --full for a
 
 open reveals the Surface showing the chat that most recently had focus; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent, leaving focus where it is unless --focus; the original is left as it was. Either prints the new Surface with command_state unconfirmed: the agent may not have started yet.
 
-Surface verbs (read, send, await, kill, set, move) take a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
+Every other dor command's Surface target (read, send, kill, split --from, ...) takes a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
 
 JSON output: open gives { status (revealed or opened), surface_id, chat }, and fork { status: forked, surface_id, source_chat }, each new Surface with command_state; list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.`,
     },
@@ -196,24 +193,52 @@ async function resolveTarget(target: string, chats: ChatHost, options: CliOption
   return { chat, surfaces: shown.get(handle)! };
 }
 
-/** Surface targets, each chat handle read as the one Surface showing that chat, from one
- *  listing however many there are (`docs/specs/chat.md` -> "Handles in Surface verbs"). */
-export async function surfaceTargets(targets: string[], options: CliOptions, client: ControlClient): Promise<string[]> {
-  if (!targets.some((target) => target.startsWith('chat:'))) return targets;
-  const shown = await shownBy(client, options);
-  return targets.map((target) => {
-    if (!target.startsWith('chat:')) return target;
-    const parsed = parseChatHandle(target);
-    if (typeof parsed === 'string') throw new CliError('INVALID_ARGUMENT', parsed);
-    const ids = shown.get(target) ?? [];
-    if (ids.length === 0) throw new Error(`no Surface in this Window shows ${target}; dor chat open ${target} brings it here`);
-    if (ids.length > 1) throw new Error(`several Surfaces show ${target}: ${ids.join(', ')}`);
-    return ids[0];
+/** `options` whose control client reads a chat handle in any request's Surface target
+ *  (`surface`, `surfaces`, `from`) as the one Surface showing that chat, listing the Window's
+ *  Surfaces once per request and only for a request that names one
+ *  (`docs/specs/chat.md` -> "Handles in Surface verbs"). */
+export function withChatTargets(options: CliOptions): CliOptions {
+  const wrap = (client: ControlClient): ControlClient => new Proxy(client, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      return async (request: unknown, ...rest: unknown[]) => value.call(target, await chatTargets(request, target, options), ...rest);
+    },
   });
+  const { host, client } = options;
+  return {
+    ...options,
+    ...(client ? { client: wrap(client) } : {}),
+    host: Object.assign(Object.create(host) as CliHost, { connect: (params: Parameters<CliHost['connect']>[0]) => wrap(host.connect(params)) }),
+  };
 }
 
-export async function surfaceTarget(target: string, options: CliOptions, client: ControlClient): Promise<string> {
-  return (await surfaceTargets([target], options, client))[0];
+async function chatTargets(request: unknown, client: ControlClient, options: CliOptions): Promise<unknown> {
+  if (typeof request !== 'object' || request === null) return request;
+  const fields = request as { surface?: unknown; from?: unknown; surfaces?: unknown };
+  const isHandle = (value: unknown): value is string => typeof value === 'string' && value.startsWith('chat:');
+  const handles = [fields.surface, fields.from, ...(Array.isArray(fields.surfaces) ? fields.surfaces : [])].filter(isHandle);
+  if (handles.length === 0) return request;
+  const parsed = handles.map((handle) => {
+    const chat = parseChatHandle(handle);
+    if (typeof chat === 'string') throw new CliError('INVALID_ARGUMENT', chat);
+    return chat;
+  });
+  const owners = new Set(parsed.map((chat) => chat.owner));
+  const shown = await shownBy(client, options, owners.size === 1 ? parsed[0].owner : undefined);
+  const resolve = (value: unknown) => {
+    if (!isHandle(value)) return value;
+    const ids = shown.get(value) ?? [];
+    if (ids.length === 0) throw new Error(`no Surface in this Window shows ${value}; dor chat open ${value} brings it here`);
+    if (ids.length > 1) throw new Error(`several Surfaces show ${value}: ${ids.join(', ')}`);
+    return ids[0];
+  };
+  return {
+    ...request,
+    ...(fields.surface === undefined ? {} : { surface: resolve(fields.surface) }),
+    ...(fields.from === undefined ? {} : { from: resolve(fields.from) }),
+    ...(Array.isArray(fields.surfaces) ? { surfaces: fields.surfaces.map(resolve) } : {}),
+  };
 }
 
 /** The focused Surface first, then the rest by when each last had focus. */
@@ -360,7 +385,7 @@ async function openChat(action: 'open' | 'fork', chats: ChatHost, chat: ChatReco
   // Claude finds a session only from the directory that made it.
   if (chat.cwd !== null && !options.host.isDirectory(chat.cwd)) throw new Error(`${chat.handle} started in ${chat.cwd}, which no longer exists`);
   const { surfaceId, commandState } = await client.splitSurface({
-    command: OWNER_COMMANDS[chat.owner][action](chat.id),
+    command: agentCommand(CODING_AGENTS.find((agent) => agent.chat === chat.owner)!, chat.id, action === 'fork'),
     cwd: chat.cwd ?? callerWorkingDirectory(undefined, options),
     direction: 'auto',
     minimized: false,

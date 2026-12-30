@@ -1,5 +1,5 @@
 import { stripTerminalControls } from './terminal-controls';
-import { CODING_AGENTS } from './coding-agents';
+import { CODING_AGENTS } from 'dor-lib-common/coding-agents';
 
 interface ResumePattern {
   /** The invocation without its volatile session argument. A detected command is

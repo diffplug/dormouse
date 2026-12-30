@@ -15,7 +15,6 @@ import {
   workspaceParam,
   writeStdout,
 } from './shared.js';
-import { surfaceTarget } from './chat.js';
 
 interface KillFlags extends WorkspaceScopedFlags {
   readonly confirmDangerously?: boolean;
@@ -82,7 +81,7 @@ JSON output:
       try {
         const { status, surfaceId } = await client.killSurface({
           confirmation: confirmDangerously ? { mode: 'dangerously' } : { mode: 'if-read', text },
-          surface: await surfaceTarget(surface, this.options, client), ...workspaceParam(flags.workspace),
+          surface, ...workspaceParam(flags.workspace),
         });
         writeStdout(this, flags.json ? renderJson({ status, surface_id: surfaceId }) : `${status} ${surfaceId}\n`);
       } catch (error) { return commandError(error); }

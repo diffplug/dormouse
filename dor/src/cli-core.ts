@@ -17,7 +17,7 @@ import { isBrowserProvider } from 'dor-lib-common/browser-providers';
 import { builtinHandler, VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import { agentBrowserCommand } from './commands/agent-browser.js';
 import { appCommand } from './commands/app.js';
-import { chatCommand } from './commands/chat.js';
+import { chatCommand, withChatTargets } from './commands/chat.js';
 import { arrangeCommand } from './commands/arrange.js';
 import { awaitCommand } from './commands/await.js';
 import { ensureCommand } from './commands/ensure.js';
@@ -76,7 +76,9 @@ const isHelp = (arg: string) => arg === '--help' || arg === '-h';
 /** `dor <rawArgv>` on `options.host`: every command, help, and the built-in
  * Tools' private entries. The Node CLI (`cli.ts`) and the website playground
  * both run it. */
-export async function runCli(rawArgv: string[], options: CliOptions): Promise<CliResult> {
+export async function runCli(rawArgv: string[], cliOptions: CliOptions): Promise<CliResult> {
+  // Every Surface target a command sends may be a chat handle.
+  const options = withChatTargets(cliOptions);
   // `dor o` is `dor open` from here on, so preParse, help patches, and the
   // command lookup see one name; `dor help o` resolves the same way below.
   let argv = rawArgv.slice();
