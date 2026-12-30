@@ -29,6 +29,10 @@
       "types": "./dist/terminal-context.d.ts",
       "default": "./dist/terminal-context.js"
     },
+    "./coding-agents": {
+      "types": "./dist/coding-agents.d.ts",
+      "default": "./dist/coding-agents.js"
+    },
     "./layout-expression": {
       "types": "./dist/layout-expression.d.ts",
       "default": "./dist/layout-expression.js"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CODING_AGENTS } from './coding-agents';
+import { agentCommand, CODING_AGENTS } from 'dor-lib-common/coding-agents';
 import { AGENT_EXIT_FIXTURES } from './__fixtures__/coding-agents';
 import { detectResumeCommand, normalizeResumeCommand } from './resume-patterns';
 import { commandWatchKey } from './terminal-state';
@@ -56,4 +56,11 @@ describe('coding agent integrations', () => {
     expect(detectResumeCommand(`agent --resume=${older}\rcursor-agent --resume=${ID}\n`))
       .toBe(`cursor-agent --resume ${ID}`);
   });
+});
+
+it('gives every agent with chats a fork command, and resumes as cold restore does', () => {
+  for (const agent of CODING_AGENTS.filter((item) => item.chat)) {
+    expect(agent.fork, agent.name).toBeDefined();
+    expect(normalizeResumeCommand(agentCommand(agent, ID).join(' ')), agent.name).not.toBeNull();
+  }
 });

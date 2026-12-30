@@ -47,7 +47,7 @@ Add a registry entry, exit fixture, and table row. Both hosts share recovery.
 
 ### Add the definition and fixture
 
-1. Edit [the coding agent registry](../lib/src/lib/coding-agents.ts). For example, Copilot's definition is:
+1. Edit [the coding agent registry](../dor-lib-common/src/coding-agents.ts). For example, Copilot's definition is:
 
    ```ts
    {

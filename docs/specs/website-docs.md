@@ -182,7 +182,7 @@ Source of truth: `buildCli` in `website/scripts/generate-docs.js`; `DorDocs` in 
 
 ## `/compatible-agents` guide
 
-**Must publish `docs/compatible-agents.md` with `COMPATIBLE_AGENTS_DELTA` removing its title, spec front matter, “Recovery contract (maintainers)” section, and `## Future`.** **Must keep its supported-agent table aligned with `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`**, pinned by `website/scripts/generate-docs.test.js`.
+**Must publish `docs/compatible-agents.md` with `COMPATIBLE_AGENTS_DELTA` removing its title, spec front matter, “Recovery contract (maintainers)” section, and `## Future`.** **Must keep its supported-agent table aligned with `CODING_AGENTS` in `dor-lib-common/src/coding-agents.ts`**, pinned by `website/scripts/generate-docs.test.js`.
 
 Source of truth: `COMPATIBLE_AGENTS_DELTA` in `website/scripts/generate-docs.js`; `CompatibleAgentsDocs` in `website/src/pages/CompatibleAgentsDocs.tsx`.
 

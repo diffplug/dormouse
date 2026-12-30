@@ -28,7 +28,7 @@ import { createSlugger, inlineToText, parseMarkdown, visit } from './docs-parser
 import { mkdtemp, mkdir as mkdirp, writeFile as writeText } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CODING_AGENTS } from '../../lib/src/lib/coding-agents.ts';
+import { CODING_AGENTS } from '../../dor-lib-common/src/coding-agents.ts';
 
 const data = await generateDocs();
 

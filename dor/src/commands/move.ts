@@ -2,7 +2,6 @@ import { buildCommand } from '@stricli/core';
 import { commandError } from './errors.js';
 import type { Command, DorCommandContext, MoveSurfaceRequest, WorkspaceScopedFlags } from './types.js';
 import { renderJson, requireControlClient, stringParser, workspaceFlag, workspaceParam, workspaceRefParser, writeStdout } from './shared.js';
-import { surfaceTarget } from './chat.js';
 
 interface MoveFlags extends WorkspaceScopedFlags {
   readonly newWorkspace?: boolean;
@@ -53,7 +52,7 @@ Text output: moved surface:4 workspace:2`,
       if (client instanceof Error) return client;
       try {
         const { status, surfaceId, workspaceId } = await client.moveSurface({
-          surface: await surfaceTarget(args[0], this.options, client), destination,
+          surface: args[0], destination,
           focus: flags.focus === true, dangerouslyDestroyIframePageState: flags.dangerouslyDestroyIframePageState === true,
           ...workspaceParam(flags.workspace),
         });

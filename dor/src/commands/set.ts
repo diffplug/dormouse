@@ -3,7 +3,6 @@ import { commandError } from './errors.js';
 import { setSurfaceRefusal, SURFACE_VIEWS } from './types.js';
 import type { Command, DorCommandContext, SetSurfaceRequest, SurfaceView, WorkspaceScopedFlags } from './types.js';
 import { printable, renderPrintableJson, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
-import { surfaceTargets } from './chat.js';
 
 interface SetFlags extends WorkspaceScopedFlags {
   readonly view?: SurfaceView;
@@ -80,7 +79,7 @@ JSON output:
       const client = requireControlClient(this.options);
       if (client instanceof Error) return client;
       try {
-        const { status, surfaceIds } = await client.setSurface({ ...request, surfaces: await surfaceTargets(surfaces, this.options, client) });
+        const { status, surfaceIds } = await client.setSurface(request);
         // Each Surface the host set, with the properties asked of it.
         const { view, todo, ringing, preview } = request;
         const title = request.title?.trim();

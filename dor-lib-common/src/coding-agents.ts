@@ -1,6 +1,7 @@
-/** Built-in CLI integrations. See docs/compatible-agents.md for adding one.
- * Keep this module platform-independent, import-free, and erasable TypeScript:
- * the documentation tests also read it directly with Node's type stripping. */
+/** Built-in CLI integrations, shared by the lib's resume detection and `dor chat`.
+ * See docs/compatible-agents.md for adding one. Keep this module platform-independent,
+ * import-free, and erasable TypeScript: the documentation tests also read it directly
+ * with Node's type stripping. */
 export interface CodingAgent {
   name: string;
   commands: readonly string[];
@@ -13,11 +14,19 @@ export interface CodingAgent {
   /** The chat owner `dor` reads this agent's conversations with
    *  (docs/specs/chat.md -> "Owners"); absent, the agent has no chats. */
   chat?: 'claude' | 'codex';
+  /** What goes between the command and the ID to resume a chat on a new branch,
+   *  leaving the original as it was; required with `chat`. */
+  fork?: readonly string[];
+}
+
+/** The argv that resumes conversation `id`, or (`fork`) branches it. */
+export function agentCommand(agent: CodingAgent, id: string, fork = false): string[] {
+  return [agent.commands[0], ...(fork ? agent.fork ?? [] : [agent.resume]), id];
 }
 
 export const CODING_AGENTS: readonly CodingAgent[] = [
-  { name: 'Claude Code', commands: ['claude'], resume: '--resume', chat: 'claude' },
-  { name: 'Codex', commands: ['codex'], resume: 'resume', chat: 'codex' },
+  { name: 'Claude Code', commands: ['claude'], resume: '--resume', chat: 'claude', fork: ['--fork-session', '--resume'] },
+  { name: 'Codex', commands: ['codex'], resume: 'resume', chat: 'codex', fork: ['fork'] },
   { name: 'Pi', commands: ['pi'], resume: '--session' },
   { name: 'GitHub Copilot', commands: ['copilot'], resume: '--resume' },
   { name: 'Antigravity', commands: ['agy'], resume: '--conversation' },
