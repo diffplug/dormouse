@@ -47,8 +47,8 @@ export function AgentSkillsSettings() {
     <div className="text-sm">
       <p className="leading-relaxed text-muted">
         Teaches your coding agents to run dev servers in panes you can see, open browser panes you can watch,
-        and start sub-agents. Each install is a <code>dormouse</code> skill and a short note in the agent’s own
-        instructions; both point at <code>dor skill</code> and do nothing outside Dormouse.
+        and start sub-agents. Each install adds Dormouse’s two rules to the instructions the agent always loads,
+        plus a <code>dormouse</code> skill; both point the agent at <code>dor skill</code> and do nothing outside Dormouse.
       </p>
       <ul className="mt-3 flex flex-col gap-2.5">
         {store.agents.map((agent) => {
