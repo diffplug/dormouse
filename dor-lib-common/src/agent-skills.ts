@@ -134,15 +134,23 @@ function agentFiles(files: SkillFiles, home: string, agent: typeof AGENTS[number
   };
 }
 
+/** Whether another agent sharing `agent`'s skill folder has its block, so the skill there is that agent's too. */
+function sharedSkillInUse(files: SkillFiles, home: string, agent: typeof AGENTS[number]): boolean {
+  return AGENTS.some((other) => other !== agent && other.skillDir === agent.skillDir
+    && hasStub(files.read(agentFiles(files, home, other).instructions)));
+}
+
 export function agentSkillsStatus(files: SkillFiles, home: string): AgentSkillStatus[] {
   return AGENTS.map((agent) => {
     const paths = agentFiles(files, home, agent);
     const skill = files.read(paths.skillFile);
     const instructions = files.read(paths.instructions);
+    // A shared skill another agent uses is no sign of an install for this one.
+    const ownSkill = skill !== null && (hasStub(instructions) || !sharedSkillInUse(files, home, agent));
     const span = instructions === null ? null : stubSpan(instructions, paths.instructions);
     const block = span && !(span instanceof Error) ? instructions!.slice(span.begin, span.end) : null;
     const current = isCurrent(skill, SKILL_MD) && isCurrent(block, BOOTSTRAP_STUB);
-    const any = skill !== null || hasStub(instructions);
+    const any = ownSkill || hasStub(instructions);
     const state: AgentSkillState = current ? 'installed'
       : any ? 'outdated'
         : files.isDirectory(paths.home) ? 'missing' : 'not-found';
@@ -180,9 +188,7 @@ export function removeAgentSkill(files: SkillFiles, home: string, id: AgentId): 
   const instructions = files.read(paths.instructions);
   const next = instructions === null ? null : stripStub(instructions, paths.instructions);
   if (next instanceof Error) return next;
-  const shared = AGENTS.some((other) => other !== agent && other.skillDir === agent.skillDir
-    && hasStub(files.read(agentFiles(files, home, other).instructions)));
-  if (!shared) {
+  if (!sharedSkillInUse(files, home, agent)) {
     files.remove(paths.skillFile);
     files.remove(paths.skillDir);
   }

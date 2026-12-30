@@ -56,12 +56,12 @@ test('gemini shares codex\'s skill folder, and removing one keeps the skill the 
   mkdirSync(path.join(home, '.codex'));
   installAgentSkill(LOCAL_FILES, home, 'gemini');
   assert.ok(readFileSync(path.join(home, '.gemini', 'GEMINI.md'), 'utf8').includes(BOOTSTRAP_STUB));
-  assert.deepEqual(states(home), { claude: 'not-found', codex: 'outdated', gemini: 'installed' });
+  assert.deepEqual(states(home), { claude: 'not-found', codex: 'missing', gemini: 'installed' });
   installAgentSkill(LOCAL_FILES, home, 'codex');
   const skill = path.join(home, '.agents', 'skills', 'dormouse', 'SKILL.md');
   removeAgentSkill(LOCAL_FILES, home, 'codex');
   assert.ok(existsSync(skill));
-  assert.equal(states(home).gemini, 'installed');
+  assert.deepEqual(states(home), { claude: 'not-found', codex: 'missing', gemini: 'installed' });
   removeAgentSkill(LOCAL_FILES, home, 'gemini');
   assert.ok(!existsSync(skill));
   assert.deepEqual(states(home), { claude: 'not-found', codex: 'missing', gemini: 'missing' });

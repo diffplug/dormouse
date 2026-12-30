@@ -800,6 +800,6 @@ export const AgentSkillsFresh: Story = {
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
     await body.findByRole('button', { name: 'Install the Dormouse skill for Claude Code' });
-    await expect(body.getByText(/Not found on this computer/)).toBeVisible();
+    await expect(body.getAllByText(/Not found on this computer/)).toHaveLength(2);
   },
 };
