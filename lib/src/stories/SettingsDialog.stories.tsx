@@ -767,7 +767,7 @@ const skillAgent = (id: AgentSkillStatus['id'], label: string, state: AgentSkill
   id, label, state, skillFile: `~/${home}/skills/dormouse/SKILL.md`, instructionsFile: `~/${instructions}`,
 });
 
-/** Agent skills with one agent on an older install and one current: Update and Remove. */
+/** Agent skills with one agent on an older install, one current, and one without: Update, Remove, and Install. */
 export const AgentSkills: Story = {
   args: { initialTopic: 'skills' },
   parameters: {
@@ -775,16 +775,18 @@ export const AgentSkills: Story = {
     primedAgentSkills: [
       skillAgent('claude', 'Claude Code', 'outdated', '.claude', '.claude/CLAUDE.md'),
       skillAgent('codex', 'Codex', 'installed', '.agents', '.codex/AGENTS.md'),
+      skillAgent('gemini', 'Gemini and Antigravity', 'missing', '.gemini', '.gemini/GEMINI.md'),
     ],
   },
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
     await body.findByRole('button', { name: 'Update the Dormouse skill for Claude Code' });
     await expect(body.getByRole('button', { name: 'Remove the Dormouse skill for Codex' })).toBeVisible();
+    await expect(body.getByRole('button', { name: 'Install the Dormouse skill for Gemini and Antigravity' })).toBeVisible();
   },
 };
 
-/** A fresh computer with only Claude Code: Install for it, and Codex not found. */
+/** A fresh computer with only Claude Code: Install for it, and the others not found. */
 export const AgentSkillsFresh: Story = {
   args: { initialTopic: 'skills' },
   parameters: {
@@ -792,6 +794,7 @@ export const AgentSkillsFresh: Story = {
     primedAgentSkills: [
       skillAgent('claude', 'Claude Code', 'missing', '.claude', '.claude/CLAUDE.md'),
       skillAgent('codex', 'Codex', 'not-found', '.agents', '.codex/AGENTS.md'),
+      skillAgent('gemini', 'Gemini and Antigravity', 'not-found', '.gemini', '.gemini/GEMINI.md'),
     ],
   },
   play: async ({ canvasElement }) => {

@@ -29,9 +29,9 @@ function withHome(body) {
 const states = (home) => Object.fromEntries(agentSkillsStatus(LOCAL_FILES, home).map((agent) => [agent.id, agent.state]));
 
 test('an agent whose home is absent is not found; one whose home exists is missing', () => withHome((home) => {
-  assert.deepEqual(states(home), { claude: 'not-found', codex: 'not-found' });
+  assert.deepEqual(states(home), { claude: 'not-found', codex: 'not-found', gemini: 'not-found' });
   mkdirSync(path.join(home, '.claude'));
-  assert.deepEqual(states(home), { claude: 'missing', codex: 'not-found' });
+  assert.deepEqual(states(home), { claude: 'missing', codex: 'not-found', gemini: 'not-found' });
 }));
 
 test('install writes the skill and appends the block beside existing instructions', () => withHome((home) => {
@@ -49,6 +49,14 @@ test('codex reads its skill from ~/.agents and its instructions from ~/.codex', 
   assert.ok(existsSync(path.join(home, '.agents', 'skills', 'dormouse', 'SKILL.md')));
   assert.ok(readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8').includes(BOOTSTRAP_STUB));
   assert.equal(states(home).codex, 'installed');
+}));
+
+test('gemini reads its skill and GEMINI.md from ~/.gemini, which Antigravity reads too', () => withHome((home) => {
+  mkdirSync(path.join(home, '.gemini'));
+  installAgentSkill(LOCAL_FILES, home, 'gemini');
+  assert.ok(existsSync(path.join(home, '.gemini', 'skills', 'dormouse', 'SKILL.md')));
+  assert.ok(readFileSync(path.join(home, '.gemini', 'GEMINI.md'), 'utf8').includes(BOOTSTRAP_STUB));
+  assert.equal(states(home).gemini, 'installed');
 }));
 
 test('a skill or block that differs from this build is outdated, and install brings it current', () => withHome((home) => {

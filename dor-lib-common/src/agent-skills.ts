@@ -88,12 +88,15 @@ export interface SkillFiles {
   resolve(base: string, path: string): string;
 }
 
-export type AgentId = 'claude' | 'codex';
+export type AgentId = 'claude' | 'codex' | 'gemini';
 
 /** Home-relative and `/`-separated: each agent's home, the skill, the file it always loads. */
 const AGENTS: ReadonlyArray<{ id: AgentId; label: string; home: string; skillDir: string; instructions: string }> = [
   { id: 'claude', label: 'Claude Code', home: '.claude', skillDir: '.claude/skills/dormouse', instructions: '.claude/CLAUDE.md' },
+  // ~/.agents/skills is the cross-agent folder; the Antigravity app reads it too.
   { id: 'codex', label: 'Codex', home: '.codex', skillDir: '.agents/skills/dormouse', instructions: '.codex/AGENTS.md' },
+  // Gemini CLI reads only GEMINI.md unless configured otherwise; Antigravity reads it and AGENTS.md.
+  { id: 'gemini', label: 'Gemini and Antigravity', home: '.gemini', skillDir: '.gemini/skills/dormouse', instructions: '.gemini/GEMINI.md' },
 ];
 
 /**

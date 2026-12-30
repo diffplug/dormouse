@@ -875,13 +875,13 @@ test('skill --install --global installs for each agent found, and --remove --glo
     assert.equal(installed.exitCode, 0);
     assert.deepEqual(
       JSON.parse(installed.stdout).agents.map((agent) => [agent.id, agent.state]),
-      [['claude', 'installed'], ['codex', 'not-found']],
+      [['claude', 'installed'], ['codex', 'not-found'], ['gemini', 'not-found']],
     );
     assert.match(await readFile(join(home, '.claude', 'skills', 'dormouse', 'SKILL.md'), 'utf8'), /run `dor skill`/);
     assert.match(await readFile(join(home, '.claude', 'CLAUDE.md'), 'utf8'), /<!-- dor-skill:begin/);
 
     const removed = await runCli(['skill', '--remove', '--global'], { host });
-    assert.match(removed.stdout, /^Claude Code {2}missing\n/);
+    assert.match(removed.stdout, /^Claude Code +missing\n/);
     await assert.rejects(readFile(join(home, '.claude', 'CLAUDE.md')));
   });
 });
