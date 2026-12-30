@@ -181,7 +181,8 @@ async function claudeLivePids(id: string, env: CliEnv): Promise<number[] | null>
     return null;
   }
   const records = await Promise.all(names.map((name) => claudeSession(env, Number.parseInt(name, 10))));
-  // A headless process on the session writes its transcript too, so it counts as running it.
+  // A record outlives a process that crashed, so it counts only while its pid runs. A headless
+  // process on the session writes its transcript too, so it counts as running it.
   return records.flatMap((record) => (record?.sessionId === id && processExists(record.pid) ? [record.pid] : []));
 }
 
@@ -195,7 +196,6 @@ async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; s
   }
 }
 
-/** A record outlives a process that crashed, so it counts only while its pid runs. */
 /** Top-level transcripts only: a subagent's live under its session's own directory. */
 async function claudeFiles(env: CliEnv): Promise<string[]> {
   const root = join(claudeConfigDir(env), 'projects');
