@@ -31,7 +31,7 @@ USAGE
   dor list --workspaces [--window ref] [--json]
   dor workspace new|rename|close|switch|move [args...] [flags...]
   dor app restart [--json]
-  dor chat [--json] [--all] [--owner claude|codex] [--cwd path] [--live] [--limit n] [--turns n] [--full] [--no-start] [--focus] [--workspace ref] <args>...
+  dor chat list|show|read|open|fork [args...] [flags...]
   dor --help
 
 Dormouse bundles the dor CLI into every terminal it launches.

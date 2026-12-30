@@ -74,7 +74,8 @@ export const chatCommand: Command = {
     {
       scope: 'root',
       findReplace: [
-        '  dor chat [--json] [--all] [--owner claude|codex] [--cwd path] [--live] [--limit n] [--turns n] [--full] [--no-start] [--workspace ref]<TO-EOL>',
+        // Only the prefix, so a new flag never leaves the raw usage line in place.
+        '  dor chat [--json]<TO-EOL>',
         `  dor chat ${ACTION_NAMES.join('|')} [args...] [flags...]\n`,
       ],
     },
@@ -97,7 +98,7 @@ open reveals the Surface showing the chat that most recently had focus; when non
 
 Surface verbs (read, send, await, kill, set, move) take a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
 
-JSON output: open and fork give { status (revealed, opened, or forked), surface_id, chat }; list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.`,
+JSON output: open gives { status (revealed or opened), surface_id, chat }, and fork { status: forked, surface_id, source_chat }, each new Surface with command_state; list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.`,
     },
     parameters: {
       flags: {
