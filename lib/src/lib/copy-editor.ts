@@ -97,18 +97,6 @@ export function editorRendering(editor: CopyEditorState, programCopy: string | n
   return isEdited(editor) ? renderLines(cached.lines, editor.format, editor.overrides) : cached.renderings[editor.format];
 }
 
-/** Each format whose text an earlier one, in `f` order, already gives. */
-export function duplicateFormats(renderings: FormatRenderings): Partial<Record<EditorFormat, EditorFormat>> {
-  const seen = new Map<string, EditorFormat>();
-  const sameAs: Partial<Record<EditorFormat, EditorFormat>> = {};
-  for (const [format, rendering] of Object.entries(renderings) as [EditorFormat, Rendering][]) {
-    const prior = seen.get(rendering.text);
-    if (prior) sameAs[format] = prior;
-    else seen.set(rendering.text, format);
-  }
-  return sameAs;
-}
-
 /** Choose a scope; a per-break edit belongs to the scope and format it was
  *  made in, so it is dropped. Out of range stays put, and the program's own
  *  copy has no scope to choose. */

@@ -5,7 +5,8 @@ import { shieldFrames } from '../lib/frame-shield';
 /**
  * The Workspace strip's reorder gesture: a self-contained pointer controller, so
  * the strip component stays a render of store state
- * (`docs/specs/layout.md` → "Workspaces").
+ * (`docs/specs/layout.md` → "Workspaces"). A browser Surface's `TabStrip`
+ * reuses it for its tabs, by tab id, with no strip box and no cross-window hooks.
  *
  * It reorders live — the model moves as tab centers are crossed, and the strip
  * re-renders from the store — rather than drawing a floating copy.

@@ -13,7 +13,7 @@ USAGE
 
 A chat is one agent conversation (Claude Code or Codex), named chat:<owner>_<id> by the agent's own session id, so the handle outlives every Surface that shows it and Dormouse itself. dor list names the chat each terminal runs. Chats are read from the agents' own files, never written.
 
-A <chat|surface> target is a chat handle, or any Surface target dor read takes, meaning the chat that Surface shows. A Surface showing none fails with NO_CHAT, except for read.
+A <chat|surface> target is a chat handle, or any Surface target dor read takes, meaning the chat that Surface shows. A terminal showing none fails with NO_CHAT, except for read.
 
 list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and Codex subagents. --owner keeps one owner's, --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default 20). Each row names the Surfaces showing that chat when a host answers.
 
@@ -30,7 +30,7 @@ JSON output: open and fork give { status (revealed, opened, or forked), surface_
 FLAGS
      [--json]       Print a JSON result or error object.
      [--all]        list: include chats no person started.
-     [--owner]      list: only this owner's chats.
+     [--owner]      list: only this owner's chats.                           [claude|codex]
      [--cwd]        list: only chats started in this directory.
      [--live]       list: only chats a Surface shows.
      [--limit]      list: at most this many chats.

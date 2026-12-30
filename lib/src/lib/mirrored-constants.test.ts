@@ -252,9 +252,7 @@ describe('OPEN_PORT_TIMEOUT_MS mirrors', () => {
   });
 
   it('matches the Rust copy in standalone/src-tauri/src/lib.rs', () => {
-    const file = 'standalone/src-tauri/src/lib.rs';
-    const ms = extract(readRepoFile(file), file, /^const OPEN_PORT_TIMEOUT_MS: u64 = (\d+);$/m);
-    expect(Number(ms)).toBe(OPEN_PORT_TIMEOUT_MS);
+    expect(rustMs('OPEN_PORT_TIMEOUT_MS')).toBe(OPEN_PORT_TIMEOUT_MS);
   });
 });
 
@@ -267,9 +265,7 @@ describe('OPEN_PORT_TIMEOUT_PER_ID_MS mirrors', () => {
   });
 
   it('matches the Rust copy in standalone/src-tauri/src/lib.rs', () => {
-    const file = 'standalone/src-tauri/src/lib.rs';
-    const ms = extract(readRepoFile(file), file, /^const OPEN_PORT_TIMEOUT_PER_ID_MS: u64 = (\d+);$/m);
-    expect(Number(ms)).toBe(OPEN_PORT_TIMEOUT_PER_ID_MS);
+    expect(rustMs('OPEN_PORT_TIMEOUT_PER_ID_MS')).toBe(OPEN_PORT_TIMEOUT_PER_ID_MS);
   });
 });
 

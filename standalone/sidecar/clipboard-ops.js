@@ -41,6 +41,17 @@ function linuxAttempts(runtime, wayland, x11) {
   return (runtime.env || process.env).WAYLAND_DISPLAY ? [wayland, x11] : [x11, wayland];
 }
 
+// Each format decides when a read is usable, including writing the PNG.
+async function readLinux(runtime, wayland, x11, read, empty) {
+  for (const [cmd, args] of linuxAttempts(runtime, ['wl-paste', wayland], ['xclip', ['-selection', 'clipboard', ...x11]])) {
+    try {
+      const result = await read(cmd, args);
+      if (result) return result;
+    } catch {}
+  }
+  return empty;
+}
+
 function splitNonEmptyLines(stdout) {
   return stdout.split(/\r?\n/).filter((s) => s.length > 0);
 }
@@ -69,59 +80,40 @@ const MAC_FILE_PATHS_SCRIPT = [
  *  the bridge's 180, and every text paste waits for the file-path read. */
 const MAC_CLIPBOARD_TYPES_SCRIPT = 'clipboard info';
 
-async function readFilePathsMac(runtime) {
-  const exec = runtime.exec || execFileP;
-  try {
-    const { stdout: types } = await exec('osascript', ['-e', MAC_CLIPBOARD_TYPES_SCRIPT], { maxBuffer: MAX_BUFFER });
-    if (!types.includes('class furl')) return [];
-    const { stdout } = await exec('osascript', ['-e', MAC_FILE_PATHS_SCRIPT], { maxBuffer: MAX_BUFFER });
-    return splitNonEmptyLines(stdout);
-  } catch {
-    return [];
-  }
-}
-
-async function readFilePathsWindows(runtime) {
-  const cmd = '$out = Get-Clipboard -Format FileDropList; if ($out) { $out | ForEach-Object { $_.FullName } }';
-  try {
-    const { stdout } = await runPowerShell(cmd, runtime);
-    return splitNonEmptyLines(stdout);
-  } catch {
-    return [];
-  }
-}
-
 function parseUriList(stdout) {
-  return stdout
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter((s) => s.startsWith('file://'))
-    .map((uri) => {
-      try { return decodeURIComponent(uri.slice('file://'.length)); }
-      catch { return null; }
-    })
-    .filter(Boolean);
-}
-
-async function readFilePathsLinux(runtime) {
-  const exec = runtime.exec || execFileP;
-  const attempts = linuxAttempts(runtime,
-    ['wl-paste', ['--type', 'text/uri-list', '--no-newline']], ['xclip', ['-selection', 'clipboard', '-o', '-t', 'text/uri-list']]);
-  for (const [cmd, args] of attempts) {
-    try {
-      const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
-      const paths = parseUriList(stdout);
-      if (paths.length > 0) return paths;
-    } catch {}
+  const paths = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const uri = line.trim();
+    if (!uri.startsWith('file://') || uri === 'file://') continue;
+    try { paths.push(decodeURIComponent(uri.slice('file://'.length))); }
+    catch { /* A malformed URI doesn't invalidate its neighbors. */ }
   }
-  return [];
+  return paths;
 }
 
 async function readClipboardFilePaths(runtime = {}) {
   const platform = runtime.platform || process.platform;
-  if (platform === 'darwin') return readFilePathsMac(runtime);
-  if (platform === 'win32') return readFilePathsWindows(runtime);
-  return readFilePathsLinux(runtime);
+  const exec = runtime.exec || execFileP;
+  try {
+    if (platform === 'win32') {
+      const cmd = '$out = Get-Clipboard -Format FileDropList; if ($out) { $out | ForEach-Object { $_.FullName } }';
+      const { stdout } = await runPowerShell(cmd, runtime);
+      return splitNonEmptyLines(stdout);
+    }
+    if (platform === 'darwin') {
+      const { stdout: types } = await exec('osascript', ['-e', MAC_CLIPBOARD_TYPES_SCRIPT], { maxBuffer: MAX_BUFFER });
+      if (!types.includes('class furl')) return [];
+      const { stdout } = await exec('osascript', ['-e', MAC_FILE_PATHS_SCRIPT], { maxBuffer: MAX_BUFFER });
+      return splitNonEmptyLines(stdout);
+    }
+  } catch {
+    return [];
+  }
+  return readLinux(runtime, ['--type', 'text/uri-list', '--no-newline'], ['-o', '-t', 'text/uri-list'], async (cmd, args) => {
+    const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
+    const paths = parseUriList(stdout);
+    return paths.length ? paths : null;
+  }, []);
 }
 
 /** pbcopy and pbpaste encode by the locale, and an app launched from Finder or
@@ -131,106 +123,27 @@ function macUtf8Env(runtime) {
   return { ...(runtime.env || process.env), LC_CTYPE: 'UTF-8' };
 }
 
-async function readTextMac(runtime) {
-  const exec = runtime.exec || execFileP;
-  try {
-    const { stdout } = await exec('pbpaste', [], { maxBuffer: MAX_BUFFER, env: macUtf8Env(runtime) });
-    return stdout;
-  } catch {
-    return '';
-  }
-}
-
-async function readTextWindows(runtime) {
-  try {
-    const { stdout } = await runPowerShell('Get-Clipboard -Raw', runtime);
-    // Get-Clipboard -Raw appends a trailing newline that wasn't on the clipboard.
-    return stdout.replace(/\r?\n$/, '');
-  } catch {
-    return '';
-  }
-}
-
-async function readTextLinux(runtime) {
-  const exec = runtime.exec || execFileP;
-  const attempts = linuxAttempts(runtime, ['wl-paste', ['--no-newline']], ['xclip', ['-selection', 'clipboard', '-o']]);
-  for (const [cmd, args] of attempts) {
-    try {
-      const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
-      if (stdout) return stdout;
-    } catch {}
-  }
-  return '';
-}
-
-// Native clipboard text read — bypasses navigator.clipboard.readText(), whose
-// WKWebView implementation pops a "Paste from <App>" confirmation menu at the
-// cursor every time it's called from JS.
+// A native read avoids WKWebView's confirmation menu on every text paste.
 async function readClipboardText(runtime = {}) {
   const platform = runtime.platform || process.platform;
-  if (platform === 'darwin') return readTextMac(runtime);
-  if (platform === 'win32') return readTextWindows(runtime);
-  return readTextLinux(runtime);
-}
-
-async function readImageMac(out, runtime) {
   const exec = runtime.exec || execFileP;
-  const script = [
-    'try',
-    '  set info to clipboard info',
-    '  repeat with entry in info',
-    '    if (item 1 of entry) is «class furl» then return ""',
-    '  end repeat',
-    'end try',
-    'try',
-    `  set f to open for access POSIX file "${out.replace(/"/g, '\\"')}" with write permission`,
-    '  write (the clipboard as «class PNGf») to f',
-    '  close access f',
-    '  return "ok"',
-    'on error',
-    '  try',
-    '    close access f',
-    '  end try',
-    '  return ""',
-    'end try',
-  ].join('\n');
   try {
-    const { stdout } = await exec('osascript', ['-e', script], { maxBuffer: MAX_BUFFER });
-    return stdout.trim() === 'ok';
+    if (platform === 'darwin') {
+      const { stdout } = await exec('pbpaste', [], { maxBuffer: MAX_BUFFER, env: macUtf8Env(runtime) });
+      return stdout;
+    }
+    if (platform === 'win32') {
+      const { stdout } = await runPowerShell('Get-Clipboard -Raw', runtime);
+      // Strip only the newline PowerShell adds.
+      return stdout.replace(/\r?\n$/, '');
+    }
   } catch {
-    return false;
+    return '';
   }
-}
-
-async function readImageWindows(out, runtime) {
-  const cmd = [
-    'Add-Type -AssemblyName System.Windows.Forms;',
-    'Add-Type -AssemblyName System.Drawing;',
-    '$img = [System.Windows.Forms.Clipboard]::GetImage();',
-    `if ($img) { $img.Save(${powerShellLiteral(out)}, [System.Drawing.Imaging.ImageFormat]::Png); 'ok' } else { '' }`,
-  ].join(' ');
-  try {
-    const { stdout } = await runPowerShell(cmd, runtime);
-    return stdout.trim() === 'ok';
-  } catch {
-    return false;
-  }
-}
-
-async function readImageLinux(out, runtime, fsp) {
-  const exec = runtime.exec || execFileP;
-  const attempts = linuxAttempts(runtime,
-    ['wl-paste', ['--type', 'image/png']], ['xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o']]);
-  for (const [cmd, args] of attempts) {
-    try {
-      const { stdout } = await exec(cmd, args, { encoding: 'buffer', maxBuffer: MAX_BUFFER });
-      if (stdout && stdout.length > 0) {
-        await fsp.writeFile(out, stdout, { mode: 0o600 });
-        return true;
-      }
-    } catch {}
-  }
-  return false;
+  return readLinux(runtime, ['--no-newline'], ['-o'], async (cmd, args) => {
+    const { stdout } = await exec(cmd, args, { maxBuffer: MAX_BUFFER });
+    return stdout;
+  }, '');
 }
 
 // Delete dropped images after this window so $TMPDIR doesn't accumulate one
@@ -238,16 +151,6 @@ async function readImageLinux(out, runtime, fsp) {
 // command the user launched against the path (claude, file, open, ...) has
 // had time to read it.
 const DROP_TTL_MS = 5 * 60 * 1000;
-
-function scheduleDropCleanup(filePath, fsp, setTimeoutFn) {
-  const timer = setTimeoutFn(() => {
-    // Fire-and-forget — no awaiting inside the timer callback.
-    Promise.resolve()
-      .then(() => fsp.unlink(filePath).catch(() => {}))
-      .then(() => fsp.rmdir(path.dirname(filePath)).catch(() => {}));
-  }, DROP_TTL_MS);
-  timer?.unref?.();
-}
 
 async function readClipboardImageAsFilePath(runtime = {}) {
   const platform = runtime.platform || process.platform;
@@ -262,12 +165,55 @@ async function readClipboardImageAsFilePath(runtime = {}) {
     dir = await fsp.mkdtemp(path.join(osModule.tmpdir(), 'dormouse-drops-'));
     await fsp.chmod?.(dir, 0o700);
     out = path.join(dir, `${cryptoModule.randomUUID()}-clipboard.png`);
-    const ok = platform === 'darwin' ? await readImageMac(out, runtime)
-      : platform === 'win32' ? await readImageWindows(out, runtime)
-      : await readImageLinux(out, runtime, fsp);
+    const exec = runtime.exec || execFileP;
+    let ok = false;
+    if (platform === 'darwin') {
+      const script = [
+        'try',
+        '  set info to clipboard info',
+        '  repeat with entry in info',
+        '    if (item 1 of entry) is «class furl» then return ""',
+        '  end repeat',
+        'end try',
+        'try',
+        `  set f to open for access POSIX file "${out.replace(/"/g, '\\"')}" with write permission`,
+        '  write (the clipboard as «class PNGf») to f',
+        '  close access f',
+        '  return "ok"',
+        'on error',
+        '  try',
+        '    close access f',
+        '  end try',
+        '  return ""',
+        'end try',
+      ].join('\n');
+      const { stdout } = await exec('osascript', ['-e', script], { maxBuffer: MAX_BUFFER });
+      ok = stdout.trim() === 'ok';
+    } else if (platform === 'win32') {
+      const cmd = [
+        'Add-Type -AssemblyName System.Windows.Forms;',
+        'Add-Type -AssemblyName System.Drawing;',
+        '$img = [System.Windows.Forms.Clipboard]::GetImage();',
+        `if ($img) { $img.Save(${powerShellLiteral(out)}, [System.Drawing.Imaging.ImageFormat]::Png); 'ok' } else { '' }`,
+      ].join(' ');
+      const { stdout } = await runPowerShell(cmd, runtime);
+      ok = stdout.trim() === 'ok';
+    } else {
+      ok = await readLinux(runtime, ['--type', 'image/png'], ['-t', 'image/png', '-o'], async (cmd, args) => {
+        const { stdout } = await exec(cmd, args, { encoding: 'buffer', maxBuffer: MAX_BUFFER });
+        if (!stdout?.length) return false;
+        await fsp.writeFile(out, stdout, { mode: 0o600 });
+        return true;
+      }, false);
+    }
     if (ok && (await fsp.stat(out)).size > 0) {
       await fsp.chmod?.(out, 0o600);
-      scheduleDropCleanup(out, fsp, setTimeoutFn);
+      const timer = setTimeoutFn(() => {
+        Promise.resolve()
+          .then(() => fsp.unlink(out).catch(() => {}))
+          .then(() => fsp.rmdir(dir).catch(() => {}));
+      }, DROP_TTL_MS);
+      timer?.unref?.();
       return out;
     }
   } catch {}
@@ -288,13 +234,7 @@ async function readClipboardImageAsFilePath(runtime = {}) {
 function writeViaStdin(cmd, args, text, runtime, env) {
   const spawnFn = runtime.spawn || spawn;
   return new Promise((resolve, reject) => {
-    let child;
-    try {
-      child = spawnFn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, ...(env ? { env } : {}) });
-    } catch (err) {
-      reject(err);
-      return;
-    }
+    const child = spawnFn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, ...(env ? { env } : {}) });
     child.on('error', reject);
     child.on('close', (code) => {
       if (code === 0) resolve();

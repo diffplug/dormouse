@@ -12,6 +12,7 @@ import { beginHostedApproval, pollHostedVoiceApproval } from '../remote/burrow/e
 import { HostedApproval } from './remote/hosted-approval';
 import { enrollVerificationUrl } from './remote/hosted-enrollment-url';
 import { writeJsonAtomic } from './atomic-json-file';
+import { messageOf } from '../lib/errors';
 import { hostedVoiceOrigin, type RelayBuild } from './relay-origin';
 import { createSerialQueue } from './remote/serial-queue';
 import {
@@ -319,7 +320,7 @@ export function createManagedVoiceHost(options: {
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });
-      await response?.body?.cancel();
+      await response.body?.cancel();
     } catch {
       // Unreachable, or refused: the token lapses unused.
     }
@@ -373,17 +374,15 @@ export function createManagedVoiceHost(options: {
       if (op === 'beginEnrollment') await approval.begin();
       else {
         approval.cancel();
-        if (op === 'disconnect') {
-          disabled = true;
-          await setToken(null);
-        } else await announce();
+        if (op === 'disconnect') await setToken(null);
+        else await announce();
       }
       return { ok: true, ...status(await load()) };
     } catch (error) {
       log(`[managed-voice] ${op} failed: ${String(error)}`);
       return { ok: false, message: op === 'disconnect'
         ? 'Natural Voice is off for this session, but turning it off did not finish. Retry before restarting Dormouse.'
-        : error instanceof Error ? error.message : String(error) };
+        : messageOf(error) };
     }
   }
 

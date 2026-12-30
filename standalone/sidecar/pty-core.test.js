@@ -26,6 +26,7 @@ const {
   getListeningPortsForPids,
   shellHasWork,
   findAgentProcess,
+  readProcessTable,
   getOpenPortsForPids,
   openPortScanTimeoutMs,
   OPEN_PORT_TIMEOUT_MS,
@@ -1946,6 +1947,7 @@ test('parseProcStatPpid returns null on garbage', () => {
 test('parsePsPairs parses pid/ppid columns', () => {
   const out = '  100   1\n  200 100\n 400  200\nheader junk\n';
   assert.deepEqual(parsePsPairs(out), [[100, 1], [200, 100], [400, 200]]);
+  assert.deepEqual(parsePsPairs('  100   1 -zsh\n  200 100 /Applications/My App.app/x\n'), [[100, 1, '-zsh'], [200, 100, '/Applications/My App.app/x']]);
 });
 
 test('parseHexIpv4 decodes little-endian /proc address', () => {
@@ -3291,7 +3293,7 @@ test('a write still in the pool when a POSIX terminal closes never reaches the f
   }
 });
 
-test('findAgentProcess finds the outermost agent beneath a shell, by executable name', async () => {
+test('findAgentProcess finds the outermost agent beneath a shell, by executable name, in either platform table', async () => {
   // zsh 100 -> claude 200 -> codex 300 (Claude's Codex plugin); zsh 101 -> node 201.
   const ps = [
     '  100     1 -zsh',
@@ -3300,20 +3302,20 @@ test('findAgentProcess finds the outermost agent beneath a shell, by executable 
     '  101     1 /bin/zsh',
     '  201   101 /Program Files/node',
   ].join('\n');
-  const darwin = { platform: 'darwin', execFile: async () => ps };
-  assert.deepEqual(await findAgentProcess(100, ['claude'], darwin), { pid: 200, command: 'claude' });
-  assert.deepEqual(await findAgentProcess(100, ['codex'], darwin), { pid: 300, command: 'codex' });
-  assert.equal(await findAgentProcess(101, ['claude'], darwin), null);
+  const darwin = await readProcessTable({ platform: 'darwin', execFile: async () => ps });
+  assert.deepEqual(findAgentProcess(darwin, 100, ['claude']), { pid: 200, command: 'claude' });
+  assert.deepEqual(findAgentProcess(darwin, 100, ['codex']), { pid: 300, command: 'codex' });
+  assert.equal(findAgentProcess(darwin, 101, ['claude']), null);
 
   const stat = { 100: '100 (zsh) S 1', 200: '200 (claude) S 100', 300: '300 (codex) S 200' };
   const fsModule = {
     readdirSync: () => Object.keys(stat),
     readFileSync(p) {
-      const m = /^\/proc\/(\d+)\/(stat|comm)$/.exec(p);
+      const m = /^\/proc\/(\d+)\/stat$/.exec(p);
       if (!m || !stat[m[1]]) throw new Error('ENOENT');
-      return m[2] === 'stat' ? stat[m[1]] : `${/\((.*)\)/.exec(stat[m[1]])[1]}\n`;
+      return stat[m[1]];
     },
   };
-  assert.deepEqual(await findAgentProcess(100, ['codex', 'claude'], { platform: 'linux', fsModule }), { pid: 200, command: 'claude' });
-  await assert.rejects(findAgentProcess(100, ['claude'], { platform: 'darwin', execFile: async () => { throw new Error('ps failed'); } }));
+  assert.deepEqual(findAgentProcess(await readProcessTable({ platform: 'linux', fsModule }), 100, ['codex', 'claude']), { pid: 200, command: 'claude' });
+  assert.equal(await readProcessTable({ platform: 'darwin', execFile: async () => { throw new Error('ps failed'); } }), null);
 });

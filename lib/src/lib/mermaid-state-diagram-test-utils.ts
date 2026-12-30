@@ -122,6 +122,6 @@ function parseBlock(lines: string[], start: number, end: number, source: string,
 }
 
 /** The key a test names an edge by: `Ring: NoRing --> Ringing: ring — an episode opens`. */
-export function edgeKey(machine: string, edge: Pick<DiagramEdge, 'from' | 'to' | 'label'>): string {
+function edgeKey(machine: string, edge: Pick<DiagramEdge, 'from' | 'to' | 'label'>): string {
   return `${machine}: ${edge.from} --> ${edge.to}${edge.label ? `: ${edge.label}` : ''}`;
 }

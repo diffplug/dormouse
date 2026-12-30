@@ -123,7 +123,7 @@ const isUnroutedAddress = allowedAddressTest([
  * range — a phone's server-reflexive candidate, most often — and outside
  * `skip`, or `null`.
  */
-export function firstPublicCandidate(sdp: string, skip: (address: string) => boolean = () => false): string | null {
+function firstPublicCandidate(sdp: string, skip: (address: string) => boolean): string | null {
   for (const line of sdp.split(LINE_END)) {
     const address = parseCandidate(line)?.address;
     if (address !== undefined && !isUnroutedAddress(address) && !skip(address)) return address;

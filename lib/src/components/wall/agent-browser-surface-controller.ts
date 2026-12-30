@@ -59,11 +59,11 @@ import {
   type KeyLike,
 } from './agent-browser-input';
 import {
-  createAgentBrowserConnection,
-  type AgentBrowserConnection,
+  AgentBrowserConnection,
   type AgentBrowserStreamStatus as StreamStatus,
   type AgentBrowserTab as StreamTab,
 } from './agent-browser-connection';
+import { messageOf } from '../../lib/errors';
 
 // A hidden-but-mounted (or detached) pane parks after this delay rather than
 // immediately, so quick visibility flips — or a StrictMode unmount→remount —
@@ -194,7 +194,7 @@ type Phase =
   /** Released: nothing here runs again. */
   | { k: 'disposed' };
 
-export type BrowserSurfacePhase = Phase['k'];
+type BrowserSurfacePhase = Phase['k'];
 
 /** The live DOM bindings a mounted view lends the controller. `attachView`
  *  wires these; `detach()` returns them. */
@@ -896,7 +896,7 @@ export class AgentBrowserSurfaceController {
       return this.bringUp(phase, (requestId, initialViewport) => browser.launch({ url: target, tabs, headed, requestId, initialViewport }));
     };
     const opened = browser && target && closing ? closing.then(open) : open();
-    opened.catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+    opened.catch((error: unknown): BrowserResult => ({ ok: false, error: messageOf(error) }))
       .then((res) => {
         if (this.phase !== phase) {
           // The browser that came up belongs to nobody: close a session the
@@ -981,7 +981,7 @@ export class AgentBrowserSurfaceController {
       ? this.bringUp(phase, (requestId, initialViewport) => browser.attach({ url, tabs: this.launchTabs(url), headed: this.headed, requestId, initialViewport }))
       : browser.attach({ headed: this.headed });
     attached
-      .catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown): BrowserResult => ({ ok: false, error: messageOf(error) }))
       .then((res) => {
         if (this.phase !== phase) return;
         // Only a gone daemon is relaunched at the page; a live one was only
@@ -1009,7 +1009,7 @@ export class AgentBrowserSurfaceController {
     if (this.headed) return dispatch();
     const sized = () => dispatch(this.browserViewport.mode === 'fixed'
       ? this.browserViewport
-      : { mode: 'fixed', width: this.paneSize?.w || 1440, height: this.paneSize?.h || 900 });
+      : { mode: 'fixed', width: this.paneSize?.w || BUILTIN_BROWSER_VIEWPORTS.desktop.width, height: this.paneSize?.h || BUILTIN_BROWSER_VIEWPORTS.desktop.height });
     if (this.paramsViewportExplicit) return sized();
     const config = getPlatform().toolControl?.({ op: 'browser-config', cwd: this.cwd ?? '' });
     if (!config) {
@@ -1080,7 +1080,7 @@ export class AgentBrowserSurfaceController {
     const session = this.session!;
     const stream = phase.stream;
     const headed = this.headed;
-    const connection = createAgentBrowserConnection({
+    const connection = new AgentBrowserConnection({
       session,
       stream,
       viewUrl: async () => {
@@ -1312,8 +1312,8 @@ export class AgentBrowserSurfaceController {
     if (!browser) throw new Error('Browser is not ready');
     if (setting.mode === 'pane-sync') {
       this.viewportIntentEpoch += 1;
-      const width = this.paneSize?.w || 1440;
-      const height = this.paneSize?.h || 900;
+      const width = this.paneSize?.w || BUILTIN_BROWSER_VIEWPORTS.desktop.width;
+      const height = this.paneSize?.h || BUILTIN_BROWSER_VIEWPORTS.desktop.height;
       const applied = await browser.viewport(width, height, undefined, this.syncEngagement);
       if (!applied.ok) throw new Error(applied.error ?? 'Could not size browser to pane');
       this.syncEngagement = crypto.randomUUID();
@@ -1504,7 +1504,7 @@ export class AgentBrowserSurfaceController {
     this.writeParams({ renderMode: this.renderMode() });
     abDebugLog(`[ab-panel] ${headed ? 'popOut' : 'popIn'} -> ${JSON.stringify({ session, url: target })}`);
     this.bringUp(phase, (requestId, initialViewport) => this.handle()!.launch({ url: target, tabs: this.launchTabs(target), headed, requestId, initialViewport }))
-      .catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown): BrowserResult => ({ ok: false, error: messageOf(error) }))
       .then((res) => {
       abDebugLog(`[ab-panel] relaunch result ${JSON.stringify(res)}`);
       // Closed meanwhile, the host closes what this brought up after it.
@@ -1682,9 +1682,9 @@ export class AgentBrowserSurfaceController {
       return true;
     }
     // Native editing chords (select-all/copy/cut) don't fire over the stream
-    // input path (CDP commands field is dropped), on any platform. Route the
-    // intent through the host's purpose-built edit channel instead — a daemon
-    // command, so gated like the rest. A host that cannot drive the provider
+    // input path, on any platform, and `VIEWER_KEY_COMMANDS` carries none of
+    // them. Route the intent through the host's purpose-built edit channel
+    // instead — a daemon command, so gated like the rest. A host that cannot drive the provider
     // (the fake adapter) falls through, so the page still gets the chord for
     // its own JS shortcuts.
     if (platformMod && !e.altKey && !e.shiftKey) {

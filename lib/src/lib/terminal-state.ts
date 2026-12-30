@@ -1,5 +1,5 @@
 import { isUncOrDevicePath } from 'dor-lib-common/browser-providers';
-import { isReportedCommandLine } from './osc-sanitize';
+import { isReportedCommandLine, truncateText } from './osc-sanitize';
 import { cwdPathsEqual } from 'dor/commands/cwd';
 import { POSIX_ESCAPABLE } from './posix-escape';
 
@@ -223,10 +223,17 @@ export function cwdFromOsc7(rawUriInput: string, now = Date.now(), localHost?: s
   if (parsed.protocol !== 'file:') return null;
 
   const decodedPath = boundedCwdValue(normalizeFileUriPath(safeDecodeURIComponent(parsed.pathname)));
-  // Bounded the same way `decodedPath` is. The host is retained, rendered, and
-  // part of `cwdIdentity`, so it is sanitized where it is built rather than on
-  // the URL parser rejecting every control character a host could decode to.
-  const host = reportedHost(fileUriHost(rawUri, parsed.hostname), localHost);
+  // Keep the authority's original case and literal localhost. For every other
+  // difference (including IDNA and invisible characters) use the URL parser's
+  // mapped hostname. reportedHost bounds and sanitizes either spelling.
+  const encoded = /^file:\/\/([^/?#]*)/i.exec(rawUri)?.[1];
+  let hostname = parsed.hostname;
+  if (encoded) {
+    const original = safeDecodeURIComponent(encoded);
+    const lower = original.toLowerCase();
+    if (lower === hostname || (!hostname && lower === 'localhost')) hostname = original;
+  }
+  const host = reportedHost(hostname, localHost);
   return {
     uri: rawUri,
     path: decodedPath,
@@ -301,29 +308,51 @@ export function cwdDisplay(cwd: CwdState, options: DirectoryDisplayOptions = {})
   const style = options.style ?? 'short';
   const pathLabel = style === 'full'
     ? formatFullPath(cwd.path, options.homePath)
-    : formatTrailingPath(cwd.path, cwd.pathKind, style === 'basename' ? 1 : 2);
+    : formatTrailingPath(cwd, style === 'basename' ? 1 : 2);
   return cwd.isRemote && cwd.host ? `${cwd.host}:${pathLabel}` : pathLabel;
 }
 
 export function shortestUniqueCwdLabels(cwds: CwdState[]): Map<string, string> {
-  const unique = uniqueByIdentity(cwds);
-  const maxDepth = Math.max(...unique.map((cwd) => pathParts(cwd.path, cwd.pathKind).segments.length), 1);
-  for (let depth = 1; ; depth += 1) {
-    const labels = withRequiredHostPrefixes(unique, depth);
-    const seen = new Set<string>();
-    const collisions = new Set<string>();
-    for (const label of labels.values()) {
-      if (seen.has(label)) collisions.add(label);
-      seen.add(label);
+  // Keep the first report for each identity, in input order. A deeper suffix
+  // can reuse both the normalized path and the identity from the first pass.
+  type Entry = { id: string; cwd: CwdState; parts: ReturnType<typeof pathParts> };
+  const unique = new Map<string, Entry>();
+  let maxDepth = 1;
+  for (const cwd of cwds) {
+    const id = cwdIdentity(cwd);
+    if (unique.has(id)) continue;
+    const parts = pathParts(cwd.path, cwd.pathKind);
+    maxDepth = Math.max(maxDepth, parts.segments.length);
+    unique.set(id, { id, cwd, parts });
+  }
+  const labels = new Map<string, string>();
+  for (let depth = 1; ; depth++) {
+    const groups = new Map<string, Entry[]>();
+    for (const entry of unique.values()) {
+      const label = formatTrailingPath(entry.cwd, depth, entry.parts);
+      labels.set(entry.id, label);
+      const group = groups.get(label);
+      if (group) group.push(entry);
+      else groups.set(label, [entry]);
     }
-    if (!collisions.size) return labels;
+    for (const [label, group] of groups) {
+      const host = group[0]!.cwd.host ?? '';
+      const qualify = group.length > 1 && group.some(({ cwd }) => (cwd.host ?? '') !== host)
+        && new Set(group.map(({ cwd }) => cwd.path)).size < group.length;
+      for (const { id, cwd } of group) {
+        if (cwd.host && (cwd.isRemote || qualify)) labels.set(id, `${cwd.host}:${label}`);
+      }
+    }
+    const counts = new Map<string, number>();
+    for (const label of labels.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
+    if (counts.size === labels.size) return labels;
     if (depth < maxDepth) continue;
 
     // Suffixes lose repeated and trailing separators. Use the reported
     // spelling for just those collisions, starting from the unprefixed path.
-    for (const cwd of unique) {
-      const id = cwdIdentity(cwd);
-      if (collisions.has(labels.get(id)!)) labels.set(id, cwd.host ? `${cwd.host}:${cwd.path}` : cwd.path);
+    for (const { id, cwd } of unique.values()) {
+      if (counts.get(labels.get(id)!) === 1) continue;
+      labels.set(id, cwd.host ? `${cwd.host}:${cwd.path}` : cwd.path);
     }
     return labels;
   }
@@ -331,8 +360,6 @@ export function shortestUniqueCwdLabels(cwds: CwdState[]): Map<string, string> {
 
 export function summarizeCommandLine(raw: string): string {
   const tokens = tokenizeCommand(raw.trim());
-  if (tokens.length === 0) return DEFAULT_COMMAND_TITLE;
-
   const commandTokens = takePrimaryCommandTokens(tokens);
   if (commandTokens.length === 0) return DEFAULT_COMMAND_TITLE;
 
@@ -340,10 +367,17 @@ export function summarizeCommandLine(raw: string): string {
   // A lone `&` backgrounds the line, or leading it is PowerShell's call
   // operator; neither makes a second command worth the ` ...`.
   const hasCompound = tokens.some((token) => token !== '&' && LIST_SEPARATORS.has(token));
-  const visibleTokens = commandTitleTokens(commandTokens);
+  const program = commandProgramName(commandTokens[0]!);
+  let count = 3;
+  if (program === 'cargo' && commandTokens[1] === 'watch') count = 4;
+  else if (program === 'ssh') count = 2;
+  else if (program === 'vim' || program === 'nvim' || program === 'vi' || program === 'pytest') count = 1;
+  const visible = commandTokens[0] ? [program, ...commandTokens.slice(1, count)].join(' ') : '';
   const suffix = hasPipeline ? ' | ...' : hasCompound ? ' ...' : '';
   // One line, though a quoted argument or a substitution may span several.
-  return truncateCommandTitle(`${visibleTokens.join(' ')}${suffix}`.replace(/\s*\n\s*/g, ' '));
+  const title = (visible + suffix).replace(/\s*\n\s*/g, ' ');
+  if (title.length <= COMMAND_TITLE_LIMIT) return title;
+  return `${Array.from(title).slice(0, COMMAND_TITLE_LIMIT - 3).join('').trimEnd()}...`;
 }
 
 /**
@@ -360,27 +394,125 @@ export function summarizeCommandLine(raw: string): string {
  * argv[0] to its basename without a launcher suffix. Script runners key as
  * `<runner> <script>` after their flags/shared run verb; an invalid script key
  * falls back to the bare runner. Empty or invalid program names return null.
- * The helper tables/functions below own accepted wrapper flags, runner flags,
- * and shell grammar; tests pin these in terminal-state.test.ts.
+ * The tables below list supported wrapper and runner flags and shell keywords.
  */
 export function commandWatchKey(raw: string): string | null {
-  const commands = listCommands(tokenizeCommand(raw.trim()));
-  const words = commands[commands.length - 1] ?? [];
-  const pipe = words.indexOf('|');
-  return commandKeyOf(pipe === -1 ? words : words.slice(0, pipe));
-}
+  let command: string[] = [];
+  /** The next command starts with a case item's `pattern)`, or — after a line
+   *  `case WORD` — maybe with the `in` POSIX lets it put there. */
+  let caseNext: 'pattern' | 'in' | null = null;
+  let segment: string[] = [];
 
-/**
- * Whether `name` is a key some command line can produce: a bare
- * program name, or exactly `<runner> <script>`. Neither part holds a path
- * separator, and the program never starts with a Windows drive prefix or ends
- * in a launcher suffix — `commandProgramName` strips those. A script may look
- * like a drive prefix (`npm run b:dev`).
- */
-function isCommandKey(name: string): boolean {
-  const parts = name.split(' ');
-  if (parts.length > 2 || parts.some((part) => !part || /[\\/\s]/.test(part))) return false;
-  return !/^[A-Za-z]:/.test(parts[0]!) && !WINDOWS_EXECUTABLE_SUFFIX.test(parts[0]!);
+  const end = (): void => {
+    if (!segment.length) return;
+    const words = segment;
+    segment = [];
+    if (CLOSING_WORDS.has(words[0]!)) {
+      if (words[0] === 'esac') caseNext = null;
+      return;
+    }
+    let start = 0;
+    while (start < words.length) {
+      const first = words[start]!;
+      if (caseNext === 'in') {
+        // Without it, the line was fish's `case PATTERN…`: patterns alone.
+        caseNext = first === 'in' ? 'pattern' : null;
+        if (caseNext) start++;
+      } else if (OPENING_WORDS.has(first)) {
+        start++;
+      } else if (caseNext === 'pattern') {
+        caseNext = null;
+        const close = words.indexOf(')', start);
+        if (close === -1) break;
+        start = close + 1;
+      } else if (first === 'case') {
+        // `case WORD in`, then the first item's pattern.
+        const inAt = words.indexOf('in', start + 2);
+        caseNext = inAt === -1 ? 'in' : 'pattern';
+        if (inAt === -1) return;
+        start = inAt + 1;
+      } else if (LOOP_HEADERS.has(first)) {
+        return;
+      } else {
+        break;
+      }
+    }
+    if (start === words.length) return;
+    const simple = words.filter((token, i) => i >= start && !GROUPING_TOKENS.has(token));
+    if (simple.length) command = simple;
+  };
+
+  for (const token of tokenizeCommand(raw.trim())) {
+    if (!LIST_SEPARATORS.has(token)) {
+      segment.push(token);
+      continue;
+    }
+    end();
+    if (CASE_ITEM_ENDS.has(token)) caseNext = 'pattern';
+  }
+  end();
+
+  const words: string[] = [];
+  for (let i = 0; i < command.length && command[i] !== '|'; i++) {
+    const word = command[i]!;
+    const operator = REDIRECTION.exec(word)?.[0];
+    if (!operator) words.push(word);
+    else if (operator === word) {
+      if (command[i + 1] === '|') break;
+      i++; // Separate target.
+    }
+  }
+
+  // Commit to skipping a wrapper only after all its flags are understood.
+  let index = 0;
+  let packageSpec = false;
+  wrappers: for (;;) {
+    while (isEnvAssignment(words[index])) index++;
+    const program = commandProgramName(words[index] ?? '');
+    const launcher = TRANSPARENT_WRAPPERS.get(`${program} ${words[index + 1] ?? ''}`);
+    const spec = launcher ?? TRANSPARENT_WRAPPERS.get(program);
+    if (!spec) break;
+    let i = index + (launcher ? 2 : 1);
+    for (; i < words.length; i++) {
+      const word = words[i]!;
+      if (word === '--') { i++; break; }
+      if (spec.assignments && isEnvAssignment(word)) continue;
+      if (!word.startsWith('-')) break;
+      const equals = word.startsWith('--') ? word.indexOf('=') : -1;
+      const flag = equals < 0 ? word : word.slice(0, equals);
+      if (spec.bool?.includes(flag) || spec.boolPattern?.test(word)) continue;
+      if (equals > 0 && spec.value?.includes(flag)) continue;
+      if (spec.value?.includes(word)) { i++; continue; }
+      if (word.length <= 2 || word.startsWith('--')) break wrappers;
+      if (spec.value?.includes(word.slice(0, 2))) continue;
+      for (const letter of word.slice(1)) {
+        if (!spec.bool?.includes(`-${letter}`)) break wrappers;
+      }
+    }
+    i += spec.operands ?? 0;
+    if (i >= words.length) break;
+    index = i;
+    packageSpec = spec.packageSpec === true;
+  }
+  let program = commandProgramName(words[index] ?? '');
+  // `claude@latest`, but not a scope's leading `@`.
+  if (packageSpec) program = program.replace(/^(.+?)@[^@]*$/, '$1');
+  if (!program || /[\\/\s]/.test(program) || /^[A-Za-z]:/.test(program) || WINDOWS_EXECUTABLE_SUFFIX.test(program)) return null;
+  const spec = SCRIPT_RUNNERS.get(program);
+  if (!spec) return program;
+
+  let i = index + 1;
+  if (spec.toolchain && words[i]?.startsWith('+')) i++;
+  let dropped = false;
+  for (; i < words.length; i++) {
+    const word = words[i]!;
+    if (word.startsWith('-') && word !== '-') {
+      if (spec.value?.includes(word) || (spec.numeric?.includes(word) && /^\d+(?:\.\d+)?$/.test(words[i + 1] ?? ''))) i++;
+    } else if (spec.assignments && isEnvAssignment(word)) continue;
+    else if (!dropped && spec.drop?.includes(word)) dropped = true;
+    else return word && !/[\\/\s]/.test(word) ? `${program} ${word}` : program;
+  }
+  return program;
 }
 
 /**
@@ -487,17 +619,12 @@ export function deriveHeader(
   return { primary: primary.text, secondary, lastCommandFailed: primary.failed || undefined };
 }
 
-/** A single surface's display label: the derived header primary, with the
- *  saved/fallback title substituted when the primary is the generic command
- *  title. The one place to compose `deriveHeader` + `resolveDisplayPrimary` for
- *  one pane. **Takes no sibling set**: only `deriveHeader`'s `secondary`
- *  disambiguates against siblings, and this drops it — callers that need
- *  `secondary`/`lastCommandFailed` use `deriveHeader` directly. */
+/** One Surface needs only its primary title, without sibling disambiguation. */
 export function deriveSurfaceLabel(
   pane: TerminalPaneState,
   fallbackTitle: string | null | undefined,
 ): string {
-  return resolveDisplayPrimary(deriveHeader(pane, []).primary, fallbackTitle);
+  return resolveDisplayPrimary(headerPrimary(pane).text, fallbackTitle);
 }
 
 export function terminalTitleFromNotification(
@@ -547,32 +674,6 @@ export function normalizeFileUriPath(pathname: string): string {
   return pathname;
 }
 
-/**
- * The OSC 7 host, taken from the URL parser except where the raw slice is the
- * only place a distinction the header and `cwdIdentity` need survives.
- *
- * `parsed.hostname` is the mapped host: lowercased, IDNA-mapped (ignorable code
- * points removed, non-ASCII punycoded), and — for the file scheme alone —
- * `localhost` flattened to the empty string. Two of those erase something
- * worth keeping, so the raw slice wins for them and only them:
- *
- * - case, which is why the slice exists at all (`Prod-Box`, not `prod-box`);
- * - the literal `localhost` spelling, which the parser drops.
- *
- * Every other divergence is the parser normalizing input the slice reproduces
- * verbatim, and the mapped answer is the truthful one: `file://loc<ZWSP>alhost`
- * is localhost, so taking the slice would render a zero-width `localhost` that
- * reads as remote and splits its pane from the real one in the same directory.
- */
-function fileUriHost(uri: string, parsedHostname: string): string {
-  // A ? or # ends the authority too. Including either tail would skew grouping.
-  const encoded = /^file:\/\/([^/?#]*)/i.exec(uri)?.[1];
-  if (!encoded) return parsedHostname;
-  const host = safeDecodeURIComponent(encoded);
-  const lower = host.toLowerCase();
-  return lower === parsedHostname || (!parsedHostname && lower === 'localhost') ? host : parsedHostname;
-}
-
 function safeDecodeURIComponent(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -602,10 +703,7 @@ export const MAX_CWD_LENGTH = 4096;
  * paths.
  */
 export function boundedCwdValue(value: string): string {
-  const stripped = value.replace(/[\x00-\x1f\x7f-\x9f]+/g, '');
-  return stripped.length <= MAX_CWD_LENGTH
-    ? stripped
-    : Array.from(stripped).slice(0, MAX_CWD_LENGTH).join('');
+  return truncateText(value.replace(/[\x00-\x1f\x7f-\x9f]+/g, ''), MAX_CWD_LENGTH);
 }
 
 function inferPathKind(path: string): PathKind {
@@ -633,10 +731,9 @@ export function formatFullPath(path: string, homePath?: string): string {
   return candidate === home || candidate.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-function formatTrailingPath(path: string, kind: PathKind, depth: number): string {
-  const parts = pathParts(path, kind);
+function formatTrailingPath({ path, pathKind: kind }: CwdState, depth: number, parts = pathParts(path, kind)): string {
   if (parts.segments.length === 0) return parts.root || path || DEFAULT_DIRECTORY_LABEL;
-  const tail = parts.segments.slice(-Math.max(1, depth)).join(parts.separator);
+  const tail = parts.segments.slice(-depth).join(parts.separator);
   if (kind === 'windows' && parts.root && depth >= parts.segments.length) {
     return `${parts.root}${tail}`;
   }
@@ -663,39 +760,6 @@ function pathParts(path: string, kind: PathKind): { root: string; segments: stri
     segments: path.split('/').filter(Boolean),
     separator: '/',
   };
-}
-
-function uniqueByIdentity(cwds: CwdState[]): CwdState[] {
-  const result = new Map<string, CwdState>();
-  for (const cwd of cwds) {
-    const id = cwdIdentity(cwd);
-    if (!result.has(id)) result.set(id, cwd);
-  }
-  return [...result.values()];
-}
-
-function withRequiredHostPrefixes(cwds: CwdState[], depth: number): Map<string, string> {
-  const result = new Map<string, string>();
-  const groups = new Map<string, CwdState[]>();
-  for (const cwd of cwds) {
-    const label = formatTrailingPath(cwd.path, cwd.pathKind, depth);
-    result.set(cwdIdentity(cwd), label);
-    const group = groups.get(label) ?? [];
-    group.push(cwd);
-    groups.set(label, group);
-  }
-
-  for (const [label, group] of groups) {
-    const samePathDifferentHosts = new Set(group.map((cwd) => cwd.path)).size < group.length &&
-      new Set(group.map((cwd) => cwd.host ?? '')).size > 1;
-    for (const cwd of group) {
-      if (cwd.host && (cwd.isRemote || samePathDifferentHosts)) {
-        result.set(cwdIdentity(cwd), `${cwd.host}:${label}`);
-      }
-    }
-  }
-
-  return result;
 }
 
 /**
@@ -954,69 +1018,6 @@ const OPENING_WORDS = new Set(['if', 'elif', 'then', 'else', 'while', 'until', '
 /** Loop headers: a name and a word list, never a command. */
 const LOOP_HEADERS = new Set(['for', 'select']);
 
-/**
- * The simple commands of a list, in order, with the shell's grammar around them
- * taken out: separators, grouping, a compound command's reserved words (POSIX
- * and fish), a loop header, and a case item's pattern; a pipeline stays in one
- * piece. Lexical, like the tokenizer, and a reserved word counts only where a
- * command starts, so `for f in *; do make; done`, `if x; then make; fi` and
- * fish's `while x; make; end` run `make`.
- */
-function listCommands(tokens: readonly string[]): string[][] {
-  const commands: string[][] = [];
-  /** The next command starts with a case item's `pattern)`, or — after a line
-   *  `case WORD` — maybe with the `in` POSIX lets it put there. */
-  let caseNext: 'pattern' | 'in' | null = null;
-  let segment: string[] = [];
-
-  const end = (): void => {
-    let words = segment;
-    segment = [];
-    if (words.length === 0) return;
-    if (CLOSING_WORDS.has(words[0]!)) {
-      if (words[0] === 'esac') caseNext = null;
-      return;
-    }
-    for (;;) {
-      if (words.length === 0) return;
-      const first = words[0]!;
-      if (caseNext === 'in') {
-        // Without it, the line was fish's `case PATTERN…`: patterns alone.
-        caseNext = first === 'in' ? 'pattern' : null;
-        if (caseNext !== null) words = words.slice(1);
-      } else if (OPENING_WORDS.has(first)) {
-        words = words.slice(1);
-      } else if (caseNext === 'pattern') {
-        caseNext = null;
-        const close = words.indexOf(')');
-        if (close === -1) break;
-        words = words.slice(close + 1);
-      } else if (first === 'case') {
-        // `case WORD in`, then the first item's pattern.
-        const inAt = words.indexOf('in', 2);
-        caseNext = inAt === -1 ? 'in' : 'pattern';
-        words = inAt === -1 ? [] : words.slice(inAt + 1);
-      } else if (LOOP_HEADERS.has(first)) {
-        return;
-      } else {
-        break;
-      }
-    }
-    commands.push(words.filter((token) => !GROUPING_TOKENS.has(token)));
-  };
-
-  for (const token of tokens) {
-    if (!LIST_SEPARATORS.has(token)) {
-      segment.push(token);
-      continue;
-    }
-    end();
-    if (CASE_ITEM_ENDS.has(token)) caseNext = 'pattern';
-  }
-  end();
-  return commands.filter((words) => words.length > 0);
-}
-
 interface FlagSpec {
   /** Flags that take the next word as their value. */
   value?: readonly string[];
@@ -1101,108 +1102,10 @@ const SCRIPT_RUNNERS: ReadonlyMap<string, RunnerSpec> = new Map(Object.entries({
   just: { value: ['-f', '--justfile', '-d', '--working-directory', '--shell', '--dotenv-path', '--dotenv-filename', '--color'], assignments: true },
 } satisfies Record<string, RunnerSpec>));
 
-/** How many words a wrapper flag occupies under `spec`: 0 when it is not one it knows. */
-function flagWidth(words: readonly string[], index: number, spec: WrapperSpec): number {
-  const word = words[index]!;
-  if (spec.bool?.includes(word) || spec.boolPattern?.test(word)) return 1;
-  if (spec.value?.includes(word)) return 2;
-  const equals = word.indexOf('=');
-  if (word.startsWith('--')) {
-    const name = equals > 0 ? word.slice(0, equals) : null;
-    return name !== null && [spec.value, spec.bool].some((list) => list?.includes(name)) ? 1 : 0;
-  }
-  if (word.length > 2) {
-    if (spec.value?.includes(word.slice(0, 2))) return 1;
-    if ([...word.slice(1)].every((letter) => spec.bool?.includes(`-${letter}`))) return 1;
-  }
-  return 0;
-}
-
-/**
- * Where the command a wrapper at `index` runs starts, and whether that command
- * is a package spec; null when `words` holds no wrapper there, or one whose
- * flags are not understood.
- */
-function wrappedCommandIndex(words: readonly string[], index: number): { index: number; packageSpec: boolean } | null {
-  const program = commandProgramName(words[index] ?? '');
-  const launcher = TRANSPARENT_WRAPPERS.get(`${program} ${words[index + 1] ?? ''}`);
-  const spec = launcher ?? TRANSPARENT_WRAPPERS.get(program);
-  if (!spec) return null;
-  let i = index + (launcher ? 2 : 1);
-  while (i < words.length) {
-    const word = words[i]!;
-    if (word === '--') {
-      i += 1;
-      break;
-    }
-    if (spec.assignments && isEnvAssignment(word)) {
-      i += 1;
-      continue;
-    }
-    if (!word.startsWith('-')) break;
-    const width = flagWidth(words, i, spec);
-    if (width === 0) return null;
-    i += width;
-  }
-  i += spec.operands ?? 0;
-  return i < words.length ? { index: i, packageSpec: spec.packageSpec === true } : null;
-}
-
 /** A redirection word: its operator after an optional fd (`2>&1`, `>log`), or
  *  the operator alone, its target the next word. A `<(…)` / `>(…)`
  *  substitution is a word, not one. */
 const REDIRECTION = /^\d*(?:&>>?|[<>]&|>\||<>|>>?|<<<|<<-?|<)(?!\()/;
-
-/** One simple command's key: redirections, wrappers and assignments skipped, runners keyed by script. */
-function commandKeyOf(command: readonly string[]): string | null {
-  const words: string[] = [];
-  for (let i = 0; i < command.length; i++) {
-    const word = command[i]!;
-    const operator = REDIRECTION.exec(word)?.[0];
-    if (!operator) words.push(word);
-    else if (operator === word) i++; // Separate target.
-  }
-  let index = 0;
-  let packageSpec = false;
-  for (;;) {
-    while (isEnvAssignment(words[index])) index += 1;
-    const wrapped = wrappedCommandIndex(words, index);
-    if (!wrapped) break;
-    ({ index, packageSpec } = wrapped);
-  }
-  let program = commandProgramName(words[index] ?? '');
-  // `claude@latest`, but not a scope's leading `@`.
-  if (packageSpec) program = program.replace(/^(.+?)@[^@]*$/, '$1');
-  // A name with a space in it would read back as `<runner> <script>`.
-  if (program.includes(' ') || !isCommandKey(program)) return null;
-  const runner = SCRIPT_RUNNERS.get(program);
-  if (!runner) return program;
-  const script = runnerScript(words, index + 1, runner);
-  return script !== null && isCommandKey(`${program} ${script}`) ? `${program} ${script}` : program;
-}
-
-/** The first word after a runner's own flags (and its shared verb): its script or target. */
-function runnerScript(words: readonly string[], from: number, spec: RunnerSpec): string | null {
-  let i = from;
-  if (spec.toolchain && words[i]?.startsWith('+')) i += 1;
-  let dropped = false;
-  while (i < words.length) {
-    const word = words[i]!;
-    if (word.startsWith('-') && word !== '-') {
-      // Any flag it does not list as taking a word stands alone.
-      const takesWord = spec.value?.includes(word) || (spec.numeric?.includes(word) && /^\d+(?:\.\d+)?$/.test(words[i + 1] ?? ''));
-      i += takesWord ? 2 : 1;
-    } else if (spec.assignments && isEnvAssignment(word)) {
-      i += 1;
-    } else if (!dropped && spec.drop?.includes(word)) {
-      dropped = true;
-      i += 1;
-    } else {
-      return word;
-    }
-  }
-  return null;
-}
 
 /** A path reduced to its last segment, in either dialect. */
 function commandBasename(command: string): string {
@@ -1225,23 +1128,6 @@ const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com|ps1)$/i;
  */
 export function commandProgramName(command: string): string {
   return commandBasename(command).replace(WINDOWS_EXECUTABLE_SUFFIX, '');
-}
-
-function commandTitleTokens(tokens: string[]): string[] {
-  const command = tokens[0];
-  if (!command) return [];
-  const program = commandProgramName(command);
-  const rest = tokens.slice(1);
-
-  if (program === 'cargo' && rest[0] === 'watch') return [program, ...rest.slice(0, 3)];
-  if (program === 'ssh') return [program, ...rest.slice(0, 1)];
-  if (program === 'vim' || program === 'nvim' || program === 'vi' || program === 'pytest') return [program];
-  return [program, ...rest.slice(0, 2)];
-}
-
-function truncateCommandTitle(title: string): string {
-  if (title.length <= COMMAND_TITLE_LIMIT) return title;
-  return `${Array.from(title).slice(0, COMMAND_TITLE_LIMIT - 3).join('').trimEnd()}...`;
 }
 
 function headerPrimary(pane: TerminalPaneState): { text: string; failed: boolean } {

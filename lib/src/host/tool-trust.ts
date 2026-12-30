@@ -19,6 +19,7 @@ import { writeJsonAtomic } from './atomic-json-file';
 import { ToolFileError, parseToolFile, type ToolEntry, type ToolFile } from './tool-registry';
 import { resolveUpstreamUrl } from './git-upstream';
 import { resolveToolInput, type ToolInput } from './tool-input';
+import { messageOf } from '../lib/errors';
 
 export const TOOL_FILE_NAME = 'dormouse.yml';
 /**
@@ -152,10 +153,9 @@ export class FileToolTrustStore {
   async isTrusted(keys: readonly string[]): Promise<boolean> {
     for (const key of keys) {
       try {
-        const path = this.#pathFor(key);
-        // Reject special entries before opening: a FIFO must not block lookup.
-        if (!(await lstat(path)).isFile()) continue;
-        const grant = JSON.parse(await readToolFile(path)) as Partial<TrustGrant> | null;
+        // `readToolFile` refuses a special entry before opening it, so a FIFO
+        // cannot block lookup.
+        const grant = JSON.parse(await readToolFile(this.#pathFor(key))) as Partial<TrustGrant> | null;
         if (grant?.version === 1 && grant.key === key
           && (grant.kind === 'folder' || grant.kind === 'upstream')
           && key.startsWith(`${grant.kind}:`) && typeof grant.grantedAt === 'string') return true;
@@ -193,8 +193,6 @@ export type ToolTrustStore = FileToolTrustStore | MemoryToolTrustStore;
 export interface ProjectWalkOptions {
   /** The user `dormouse.yml` path the host uses; its directory ends the walk. */
   readonly userPath: string;
-  /** Test seam. */
-  readonly readTextFile?: (path: string) => Promise<string>;
 }
 
 /**
@@ -211,7 +209,7 @@ export interface ProjectWalkOptions {
  */
 export async function findToolFile(
   startDir: string,
-  { userPath, readTextFile = readToolFile }: ProjectWalkOptions,
+  { userPath }: ProjectWalkOptions,
 ): Promise<{ path: string; dir: string; text: string } | null> {
   const userDir = resolve(dirname(userPath));
   const userDirs = new Set([userDir, await canonicalLocalDirectory(userDir) ?? userDir]);
@@ -225,17 +223,7 @@ export async function findToolFile(
     // follow: a level that does not resolve on this machine is skipped.
     if (canonical !== null) {
       try {
-        const text = await readTextFile(join(canonical, TOOL_FILE_NAME));
-        // Backstop for an injected reader that caps nothing; the default reader
-        // refuses at `stat` first. Distinct wording so a test can name which
-        // check fired. `byteLength`, not `.length` — the cap is bytes, and
-        // multi-byte characters would slip past a UTF-16 count.
-        if (Buffer.byteLength(text, 'utf-8') > TOOL_FILE_MAX_BYTES) {
-          throw new ToolFileError(
-            `${path}: tool file content exceeds ${TOOL_FILE_MAX_BYTES} bytes after reading`,
-          );
-        }
-        return { path, dir, text };
+        return { path, dir, text: await readToolFile(join(canonical, TOOL_FILE_NAME)) };
       } catch (error) {
         if (error instanceof ToolFileError) throw error;
         // Not here (or unreadable) — keep walking.
@@ -312,7 +300,7 @@ export async function lookupTool(
   try {
     input = await resolveToolInput(entry, { here: projectRoot, cwd, args });
   } catch (error) {
-    return { status: 'error', message: error instanceof Error ? error.message : String(error) };
+    return { status: 'error', message: messageOf(error) };
   }
 
   const grant = await projectGrant(projectRoot, trust, resolveUpstream);

@@ -351,8 +351,8 @@ A record `blocked`, `done`, or `error` is an *attention record*; urgency runs bl
 ### Output tracker
 
 - **Must feed only `phase`**, and through `stopped` an await: never a ring, hold, TODO, or notification (rationale).
-- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale). **Must derive the key only from the shell-reported command line through `commandWatchKey`**, never the display title, and **never route the keystroke fallback into the `AlertManager`** (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports no command line never runs the tracker.
-- **Must count only output that paints** (`outputPaints`): never a chunk of only queries, mode and color changes, or cursor motion, nor theme changes, remounts, DOM reparenting, or selection (rationale).
+- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale). **Must derive the key through `commandWatchKey` from the shell-reported line alone.** An unknown wrapper flag keys the wrapper. **Never route the keystroke fallback into the `AlertManager`** (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports no command line never runs the tracker.
+- **Must count output as work unless the entire chunk is known to be inert.** Cursor motion, queries, and color and mode changes alone are inert. Reverse video and screen-buffer switches count. Never count theme changes, remounts, DOM reparenting or selection (rationale).
 
 Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/program-status.ts`; `OutputActivity` in `lib/src/lib/output-activity.ts`; the `OSC 7501` grammar in `lib/src/lib/terminal-protocol.ts`; `commandWatchKey` in `lib/src/lib/terminal-state.ts`; `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `outputPaints` in `lib/src/lib/terminal-controls.ts`.
 
@@ -362,7 +362,7 @@ Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/progra
 
 Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here, outside reporting (Program status):
 
-- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
+- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_EVENT` (`lib/src/lib/terminal-protocol.ts`). **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
 - `OSC 9` — the message becomes the body, title null. Empty sanitized messages are ignored. A number, alone or before `;`, is a ConEmu subcommand (`9;12`, a bare `9;9`) yielding neither notification nor title — except `9;4` below and `9;9;<cwd>` (`docs/specs/terminal-state.md`).
 - `OSC 777` — only the `notify` subcommand is supported; unsupported subcommands and empty sanitized notifications are ignored.
 - `OSC 99` (kitty) — chunked notifications keyed by `i`; completion rings once if the sanitized title or body is nonempty. Management payloads (`p=?`, `p=close`, `p=alive`) contribute no content.
@@ -553,7 +553,7 @@ A Door is display-only for alert state. It shows the TODO pill while `todo` unle
 Notification text is untrusted terminal output.
 
 - **Must treat all text as plain text**: never interpret ANSI, OSC, HTML, Markdown, URLs, paths, or emoji shortcodes as markup.
-- **Must sanitize at protocol-parse time** (`sanitizeText` in `lib/src/lib/terminal-protocol.ts`), bounded and control-stripped like every retained value (`docs/specs/terminal-state.md` → "Supported OSC Inputs"); every notification stored from a live PTY has been through that pass, `OSC 7501` text instead refused on a control character and stripped of direction controls (`\p{Bidi_Control}`). `normalizeActivityNotification` in `lib/src/lib/alert-manager.ts` is only a shape check on top, so the cold-restore path (`seed`) re-accepts a persisted blob without re-applying the cap or the control strip (rationale).
+- **Must sanitize at protocol-parse time** (`sanitizeText` in `lib/src/lib/osc-sanitize.ts`), bounded and control-stripped like every retained value (`docs/specs/terminal-state.md` → "Supported OSC Inputs"); every notification stored from a live PTY has been through that pass, `OSC 7501` text instead refused on a control character and stripped of direction controls (`\p{Bidi_Control}`). `normalizeActivityNotification` in `lib/src/lib/alert-manager.ts` is only a shape check on top, so the cold-restore path (`seed`) re-accepts a persisted blob without re-applying the cap or the control strip (rationale).
 - Keep only one `ActivityNotification` rather than unbounded history, and cap/expire incomplete OSC 99 parser state.
 - **Never** execute commands, open URLs, copy to clipboard, read files, focus outside Dormouse, or render protocol-supplied icons/buttons/actions.
 - Wherever notification text appears in visible UI or accessible labels, layout must tolerate long text, CJK, RTL, combining marks, and emoji without pushing fixed controls out of bounds. Sanitized terminal-supplied `OSC 0` / `OSC 2` / `OSC 9` text also participates in normal Pane-label derivation, and that label may reach the opt-in speech and push channels, each after its own second pass (`toSpokenText` under Spoken alarms, `toPushText` under Push notifications).

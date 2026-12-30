@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { getNetworkPolicySnapshot, subscribeToNetworkPolicy } from '../remote/burrow/network-policy-store';
 import type { PathRefusal } from '../remote/direct/path-refusal';
 import type { NetworkPolicy } from '../remote/network-policy';
+import { messageOf } from '../lib/errors';
 
 /**
  * What the Remote control choices' two QR panels share: the Relay's "Set up a
@@ -45,7 +46,7 @@ export function useBusyAction() {
       await action();
       return true;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(messageOf(caught));
       return false;
     } finally {
       setBusy(false);
@@ -103,12 +104,17 @@ function refusalTime(at: number, now: number): string {
   const today = new Date(now);
   const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   if (date.toDateString() === today.toDateString()) return `At ${time}`;
-  const day = date.toLocaleDateString(undefined, {
+  return `On ${dayOf(date, today)} at ${time}`;
+}
+
+/** `today`, or a short date — with its year only when it is not this one. */
+export function dayOf(date: Date, today: Date): string {
+  if (date.toDateString() === today.toDateString()) return 'today';
+  return date.toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
     ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
   });
-  return `On ${day} at ${time}`;
 }
 
 /** What a connected one-time phone can do, as the panel and the indicator's tooltip say it. */
@@ -134,18 +140,16 @@ export function own<T>(table: Record<string, T>, key: string): T | undefined {
 }
 
 /**
- * Whole minutes until `expiresAt`, never negative, or `null` with nothing to
- * count down to.
+ * Whole minutes until `expiresAt`, never negative.
  *
  * The copy names whole minutes, so this re-renders on the minute rather than on
  * a clock tick: a 1 Hz interval bought ~300 renders per code for five numbers,
  * and left Storybook repainting forever after the code expired.
  */
-export function useMinutesLeft(expiresAt: number | null): number | null {
+export function useMinutesLeft(expiresAt: number): number {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (expiresAt === null) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const arm = (): void => {
       const at = Date.now();
@@ -159,7 +163,7 @@ export function useMinutesLeft(expiresAt: number | null): number | null {
     return () => clearTimeout(timer);
   }, [expiresAt]);
 
-  return expiresAt === null ? null : Math.max(0, Math.ceil((expiresAt - now) / 60_000));
+  return Math.max(0, Math.ceil((expiresAt - now) / 60_000));
 }
 
 /**

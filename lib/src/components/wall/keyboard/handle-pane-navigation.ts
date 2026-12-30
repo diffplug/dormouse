@@ -45,11 +45,9 @@ export function handlePaneNavigation(
     else if (dir === 'ArrowLeft' || dir === 'ArrowRight') {
       // The strip as drawn: the tabs on screen, then "N more…" while it shows.
       const { overflowIds } = getWorkspaceUiSnapshot();
-      const targets: WorkspaceStripTarget[] = [
-        ...getWorkspacesSnapshot().workspaces.map(workspace => workspace.id).filter(id => !overflowIds.includes(id)),
-        ...(overflowIds.length > 0 ? [WORKSPACE_MORE] as const : []),
-        null,
-      ];
+      const targets: WorkspaceStripTarget[] = getWorkspacesSnapshot().workspaces.map(workspace => workspace.id).filter(id => !overflowIds.includes(id));
+      if (overflowIds.length > 0) targets.push(WORKSPACE_MORE);
+      targets.push(null);
       const index = targets.indexOf(stripTargetOfSelection(currentType, sid));
       const next = index + (dir === 'ArrowLeft' ? -1 : 1);
       if (index >= 0 && next >= 0 && next < targets.length) ctx.selectWorkspace(targets[next]);

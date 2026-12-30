@@ -43,7 +43,6 @@ async function withStores(run) {
       item({ type: 'Reasoning', summary_text: ['hidden'] }),
       item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'git status'], parsed_cmd: [{ cmd: 'git status' }] }),
       item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'codex answer' }] }),
-      { type: 'event_msg', payload: { type: 'user_message', message: 'codex ask' } },
     ));
     await writeFile(join(day, 'rollout-2026-12-17T10-01-00-x2.jsonl'), lines(meta('x2', { subagent: { other: 'guardian' } }, { parent_thread_id: 'x1' })));
     await writeFile(join(codex, 'session_index.jsonl'), lines({ id: 'x1', thread_name: 'Old name' }, { id: 'x1', thread_name: 'Codex thread' }));
@@ -102,6 +101,80 @@ test('the chats a person started, newest first, with the Surfaces showing them',
     assert.deepEqual(await filtered('--cwd', '/repo'), ['chat:claude_c1']);
     assert.deepEqual(await filtered('--limit', '1'), ['chat:codex_x1']);
   });
+});
+
+test('a Claude chat whose first message outgrows the head slice still lists as a person\'s, in its directory', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  try {
+    const project = join(dir, 'claude', 'projects', '-repo');
+    await mkdir(project, { recursive: true });
+    const at = { cwd: '/repo', entrypoint: 'cli', sessionId: 'big' };
+    // `message` precedes the metadata in a real entry, so a cut-off line keeps none of it.
+    await writeFile(join(project, 'big.jsonl'), lines(
+      { type: 'user', message: { content: [{ type: 'image', source: { data: 'A'.repeat(300 * 1024) } }] }, ...at },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'a screenshot' }] }, ...at },
+    ));
+    const env = { CLAUDE_CONFIG_DIR: join(dir, 'claude'), CODEX_HOME: join(dir, 'codex'), PWD: '/' };
+    const listed = JSON.parse((await runCli(['chat', 'list', '--cwd', '/repo', '--json'], { host: NODE_HOST, env, client: client() })).stdout).chats;
+    assert.deepEqual(listed.map((chat) => chat.chat), ['chat:claude_big']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('history holds up to what agents actually write: resumed rollouts, copies, images, old and malformed entries', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  try {
+    const claude = join(dir, 'claude');
+    const codex = join(dir, 'codex');
+    const project = join(claude, 'projects', '-repo');
+    await mkdir(project, { recursive: true });
+    // No entrypoint: written before the field existed, by the CLI. A null block is skipped, not fatal.
+    const at = { cwd: '/repo', sessionId: 'old' };
+    await writeFile(join(project, 'old.jsonl'), lines(
+      { ...at, type: 'user', message: { content: 'text ask' } },
+      { ...at, type: 'assistant', message: { content: [null, { type: 'text', text: 'text answer' }] } },
+      { ...at, type: 'user', message: { content: [{ type: 'image', source: { data: 'AAAA' } }] } },
+      { ...at, type: 'assistant', message: { content: [{ type: 'text', text: 'image answer' }] } },
+    ));
+    const day = join(codex, 'sessions', '2026', '12', '17');
+    await mkdir(day, { recursive: true });
+    await mkdir(join(codex, 'archived_sessions'), { recursive: true });
+    const id = '019b0000-0000-7000-8000-aaaaaaaaaaaa';
+    const event = (type, message) => ({ type: 'event_msg', payload: { type, message } });
+    const item = (item) => ({ type: 'event_msg', payload: { type: 'item_completed', item } });
+    // Begun in Codex's legacy history mode (message events, items only for what has none),
+    // resumed in paginated mode (message items, no events).
+    const rollout = lines(
+      { type: 'session_meta', payload: { id, cwd: '/repo', source: 'cli', timestamp: '2026-12-17T10:00:00Z' } },
+      event('user_message', 'old ask'),
+      { type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'git status' }) } },
+      { type: 'response_item', payload: { type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'node readline' } } },
+      item({ type: 'ImageView', path: '/legacy.png' }),
+      event('agent_message', 'yes'),
+      item({ type: 'Plan', plan: [] }),
+      event('user_message', 'more'), event('agent_message', 'done'),
+      item({ type: 'UserMessage', content: [{ type: 'text', text: 'new ask' }, { type: 'local_image', path: '/s.png' }] }),
+      { type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'ls' }) } },
+      item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'ls'], parsed_cmd: [{ cmd: 'ls' }] }),
+      item({ type: 'SomeFutureItem' }),
+      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'yes' }] }),
+    );
+    await writeFile(join(day, `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
+    await writeFile(join(codex, 'archived_sessions', `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
+    const options = { host: NODE_HOST, env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PWD: '/' }, client: client() };
+    const json = async (...args) => JSON.parse((await runCli(['chat', ...args, '--json'], options)).stdout);
+
+    assert.deepEqual((await json('list')).chats.map((chat) => chat.chat).sort(), ['chat:claude_old', `chat:codex_${id}`]);
+    assert.deepEqual((await json('read', 'chat:claude_old', '--turns', '1')).messages, [{ role: 'user', text: '[image]' }, { role: 'assistant', text: 'image answer' }]);
+    const codexRead = await json('read', `chat:codex_${id}`, '--full');
+    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'exec_command: git status', 'web_search: node readline', 'yes', 'more', 'done', 'new ask\n[image]', 'CommandExecution: ls', 'yes']);
+    // A file name's tail is not an id.
+    const partial = await runCli(['chat', 'show', 'chat:codex_aaaaaaaaaaaa', '--json'], options);
+    assert.match(JSON.parse(partial.stdout).error.message, /no such chat/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('read gives the latest turns: messages and one line per tool call, nothing it does not recognize', async () => {

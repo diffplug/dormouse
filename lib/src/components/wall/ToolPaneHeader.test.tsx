@@ -131,6 +131,14 @@ describe('ToolPaneHeader — a serving Tool', () => {
     expect(cleared).toHaveBeenCalledWith(ID);
   });
 
+  it("cuts a long notification in its TODO pill's label by code point", () => {
+    // 16 units before the emoji put a pair across the cut a unit cut makes.
+    act(() => setTerminalActivity(ID, { todo: true, notification: { source: 'OSC 9', title: 'Tool finished', body: `xx${'😀'.repeat(600)}` } }));
+    renderHeader(SERVING);
+    const label = container.querySelector(`[data-session-todo-for="${ID}"]`)!.getAttribute('aria-label')!;
+    expect(label).toBe(`Dismiss TODO: Tool finished\nxx${'😀'.repeat(493)}...`);
+  });
+
   it('opens its Terminal Context on its terminal from under the button, and on properties from the header', () => {
     renderHeader(SERVING);
     context.open.mockClear();

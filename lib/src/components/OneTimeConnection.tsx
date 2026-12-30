@@ -27,6 +27,7 @@ import {
 } from '../remote/burrow/one-time-store';
 import { phoneOnAnyNetwork } from '../remote/network-policy';
 import { TRY_BUTTON } from '../remote/setup-copy';
+import { messageOf } from '../lib/errors';
 
 /**
  * Why this build offers none, in fixed copy per reason; a reason this build
@@ -142,7 +143,7 @@ export function OneTimeConnection({ relayOrigin }: { relayOrigin: string }) {
     setError(null);
     void action()
       .catch((caught: unknown) => {
-        if (mine === actionSequence.current) setError(caught instanceof Error ? caught.message : String(caught));
+        if (mine === actionSequence.current) setError(messageOf(caught));
       })
       .finally(() => { if (mine === actionSequence.current) setPending(null); });
   };

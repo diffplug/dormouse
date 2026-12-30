@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { modalActionButton } from './design';
 import { speakTestUtterance } from '../lib/alert-speech';
-import { getPlatform } from '../lib/platform';
+import { getPlatformOrNull } from '../lib/platform';
 import { pushMissed, sendTestPush } from '../remote/burrow/burrow-status-store';
+import { messageOf } from '../lib/errors';
 
 /**
  * "Try it now" controls for the two alarm sinks
@@ -88,9 +89,7 @@ export function PushTestButton() {
   const [result, show] = useTransientResult();
   const [busy, setBusy] = useState(false);
 
-  let hasService: boolean;
-  try { hasService = !!getPlatform().burrow; } catch { hasService = false; }
-  if (!hasService) return null;
+  if (!getPlatformOrNull()?.burrow) return null;
 
   return (
     <div>
@@ -112,7 +111,7 @@ export function PushTestButton() {
               else show(`Sent to ${phones}.`, 'ok');
             })
             .catch((error: unknown) => {
-              show(error instanceof Error ? error.message : String(error), 'bad');
+              show(messageOf(error), 'bad');
             })
             .finally(() => setBusy(false));
         }}

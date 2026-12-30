@@ -230,12 +230,12 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
   const [query, setQuery] = useState('');
 
   // VS Code owns the theme and has its own picker, so Dormouse offers none
-  // there. Every other burrow sets its theme here rather than in burrow chrome.
+  // there. Every other host sets its theme here rather than in host chrome.
   const showTheme = !getPlatform().hostOwnsTheme;
 
   // Same for the shell, plus: with nothing to switch between there is nothing
   // to offer. That also covers every host whose adapter detects no shells and
-  // every burrow that never seeds the store (fake = 1, remote = 0).
+  // every host that never seeds the store (fake = 1, remote = 0).
   const showShell = !getPlatform().hostOwnsShells && shellState.shells.length >= 2;
   const index = useSettingsSearch(contentRef);
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);

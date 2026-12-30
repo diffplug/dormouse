@@ -67,6 +67,7 @@ import {
   deviceLabel,
   type TransportView,
 } from './views';
+import { messageOf } from '../../lib/errors';
 
 /**
  * Which screen is up, carrying whatever only that screen has. The two pieces
@@ -362,7 +363,7 @@ export default function App({
           setError(err.message);
           return;
         }
-        setError(err instanceof Error ? err.message : String(err));
+        setError(messageOf(err));
       } finally {
         setBusy(null);
       }
@@ -491,7 +492,7 @@ export default function App({
 
   const onWallError = useCallback((error: unknown) => {
     endSession();
-    setError(error instanceof Error ? error.message : String(error));
+    setError(messageOf(error));
     setPhase({ at: 'burrows' });
   }, [endSession]);
 

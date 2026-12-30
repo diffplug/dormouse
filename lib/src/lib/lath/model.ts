@@ -13,9 +13,8 @@ export type Edge = 'left' | 'right' | 'top' | 'bottom';
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Size = { width: number; height: number };
 
-/** Whether two rects match within `eps` on every field (default `0` → exact). The
- *  animator's frame settle check passes a loose `eps` of 0.01. */
-export function rectsClose(a: Rect, b: Rect, eps = 0): boolean {
+/** Whether two rects match within `eps` on every field. */
+export function rectsClose(a: Rect, b: Rect, eps: number): boolean {
   return (
     Math.abs(a.x - b.x) <= eps &&
     Math.abs(a.y - b.y) <= eps &&

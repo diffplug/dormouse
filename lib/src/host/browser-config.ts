@@ -1,4 +1,6 @@
 import {
+  BROWSER_VIEWPORT_MAX_DPR,
+  BROWSER_VIEWPORT_MAX_SIDE,
   defaultBrowserViewportConfig,
   isFixedBrowserViewport,
   resolveBrowserViewport,
@@ -36,7 +38,7 @@ export function parseBrowserConfig(value: unknown, where: string): BrowserConfig
 
 function parseFixedViewport(value: unknown, where: string): FixedBrowserViewport {
   if (!isFixedBrowserViewport(value) || Object.keys(value).some(key => !['width', 'height', 'dpr'].includes(key))) {
-    throw new Error(`${where}: expected width/height integers from 1 to 16384 and optional DPR greater than 0 and at most 10`);
+    throw new Error(`${where}: expected width/height integers from 1 to ${BROWSER_VIEWPORT_MAX_SIDE} and optional DPR greater than 0 and at most ${BROWSER_VIEWPORT_MAX_DPR}`);
   }
   return { width: value.width, height: value.height, ...(value.dpr !== undefined ? { dpr: value.dpr } : {}) };
 }

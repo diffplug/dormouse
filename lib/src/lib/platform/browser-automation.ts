@@ -98,11 +98,6 @@ export interface BrowserResult {
 /** The most requests one `close` may cancel; the host refuses a longer list. */
 export const BROWSER_CLOSE_MAX_CANCELS = 32;
 
-/** The largest viewport side and device pixel ratio a `viewport` request may
- *  set. */
-export const VIEWPORT_MAX_SIDE = 16384;
-export const VIEWPORT_MAX_DPR = 10;
-
 /** The JPEG quality of a crisp capture, for either provider. */
 export const CAPTURE_JPEG_QUALITY = 85;
 
@@ -192,7 +187,7 @@ export interface ViewerFrame {
 /** A frame travels as one binary message: this header, then the JPEG. Byte 0
  *  is the kind, bytes 4-11 the viewport's CSS width and height, bytes 12-15
  *  the window's CSS width (u32 LE, 0 when unknown). */
-export const VIEWER_FRAME_HEADER_BYTES = 16;
+const VIEWER_FRAME_HEADER_BYTES = 16;
 const FRAME_KIND_CODE: Record<ViewerFrameKind, number> = { provisional: 1, crisp: 2 };
 
 export function encodeViewerFrame({ kind, jpeg, size, windowWidth }: ViewerFrame): Uint8Array<ArrayBuffer> {

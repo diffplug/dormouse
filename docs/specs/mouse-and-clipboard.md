@@ -119,18 +119,20 @@ Source of truth: `isMacSelectAll` in `lib/src/lib/select-all.ts`.
 
 ## 4. Copy Editor
 
-Mouse-up over a terminal-handled drag opens the **copy editor**, as does the copy chord over a shadowed one (§3.8): the text a copy would produce, every line break the selection crossed marked (rationale).
+**Must open the copy editor on mouse-up after a terminal-handled drag or the copy chord over a shadowed one** (§3.8). **Must show the clipboard text, retaining every crossed break as a mark on its preceding line** (rationale).
 
 ### 4.1 Formats
 
+**Must keep duplicates selectable** and identify the first matching format in cycle order before edits.
+
 | Format | Clipboard text |
 |---|---|
-| **Auto** (opens here) | Decoration stripped, each break judged on its own (§4.1.1). |
-| **Exact** | As displayed: selected rows joined by `\n`, each trimmed of trailing whitespace — soft-wrapped rows included. |
-| **Spaces** | Decoration stripped, blank lines dropped, every break one space, continuation indents and each later line's quote prefix removed. |
+| **Auto** (opens here) | Strip decoration and judge each break (§4.1.1). |
+| **Exact** | Join right-trimmed rows, including soft wraps, with `\n`. |
+| **Spaces** | Strip decoration, blank lines, continuation indents and subsequent quote prefixes. Join with one space. |
 | **No breaks** | As Spaces, every break deleted. |
 
-**Decoration** is a frame-only line (dropped), a leading or trailing run of box drawing (`U+2500–U+259F`, Box Drawing and Block Elements), and a TUI's leading bullet (`⏺`, `⎿`, `●`). A **quote prefix** is a `>`, or a quote bar (`▏ ▎ ▍`) at most two spaces from its text, per level, with text after it; a line of bars alone is blank, written between quoted lines with the shallower one's prefix. **Must write a quote bar as `>`, drop a quote prefix with the break deleted before it, and keep a break where quote depth changes** (rationale). **Must read cells through xterm's wide-character continuation cells.** **A deleted soft wrap joins its rows exactly**, keeping a blank on either side of it. **Every judgement reads a soft wrap's rows as one line**, indented as its first row (rationale). **Never rewrap a block-shape selection**: it is a rectangular slab, so Auto reads it as Exact, and it has no wider scope (§4.2) and no edge keys (§4.3).
+**Decoration** is a frame-only line (dropped), a leading or trailing run of box drawing (`U+2500–U+259F`, Box Drawing and Block Elements), and a TUI's leading bullet (`⏺`, `⎿`, `●`). A **quote prefix** is a `>`, or a quote bar (`▏ ▎ ▍`) at most two spaces from its text, per level, with text after it; a line of bars alone is blank, written between quoted lines with the shallower one's prefix. **Must write a quote bar as `>`, drop a quote prefix with the break deleted before it, and keep a break where quote depth changes** (rationale). **Must read cells through xterm's wide-character continuation cells.** **A deleted soft wrap joins its rows exactly**, keeping a blank on either side of it. **Every judgement reads a soft wrap's rows as one line**, indented as its first row (rationale). **Never rewrap block selections.** They lack wider scopes (§4.2) and edge keys (§4.3). Auto uses Exact.
 
 Source of truth: `render` in `lib/src/lib/copy-text.ts`, pinned by `lib/src/lib/copy-text.test.ts`.
 
@@ -286,7 +288,7 @@ Paste reads the clipboard in three tiers, preferred in order:
 
 Every tier empty ⇒ silent no-op; **a failed native read must show a pane notice instead**.
 
-`standalone/sidecar/clipboard-ops.js` reads the clipboard for both hosts' Node side, and writes it for standalone's, by shelling out to each platform's clipboard tools. **Every spawn must pass `windowsHide`** (CREATE_NO_WINDOW; rationale).
+`standalone/sidecar/clipboard-ops.js` runs clipboard tools for both Node hosts’ reads and standalone’s writes. **Must retry Linux reads on the other display system after failure or unusable output**, including a failed PNG write. **Must retain valid file URIs in order when another entry is malformed.** **Every spawn must pass `windowsHide`** (CREATE_NO_WINDOW; rationale).
 
 **Standalone reads the clipboard in Rust on Windows (Win32, also writing it) and Linux (GTK)**, with the same image cleanup; macOS uses the sidecar.
 

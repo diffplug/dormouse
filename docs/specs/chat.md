@@ -20,8 +20,8 @@ A *chat* is one agent conversation, named by its *owner*: the program that drive
 
 | Owner | History | User chat | A process's live chat |
 | --- | --- | --- | --- |
-| `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is neither an SDK's (`sdk-*`) nor T3's (`t3-code`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches |
-| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open rollout whose `session_meta` is newest and whose `source` is not a subagent; read by `lsof` on macOS and `/proc` on Linux, none elsewhere |
+| `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is neither an SDK's (`sdk-*`) nor T3's (`t3-code`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches and its `entrypoint` is a user chat's |
+| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS and `/proc` on Linux, none elsewhere |
 
 - **Never write to an owner's store.** Dormouse reads history and runs the agent's own commands; it never edits, moves, or deletes a transcript.
 - **Must skip transcript entries it does not recognize**, never fail on them: the formats are the agents' own and undocumented (rationale).
@@ -31,8 +31,8 @@ Source of truth: `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `nodeChats` 
 
 ## Which chat a Surface shows
 
-- **A terminal Surface shows the chat of its outermost agent process**: the shallowest descendant of its PTY, breadth first, whose executable the `CODING_AGENTS` entry its running command matches names. An agent another agent runs, such as Codex under Claude's Codex plugin, is its own chat, not the Surface's.
-- **Must ask the host only about a terminal whose running command is an agent with chats**, and **the host reads its process table at most once per command run**: it keeps a process it found while that process lives, and a miss for the rest of the run; `dor` reads the process's live chat at listing time, since one process can move between chats (rationale).
+- **A `terminal` Surface shows the chat of its outermost agent process**: the shallowest descendant of its PTY, breadth first, whose executable the `CODING_AGENTS` entry its running command matches names. An agent another agent runs, such as Codex under Claude's Codex plugin, is its own chat, not the Surface's.
+- **Must ask the host only about a terminal whose running command is an agent with chats**, and **the host reads its process table at most once per settled command run**: it keeps one lookup for the run and its foreground process, a found process while it lives, and a miss only when read a few seconds into the run; a slow lookup leaves the row without a chat; `dor` reads the process's live chat at listing time, since one process can move between chats (rationale).
 - Other Surfaces show none.
 - Several Surfaces may show one chat, such as two terminals resuming one session.
 
@@ -48,13 +48,13 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 
 | Verb | Does |
 | --- | --- |
-| `list` | User chats of every owner, newest first, each with the Surfaces showing it; `--all` adds the rest, and `--owner`, `--cwd`, `--live` filter |
+| `list` | User chats of every owner, newest first, once each, with the Surfaces showing it; `--all` adds the rest, and `--owner`, `--cwd`, `--live` filter |
 | `show` | Owner, id, name, cwd, last update, transcript, parent chat, the Surfaces showing it |
 | `read` | The latest turns, `--full` for all: each person's message, the agent's replies, one line per tool call |
 | `open` | Reveals a Surface showing the chat; else resumes it in a new terminal Surface. `--no-start` only reveals |
 | `fork` | A new terminal Surface on a branch of the chat, same agent |
 
-- Each verb takes a chat handle or a Surface target (`docs/specs/dor-cli.md` -> "Handle Model"); a Surface target means the chat it shows. **A Surface showing none fails with `NO_CHAT`, `read` excepted.**
+- `show` and `read` take a chat handle or a Surface target (`docs/specs/dor-cli.md` -> "Handle Model"); a Surface target, refused where `dor read` refuses it, means the chat it shows. **A terminal showing none fails with `NO_CHAT`, `read` excepted.**
 - **`read` on a Surface showing no chat returns its screen and scrollback**, its first line saying so, so "read surface:N" is one command whatever runs there (rationale).
 - **Must refuse a chat handle whose owner is missing or unknown**, naming the `chat:<owner>_<id>` form.
 - `open` and `fork` place their Surface as `dor split` does, beside the caller, and take `--workspace`. **Must start a resumed or forked chat in its recorded cwd**: Claude finds a session only from the directory that made it.
@@ -96,6 +96,7 @@ Source of truth: `surfaceTarget` in `dor/src/commands/chat.ts`.
 - A chat id carried by an agent's `OSC 7577` report (`docs/compatible-agents.md` -> "Program resume reports"), replacing the process lookup for an agent that reports one.
 - Codex's live chat on Windows, where finding the rollout a process holds open needs another lookup.
 - An agent installed as a Node script, whose process is named `node`, not its command.
+- An agent under Git Bash on Windows, whose MSYS exec breaks the parent chain the lookup walks; port scanning repairs it.
 - Claude subagent transcripts by handle: `dor chat read --subagent`.
 - A chat's other branches: `read` follows a transcript's file order, not the branch a rewind left current.
 

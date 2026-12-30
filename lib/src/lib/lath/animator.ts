@@ -53,9 +53,7 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
   const by = 3 * (y2 - y1) - cy;
   const ay = 1 - cy - by;
   const sampleX = (s: number): number => ((ax * s + bx) * s + cx) * s;
-  const sampleY = (s: number): number => ((ay * s + by) * s + cy) * s;
   const sampleDX = (s: number): number => (3 * ax * s + 2 * bx) * s + cx;
-  const sampleDY = (s: number): number => (3 * ay * s + 2 * by) * s + cy;
 
   const solveX = (x: number): number => {
     // Newton–Raphson from x as the initial guess.
@@ -84,7 +82,8 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
   const eased = (t: number): number => {
     if (t <= 0) return 0;
     if (t >= 1) return 1;
-    return sampleY(solveX(t));
+    const s = solveX(t);
+    return ((ay * s + by) * s + cy) * s;
   };
 
   // dy/dt = (dy/ds) / (dx/ds), both evaluated at the parametric s the solver
@@ -94,7 +93,7 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
   const slope = (t: number): number => {
     const s = solveX(t <= 0 ? 0 : t >= 1 ? 1 : t);
     const dx = sampleDX(s);
-    return Math.abs(dx) < 1e-6 ? 0 : sampleDY(s) / dx;
+    return Math.abs(dx) < 1e-6 ? 0 : ((3 * ay * s + 2 * by) * s + cy) / dx;
   };
 
   return Object.assign(eased, { slope });
@@ -146,26 +145,11 @@ export interface LathAnimator {
  *  reduced-motion change applies from the next motion on. */
 type Segment = { from: Frame; to: Frame; start: number; duration: number; easing: Easing };
 
-/** The entering rect: collapsed against `edge` of `to` (zero extent along that axis),
- *  so the leaf grows from that boundary. `'top-left'` collapses both dims. */
-function collapsedRect(to: Rect, edge: Exclude<EnterFrom, Rect>): Rect {
-  switch (edge) {
-    case 'left':
-      return { x: to.x, y: to.y, width: 0, height: to.height };
-    case 'right':
-      return { x: to.x + to.width, y: to.y, width: 0, height: to.height };
-    case 'top':
-      return { x: to.x, y: to.y, width: to.width, height: 0 };
-    case 'bottom':
-      return { x: to.x, y: to.y + to.height, width: to.width, height: 0 };
-    case 'top-left':
-      return { x: to.x, y: to.y, width: 0, height: 0 };
-  }
-}
-
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
-function lerpFrame(from: Frame, to: Frame, t: number, settled: boolean): Frame {
+function sample({ from, to, start, duration, easing }: Segment, now: number): Frame {
+  const raw = duration <= 0 ? 1 : (now - start) / duration;
+  const t = easing(raw < 0 ? 0 : raw > 1 ? 1 : raw);
   return {
     rect: {
       x: lerp(from.rect.x, to.rect.x, t),
@@ -177,14 +161,8 @@ function lerpFrame(from: Frame, to: Frame, t: number, settled: boolean): Frame {
     // Stacking is discrete, not interpolated. Rise before motion starts; on the
     // return trip remain elevated until the geometry has stopped overlapping its
     // neighbors, then settle into the lower target band.
-    layer: settled ? to.layer : Math.max(from.layer, to.layer),
+    layer: raw >= 1 ? to.layer : Math.max(from.layer, to.layer),
   };
-}
-
-/** Whether two frames are close enough to treat as "no visual change" (so the
- *  segment can start already-settled, keeping `settledAt` honest). */
-function framesClose(a: Frame, b: Frame): boolean {
-  return rectsClose(a.rect, b.rect, 0.01) && Math.abs(a.opacity - b.opacity) < 0.01 && a.layer === b.layer;
 }
 
 export function createAnimator({ durationMs }: { durationMs: number | (() => number) }): LathAnimator {
@@ -195,25 +173,10 @@ export function createAnimator({ durationMs }: { durationMs: number | (() => num
   let anims = new Map<string, Segment>();
   const dying = new Map<string, Segment>();
 
-  const sample = (seg: Segment, now: number): Frame => {
-    const raw = seg.duration <= 0 ? 1 : (now - seg.start) / seg.duration;
-    const clamped = raw < 0 ? 0 : raw > 1 ? 1 : raw;
-    return lerpFrame(seg.from, seg.to, seg.easing(clamped), clamped >= 1);
-  };
-
-  const framesAt = (now: number): Map<string, Frame> => {
-    const out = new Map<string, Frame>();
-    for (const [id, seg] of anims) out.set(id, sample(seg, now));
-    for (const [id, seg] of dying) out.set(id, sample(seg, now));
-    return out;
-  };
-
   return {
     retarget(targets, now, enters, retargetOpts) {
       const snap = retargetOpts?.snap ?? false;
-      // Snapshot current frames BEFORE mutating so each retarget starts from the
-      // leaf's present position (interruptible by construction).
-      const current = framesAt(now);
+      // Read the old segments until every survivor has sampled the same instant.
       const next = new Map<string, Segment>();
       const duration = currentDuration();
 
@@ -223,25 +186,28 @@ export function createAnimator({ durationMs }: { durationMs: number | (() => num
         if (dying.has(id)) continue;
 
         const to: Frame = { rect: toRect, opacity: 1, layer: retargetOpts?.layers?.get(id) ?? LATH_LAYER_TILED };
-        let from: Frame;
-        // A leaf already on screen moves on the in-out; one entering eases out.
-        let easing = LATH_EASING;
-        if (snap) {
-          from = to;
-        } else if (anims.has(id)) {
-          from = current.get(id) ?? to;
-          if (!retargetOpts?.answer) easing = LATH_MOVE_EASING;
-        } else {
-          const enter = enters?.get(id);
-          if (!enter) from = to;
-          // An edge grows the leaf out of that boundary from nothing; an explicit rect
-          // is a still-mounted parked leaf resuming from the viewport it held.
-          else if (typeof enter === 'string') from = { rect: collapsedRect(toRect, enter), opacity: 0, layer: to.layer };
-          else from = { rect: enter, opacity: 1, layer: to.layer };
+        const live = snap ? undefined : anims.get(id);
+        const enter = snap || live ? undefined : enters?.get(id);
+        let from = to;
+        if (live) {
+          from = sample(live, now);
+        } else if (typeof enter === 'string') {
+          // Collapse against the entering edge, or both axes for a top-left refill.
+          const { x, y, width, height } = toRect;
+          const rect = {
+            x: enter === 'right' ? x + width : x,
+            y: enter === 'bottom' ? y + height : y,
+            width: enter === 'top' || enter === 'bottom' ? width : 0,
+            height: enter === 'left' || enter === 'right' ? height : 0,
+          };
+          from = { rect, opacity: 0, layer: to.layer };
+        } else if (enter) {
+          from = { rect: enter, opacity: 1, layer: to.layer };
         }
-        // Unchanged (or snapped) leaves start already-settled so `settledAt` and the
-        // adapter's tick loop don't spin on frames that never move.
-        const start = snap || framesClose(from, to) ? now - duration : now;
+        const easing = live && !retargetOpts?.answer ? LATH_MOVE_EASING : LATH_EASING;
+        const settled = from === to || (rectsClose(from.rect, toRect, 0.01)
+          && Math.abs(from.opacity - 1) < 0.01 && from.layer === to.layer);
+        const start = settled ? now - duration : now;
         next.set(id, { from, to, start, duration, easing });
       }
 
@@ -276,7 +242,12 @@ export function createAnimator({ durationMs }: { durationMs: number | (() => num
 
     isDying: (id) => dying.has(id),
 
-    framesAt,
+    framesAt(now) {
+      const out = new Map<string, Frame>();
+      for (const [id, seg] of anims) out.set(id, sample(seg, now));
+      for (const [id, seg] of dying) out.set(id, sample(seg, now));
+      return out;
+    },
 
     settledAt(now) {
       for (const seg of anims.values()) if (now < seg.start + seg.duration) return false;

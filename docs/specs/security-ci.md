@@ -40,7 +40,7 @@ The [tend](https://github.com/max-sixty/tend) agent harness runs as the GitHub u
 
 A prompt injection can push a workflow that sends a repo-level secret to an external URL: the harness reads PR descriptions, diffs, issue text, comments, and CI logs, all attacker-influenceable; admin-gated release paths stay sealed, but a workflow on a bot-pushed feature branch executes with repo-level secrets in scope.
 
-A fork PR's tree reaches the agent's copy-on-write view while the privileged `pull_request_target` workspace holds the base tree, so tend's `shared/steps/restore-sensitive-config.sh` reverts the project-instruction paths (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json`) from the reviewed base branch before the agent starts; **that control's completeness is a property of the pinned upstream version** (rationale).
+A fork PR's tree reaches the agent's copy-on-write view while the privileged `pull_request_target` workspace holds the base tree, so tend's `restore_sensitive_config` (`generator/src/tend/runtime/shared/event_checkout.py`) reverts the project-instruction paths (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json`) from the reviewed base branch before the agent starts; **that control's completeness is a property of the pinned upstream version** (rationale).
 
 Trusted runner steps receive the real `TEND_BOT_TOKEN` and Anthropic credentials and provision the credential-injecting proxy; setup strips the checkout credential before the separate, non-sudo agent starts (rationale).
 

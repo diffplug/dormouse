@@ -41,6 +41,7 @@ import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor } from 'dor-lib-co
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { BrowserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
 import { iframeRefusal } from './browser-url';
+import { messageOf } from '../../lib/errors';
 import {
   BrowserProviderIcon,
   BROWSER_DISPLAY_LABEL,
@@ -106,7 +107,7 @@ export function AgentBrowserScreenModal({
       setConfig(result.config);
       setPreset(userEdited.current ? '' : matchingBrowserViewportPreset(result.config, initialSetting) ?? '');
     }).catch((error: unknown) => {
-      if (active) setConfigError(error instanceof Error ? error.message : String(error));
+      if (active) setConfigError(messageOf(error));
     });
     return () => { active = false; };
   }, [controller.cwd]);
@@ -183,7 +184,7 @@ export function AgentBrowserScreenModal({
     else if (switchingMode) actions.setRenderMode?.(renderMode, { viewport });
     else if (!viewportDisabled && target === 'sync') actions.engageSync();
     else if (!viewportDisabled && actions.applyViewportSetting) {
-      void actions.applyViewportSetting(viewport).then(onClose, (error: unknown) => setApplyError(error instanceof Error ? error.message : String(error)));
+      void actions.applyViewportSetting(viewport).then(onClose, (error: unknown) => setApplyError(messageOf(error)));
       return;
     }
     onClose();

@@ -104,15 +104,16 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
   return `frame-ancestors 'self' ${embedderOrigins.join(' ')}`;
 }
 
-// The fixed, Dormouse-owned shim — like agent-browser's EDIT_SCRIPTS, never
+// The fixed, Dormouse-owned shim — like the browser host's EDIT_SCRIPTS, never
 // user-supplied, so it is not an eval vector. Injected inline into served HTML;
 // this is why the default drops upstream CSP whole rather than per-directive (an
 // inline script needs `script-src` gone as much as the frame needs
-// `frame-ancestors` gone). It posts nine message kinds to the Wall and nothing
+// `frame-ancestors` gone). It posts these message kinds to the Wall and nothing
 // else (every keystroke but the sidebar chord flows to the page). A nested
-// document relays the four pane-level kinds through its same-origin proxy
-// parents until the outer document reaches the app; its document-level location
-// stays inside the outer frame:
+// document relays the pane-level kinds (`leader`, `pointerdown`,
+// `sidebar-toggle`, `open-window`) through its same-origin proxy parents until
+// the outer document reaches the app; its document-level location stays inside
+// the outer frame:
 //   - `leader`: the app's command-mode gesture, detected by the Wall's own
 //     `dualTap` embedded as source, so the global chord keeps working with the
 //     frame focused. No key completes it until the gesture arrives.
@@ -153,8 +154,8 @@ export function iframeShim(embedderOrigin: string): string {
   if(!P||P===window)return;
   // Address each hop to the proxy's own origin and the app origin, never '*'.
   // Exactly one matches: a nested frame reaches its same-origin parent, while
-  // the outer frame reaches the app. Relays accept only the three pane-level
-  // shapes below, so unrelated same-origin application messages and a nested
+  // the outer frame reaches the app. Relays accept only the pane-level shapes
+  // below, so unrelated same-origin application messages and a nested
   // document's location never escape.
   function send(m){try{P.postMessage(m,location.origin);}catch(e){}try{P.postMessage(m,TARGET);}catch(e){}}
   function post(t,d){var m={__dormouse:t};if(d)for(var k in d)m[k]=d[k];send(m);}

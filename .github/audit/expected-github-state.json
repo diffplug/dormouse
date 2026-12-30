@@ -36,6 +36,13 @@
       "exclude": [],
       "rules": ["deletion", "update"],
       "bypass": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "exempt" }]
+    },
+    "Submodule pin check": {
+      "target": "branch",
+      "include": ["~DEFAULT_BRANCH"],
+      "exclude": [],
+      "rules": ["required_status_checks"],
+      "bypass": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "always" }]
     }
   },
   "botCollaborator": { "login": "dormouse-bot", "forbiddenRoles": ["admin", "maintain"] },

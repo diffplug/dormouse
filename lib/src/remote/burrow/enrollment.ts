@@ -25,6 +25,7 @@ import {
   type BurrowEnrollResponse,
 } from 'remote-lib-common';
 import { BURROW_REQUEST_TIMEOUT_MS } from './burrow-fetch';
+import { messageOf } from '../../lib/errors';
 
 export interface BurrowEnrollment {
   /**
@@ -245,7 +246,7 @@ export async function performEnrollment(
   try {
     body = await response.json();
   } catch (error) {
-    throw new Error(`Could not enroll: the Relay did not answer JSON (${errorMessage(error)})`);
+    throw new Error(`Could not enroll: the Relay did not answer JSON (${messageOf(error)})`);
   }
   return enrollmentFrom(relayOrigin, body, label, noiseStatic);
 }
@@ -466,7 +467,7 @@ export async function pollHostedApproval<T>(
     const answer = parse(parseJson(text));
     if (answer !== null) return answer;
   } catch (error) {
-    return { status: 'failed', message: errorMessage(error) };
+    return { status: 'failed', message: messageOf(error) };
   }
   return { status: 'failed', message: 'Could not enroll: the Relay’s answer was not an enrollment poll.' };
 }
@@ -493,7 +494,7 @@ async function mintNoiseStatic(): Promise<EnrollmentStatic> {
     material = await mintNoiseStaticKeyPair();
   } catch (error) {
     throw new Error(
-      `Could not enroll: this build cannot generate the X25519 key remote control requires (${errorMessage(error)})`,
+      `Could not enroll: this build cannot generate the X25519 key remote control requires (${messageOf(error)})`,
     );
   }
   // Checked against the guard the enrollment must pass, so a runtime whose
@@ -528,8 +529,4 @@ function parseJson(text: string): unknown {
   } catch {
     return null;
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
