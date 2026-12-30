@@ -33,6 +33,7 @@ interface ChatFlags {
   readonly turns?: number;
   readonly full?: boolean;
   readonly noStart?: boolean;
+  readonly focus?: boolean;
   readonly workspace?: string;
 }
 
@@ -41,7 +42,7 @@ const ACTIONS = {
   show: '<chat|surface> [--json]',
   read: '<chat|surface> [--turns n|--full] [--json]',
   open: '<chat> [--no-start] [--workspace ref] [--json]',
-  fork: '<chat|surface> [--workspace ref] [--json]',
+  fork: '<chat|surface> [--focus] [--workspace ref] [--json]',
 } as const;
 
 type ChatAction = keyof typeof ACTIONS;
@@ -53,7 +54,7 @@ const ACTION_FLAGS: Record<ChatAction, readonly (keyof ChatFlags)[]> = {
   show: ['json'],
   read: ['json', 'turns', 'full'],
   open: ['json', 'noStart', 'workspace'],
-  fork: ['json', 'workspace'],
+  fork: ['json', 'focus', 'workspace'],
 };
 
 /** How each owner resumes a chat (`open`), and branches one (`fork`). */
@@ -92,7 +93,7 @@ show prints a chat's owner, id, name, cwd, last update, transcript file, parent 
 
 read prints the chat's latest ${DEFAULT_TURNS} turns (--turns n, or --full for all): each person's message, then the agent's replies, with one line per tool call. Tool output and reasoning are left out; the transcript file has them. read on a Surface that shows no chat prints its screen and scrollback instead (the last ${SCREEN_LINES} lines, or all with --full), its first line saying so, so "read surface:N" works whatever runs there.
 
-open reveals the Surface showing the chat that most recently had focus; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent; the original is left as it was.
+open reveals the Surface showing the chat that most recently had focus; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. --no-start only reveals, failing when no Surface shows the chat. fork starts a new terminal Surface on a branch of the chat, with the same agent, leaving focus where it is unless --focus; the original is left as it was. Either prints the new Surface with command_state unconfirmed: the agent may not have started yet.
 
 Surface verbs (read, send, await, kill, set, move) take a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
 
@@ -109,6 +110,7 @@ JSON output: open and fork give { status (revealed, opened, or forked), surface_
         turns: { kind: 'parsed', parse: (value) => parsePositiveInt(value, '--turns'), brief: 'read: this many of the latest turns.', optional: true, placeholder: 'n' },
         full: { kind: 'boolean', brief: 'read: the whole chat.', optional: true, withNegated: false },
         noStart: { kind: 'boolean', brief: 'open: only reveal a Surface already showing the chat.', optional: true, withNegated: false },
+        focus: { kind: 'boolean', brief: 'fork: focus the new Surface.', optional: true, withNegated: false },
         workspace: { ...workspaceFlag, brief: 'open, fork: the Workspace a new Surface goes in.' },
       },
       positional: {
@@ -339,30 +341,37 @@ async function readChat(chats: ChatHost, chat: ChatRecord, surfaces: string[], f
 async function openChat(action: 'open' | 'fork', chats: ChatHost, chat: ChatRecord, surfaces: string[], flags: ChatFlags, options: CliOptions): Promise<string> {
   const client = requireControlClient(options);
   if (client instanceof Error) throw client;
-  const render = (status: 'revealed' | 'opened' | 'forked', surface: string) => (flags.json === true
-    ? renderPrintableJson({ status, surface_id: surface, chat: chat.handle })
-    : `${status} ${surface}  ${chat.handle}\n`);
+  if (action === 'open' && surfaces[0] !== undefined) {
+    await client.setSurface({ surfaces: [surfaces[0]], focus: true });
+    return flags.json === true
+      ? renderPrintableJson({ status: 'revealed', surface_id: surfaces[0], chat: chat.handle })
+      : `revealed ${surfaces[0]}  ${chat.handle}\n`;
+  }
   if (action === 'open') {
-    if (surfaces[0] !== undefined) {
-      await client.setSurface({ surfaces: [surfaces[0]], focus: true });
-      return render('revealed', surfaces[0]);
-    }
     if (flags.noStart === true) throw new Error(`no Surface in this Window shows ${chat.handle}; dor chat open without --no-start resumes it`);
     // A Surface in another Window, or a terminal outside Dormouse, can be running it.
     const live = await chats.livePids(chat, options.env ?? {});
+    if (live === null) throw new Error(`cannot tell whether a process here runs ${chat.handle}, so not resuming it; dor chat fork branches it`);
     if (live.length > 0) {
       throw new Error(`${chat.handle} is already running (pid ${live.join(', ')}) where no Surface in this Window shows it; not resuming a second copy. dor chat fork branches it`);
     }
   }
-  const { surfaceId } = await client.splitSurface({
+  // Claude finds a session only from the directory that made it.
+  if (chat.cwd !== null && !options.host.isDirectory(chat.cwd)) throw new Error(`${chat.handle} started in ${chat.cwd}, which no longer exists`);
+  const { surfaceId, commandState } = await client.splitSurface({
     command: OWNER_COMMANDS[chat.owner][action](chat.id),
     cwd: chat.cwd ?? callerWorkingDirectory(undefined, options),
     direction: 'auto',
     minimized: false,
-    focus: true,
+    focus: action === 'open' || flags.focus === true,
     ...workspaceParam(flags.workspace),
   });
-  return render(action === 'open' ? 'opened' : 'forked', surfaceId);
+  const status = action === 'open' ? 'opened' : 'forked';
+  // A fork's own handle is known only once its agent writes it.
+  const from = action === 'open' ? { chat: chat.handle } : { source_chat: chat.handle };
+  return flags.json === true
+    ? renderPrintableJson({ status, command_state: commandState, surface_id: surfaceId, ...from })
+    : `${status} ${surfaceId}  ${action === 'open' ? '' : 'from '}${chat.handle}\n`;
 }
 
 /** `printable` line by line: the agents' text is theirs to wrap. */

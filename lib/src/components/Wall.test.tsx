@@ -6706,23 +6706,24 @@ it('cancels an interrupted leader without leaving passthrough', async () => {
   expect(container.querySelector('[data-session-id="surface:a"]')?.getAttribute('data-focused')).toBe('false');
 });
 
+// Its own ids: when a Surface last took focus outlives its Wall, keyed by id.
 it('lists when each pane last took focus, and records none while its Workspace is inactive', async () => {
   const list = async () => {
     const respond = vi.fn();
-    await act(async () => dispatchDorControlRequest({ requestId: 'focused-at', surfaceId: 'surface:a', method: 'surface.list', params: {} }, respond));
+    await act(async () => dispatchDorControlRequest({ requestId: 'focused-at', surfaceId: 'surface:fa', method: 'surface.list', params: {} }, respond));
     await flush();
     return Object.fromEntries(respond.mock.calls[0][0].result.surfaces.map((s: { id: string; focusedAt?: number }) => [s.id, s.focusedAt]));
   };
   const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
   try {
-    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} active={false} />));
-    expect(await list()).toEqual({ 'surface:a': undefined, 'surface:b': undefined });
-    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} />));
+    await act(async () => root.render(<Wall initialPaneIds={['surface:fa', 'surface:fb']} active={false} />));
+    expect(await list()).toEqual({ 'surface:fa': undefined, 'surface:fb': undefined });
+    await act(async () => root.render(<Wall initialPaneIds={['surface:fa', 'surface:fb']} />));
     const selected = Object.entries(await list()).filter(([, at]) => at === 1000).map(([id]) => id);
     expect(selected).toHaveLength(1);
     now.mockReturnValue(2000);
-    const other = selected[0] === 'surface:a' ? 'surface:b' : 'surface:a';
-    await act(async () => dispatchDorControlRequest({ requestId: 'focus', surfaceId: 'surface:a', method: 'surface.set', params: { surfaces: [other], focus: true } }, vi.fn()));
+    const other = selected[0] === 'surface:fa' ? 'surface:fb' : 'surface:fa';
+    await act(async () => dispatchDorControlRequest({ requestId: 'focus', surfaceId: 'surface:fa', method: 'surface.set', params: { surfaces: [other], focus: true } }, vi.fn()));
     await flush();
     expect(await list()).toEqual({ [selected[0]]: 1000, [other]: 2000 });
   } finally {

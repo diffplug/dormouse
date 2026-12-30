@@ -52,12 +52,12 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 | `show` | Owner, id, name, cwd, last update, transcript, parent chat, the Surfaces showing it |
 | `read` | The latest turns, `--full` for all: each person's message, the agent's replies, one line per tool call |
 | `open` | Reveals a Surface showing the chat; else resumes it in a new terminal Surface. `--no-start` only reveals |
-| `fork` | A new terminal Surface on a branch of the chat, same agent |
+| `fork` | A new terminal Surface on a branch of the chat, same agent, focused only with `--focus` |
 
 - `show` and `read` take a chat handle or a Surface target (`docs/specs/dor-cli.md` -> "Handle Model"); a Surface target, refused where `dor read` refuses it, means the chat it shows. **A terminal showing none fails with `NO_CHAT`, `read` excepted.**
 - **`read` on a Surface showing no chat returns its screen and scrollback**, its first line saying so, so "read surface:N" is one command whatever runs there (rationale).
 - **Must refuse a chat handle whose owner is missing or unknown**, naming the `chat:<owner>_<id>` form.
-- `open` and `fork` place their Surface as `dor split` does, beside the caller, and take `--workspace`. **Must start a resumed or forked chat in its recorded cwd**: Claude finds a session only from the directory that made it.
+- `open` and `fork` place their Surface as `dor split` does, beside the caller, take `--workspace`, and report its `command_state` (`docs/specs/dor-cli.md` -> "Command state"); `fork` names the chat it branched as `source_chat`. **Must start a resumed or forked chat in its recorded cwd, refusing when that is gone**: Claude finds a session only from the directory that made it.
 
 | Owner | Resume | Fork |
 | --- | --- | --- |
@@ -69,13 +69,13 @@ Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 ### One live place
 
 - **Never give a live chat's history a second process**: `open` reveals a Surface already showing the chat (the one most recently focused, when several do) instead of resuming it again, and Dormouse never resumes a chat headless.
-- **Must refuse to resume a chat any process runs**, where no Surface of this Window shows it (a Surface of another Window, or a terminal outside Dormouse), going by the owner's files: a Claude per-process record naming the chat whose pid runs, or a process holding the Codex rollout open. **Must fail, never resume, when the host cannot list the Window's Surfaces.**
+- **Must refuse to resume a chat any process runs**, where no Surface of this Window shows it (a Surface of another Window, or a terminal outside Dormouse), going by the owner's files: a Claude per-process record naming the chat whose pid runs, or a process holding any copy of the Codex rollout open. **Must fail, never resume, when the host cannot list the Window's Surfaces or those files cannot be read**, Codex's on Windows among them.
 
 ### Handles in Surface verbs
 
-`dor read`, `send`, `await`, `kill`, `set`, and `move` take a chat handle as the Surface showing it, resolved by `dor` against this Window's Surfaces before the request: **a chat none shows fails, naming `dor chat open`; a chat several show fails, listing them.**
+`dor read`, `send`, `await`, `kill`, `set`, and `move` take a chat handle as the Surface showing it, resolved by `dor` against this Window's Surfaces (in VS Code, the caller's Workspace) before the request: **a chat none shows fails, naming `dor chat open`; a chat several show fails, listing them.**
 
-Source of truth: `surfaceTarget` in `dor/src/commands/chat.ts`.
+Source of truth: `surfaceTargets` in `dor/src/commands/chat.ts`.
 
 ## Future
 
@@ -95,6 +95,7 @@ Source of truth: `surfaceTarget` in `dor/src/commands/chat.ts`.
 - Owners for the rest of `CODING_AGENTS` (Pi, GitHub Copilot, Antigravity, Warp, Cursor, Muse), as each agent's stores allow.
 - A chat id carried by an agent's `OSC 7577` report (`docs/compatible-agents.md` -> "Program resume reports"), replacing the process lookup for an agent that reports one.
 - Codex's live chat on Windows, where finding the rollout a process holds open needs another lookup.
+- One `open` at a time per chat: two at once can both find it not running and resume it twice, until the host holds the handle from the check to the agent's start.
 - An agent installed as a Node script, whose process is named `node`, not its command.
 - An agent under Git Bash on Windows, whose MSYS exec breaks the parent chain the lookup walks; port scanning repairs it.
 - Claude subagent transcripts by handle: `dor chat read --subagent`.

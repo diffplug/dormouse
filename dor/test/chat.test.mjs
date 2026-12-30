@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, open, rm, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../dist/cli.js';
@@ -265,20 +265,42 @@ test('open reveals the Surface showing a chat, else resumes it where it started;
     await mkdir(join(claude, 'sessions'));
     await writeFile(join(claude, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'c1' }));
     const host = recordingClient([terminal('surface:3', { owner: 'claude', pid: 42 })]);
-    const run = async (...args) => JSON.parse((await runCli([...args, '--json'], { host: NODE_HOST, env, client: host })).stdout);
+    const gone = new Set();
+    const cli = { ...NODE_HOST, isDirectory: (path) => !gone.has(path) };
+    const run = async (...args) => JSON.parse((await runCli([...args, '--json'], { host: cli, env, client: host })).stdout);
 
     assert.deepEqual(await run('chat', 'open', 'chat:claude_c1'), { status: 'revealed', surface_id: 'surface:3', chat: 'chat:claude_c1' });
     assert.deepEqual(host.calls.pop(), ['set', { surfaces: ['surface:3'], focus: true }]);
 
-    assert.deepEqual(await run('chat', 'open', 'chat:codex_x1'), { status: 'opened', surface_id: 'surface:9', chat: 'chat:codex_x1' });
+    assert.deepEqual(await run('chat', 'open', 'chat:codex_x1'), { status: 'opened', command_state: 'unconfirmed', surface_id: 'surface:9', chat: 'chat:codex_x1' });
     const [, opened] = host.calls.pop();
-    assert.deepEqual([opened.command, opened.cwd], [['codex', 'resume', 'x1'], '/other']);
+    assert.deepEqual([opened.command, opened.cwd, opened.focus], [['codex', 'resume', 'x1'], '/other', true]);
+    gone.add('/other');
+    assert.match((await run('chat', 'open', 'chat:codex_x1')).error.message, /started in \/other, which no longer exists/);
+    assert.equal(host.calls.length, 0);
 
     assert.equal((await run('chat', 'open', 'chat:codex_x1', '--no-start')).error.code, 'COMMAND_FAILED');
 
-    assert.equal((await run('chat', 'fork', 'surface:3')).status, 'forked');
+    assert.deepEqual(await run('chat', 'fork', 'surface:3'), { status: 'forked', command_state: 'unconfirmed', surface_id: 'surface:9', source_chat: 'chat:claude_c1' });
     const [, forked] = host.calls.pop();
-    assert.deepEqual([forked.command, forked.cwd], [['claude', '--resume', 'c1', '--fork-session'], '/repo']);
+    assert.deepEqual([forked.command, forked.cwd, forked.focus], [['claude', '--resume', 'c1', '--fork-session'], '/repo', false]);
+    await run('chat', 'fork', 'surface:3', '--focus');
+    assert.equal(host.calls.pop()[1].focus, true);
+  });
+});
+
+test('open refuses to resume a chat when its owner\'s live records cannot be read', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'), { mode: 0o000 });
+    try {
+      const host = recordingClient([]);
+      const cli = { ...NODE_HOST, isDirectory: () => true };
+      const result = JSON.parse((await runCli(['chat', 'open', 'chat:claude_c1', '--json'], { host: cli, env, client: host })).stdout);
+      assert.match(result.error.message, /cannot tell whether a process here runs chat:claude_c1/);
+      assert.equal(host.calls.length, 0);
+    } finally {
+      await chmod(join(claude, 'sessions'), 0o755);
+    }
   });
 });
 

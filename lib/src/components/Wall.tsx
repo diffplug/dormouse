@@ -211,6 +211,11 @@ function replaceWithTerminal(lath: LathWallEngine, id: string, newId: string): v
 
 // --- Main component ---
 
+/** When each Surface last took the Window's focus: selected while its Wall's Workspace is active.
+ *  Kept by id across Walls, so a Surface moved to another Workspace keeps it; `dor chat open`
+ *  reveals the most recent of several. */
+const surfaceFocusedAt = new Map<string, number>();
+
 export function Wall({
   initialPaneIds,
   initialMode = 'command',
@@ -399,11 +404,8 @@ export function Wall({
   selectedIdRef.current = selectedId;
   const selectedTypeRef = useRef(selectedType);
   selectedTypeRef.current = selectedType;
-  // When each pane last took the Window's focus: selected while this Wall's
-  // Workspace is active. `dor chat open` reveals the most recent of several.
-  const focusedAtRef = useRef(new Map<string, number>());
   useEffect(() => {
-    if (active && selectedType === 'pane' && selectedId !== null) focusedAtRef.current.set(selectedId, Date.now());
+    if (active && selectedType === 'pane' && selectedId !== null) surfaceFocusedAt.set(selectedId, Date.now());
   }, [active, selectedId, selectedType]);
   const doorsRef = useRef(doors);
   doorsRef.current = doors;
@@ -1467,7 +1469,7 @@ export function Wall({
         renderMode,
         title,
         focused: source.id === activeId,
-        ...(focusedAtRef.current.has(source.id) ? { focusedAt: focusedAtRef.current.get(source.id) } : {}),
+        ...(surfaceFocusedAt.has(source.id) ? { focusedAt: surfaceFocusedAt.get(source.id) } : {}),
         view,
         cwd: terminalBacked ? (state.cwd?.path ?? null) : null,
         activity: shellActivity ? shellActivity.kind : null,
