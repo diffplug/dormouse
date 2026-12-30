@@ -13,6 +13,7 @@ import { CONTROL_OR_FORMAT_TEXT, hasControlOrFormatCharacters } from 'dor/comman
 import { isToolRender, TOOL_RENDERS, type ToolRender } from '../lib/platform/tool-types';
 import type { BrowserViewportSelection } from 'dor-lib-common/browser-viewports';
 import { parseBrowserConfig, parseViewportSelection, type BrowserConfigLayer } from './browser-config';
+import { messageOf } from '../lib/errors';
 
 /** Where a tool file came from. `import` is a file a user-file import reads:
  * parsed as a project file, minus the checkout lint, since its one clone
@@ -136,7 +137,7 @@ function browserFromDocument(doc: Record<string, unknown> | undefined, path: str
   try {
     return parseBrowserConfig(doc.browser, `${path}: browser`);
   } catch (error) {
-    throw new ToolFileError(error instanceof Error ? error.message : String(error));
+    throw new ToolFileError(messageOf(error));
   }
 }
 
@@ -308,7 +309,7 @@ export function parseToolFile(
       if (rawEntry.viewport !== undefined) viewport = parseViewportSelection(rawEntry.viewport, `${where}.viewport`);
       if (render === 'iframe' && viewport !== undefined && viewport !== 'pane-sync') throw new Error(`${where}: iframe Tools require viewport: pane-sync`);
     } catch (error) {
-      throw new ToolFileError(error instanceof Error ? error.message : String(error));
+      throw new ToolFileError(messageOf(error));
     }
 
     const rawPort = rawEntry.port;

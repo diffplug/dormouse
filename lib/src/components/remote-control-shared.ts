@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { getNetworkPolicySnapshot, subscribeToNetworkPolicy } from '../remote/burrow/network-policy-store';
 import type { PathRefusal } from '../remote/direct/path-refusal';
 import type { NetworkPolicy } from '../remote/network-policy';
+import { messageOf } from '../lib/errors';
 
 /**
  * What the Remote control choices' two QR panels share: the Relay's "Set up a
@@ -45,7 +46,7 @@ export function useBusyAction() {
       await action();
       return true;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(messageOf(caught));
       return false;
     } finally {
       setBusy(false);

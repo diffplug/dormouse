@@ -19,6 +19,7 @@ import { writeJsonAtomic } from './atomic-json-file';
 import { ToolFileError, parseToolFile, type ToolEntry, type ToolFile } from './tool-registry';
 import { resolveUpstreamUrl } from './git-upstream';
 import { resolveToolInput, type ToolInput } from './tool-input';
+import { messageOf } from '../lib/errors';
 
 export const TOOL_FILE_NAME = 'dormouse.yml';
 /**
@@ -299,7 +300,7 @@ export async function lookupTool(
   try {
     input = await resolveToolInput(entry, { here: projectRoot, cwd, args });
   } catch (error) {
-    return { status: 'error', message: error instanceof Error ? error.message : String(error) };
+    return { status: 'error', message: messageOf(error) };
   }
 
   const grant = await projectGrant(projectRoot, trust, resolveUpstream);

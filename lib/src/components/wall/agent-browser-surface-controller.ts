@@ -63,6 +63,7 @@ import {
   type AgentBrowserStreamStatus as StreamStatus,
   type AgentBrowserTab as StreamTab,
 } from './agent-browser-connection';
+import { messageOf } from '../../lib/errors';
 
 // A hidden-but-mounted (or detached) pane parks after this delay rather than
 // immediately, so quick visibility flips — or a StrictMode unmount→remount —
@@ -895,7 +896,7 @@ export class AgentBrowserSurfaceController {
       return this.bringUp(phase, (requestId, initialViewport) => browser.launch({ url: target, tabs, headed, requestId, initialViewport }));
     };
     const opened = browser && target && closing ? closing.then(open) : open();
-    opened.catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+    opened.catch((error: unknown): BrowserResult => ({ ok: false, error: messageOf(error) }))
       .then((res) => {
         if (this.phase !== phase) {
           // The browser that came up belongs to nobody: close a session the
@@ -980,7 +981,7 @@ export class AgentBrowserSurfaceController {
       ? this.bringUp(phase, (requestId, initialViewport) => browser.attach({ url, tabs: this.launchTabs(url), headed: this.headed, requestId, initialViewport }))
       : browser.attach({ headed: this.headed });
     attached
-      .catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown): BrowserResult => ({ ok: false, error: messageOf(error) }))
       .then((res) => {
         if (this.phase !== phase) return;
         // Only a gone daemon is relaunched at the page; a live one was only
@@ -1503,7 +1504,7 @@ export class AgentBrowserSurfaceController {
     this.writeParams({ renderMode: this.renderMode() });
     abDebugLog(`[ab-panel] ${headed ? 'popOut' : 'popIn'} -> ${JSON.stringify({ session, url: target })}`);
     this.bringUp(phase, (requestId, initialViewport) => this.handle()!.launch({ url: target, tabs: this.launchTabs(target), headed, requestId, initialViewport }))
-      .catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown): BrowserResult => ({ ok: false, error: messageOf(error) }))
       .then((res) => {
       abDebugLog(`[ab-panel] relaunch result ${JSON.stringify(res)}`);
       // Closed meanwhile, the host closes what this brought up after it.
