@@ -249,8 +249,8 @@ test('WSLENV forwards every DORMOUSE_* variable the dor CLI reads', () => {
   const fs = require('node:fs');
   const root = path.join(__dirname, '..', '..');
   const forwarded = new Set(WSL_CLI_ENV);
-  // Set by the builtin Tools for their own PowerShell child, never read from the pane.
-  const notFromPane = new Set(['DORMOUSE_SAVE_SIBLING', 'DORMOUSE_SAVE_TARGET', 'DORMOUSE_SAVE_BACKUP']);
+  // Set by dor and the builtin Tools for their own PowerShell child, never read from the pane.
+  const notFromPane = new Set(['DORMOUSE_HELD_FILES', 'DORMOUSE_SAVE_SIBLING', 'DORMOUSE_SAVE_TARGET', 'DORMOUSE_SAVE_BACKUP']);
   // dor and the packages it bundles or loads at runtime.
   for (const dir of ['dor/src', 'dor-lib-common/src', 'dor-tools/api/src', 'dor-tools/scaffold/src', 'dor-tools/suite/src']) {
     for (const file of fs.readdirSync(path.join(root, dir), { recursive: true })) {
