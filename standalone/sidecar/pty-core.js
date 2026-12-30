@@ -1906,7 +1906,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       cancelInput(id);
       ptys.delete(id);
       ptyShells.delete(id);
-      });
+    });
 
     if (config.cwdWarning) output(`\r\n${config.cwdWarning}\r\n`, p);
 
@@ -2139,7 +2139,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       stopPty(p);
       ptys.delete(id);
       ptyShells.delete(id);
-      }
+    }
   }
 
   function killAll() {

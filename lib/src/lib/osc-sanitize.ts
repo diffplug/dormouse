@@ -13,7 +13,8 @@ export function truncateText(input: string, limit: number): string {
 }
 
 /** Unicode direction controls (embeddings, overrides, isolates, marks): removed
- *  from text UI shows, so none can reorder how a filename or command reads. */
+ *  from titles, notification bodies, and OSC 7501 text, so none can reorder how
+ *  they read. Command lines and CWDs keep them. */
 export const DIRECTION_CONTROLS = /\p{Bidi_Control}/gu;
 
 /** Collapse control characters and runs of whitespace, drop direction controls,
@@ -28,7 +29,8 @@ export function sanitizeText(input: string, limit: number): string | null {
   return truncateText(collapsed, limit);
 }
 
-/** {@link sanitizeText} for a shell command line, which keeps its line breaks:
+/** {@link sanitizeText} for a shell command line, which keeps its line breaks
+ *  and direction controls:
  *  a whitespace run holding one (`\r\n` and `\r` included) collapses to `\n`,
  *  since an unquoted newline separates commands the way `;` does. */
 export function sanitizeCommandLine(input: string, limit: number): string | null {
