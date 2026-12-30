@@ -21,6 +21,7 @@ const {
   withConnectAddresses,
   parseNetTcpConnections,
   parseNetstatListening,
+  parseMsysPs,
   parseWindowsPortScan,
   WINDOWS_PORT_SCAN_SCRIPT,
   getListeningPortsForPids,
@@ -3318,4 +3319,28 @@ test('findAgentProcess finds the outermost agent beneath a shell, by executable 
   };
   assert.deepEqual(findAgentProcess(await readProcessTable({ platform: 'linux', fsModule }), 100, ['codex', 'claude']), { pid: 200, command: 'claude' });
   assert.equal(await readProcessTable({ platform: 'darwin', execFile: async () => { throw new Error('ps failed'); } }), null);
+});
+
+test('findAgentProcess follows Git Bash across the MSYS exec of a shell-script shim', () => {
+  // Git for Windows 2.56.1, 2026-12-30: one pane ran npm's `claude` shim, whose
+  // `sh` replaced the forked bash (26452) and so has no parent; another pane ran
+  // `claude.exe` itself, beneath a bash that waits for it.
+  const table = [
+    [23896, 20740, 'node.exe'],
+    [23624, 23896, 'bash.exe'], [26368, 23624, 'bash.exe'],
+    [30144, 16420, 'claude.exe'], [16420, 16680, 'claude.exe'], [16680, 26452, 'sh.exe'],
+    [24304, 23896, 'bash.exe'], [23492, 24304, 'bash.exe'], [21168, 23492, 'bash.exe'], [27060, 21168, 'claude.exe'],
+  ];
+  const msysRows = parseMsysPs([
+    '      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND',
+    '     1986    1925    1986      27060  cons0       4096 12:38:29 /c/Users/me/.local/bin/claude',
+    '     2216    2062    2216      16420  cons2       4096 12:39:38 /c/Users/me/.local/bin/claude',
+    '     1925       1    1925      23492  cons0       4096 12:38:18 /usr/bin/bash',
+    '     2062       1    2062      26368  cons2       4096 12:39:09 /usr/bin/bash',
+  ].join('\r\n'));
+  assert.equal(findAgentProcess(table, 23624, ['claude']), null);
+  // The outer process, not the helper it runs, nor another pane's.
+  assert.deepEqual(findAgentProcess(table, 23624, ['claude'], msysRows), { pid: 16420, command: 'claude' });
+  assert.equal(findAgentProcess(table, 23624, ['codex'], msysRows), null);
+  assert.deepEqual(findAgentProcess(table, 24304, ['claude']), { pid: 27060, command: 'claude' });
 });

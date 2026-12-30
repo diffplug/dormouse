@@ -31,7 +31,7 @@ Source of truth: `CODING_AGENTS` in `dor-lib-common/src/coding-agents.ts`; `node
 
 ## Which chat a Surface shows
 
-- **A `terminal` Surface shows the chat of its outermost agent process**: the shallowest descendant of its PTY, breadth first, whose executable the `CODING_AGENTS` entry its running command matches names. An agent another agent runs, such as Codex under Claude's Codex plugin, is its own chat, not the Surface's.
+- **A `terminal` Surface shows the chat of its outermost agent process**: the shallowest descendant of its PTY, breadth first and across a Git Bash shell's MSYS execs (rationale), whose executable the `CODING_AGENTS` entry its running command matches names. An agent another agent runs, such as Codex under Claude's Codex plugin, is its own chat, not the Surface's.
 - **Must ask the host only about a terminal whose running command is an agent with chats**, and **the host reads its process table at most once per settled command run**: it keeps one lookup for the run and its foreground process, a found process while it lives, and a miss only when read a few seconds into the run; a slow lookup leaves the row without a chat; `dor` reads the process's live chat at listing time, since one process can move between chats (rationale).
 - Other Surfaces show none.
 - Several Surfaces may show one chat, such as two terminals resuming one session.
@@ -97,7 +97,6 @@ Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 - Codex's live chat on Windows, where finding the rollout a process holds open needs another lookup.
 - One `open` at a time per chat: two at once can both find it not running and resume it twice, until the host holds the handle from the check to the agent's start.
 - An agent installed as a Node script, whose process is named `node`, not its command.
-- An agent under Git Bash on Windows, whose MSYS exec breaks the parent chain the lookup walks; port scanning repairs it.
 - Claude subagent transcripts by handle: `dor chat read --subagent`.
 - A chat's other branches: `read` follows a transcript's file order, not the branch a rewind left current.
 
