@@ -260,9 +260,11 @@ async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
 
 /**
  * Current Codex records each finished item (`event_msg` `item_completed`);
- * older rollouts carry only `user_message` / `agent_message` events. A resumed
- * rollout holds both, an event repeating each message an item records, so an
- * event is kept only where no item of the same role and text accounts for it.
+ * older rollouts carry only `user_message` / `agent_message` events. A rollout
+ * an older Codex began and a newer one resumed holds both: events up to its
+ * first item, then items, each echoed by an event built from its text parts
+ * alone. So events count only until the first item, and one echoing that
+ * first message just before it is dropped.
  */
 const CODEX_ROLES: Record<string, 'user' | 'assistant' | undefined> = {
   user_message: 'user', agent_message: 'assistant', UserMessage: 'user', AgentMessage: 'assistant',
@@ -271,27 +273,33 @@ const CODEX_ROLES: Record<string, 'user' | 'assistant' | undefined> = {
 const CODEX_TOOL_ITEMS = new Set(['CommandExecution', 'McpToolCall', 'FileChange', 'WebSearch', 'ImageView', 'Extension']);
 
 async function codexMessages(path: string): Promise<ChatMessage[]> {
-  const read: { message: ChatMessage; event: boolean }[] = [];
+  const messages: ChatMessage[] = [];
+  let items = false;
+  let echo: ChatMessage | null = null;
   await eachEntry(path, (entry) => {
     const payload = entry.payload as Entry | undefined;
     if (entry.type !== 'event_msg' || !payload) return;
     const eventRole = CODEX_ROLES[payload.type as string];
-    if (eventRole && typeof payload.message === 'string') read.push({ message: { role: eventRole, text: payload.message }, event: true });
+    if (eventRole && typeof payload.message === 'string') {
+      if (!items) messages.push(echo = { role: eventRole, text: payload.message });
+      return;
+    }
     const item = payload.type === 'item_completed' ? payload.item as Entry | undefined : undefined;
     if (!item || typeof item.type !== 'string') return;
     const role = CODEX_ROLES[item.type];
-    const text = role && Array.isArray(item.content) ? blockText(item.content) : '';
-    if (text) read.push({ message: { role: role!, text }, event: false });
-    else if (CODEX_TOOL_ITEMS.has(item.type)) read.push({ message: { role: 'tool', text: toolLine(item.type, item) }, event: false });
+    const content = Array.isArray(item.content) ? item.content : [];
+    if (!items && role && echo === messages.at(-1) && echo?.role === role && echo.text === codexEventText(content)) messages.pop();
+    items = true;
+    const text = role ? blockText(content) : '';
+    if (text) messages.push({ role: role!, text });
+    else if (CODEX_TOOL_ITEMS.has(item.type)) messages.push({ role: 'tool', text: toolLine(item.type, item) });
   });
-  const key = ({ role, text }: ChatMessage) => `${role}\0${text}`;
-  const recorded = new Map<string, number>();
-  for (const { message, event } of read) if (!event) recorded.set(key(message), (recorded.get(key(message)) ?? 0) + 1);
-  return read.flatMap(({ message, event }) => {
-    const left = event ? recorded.get(key(message)) ?? 0 : 0;
-    if (left > 0) recorded.set(key(message), left - 1);
-    return left > 0 ? [] : [message];
-  });
+  return messages;
+}
+
+/** A message item's text as Codex puts it in its echo event: the text parts alone, run together. */
+function codexEventText(content: unknown[]): string {
+  return content.map((block) => (isEntry(block) && typeof block.text === 'string' ? block.text : '')).join('');
 }
 
 // ---- Shared.

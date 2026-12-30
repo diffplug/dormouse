@@ -144,13 +144,15 @@ test('history holds up to what agents actually write: resumed rollouts, copies, 
     const id = '019b0000-0000-7000-8000-aaaaaaaaaaaa';
     const event = (type, message) => ({ type: 'event_msg', payload: { type, message } });
     const item = (item) => ({ type: 'event_msg', payload: { type: 'item_completed', item } });
-    // Begun by an older Codex (events only), resumed by a newer one (items, each echoed by an event).
+    // Begun by an older Codex (events only), resumed by a newer one (items, each echoed by an
+    // event of its text parts alone, before or after it).
     const rollout = lines(
       { type: 'session_meta', payload: { id, cwd: '/repo', source: 'cli', timestamp: '2026-12-17T10:00:00Z' } },
-      event('user_message', 'old ask'), event('agent_message', 'old answer'),
-      item({ type: 'UserMessage', content: [{ type: 'text', text: 'new ask' }] }), event('user_message', 'new ask'),
+      event('user_message', 'old ask'), event('agent_message', 'yes'),
+      event('user_message', 'new ask'),
+      item({ type: 'UserMessage', content: [{ type: 'text', text: 'new ask' }, { type: 'local_image', path: '/s.png' }] }),
       item({ type: 'SomeFutureItem' }),
-      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'new answer' }] }),
+      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'yes' }] }), event('agent_message', 'yes'),
     );
     await writeFile(join(day, `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
     await writeFile(join(codex, 'archived_sessions', `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
@@ -160,7 +162,7 @@ test('history holds up to what agents actually write: resumed rollouts, copies, 
     assert.deepEqual((await json('list')).chats.map((chat) => chat.chat).sort(), ['chat:claude_old', `chat:codex_${id}`]);
     assert.deepEqual((await json('read', 'chat:claude_old', '--turns', '1')).messages, [{ role: 'user', text: '[image]' }, { role: 'assistant', text: 'image answer' }]);
     const codexRead = await json('read', `chat:codex_${id}`, '--full');
-    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'old answer', 'new ask', 'new answer']);
+    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'yes', 'new ask\n[image]', 'yes']);
     // A file name's tail is not an id.
     const partial = await runCli(['chat', 'show', 'chat:codex_aaaaaaaaaaaa', '--json'], options);
     assert.match(JSON.parse(partial.stdout).error.message, /no such chat/);
