@@ -86,6 +86,13 @@ On macOS in November 2026, a Dormouse website Tool owned `*:5173` while an older
 
 **Why exactly those two directives and no more.** `dor ensure` and `dor agent-browser` are foundational command names, the least likely `dor` facts to drift, so a stub built only from them stays correct without maintenance — the point of committing it to a repo nobody will revisit. Every extra fact is one more thing that can go stale in every clone.
 
+
+**Why the user-level install writes both a skill and the block.** An agent loads a skill only when it judges the description relevant, which is softer than the pointer-only stub above, so the two directives still need the file the agent always loads; the skill adds discovery (`/dormouse` in Claude Code). Rex's installer (2026-12) writes the same pointer-at-the-CLI skill into both `~/.claude/skills` and `~/.agents/skills`. Gemini's block goes to `~/.gemini/GEMINI.md`, not `~/.gemini/AGENTS.md`: Gemini CLI reads only `GEMINI.md` unless its `context.fileName` setting says otherwise, while Antigravity reads both (their docs, 2026-12). Its skill shares `~/.agents/skills` with Codex: the Antigravity app reads no other folder of ours, and Gemini CLI reads that one before `~/.gemini/skills`, so a second copy there would only be shadowed. Byte-equality catches any edit, ours or the user's, as out of date, and the user decides whether to rewrite it. The revision exists because the standalone app and the VS Code extension each bundle the texts and update on different schedules: by bytes alone, whichever is older would call the newer install out of date and its Update would write the older text back, then the other would do the same (review of #2450, 2026-12).
+
+**Why one current install silences the nudge.** A user who wants Dormouse in one agent only would otherwise be nagged forever about the other.
+
+**Why a click hides the nudge for one launch only.** Opening Settings shows the user the choice, so declining it there must not leave the nudge behind for the rest of the session; asking again each launch keeps the skills, which make agents use the panes, from being forgotten (Ned, 2026-12-17).
+
 ## Focus intent
 
 One flag, no default, so nothing needs an exception. A bare `dor split` once took focus while `dor split --` did not, so an agent that forgot the `--` moved the user's keyboard into its pane mid-keystroke. A successor focused only what the caller's shell reported typed alone at a prompt, which then needed exceptions for `--minimize`, the preview slot, and an already-visible browser, and a mark on the webview's own requests (2026-11). A person who wants the result types `--focus`.

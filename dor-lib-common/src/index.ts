@@ -24,3 +24,4 @@ export {
   DEFAULT_PLAYWRIGHT_BIN,
 } from './browser-providers.js';
 export type { BrowserAutomationProvider } from './browser-providers.js';
+export { LOCAL_FILES } from './local-files.js';

@@ -91,7 +91,7 @@ Source of truth: `useHeaderTier` in `lib/src/components/wall/use-header-tier.ts`
 
 ## Baseboard
 
-**Must group the right-hand controls**, in order: the `N more →` overflow arrow, the live-minimized-pages count (`docs/specs/dor-browser.md` → "Resource Policy"), the host-supplied `notice` slot, the one-time connection indicator (`docs/specs/one-time.md` -> "Laptop UI"), the Improve Dormouse wrench on a host that sets `reapsTools`, then the always-present spoken-alarm, push, and Settings buttons.
+**Must group the right-hand controls**, in order: the `N more →` overflow arrow, the live-minimized-pages count (`docs/specs/dor-browser.md` → "Resource Policy"), the host-supplied `notice` slot, the agent-skills nudge (`docs/specs/dor-cli.md` → "Agent Skill"), the one-time connection indicator (`docs/specs/one-time.md` -> "Laptop UI"), the Improve Dormouse wrench on a host that sets `reapsTools`, then the always-present spoken-alarm, push, and Settings buttons.
 
 A minimized session becomes a door, showing its label plus the alert badge cluster (`docs/specs/alert.md` → Door); both speech states also name themselves in the Door's `title` and accessible name. **A Door's label is header-derived only for a terminal-backed Surface** (`hasTerminal`); any other keeps its stored title.
 
@@ -103,7 +103,7 @@ A minimized session becomes a door, showing its label plus the alert badge clust
 
 ### Baseboard responsive sizing
 
-- **Never give Doors the width of the right cluster's fixed controls** (page count, notice, one-time indicator, the three buttons).
+- **Never give Doors the width of the right cluster's fixed controls** (all but its overflow arrow).
 - **Must always show at least one Door**, even if it overflows; past that, Doors fit while room remains for an overflow arrow. A scrolled baseboard shows `← N more` and/or `N more →`; clicking one reveals one Door in that direction. One Door too long to fit between both arrows keeps both.
 - **An arrow hiding a ringing or TODO Door must say so**, visibly and in its accessible name.
 - **Must reveal the selected Door when selection or membership changes**, without overriding manual overflow scrolling.

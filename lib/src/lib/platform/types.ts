@@ -12,9 +12,11 @@ import type { IframeNetworkOffer, IframeProxyResult } from './iframe-proxy-types
 import type { ToolControlResult, ToolHostRequest, MintedLaunch, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { GitInfoResult } from './git-types';
+import type { AgentSkillsRequest, AgentSkillStatus } from 'dor-lib-common/agent-skills';
 
 export type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 export type { GitInfoResult } from './git-types';
+export type { AgentSkillsRequest, AgentSkillStatus } from 'dor-lib-common/agent-skills';
 import type { PersistedAlertState, PersistedWindow, WorkspaceId } from '../session-types';
 import { TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from 'dor-lib-common/terminal-context';
 
@@ -492,6 +494,11 @@ export interface PlatformAdapter {
   // (docs/specs/layout.md → "Workspace names"). Absent on a host with no local
   // filesystem, which names every Workspace by directory.
   gitInfo?(paths: string[]): Promise<GitInfoResult>;
+
+  // Settings → Agent skills: the user-level install's state once `request` is
+  // done (docs/specs/dor-cli.md → "Agent Skill"). Absent on a host with no home
+  // directory of the user's. A host failure rejects.
+  agentSkills?(request: AgentSkillsRequest): Promise<AgentSkillStatus[]>;
 
   // PTY event listeners. Every adapter dispatches live output through
   // `PtyDataDispatch` (`lib/src/lib/pty-flow.ts`).

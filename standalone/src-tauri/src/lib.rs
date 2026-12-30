@@ -1743,6 +1743,16 @@ fn git_info(
     request_from_sidecar_result(&state, "git:info", serde_json::json!({ "paths": paths }), Duration::from_secs(5))
 }
 
+// Settings → Agent skills: reads or changes the user-level agent-skill install
+// in the sidecar (shared lib/src/host/agent-skills.ts). Bridge only.
+#[tauri::command(async)]
+fn agent_skills(
+    state: tauri::State<'_, SidecarState>,
+    request: JsonValue,
+) -> Result<JsonValue, String> {
+    request_from_sidecar_result(&state, "skills:request", serde_json::json!({ "request": request }), Duration::from_secs(5))
+}
+
 // Resolves a `dor tool <name>` against the nearest dormouse.yml, or records a
 // trust decision, in the sidecar (shared lib/src/host/tool-host.ts). Bridge
 // only — the parsing, the closed substitution set, and the trust record all
@@ -4999,6 +5009,7 @@ pub fn run() {
             tool_save,
             managed_voice,
             git_info,
+            agent_skills,
             pty_request_init,
             dor_control_response,
             burrow_command,
@@ -7192,7 +7203,7 @@ mod tests {
             assert!(body(command).contains("sidecar_error(&response)"), "{command} ignores a sidecar error");
         }
         for command in [
-            "fn iframe_create_proxy_url(", "fn git_info(", "fn tool_control(",
+            "fn iframe_create_proxy_url(", "fn git_info(", "fn agent_skills(", "fn tool_control(",
             "fn tool_save(", "fn managed_voice(", "fn browser_request(",
         ] {
             assert!(body(command).contains("request_from_sidecar_result("), "{command} bypasses result handling");

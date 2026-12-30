@@ -129,6 +129,7 @@ const MEMBERS = {
   reapsTools: ['-VTH-', 'unpinned'],
   saveTool: ['-VTH-', FAIL('saveTool')],
   gitInfo: ['--TH-', FAIL('gitInfo')],
+  agentSkills: ['-VTH-', FAIL('agentSkills')],
   onPtyData: ['FVTHR', ['pair', 'ack-unclaimed', 'ack-parsed']],
   offPtyData: ['FVTHR', ['pair']],
   acknowledgePtyData: ['FVTHR', ['ack-unclaimed', 'ack-parsed', 'ack-replay', 'ack-wire']],
@@ -184,6 +185,7 @@ const FAILURES = {
   browser: { call: (a) => a.browser!({ provider: 'agent-browser', binding: {}, op: 'diagnostics' }), expect: { value: { ok: false, error: expect.any(String) } } },
   createIframeProxyUrl: { call: (a) => a.createIframeProxyUrl!('http://127.0.0.1:5173/'), expect: { value: { ok: false, reason: 'unreachable', detail: expect.any(String) } } },
   gitInfo: { call: (a) => a.gitInfo!(['/repo']), expect: { rejected: 'error' } },
+  agentSkills: { call: (a) => a.agentSkills!({ op: 'status' }), expect: { rejected: 'error' } },
   saveTool: { call: (a) => a.saveTool!({ id: 'p', port: 5173, path: '/save' }), expect: { value: { saved: false, error: expect.any(String) } } },
   // A failed mint types nothing (`launchAtPrompt`).
   mintToolLaunch: { call: (a) => a.mintToolLaunch!('p', 'tool'), expect: { value: null } },

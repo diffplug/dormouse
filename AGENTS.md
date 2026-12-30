@@ -177,7 +177,7 @@ See [PRODUCT.md](PRODUCT.md) for users, brand personality, and aesthetic directi
 
 The concrete type scale, color strategy (surfaces, foregrounds, header palette, dynamic door bg, selection ring), and shared chrome constants live in [`lib/src/components/design.tsx`](lib/src/components/design.tsx) — read it before adding or changing any `text-*`, `bg-*`, `text-color-*`, or border class anywhere in `lib/src/`. `docs/specs/theme.md` → "Runtime model" owns how the token files are split; `DESIGN.md` → "Don't" owns what adding one costs.
 
-<!-- dor-skill:begin — managed by `dor skill --install`; edits inside are overwritten -->
+<!-- dor-skill:begin r1 — managed by `dor skill --install`; edits inside are overwritten -->
 ## Running inside Dormouse
 
 If the `DORMOUSE_SURFACE_ID` environment variable is set, this terminal is hosted by [Dormouse](https://dormouse.sh) and the `dor` CLI is on your `PATH`. **Run `dor skill` first and do what it says** — it teaches you to use the terminal fully (visible panes, browser surfaces, sub-agents). Two rules are mandatory whether or not you have read it:

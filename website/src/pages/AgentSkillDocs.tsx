@@ -57,6 +57,7 @@ export default function AgentSkillDocs() {
       <div className="mb-8 flex flex-wrap gap-3">
         <CopyButton text="dor skill">dor skill</CopyButton>
         <CopyButton text="dor skill --install">dor skill --install</CopyButton>
+        <CopyButton text="dor skill --install --global">dor skill --install --global</CopyButton>
       </div>
 
       <MarkdownDocument
