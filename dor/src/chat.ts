@@ -302,7 +302,7 @@ async function codexMessages(path: string): Promise<ChatMessage[]> {
   return messages;
 }
 
-/** A `response_item` tool call as its tool line: a function's JSON arguments, a shell's command, a custom tool's input. */
+/** A `response_item` tool call as its tool line: a function's JSON arguments, a shell's command, a custom tool's input, a search's query. */
 function codexResponseTool(payload: Entry): ChatMessage[] {
   if (typeof payload.name === 'string' && payload.type === 'function_call') {
     let args: unknown = {};
@@ -311,6 +311,8 @@ function codexResponseTool(payload: Entry): ChatMessage[] {
   }
   if (typeof payload.name === 'string' && payload.type === 'custom_tool_call') return [{ role: 'tool', text: toolLine(payload.name, { input: payload.input }) }];
   if (payload.type === 'local_shell_call') return [{ role: 'tool', text: toolLine('shell', (payload.action as Entry | undefined) ?? {}) }];
+  if (payload.type === 'web_search_call') return [{ role: 'tool', text: toolLine('web_search', (payload.action as Entry | undefined) ?? {}) }];
+  if (payload.type === 'image_generation_call') return [{ role: 'tool', text: toolLine('image_generation', { prompt: payload.revised_prompt }) }];
   return [];
 }
 
