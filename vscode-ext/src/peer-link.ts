@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import type * as vscode from 'vscode';
+import { processExists } from 'dor-lib-common';
 
 import { silentAnswers, type AskAnswers } from '../../lib/src/host/remote/service-protocol';
 import type {
@@ -267,16 +268,6 @@ function parseEndpoint(raw: string): EndpointRecord | null {
       : null;
   } catch {
     return null;
-  }
-}
-
-/** Whether a process with this pid exists; one we may not signal still does. */
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 
@@ -1438,7 +1429,7 @@ async function attemptPublished(token: string): Promise<boolean> {
     }
     const outcome = await joinBroker(record, token);
     if (outcome === 'connected') return true;
-    if (first === 'silent' && outcome === 'silent' && record && processAlive(record.pid)) return false;
+    if (first === 'silent' && outcome === 'silent' && record && processExists(record.pid)) return false;
     if (!(await retractEndpoint(published))) {
       log.error(`[peer-link] could not remove the stale peer endpoint ${endpointPath()}`);
       return false;

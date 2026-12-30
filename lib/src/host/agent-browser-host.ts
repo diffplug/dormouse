@@ -28,6 +28,7 @@ import {
   AGENT_BROWSER_IDLE_MS,
   isManagedBrowserSession,
   isDirectory,
+  ownProcessAlive,
   resolveBinaryPath,
   parseStreamPort,
   spawnAndCapture,
@@ -279,15 +280,6 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     }
   }
 
-  function processAlive(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false; // ESRCH (gone), or EPERM: not a daemon this user started
-    }
-  }
-
   /** The port `<session>.stream` names, when something accepts on it. */
   async function acceptingStreamPort(b: ProviderBinding): Promise<number | undefined> {
     const port = await readStateNumber(b, 'stream');
@@ -303,7 +295,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
    */
   async function liveDaemon(b: ProviderBinding): Promise<{ pid: number; stream: number } | undefined> {
     const pid = await readStateNumber(b, 'pid');
-    if (pid === undefined || !processAlive(pid)) return undefined;
+    if (pid === undefined || !ownProcessAlive(pid)) return undefined;
     const stream = await acceptingStreamPort(b);
     return stream === undefined ? undefined : { pid, stream };
   }
@@ -536,7 +528,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       const live = await liveDaemon(b);
       if (live) return { stream: live.stream };
       const pid = await readStateNumber(b, 'pid');
-      if (pid !== undefined && processAlive(pid)) throw new Error(`agent-browser session '${b.session}' is not streaming`);
+      if (pid !== undefined && ownProcessAlive(pid)) throw new Error(`agent-browser session '${b.session}' is not streaming`);
       return { gone: `agent-browser session '${b.session}' is not running`, named: pid !== undefined };
     },
 
@@ -560,7 +552,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       // Wait for the process to actually exit (signal 0 throws once it's gone), so
       // the relaunch doesn't race a daemon that's still shutting down.
       for (let i = 0; i < 40; i++) {
-        if (!processAlive(daemonPid)) {
+        if (!ownProcessAlive(daemonPid)) {
           log(`[ab-relaunch] daemon ${daemonPid} for ${session} exited after ${i * 50}ms`);
           return pid;
         }
