@@ -43,7 +43,6 @@ async function withStores(run) {
       item({ type: 'Reasoning', summary_text: ['hidden'] }),
       item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'git status'], parsed_cmd: [{ cmd: 'git status' }] }),
       item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'codex answer' }] }),
-      { type: 'event_msg', payload: { type: 'user_message', message: 'codex ask' } },
     ));
     await writeFile(join(day, 'rollout-2026-12-17T10-01-00-x2.jsonl'), lines(meta('x2', { subagent: { other: 'guardian' } }, { parent_thread_id: 'x1' })));
     await writeFile(join(codex, 'session_index.jsonl'), lines({ id: 'x1', thread_name: 'Old name' }, { id: 'x1', thread_name: 'Codex thread' }));
@@ -144,15 +143,16 @@ test('history holds up to what agents actually write: resumed rollouts, copies, 
     const id = '019b0000-0000-7000-8000-aaaaaaaaaaaa';
     const event = (type, message) => ({ type: 'event_msg', payload: { type, message } });
     const item = (item) => ({ type: 'event_msg', payload: { type: 'item_completed', item } });
-    // Begun by an older Codex (events only), resumed by a newer one (items, each echoed by an
-    // event of its text parts alone, before or after it).
+    // Begun in Codex's legacy history mode (message events, items only for what has none),
+    // resumed in paginated mode (message items, no events).
     const rollout = lines(
       { type: 'session_meta', payload: { id, cwd: '/repo', source: 'cli', timestamp: '2026-12-17T10:00:00Z' } },
       event('user_message', 'old ask'), event('agent_message', 'yes'),
-      event('user_message', 'new ask'),
+      item({ type: 'Plan', plan: [] }),
+      event('user_message', 'more'), event('agent_message', 'done'),
       item({ type: 'UserMessage', content: [{ type: 'text', text: 'new ask' }, { type: 'local_image', path: '/s.png' }] }),
       item({ type: 'SomeFutureItem' }),
-      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'yes' }] }), event('agent_message', 'yes'),
+      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'yes' }] }),
     );
     await writeFile(join(day, `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
     await writeFile(join(codex, 'archived_sessions', `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
@@ -162,7 +162,7 @@ test('history holds up to what agents actually write: resumed rollouts, copies, 
     assert.deepEqual((await json('list')).chats.map((chat) => chat.chat).sort(), ['chat:claude_old', `chat:codex_${id}`]);
     assert.deepEqual((await json('read', 'chat:claude_old', '--turns', '1')).messages, [{ role: 'user', text: '[image]' }, { role: 'assistant', text: 'image answer' }]);
     const codexRead = await json('read', `chat:codex_${id}`, '--full');
-    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'yes', 'new ask\n[image]', 'yes']);
+    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'yes', 'more', 'done', 'new ask\n[image]', 'yes']);
     // A file name's tail is not an id.
     const partial = await runCli(['chat', 'show', 'chat:codex_aaaaaaaaaaaa', '--json'], options);
     assert.match(JSON.parse(partial.stdout).error.message, /no such chat/);

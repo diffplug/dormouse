@@ -259,12 +259,11 @@ async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
 }
 
 /**
- * Current Codex records each finished item (`event_msg` `item_completed`);
- * older rollouts carry only `user_message` / `agent_message` events. A rollout
- * an older Codex began and a newer one resumed holds both: events up to its
- * first item, then items, each echoed by an event built from its text parts
- * alone. So events count only until the first item, and one echoing that
- * first message just before it is dropped.
+ * Codex writes a message as an `event_msg` `user_message` / `agent_message`
+ * event in its default (legacy) history mode, beside items only for what has
+ * no event, and as an `item_completed` message item in paginated mode, with no
+ * event. Neither writes both, so a rollout resumed in another mode reads in
+ * file order with nothing to reconcile.
  */
 const CODEX_ROLES: Record<string, 'user' | 'assistant' | undefined> = {
   user_message: 'user', agent_message: 'assistant', UserMessage: 'user', AgentMessage: 'assistant',
@@ -274,32 +273,19 @@ const CODEX_TOOL_ITEMS = new Set(['CommandExecution', 'McpToolCall', 'FileChange
 
 async function codexMessages(path: string): Promise<ChatMessage[]> {
   const messages: ChatMessage[] = [];
-  let items = false;
-  let echo: ChatMessage | null = null;
   await eachEntry(path, (entry) => {
     const payload = entry.payload as Entry | undefined;
     if (entry.type !== 'event_msg' || !payload) return;
     const eventRole = CODEX_ROLES[payload.type as string];
-    if (eventRole && typeof payload.message === 'string') {
-      if (!items) messages.push(echo = { role: eventRole, text: payload.message });
-      return;
-    }
+    if (eventRole && typeof payload.message === 'string') messages.push({ role: eventRole, text: payload.message });
     const item = payload.type === 'item_completed' ? payload.item as Entry | undefined : undefined;
     if (!item || typeof item.type !== 'string') return;
     const role = CODEX_ROLES[item.type];
-    const content = Array.isArray(item.content) ? item.content : [];
-    if (!items && role && echo === messages.at(-1) && echo?.role === role && echo.text === codexEventText(content)) messages.pop();
-    items = true;
-    const text = role ? blockText(content) : '';
+    const text = role && Array.isArray(item.content) ? blockText(item.content) : '';
     if (text) messages.push({ role: role!, text });
     else if (CODEX_TOOL_ITEMS.has(item.type)) messages.push({ role: 'tool', text: toolLine(item.type, item) });
   });
   return messages;
-}
-
-/** A message item's text as Codex puts it in its echo event: the text parts alone, run together. */
-function codexEventText(content: unknown[]): string {
-  return content.map((block) => (isEntry(block) && typeof block.text === 'string' ? block.text : '')).join('');
 }
 
 // ---- Shared.
