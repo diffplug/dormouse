@@ -163,28 +163,27 @@ function claudeHeadless(entrypoint: unknown): boolean {
 
 /** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
 async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> {
-  try {
-    const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown; entrypoint?: unknown };
-    return record.pid === pid && !claudeHeadless(record.entrypoint) && typeof record.sessionId === 'string' ? record.sessionId : null;
-  } catch {
-    return null;
-  }
+  const record = await claudeSession(env, pid);
+  return record && !claudeHeadless(record.entrypoint) ? record.sessionId : null;
 }
 
 /** The running Claude processes whose per-process record names this session. */
 async function claudeLivePids(id: string, env: CliEnv): Promise<number[]> {
   const dir = join(claudeConfigDir(env), 'sessions');
-  const names = await readdir(dir).catch(() => [] as string[]);
-  const records = await Promise.all(names.filter((name) => name.endsWith('.json')).map(async (name) => {
-    try {
-      return JSON.parse(await readFile(join(dir, name), 'utf8')) as { pid?: unknown; sessionId?: unknown };
-    } catch {
-      return null;
-    }
-  }));
-  return records
-    .filter((record) => record?.sessionId === id && typeof record.pid === 'number' && processAlive(record.pid))
-    .map((record) => record!.pid as number);
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((name) => /^\d+\.json$/.test(name));
+  const records = await Promise.all(names.map((name) => claudeSession(env, Number.parseInt(name, 10))));
+  // A headless process on the session writes its transcript too, so it counts as running it.
+  return records.flatMap((record) => (record?.sessionId === id && processAlive(record.pid) ? [record.pid] : []));
+}
+
+/** `sessions/<pid>.json`, the session a running Claude process has open, when its `pid` matches its name. */
+async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; sessionId: string; entrypoint: unknown } | null> {
+  try {
+    const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as Entry;
+    return record.pid === pid && typeof record.sessionId === 'string' ? { pid, sessionId: record.sessionId, entrypoint: record.entrypoint } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A record outlives a process that crashed, so it counts only while its pid runs. */
