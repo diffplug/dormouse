@@ -6,7 +6,7 @@
  */
 
 import { createReadStream } from 'node:fs';
-import { open, readdir, readFile, readlink, stat } from 'node:fs/promises';
+import { open, readdir, readFile, readlink, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -66,6 +66,12 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
     },
     async read(chat) {
       return OWNERS[chat.owner].messages(chat.transcript);
+    },
+    async livePids(chat, env) {
+      if (chat.owner === 'claude') return claudeLivePids(chat.id, env);
+      // Every copy of the rollout, archived ones too, by the path a process holds it open at.
+      const copies = (await OWNERS.codex.files(env)).filter((file) => OWNERS.codex.holds(file, chat.id));
+      return processesHolding(await Promise.all(copies.map((file) => realpath(file).catch(() => file))));
     },
   };
 }
@@ -160,11 +166,42 @@ function claudeHeadless(entrypoint: unknown): boolean {
 
 /** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
 async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> {
+  const record = await claudeSession(env, pid);
+  return record && !claudeHeadless(record.entrypoint) ? record.sessionId : null;
+}
+
+/** The running Claude processes whose per-process record names this session. */
+async function claudeLivePids(id: string, env: CliEnv): Promise<number[] | null> {
+  const dir = join(claudeConfigDir(env), 'sessions');
+  let names: string[];
   try {
-    const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as { pid?: unknown; sessionId?: unknown; entrypoint?: unknown };
-    return record.pid === pid && !claudeHeadless(record.entrypoint) && typeof record.sessionId === 'string' ? record.sessionId : null;
+    names = (await readdir(dir)).filter((name) => /^\d+\.json$/.test(name));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    return null;
+  }
+  const records = await Promise.all(names.map((name) => claudeSession(env, Number.parseInt(name, 10))));
+  // A headless process on the session writes its transcript too, so it counts as running it.
+  return records.flatMap((record) => (record?.sessionId === id && processAlive(record.pid) ? [record.pid] : []));
+}
+
+/** `sessions/<pid>.json`, the session a running Claude process has open, when its `pid` matches its name. */
+async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; sessionId: string; entrypoint: unknown } | null> {
+  try {
+    const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as Entry;
+    return record.pid === pid && typeof record.sessionId === 'string' ? { pid, sessionId: record.sessionId, entrypoint: record.entrypoint } : null;
   } catch {
     return null;
+  }
+}
+
+/** A record outlives a process that crashed, so it counts only while its pid runs. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 
@@ -399,6 +436,21 @@ async function byNewest(paths: string[]): Promise<{ path: string; mtimeMs: numbe
   return stats
     .filter((file): file is { path: string; mtimeMs: number } => file.mtimeMs !== undefined)
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+/** The processes holding a file open (Codex holds its rollout): `lsof` on macOS, `/proc` on Linux, none elsewhere. */
+/** The processes holding any of `files` open; null where that cannot be read. */
+async function processesHolding(files: string[]): Promise<number[] | null> {
+  if (files.length === 0) return [];
+  if (process.platform === 'linux') {
+    const pids = (await readdir('/proc').catch(() => [] as string[])).filter((name) => /^\d+$/.test(name)).map(Number);
+    const holding = await Promise.all(pids.map(async (pid) => ((await readOpenFiles(pid)).some((file) => files.includes(file)) ? pid : null)));
+    return holding.filter((pid): pid is number => pid !== null);
+  }
+  if (process.platform !== 'darwin') return null;
+  // lsof exits 1 when no process holds them; only a failure to run it leaves the answer unknown.
+  const result = await spawnAndCapture('/usr/sbin/lsof', ['-t', '--', ...files], { timeoutMs: 3000 });
+  return result.ok ? [...new Set(result.stdout.split('\n').filter((line) => /^\d+$/.test(line)).map(Number))] : null;
 }
 
 /** Paths a process holds open: `lsof` on macOS, `/proc` on Linux, none elsewhere. */

@@ -17,6 +17,7 @@ import {
   workspaceParam,
   writeStdout,
 } from './shared.js';
+import { surfaceTarget } from './chat.js';
 
 interface SendFlags extends WorkspaceScopedFlags {
   readonly json?: boolean;
@@ -130,7 +131,7 @@ Examples:
 
       try {
         const { status, surfaceId, inputCount } = await client.sendSurface({
-          surface,
+          surface: await surfaceTarget(surface, this.options, client),
           events: inputs.value,
           ...workspaceParam(flags.workspace),
         });
