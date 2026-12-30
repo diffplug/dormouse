@@ -325,3 +325,45 @@ test('runsIn compares the shell process directory canonically, so a directory re
   assert.equal(await runsIn(other), false);
   assert.equal(await runsIn(path.join(root, 'missing')), false);
 });
+
+test('the agent lookup reads the process table once per settled command run and foreground process, and keeps a found agent while it lives', async () => {
+  const scans = [];
+  let found = null;
+  let alive = true;
+  const events = [];
+  const pty = { pid: 100, process: 'zsh', write() {}, resize() {}, kill() {}, onData() {}, onExit() {} };
+  const manager = create((event, data) => events.push({ event, data }), { spawn: () => pty }, {
+    readTable: async () => { scans.push(1); return found ? [[100, 1, 'zsh'], [found.pid, 100, found.command]] : [[100, 1, 'zsh']]; },
+    processAlive: () => alive,
+  });
+  manager.spawn('shell');
+  const agent = async (run) => {
+    await manager.context({ op: 'agent', id: 'shell', commands: ['claude'], run }, 'agent');
+    return events.findLast(e => e.event === 'context').data.agent;
+  };
+  assert.equal(await agent(1), null);
+  assert.equal(await agent(1), null);
+  assert.equal(scans.length, 1);
+  // The run's foreground process changing (its agent exec'd) drops the miss.
+  pty.process = 'claude';
+  found = { pid: 200, command: 'claude' };
+  assert.deepEqual(await agent(1), { pid: 200 });
+  assert.deepEqual(await agent(1), { pid: 200 });
+  assert.equal(scans.length, 2);
+  // A found agent is kept for its own run only, and only while it lives.
+  assert.deepEqual(await agent(2), { pid: 200 });
+  assert.equal(scans.length, 3);
+  alive = false;
+  found = null;
+  assert.equal(await agent(2), null);
+  assert.equal(scans.length, 4);
+  // A run this young may not have exec'd its agent yet, so its miss is not kept.
+  const fresh = Date.now();
+  assert.equal(await agent(fresh), null);
+  assert.equal(await agent(fresh), null);
+  assert.equal(scans.length, 6);
+  // Lookups in flight together share one table read.
+  await Promise.all([agent(fresh), agent(fresh)]);
+  assert.equal(scans.length, 7);
+  manager.killAll();
+});

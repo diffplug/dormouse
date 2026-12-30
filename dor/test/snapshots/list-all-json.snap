@@ -28,6 +28,7 @@ stdout:
         "kind": null,
         "progress": 75
       },
+      "chat": null,
       "workspace_id": "workspace:1"
     },
     {
@@ -52,6 +53,7 @@ stdout:
       "todo": false,
       "awaited": false,
       "program": null,
+      "chat": null,
       "workspace_id": "workspace:2"
     },
     {
@@ -76,6 +78,7 @@ stdout:
         "kind": "permission",
         "progress": null
       },
+      "chat": null,
       "workspace_id": "workspace:2"
     }
   ],

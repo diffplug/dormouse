@@ -62,6 +62,7 @@ import {
   type ToolTakeoverGate,
 } from './tool-takeover';
 import { attachSurfacePorts } from './surface-ports';
+import { attachSurfaceAgents } from './surface-agents';
 import { browserSurfaceUrl, hostPathDisplay, iframeRefusal, samePage } from './browser-url';
 import { flashSurface } from './surface-flash';
 import type { RenderMode } from './agent-browser-screen';
@@ -1193,18 +1194,13 @@ export function useDorControl({
       const matched = buildDorSurfaceList().map((surface) => (
         surface.view === 'minimized' ? surface : { ...surface, ...surfaceSize(lath.store, surface.id, hasTerminal(surface.kind)) }
       ));
-      const surfaces = params.includePorts === true
+      // The layout is read with the rows, before any host lookup can let a split or close land between them.
+      const windowRef = currentWindowRef();
+      const layout = lathLayoutExpression(lath.store.getSnapshot().tree);
+      const surfaces = await attachSurfaceAgents(params.includePorts === true
         ? await attachSurfacePorts(matched)
-        : matched;
-      detail.respond({
-        ok: true,
-        result: {
-          surfaces,
-          workspaceId: answeringWorkspaceId,
-          windowRef: currentWindowRef(),
-          layout: lathLayoutExpression(lath.store.getSnapshot().tree),
-        },
-      });
+        : matched);
+      detail.respond({ ok: true, result: { surfaces, workspaceId: answeringWorkspaceId, windowRef, layout } });
       return;
     }
 

@@ -25,6 +25,8 @@ const {
   WINDOWS_PORT_SCAN_SCRIPT,
   getListeningPortsForPids,
   shellHasWork,
+  findAgentProcess,
+  readProcessTable,
   getOpenPortsForPids,
   openPortScanTimeoutMs,
   OPEN_PORT_TIMEOUT_MS,
@@ -1945,6 +1947,7 @@ test('parseProcStatPpid returns null on garbage', () => {
 test('parsePsPairs parses pid/ppid columns', () => {
   const out = '  100   1\n  200 100\n 400  200\nheader junk\n';
   assert.deepEqual(parsePsPairs(out), [[100, 1], [200, 100], [400, 200]]);
+  assert.deepEqual(parsePsPairs('  100   1 -zsh\n  200 100 /Applications/My App.app/x\n'), [[100, 1, '-zsh'], [200, 100, '/Applications/My App.app/x']]);
 });
 
 test('parseHexIpv4 decodes little-endian /proc address', () => {
@@ -3288,4 +3291,31 @@ test('a write still in the pool when a POSIX terminal closes never reaches the f
     for (const fd of opened) fs.closeSync(fd);
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('findAgentProcess finds the outermost agent beneath a shell, by executable name, in either platform table', async () => {
+  // zsh 100 -> claude 200 -> codex 300 (Claude's Codex plugin); zsh 101 -> node 201.
+  const ps = [
+    '  100     1 -zsh',
+    '  200   100 /Users/me/.local/bin/claude',
+    '  300   200 codex',
+    '  101     1 /bin/zsh',
+    '  201   101 /Program Files/node',
+  ].join('\n');
+  const darwin = await readProcessTable({ platform: 'darwin', execFile: async () => ps });
+  assert.deepEqual(findAgentProcess(darwin, 100, ['claude']), { pid: 200, command: 'claude' });
+  assert.deepEqual(findAgentProcess(darwin, 100, ['codex']), { pid: 300, command: 'codex' });
+  assert.equal(findAgentProcess(darwin, 101, ['claude']), null);
+
+  const stat = { 100: '100 (zsh) S 1', 200: '200 (claude) S 100', 300: '300 (codex) S 200' };
+  const fsModule = {
+    readdirSync: () => Object.keys(stat),
+    readFileSync(p) {
+      const m = /^\/proc\/(\d+)\/stat$/.exec(p);
+      if (!m || !stat[m[1]]) throw new Error('ENOENT');
+      return stat[m[1]];
+    },
+  };
+  assert.deepEqual(findAgentProcess(await readProcessTable({ platform: 'linux', fsModule }), 100, ['codex', 'claude']), { pid: 200, command: 'claude' });
+  assert.equal(await readProcessTable({ platform: 'darwin', execFile: async () => { throw new Error('ps failed'); } }), null);
 });
