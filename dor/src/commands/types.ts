@@ -859,6 +859,8 @@ export interface ChatListOptions {
   owner?: ChatOwner;
   /** An absolute directory, compared as `dor list --cwd` compares. */
   cwd?: string;
+  /** Only these chats, by handle: a Surface's, so no other file is read. */
+  handles?: ReadonlySet<string>;
 }
 
 export interface ChatRecord {

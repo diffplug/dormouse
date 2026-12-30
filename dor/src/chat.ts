@@ -11,7 +11,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { spawnAndCapture } from 'dor-lib-common';
-import { chatHandle } from './commands/chat-handle.js';
+import { chatHandle, parseChatHandle } from './commands/chat-handle.js';
 import { cwdPathsEqual } from './commands/cwd.js';
 import type { ChatHost, ChatMessage, ChatOwner, ChatRecord, CliEnv } from './commands/types.js';
 
@@ -30,24 +30,26 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
     },
     async find(owner, id, env) {
       // An id names a file: never let one climb out of its owner's store.
-      if (!/^[\w.-]+$/.test(id) || id.startsWith('.')) return null;
-      const files = owner === 'claude'
-        ? (await claudeFiles(env)).filter((file) => basename(file) === `${id}.jsonl`)
-        : (await codexFiles(env)).filter((file) => basename(file).endsWith(`-${id}.jsonl`));
-      const [newest] = await byNewest(files);
-      if (!newest) return null;
-      return OWNERS[owner].record(newest.path, newest.mtimeMs, env, new Names());
+      if (!CHAT_ID.test(id) || id.startsWith('.')) return null;
+      const [newest] = await byNewest((await OWNERS[owner].files(env)).filter((file) => OWNERS[owner].holds(file, id)));
+      return newest ? record(owner, newest, codexNamesOnce(env)) : null;
     },
-    async *list(env, { all, owner, cwd }) {
-      const owners = (Object.entries(OWNERS) as [ChatOwner, OwnerStore][]).filter(([name]) => owner === undefined || name === owner);
-      const files = await Promise.all(owners.map(async ([name, store]) => (await store.files(env)).map((path) => ({ owner: name, path }))));
-      const owned = new Map(files.flat().map((file) => [file.path, file.owner]));
-      const names = new Names();
+    async *list(env, { all, owner, cwd, handles }) {
+      const wanted = handles && [...handles].flatMap((handle) => {
+        const parsed = parseChatHandle(handle);
+        return typeof parsed === 'string' ? [] : [parsed];
+      });
+      const owners = (Object.keys(OWNERS) as ChatOwner[]).filter((name) => owner === undefined || name === owner);
+      const files = await Promise.all(owners.map(async (name) => (await OWNERS[name].files(env))
+        .filter((path) => !wanted || wanted.some((chat) => chat.owner === name && OWNERS[name].holds(path, chat.id)))
+        .map((path) => [path, name] as const)));
+      const owned = new Map(files.flat());
+      const names = codexNamesOnce(env);
       // Checked on what a record's head says, before an owner reads any more of its file.
-      const accept = (record: ChatHead) => (all || record.user) && (cwd === undefined || cwdPathsEqual(record.cwd, cwd));
+      const accept = (head: ChatHead) => (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd));
       for (const file of await byNewest([...owned.keys()])) {
-        const record = await OWNERS[owned.get(file.path)!].record(file.path, file.mtimeMs, env, names, accept);
-        if (record) yield record;
+        const chat = await record(owned.get(file.path)!, file, names, accept);
+        if (chat) yield chat;
       }
     },
     async read(chat) {
@@ -61,64 +63,72 @@ type ChatHead = Omit<ChatRecord, 'name'>;
 
 interface OwnerStore {
   files(env: CliEnv): Promise<string[]>;
-  /** The chat a history file holds, or null when it holds none or `accept` refuses its head. */
-  record(path: string, mtimeMs: number, env: CliEnv, names: Names, accept?: (head: ChatHead) => boolean): Promise<ChatRecord | null>;
+  /** Whether a history file is the one named `id`. */
+  holds(path: string, id: string): boolean;
+  /** What a history file's first entry says of its chat, or null when it holds none; `name` reads on. */
+  head(path: string, names: CodexNames): Promise<(Pick<ChatRecord, 'id' | 'cwd' | 'user' | 'parent'> & { name(): Promise<string | null> }) | null>;
   messages(path: string): Promise<ChatMessage[]>;
 }
 
-/** Codex's thread names, read once per listing. */
-class Names {
-  private codex: Promise<Map<string, string>> | null = null;
-  codexNames(env: CliEnv): Promise<Map<string, string>> {
-    this.codex ??= readFile(join(codexHome(env), 'session_index.jsonl'), 'utf8').then((text) => {
-      const names = new Map<string, string>();
-      for (const entry of jsonLines(text)) {
-        if (typeof entry.id === 'string' && typeof entry.thread_name === 'string') names.set(entry.id, entry.thread_name);
-      }
-      return names;
-    }, () => new Map());
-    return this.codex;
-  }
+/** The chat a history file holds, or null when it holds none or `accept` refuses its head. */
+async function record(owner: ChatOwner, file: { path: string; mtimeMs: number }, names: CodexNames, accept: (head: ChatHead) => boolean = () => true): Promise<ChatRecord | null> {
+  const found = await OWNERS[owner].head(file.path, names);
+  if (!found) return null;
+  const { name, ...fields } = found;
+  const head: ChatHead = { ...fields, handle: chatHandle(owner, fields.id), owner, transcript: file.path, updated: new Date(file.mtimeMs).toISOString() };
+  return accept(head) ? { ...head, name: await name() } : null;
+}
+
+/** Codex's thread names, read at most once per call. */
+type CodexNames = () => Promise<Map<string, string>>;
+
+function codexNamesOnce(env: CliEnv): CodexNames {
+  let names: Promise<Map<string, string>> | undefined;
+  return () => (names ??= readFile(join(codexHome(env), 'session_index.jsonl'), 'utf8').then((text) => {
+    const byId = new Map<string, string>();
+    for (const entry of jsonLines(text)) {
+      if (typeof entry.id === 'string' && typeof entry.thread_name === 'string') byId.set(entry.id, entry.thread_name);
+    }
+    return byId;
+  }, () => new Map()));
 }
 
 const OWNERS: Record<ChatOwner, OwnerStore> = {
   claude: {
     files: claudeFiles,
-    async record(path, mtimeMs, _env, _names, accept = () => true) {
-      const head = jsonLines(await readSlice(path, 'head'));
-      const first = head.find((entry) => typeof entry.entrypoint === 'string');
-      const entrypoint = first?.entrypoint as string | undefined;
-      const chat: ChatHead = {
-        handle: chatHandle('claude', basename(path, '.jsonl')),
-        owner: 'claude',
+    holds: (path, id) => basename(path) === `${id}.jsonl`,
+    async head(path) {
+      // The first entry with a `cwd` carries the session's metadata, however
+      // large a message before it; a sidechain never has its own file here.
+      const first = await firstEntry(path, (entry) => typeof entry.cwd === 'string');
+      return {
         id: basename(path, '.jsonl'),
-        cwd: typeof first?.cwd === 'string' ? first.cwd : null,
-        transcript: path,
-        updated: new Date(mtimeMs).toISOString(),
-        user: entrypoint !== undefined && !claudeHeadless(entrypoint) && first?.isSidechain !== true,
+        cwd: (first?.cwd as string | undefined) ?? null,
+        user: typeof first?.entrypoint === 'string' && !claudeHeadless(first.entrypoint),
         parent: null,
+        // Claude re-appends the title as it goes, so the tail holds the latest.
+        name: async () => claudeName(jsonLines(await readTail(path))),
       };
-      // The latest title sits at the end of a transcript of any length.
-      return accept(chat) ? { ...chat, name: claudeName([...head, ...jsonLines(await readSlice(path, 'tail'))]) } : null;
     },
-    messages: (path) => collect(path, claudeEntryMessages),
+    messages: async (path) => {
+      const messages: ChatMessage[] = [];
+      await eachEntry(path, (entry) => messages.push(...claudeEntryMessages(entry)));
+      return messages;
+    },
   },
   codex: {
     files: codexFiles,
-    async record(path, mtimeMs, env, names, accept = () => true) {
+    holds: (path, id) => basename(path).endsWith(`-${id}.jsonl`),
+    async head(path, names) {
       const meta = await codexRolloutMeta(path);
       if (!meta) return null;
-      const chat: ChatHead = {
-        handle: chatHandle('codex', meta.id),
-        owner: 'codex',
+      return {
         id: meta.id,
         cwd: meta.cwd,
-        transcript: path,
-        updated: new Date(mtimeMs).toISOString(),
         user: codexUserSource(meta.source),
         parent: meta.parent === null ? null : chatHandle('codex', meta.parent),
+        name: async () => (await names()).get(meta.id) ?? null,
       };
-      return accept(chat) ? { ...chat, name: (await names.codexNames(env)).get(meta.id) ?? null } : null;
     },
     messages: codexMessages,
   },
@@ -223,7 +233,7 @@ function codexUserSource(source: unknown): boolean {
 
 /** A rollout's `session_meta` from its first line, or null when it is none. */
 async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
-  const [entry] = jsonLines(await readSlice(file, 'head'));
+  const entry = await firstEntry(file, () => true);
   const payload = entry?.payload as Entry | undefined;
   if (entry?.type !== 'session_meta' || !payload || typeof payload.id !== 'string') return null;
   return {
@@ -240,20 +250,23 @@ async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
  * older rollouts carry only `user_message` / `agent_message` events. Both can
  * share a file, so the items win when there are any.
  */
+const CODEX_ROLES: Record<string, 'user' | 'assistant' | undefined> = {
+  user_message: 'user', agent_message: 'assistant', UserMessage: 'user', AgentMessage: 'assistant',
+};
+
 async function codexMessages(path: string): Promise<ChatMessage[]> {
   const items: ChatMessage[] = [];
   const events: ChatMessage[] = [];
   await eachEntry(path, (entry) => {
     const payload = entry.payload as Entry | undefined;
     if (entry.type !== 'event_msg' || !payload) return;
-    if (payload.type === 'user_message' && typeof payload.message === 'string') events.push({ role: 'user', text: payload.message });
-    if (payload.type === 'agent_message' && typeof payload.message === 'string') events.push({ role: 'assistant', text: payload.message });
+    const eventRole = CODEX_ROLES[payload.type as string];
+    if (eventRole && typeof payload.message === 'string') events.push({ role: eventRole, text: payload.message });
     const item = payload.type === 'item_completed' ? payload.item as Entry | undefined : undefined;
     if (!item || typeof item.type !== 'string' || item.type === 'Reasoning') return;
-    const text = Array.isArray(item.content) ? blockText(item.content) : '';
-    if (item.type === 'UserMessage') { if (text) items.push({ role: 'user', text }); }
-    else if (item.type === 'AgentMessage') { if (text) items.push({ role: 'assistant', text }); }
-    else items.push({ role: 'tool', text: toolLine(item.type, item) });
+    const role = CODEX_ROLES[item.type];
+    if (!role) items.push({ role: 'tool', text: toolLine(item.type, item) });
+    else if (Array.isArray(item.content) && blockText(item.content)) items.push({ role, text: blockText(item.content) });
   });
   return items.length > 0 ? items : events;
 }
@@ -278,10 +291,20 @@ async function eachEntry(path: string, visit: (entry: Entry) => void): Promise<v
   for await (const line of lines) jsonLines(line).forEach(visit);
 }
 
-async function collect(path: string, toMessages: (entry: Entry) => ChatMessage[]): Promise<ChatMessage[]> {
-  const messages: ChatMessage[] = [];
-  await eachEntry(path, (entry) => messages.push(...toMessages(entry)));
-  return messages;
+/** The first entry `test` accepts, streaming no further than it; none when the file cannot be read. */
+async function firstEntry(path: string, test: (entry: Entry) => boolean): Promise<Entry | undefined> {
+  const input = createReadStream(path);
+  try {
+    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+      const found = jsonLines(line).find(test);
+      if (found) return found;
+    }
+  } catch {
+    // Unreadable: none.
+  } finally {
+    input.destroy();
+  }
+  return undefined;
 }
 
 function blockText(blocks: unknown[]): string {
@@ -302,16 +325,16 @@ function toolLine(name: string, input: unknown): string {
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
-/** A transcript's head holds its metadata (a Codex rollout's first line is tens of KB); its tail, a Claude chat's latest title. */
-const SLICE_BYTES = 256 * 1024;
+/** How much of a Claude transcript's end is read for its latest title. */
+const TAIL_BYTES = 256 * 1024;
 
-async function readSlice(file: string, end: 'head' | 'tail'): Promise<string> {
+async function readTail(file: string): Promise<string> {
   let handle;
   try {
     handle = await open(file, 'r');
     const { size } = await handle.stat();
-    const position = end === 'head' ? 0 : Math.max(0, size - SLICE_BYTES);
-    const buffer = Buffer.allocUnsafe(Math.min(SLICE_BYTES, size));
+    const position = Math.max(0, size - TAIL_BYTES);
+    const buffer = Buffer.allocUnsafe(Math.min(TAIL_BYTES, size));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
     return buffer.subarray(0, bytesRead).toString('utf8');
   } catch {

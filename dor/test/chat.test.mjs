@@ -104,6 +104,25 @@ test('the chats a person started, newest first, with the Surfaces showing them',
   });
 });
 
+test('a Claude chat whose first message outgrows the head slice still lists as a person\'s, in its directory', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  try {
+    const project = join(dir, 'claude', 'projects', '-repo');
+    await mkdir(project, { recursive: true });
+    const at = { cwd: '/repo', entrypoint: 'cli', sessionId: 'big' };
+    // `message` precedes the metadata in a real entry, so a cut-off line keeps none of it.
+    await writeFile(join(project, 'big.jsonl'), lines(
+      { type: 'user', message: { content: [{ type: 'image', source: { data: 'A'.repeat(300 * 1024) } }] }, ...at },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'a screenshot' }] }, ...at },
+    ));
+    const env = { CLAUDE_CONFIG_DIR: join(dir, 'claude'), CODEX_HOME: join(dir, 'codex'), PWD: '/' };
+    const listed = JSON.parse((await runCli(['chat', 'list', '--cwd', '/repo', '--json'], { host: NODE_HOST, env, client: client() })).stdout).chats;
+    assert.deepEqual(listed.map((chat) => chat.chat), ['chat:claude_big']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('read gives the latest turns: messages and one line per tool call, nothing it does not recognize', async () => {
   await withStores(async ({ env }) => {
     const options = { host: NODE_HOST, env, client: client() };

@@ -6,7 +6,7 @@
  */
 
 import { buildCommand } from '@stricli/core';
-import { parseChatHandle } from './chat-handle.js';
+import { CHAT_OWNERS, parseChatHandle } from './chat-handle.js';
 import { CliError, commandError } from './errors.js';
 import { withChats } from './list.js';
 import type {
@@ -24,7 +24,7 @@ import { printable, renderPrintableJson } from './terminal-text.js';
 interface ChatFlags {
   readonly json?: boolean;
   readonly all?: boolean;
-  readonly owner?: string;
+  readonly owner?: ChatOwner;
   readonly cwd?: string;
   readonly live?: boolean;
   readonly limit?: number;
@@ -59,7 +59,7 @@ export const chatCommand: Command = {
     {
       scope: 'root',
       findReplace: [
-        '  dor chat [--json] [--all] [--owner value] [--cwd path] [--live] [--limit n] [--turns n] [--full]<TO-EOL>',
+        '  dor chat [--json] [--all] [--owner claude|codex] [--cwd path] [--live] [--limit n] [--turns n] [--full]<TO-EOL>',
         `  dor chat ${ACTION_NAMES.join('|')} [args...] [flags...]\n`,
       ],
     },
@@ -84,7 +84,7 @@ JSON output: list gives { chats: [...] }; show gives the chat; read gives { chat
       flags: {
         json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
         all: { kind: 'boolean', brief: 'list: include chats no person started.', optional: true, withNegated: false },
-        owner: { kind: 'parsed', parse: stringParser, brief: 'list: only this owner\'s chats.', optional: true, placeholder: 'value' },
+        owner: { kind: 'enum', values: CHAT_OWNERS, brief: 'list: only this owner\'s chats.', optional: true },
         cwd: { kind: 'parsed', parse: cwdParser, brief: 'list: only chats started in this directory.', optional: true, placeholder: 'path' },
         live: { kind: 'boolean', brief: 'list: only chats a Surface shows.', optional: true, withNegated: false },
         limit: { kind: 'parsed', parse: (value) => parsePositiveInt(value, '--limit'), brief: 'list: at most this many chats.', optional: true, placeholder: 'n' },
@@ -117,33 +117,28 @@ async function runChatCommand(this: DorCommandContext, flags: ChatFlags, ...args
   if (!chats) return new Error('chats cannot be read here');
 
   try {
-    const json = flags.json === true;
     if (name === 'list') {
       writeStdout(this, await listChats(chats, flags, this.options));
       return undefined;
     }
     const target = await resolveTarget(rest[0], chats, this.options);
     if (name === 'show') {
-      if (!target.chat) throw noChat(target.surface!);
+      if (!target.chat) throw new CliError('NO_CHAT', `${target.surface} shows no chat; dor list names the chat each terminal runs`);
       const shown = toJson(target.chat, target.surfaces);
-      writeStdout(this, json ? renderPrintableJson(shown) : renderShow(shown));
+      writeStdout(this, flags.json === true ? renderPrintableJson(shown) : renderShow(shown));
       return undefined;
     }
     writeStdout(this, target.chat
       ? await readChat(chats, target.chat, target.surfaces, flags)
-      : await readScreen(target.surface!, flags, this.options));
+      : await readScreen(target.surface, flags, this.options));
     return undefined;
   } catch (error) {
     return commandError(error);
   }
 }
 
-interface Target {
-  chat: ChatRecord | null;
-  /** The Surface named, when the target was one. */
-  surface: string | null;
-  surfaces: string[];
-}
+/** A chat with the Surfaces showing it, or the named Surface that shows none. */
+type Target = { chat: ChatRecord; surfaces: string[] } | { chat: null; surface: string };
 
 async function resolveTarget(target: string, chats: ChatHost, options: CliOptions): Promise<Target> {
   const env = options.env ?? {};
@@ -152,60 +147,54 @@ async function resolveTarget(target: string, chats: ChatHost, options: CliOption
     if (typeof parsed === 'string') throw new CliError('INVALID_ARGUMENT', parsed);
     const chat = await chats.find(parsed.owner, parsed.id, env);
     if (!chat) throw new Error(`${target}: no such chat in ${parsed.owner}'s history`);
-    return { chat, surface: null, surfaces: (await showing(options)).get(chat.handle) ?? [] };
+    return { chat, surfaces: (await showing(options)).get(chat.handle) ?? [] };
   }
   const client = requireControlClient(options);
   if (client instanceof Error) throw client;
   // The host resolves every other target (`surface:self`, `title:`, a refused
   // `3`), so `dor chat` takes exactly what the other Surface verbs take.
   const { surfaceId } = await client.readSurface({ surface: target, scrollback: false, lines: 1 });
-  const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
-  const surface = listed.surfaces.find((row) => row.id === surfaceId);
-  if (!surface?.chat) return { chat: null, surface: surfaceId, surfaces: [] };
-  const parsed = parseChatHandle(surface.chat) as { owner: ChatRecord['owner']; id: string };
+  const shown = await shownBy(client, options);
+  const handle = [...shown].find(([, surfaces]) => surfaces.includes(surfaceId))?.[0];
+  if (handle === undefined) return { chat: null, surface: surfaceId };
+  const parsed = parseChatHandle(handle) as { owner: ChatOwner; id: string };
   const chat = await chats.find(parsed.owner, parsed.id, env);
-  if (!chat) throw new Error(`${surface.id} shows ${surface.chat}, which has no history yet`);
-  const surfaces = listed.surfaces.filter((row) => row.chat === chat.handle).map((row) => row.id);
-  return { chat, surface: surface.id, surfaces };
+  if (!chat) throw new Error(`${surfaceId} shows ${handle}, which has no history yet`);
+  return { chat, surfaces: shown.get(handle)! };
 }
 
-function noChat(surface: string): CliError {
-  return new CliError('NO_CHAT', `${surface} shows no chat; dor list names the chat each terminal runs`);
+/** Each chat handle any Surface of this window shows, with those Surfaces. */
+async function shownBy(client: Exclude<ReturnType<typeof requireControlClient>, Error>, options: CliOptions): Promise<Map<string, string[]>> {
+  const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
+  const shown = new Map<string, string[]>();
+  for (const surface of listed.surfaces) {
+    if (surface.chat) shown.set(surface.chat, [...shown.get(surface.chat) ?? [], surface.id]);
+  }
+  return shown;
 }
 
-/** Each chat handle any Surface of this window shows, with those Surfaces; empty when no host answers. */
+/** `shownBy`, or empty when no host answers. */
 async function showing(options: CliOptions): Promise<Map<string, string[]>> {
   const client = requireControlClient(options);
-  if (client instanceof Error) return new Map();
-  try {
-    const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
-    const shown = new Map<string, string[]>();
-    for (const surface of listed.surfaces) {
-      if (surface.chat) shown.set(surface.chat, [...shown.get(surface.chat) ?? [], surface.id]);
-    }
-    return shown;
-  } catch {
-    return new Map();
-  }
+  return client instanceof Error ? new Map() : shownBy(client, options).catch(() => new Map());
 }
 
 async function listChats(chats: ChatHost, flags: ChatFlags, options: CliOptions): Promise<string> {
-  if (flags.owner !== undefined && flags.owner !== 'claude' && flags.owner !== 'codex') {
-    throw new CliError('INVALID_ARGUMENT', `--owner must be claude or codex, not ${flags.owner}`);
-  }
+  const cwd = flags.cwd === undefined ? undefined : callerWorkingDirectory(flags.cwd, options);
+  let shown: Promise<Map<string, string[]>>;
   if (flags.live === true) {
+    // --live must ask a host, and reads only the chats it names.
     const client = requireControlClient(options);
     if (client instanceof Error) throw client;
+    shown = shownBy(client, options);
+  } else {
+    shown = showing(options);
   }
-  const cwd = flags.cwd === undefined ? undefined : callerWorkingDirectory(flags.cwd, options);
-  const shown = await showing(options);
+  const handles = flags.live === true ? new Set((await shown).keys()) : undefined;
   const limit = flags.limit ?? DEFAULT_LIMIT;
   const rows: ChatJson[] = [];
-  const filters = { all: flags.all === true, ...(flags.owner === undefined ? {} : { owner: flags.owner as ChatOwner }), ...(cwd === undefined ? {} : { cwd }) };
-  for await (const chat of chats.list(options.env ?? {}, filters)) {
-    const surfaces = shown.get(chat.handle) ?? [];
-    if (flags.live === true && surfaces.length === 0) continue;
-    rows.push(toJson(chat, surfaces));
+  for await (const chat of chats.list(options.env ?? {}, { all: flags.all === true, owner: flags.owner, cwd, handles })) {
+    rows.push(toJson(chat, (await shown).get(chat.handle) ?? []));
     if (rows.length >= limit) break;
   }
   if (flags.json === true) return renderPrintableJson({ chats: rows });
@@ -218,18 +207,7 @@ async function listChats(chats: ChatHost, flags: ChatFlags, options: CliOptions)
   ].filter(Boolean).join('  '))).map((line) => `${line}\n`).join('');
 }
 
-interface ChatJson {
-  chat: string;
-  owner: string;
-  id: string;
-  name: string | null;
-  cwd: string | null;
-  updated: string;
-  transcript: string;
-  parent: string | null;
-  user: boolean;
-  surfaces: string[];
-}
+type ChatJson = Omit<ChatRecord, 'handle'> & { chat: string; surfaces: string[] };
 
 function toJson(chat: ChatRecord, surfaces: string[]): ChatJson {
   return {

@@ -24,7 +24,7 @@ JSON output: list gives { chats: [...] }; show gives the chat; read gives { chat
 FLAGS
      [--json]   Print a JSON result or error object.
      [--all]    list: include chats no person started.
-     [--owner]  list: only this owner's chats.
+     [--owner]  list: only this owner's chats.                           [claude|codex]
      [--cwd]    list: only chats started in this directory.
      [--live]   list: only chats a Surface shows.
      [--limit]  list: at most this many chats.
