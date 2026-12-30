@@ -53,19 +53,23 @@ export function attachKeyboardProtocolArbiter(terminal: Terminal): IDisposable {
     return false;
   });
 
-  // A soft reset clears xterm's kitty stacks, including when a dead Session's
-  // terminal is reused. Its negotiation gate must restart with them.
-  const onSoftReset = terminal.parser.registerCsiHandler({ intermediates: '!', final: 'p' }, () => {
+  // A soft reset (`CSI ! p`, also sent when a dead Session's terminal is
+  // reused) and a full reset (`ESC c`, which `reset` and `tput reset` write)
+  // both clear xterm's kitty stacks, so the negotiation gate restarts with them.
+  const onReset = () => {
     kittyDepth = 0;
     setWin32InputMode(true);
     return false;
-  });
+  };
+  const onSoftReset = terminal.parser.registerCsiHandler({ intermediates: '!', final: 'p' }, onReset);
+  const onFullReset = terminal.parser.registerEscHandler({ final: 'c' }, onReset);
 
   return {
     dispose() {
       onKittyPush.dispose();
       onKittyPop.dispose();
       onSoftReset.dispose();
+      onFullReset.dispose();
     },
   };
 }
