@@ -187,7 +187,7 @@ export interface ViewerFrame {
 /** A frame travels as one binary message: this header, then the JPEG. Byte 0
  *  is the kind, bytes 4-11 the viewport's CSS width and height, bytes 12-15
  *  the window's CSS width (u32 LE, 0 when unknown). */
-export const VIEWER_FRAME_HEADER_BYTES = 16;
+const VIEWER_FRAME_HEADER_BYTES = 16;
 const FRAME_KIND_CODE: Record<ViewerFrameKind, number> = { provisional: 1, crisp: 2 };
 
 export function encodeViewerFrame({ kind, jpeg, size, windowWidth }: ViewerFrame): Uint8Array<ArrayBuffer> {

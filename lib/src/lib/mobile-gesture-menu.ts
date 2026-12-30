@@ -137,8 +137,8 @@ export const RADIUS_SELECT = RADIUS_LAYOUT * 0.75;
 export const RADIUS_FADE_START = RADIUS_SELECT * 0.25;
 export const RADIUS_HIGHLIGHT = RADIUS_SELECT * 0.5;
 export const MOBILE_GESTURE_COMPLETE_MS = 220;
-export const MOBILE_GESTURE_DISPLAY_MARGIN = 168;
-export const MOBILE_GESTURE_THUMB_OFFSET = 132;
+const MOBILE_GESTURE_DISPLAY_MARGIN = 168;
+const MOBILE_GESTURE_THUMB_OFFSET = 132;
 // Per-move outward distance below which the overshoot drag counts as settling rather
 // than still pushing out — the point where the compass is allowed to expand.
 export const OPTION_EXPAND_RELEASE = 2;
@@ -249,7 +249,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function directionFromVector(dx: number, dy: number): MobileGestureDirection | null {
+function directionFromVector(dx: number, dy: number): MobileGestureDirection | null {
   if (dx === 0 && dy === 0) return null;
   const angle = Math.atan2(dy, dx) * 180 / Math.PI;
   const index = ((Math.round(angle / 45) % 8) + 8) % 8;

@@ -1,5 +1,5 @@
 import { isUncOrDevicePath } from 'dor-lib-common/browser-providers';
-import { isReportedCommandLine } from './osc-sanitize';
+import { isReportedCommandLine, truncateText } from './osc-sanitize';
 import { cwdPathsEqual } from 'dor/commands/cwd';
 import { POSIX_ESCAPABLE } from './posix-escape';
 
@@ -703,10 +703,7 @@ export const MAX_CWD_LENGTH = 4096;
  * paths.
  */
 export function boundedCwdValue(value: string): string {
-  const stripped = value.replace(/[\x00-\x1f\x7f-\x9f]+/g, '');
-  return stripped.length <= MAX_CWD_LENGTH
-    ? stripped
-    : Array.from(stripped).slice(0, MAX_CWD_LENGTH).join('');
+  return truncateText(value.replace(/[\x00-\x1f\x7f-\x9f]+/g, ''), MAX_CWD_LENGTH);
 }
 
 function inferPathKind(path: string): PathKind {
