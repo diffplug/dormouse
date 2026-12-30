@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { processExists } from 'dor-lib-common';
 import { surfaceIdFor } from 'dor/protocol';
 import { renameRetrying, writeJsonAtomic } from '../../lib/src/host/atomic-json-file';
 import { ID_RESERVE_MAX_BLOCK, SURFACE_ID_RESERVE_WAIT_MS } from '../../lib/src/lib/platform/types';
@@ -58,17 +59,6 @@ async function readOwner(dir: string): Promise<Owner | null | undefined> {
     return Number.isSafeInteger(pid) && (pid as number) > 0 && typeof token === 'string' ? { pid: pid as number, token } : null;
   } catch {
     return stat(dir).then(() => null, () => undefined);
-  }
-}
-
-/** False only when `pid` is provably gone. A reused pid reads as alive, which
- *  only delays breaking the dead holder's lock until it is stale. */
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
   }
 }
 
@@ -178,7 +168,8 @@ export function createSurfaceIdAllocator(dir: string, logger: AllocatorLog, timi
   let watched: { token: string | null; since: number } | null = null;
 
   function breakable(owner: Owner | null): boolean {
-    if (owner && !isAlive(owner.pid)) return true;
+    // A reused pid reads as alive, which only delays breaking the dead holder's lock until it is stale.
+    if (owner && !processExists(owner.pid)) return true;
     const token = owner?.token ?? null;
     const now = performance.now();
     if (watched?.token !== token) {

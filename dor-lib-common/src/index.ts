@@ -1,6 +1,7 @@
 export { UNTRUSTED_REPO_GIT_ARGS, localGitRepository, untrustedGitEnv } from './git.js';
 export { spawnAndCapture, treeKillCommand, windowsCommandShell, windowsSystemPath, withCommandShell, SPAWN_TIMEOUT_CODE } from './spawn.js';
 export { cmdShimTarget } from './cmd-shim.js';
+export { ownProcessAlive, processExists } from './process-alive.js';
 export {
   binaryCandidateNames,
   browserBinaryIsMissing,

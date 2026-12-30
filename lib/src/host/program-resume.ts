@@ -12,6 +12,7 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { ownProcessAlive } from 'dor-lib-common';
 import { normalizeResumeCommand } from '../lib/resume-patterns';
 import { decodeReportText, OSC7501_KEY_RE, OSC7501_VALUE_RE, OSC7577_BODY_LIMIT } from '../lib/terminal-protocol';
 import type { RecoveryLog } from './recovery-capture';
@@ -161,7 +162,8 @@ export interface ProgramResume {
 
 export function createProgramResume(options: ProgramResumeOptions): ProgramResume {
   const now = (): number => options.now?.() ?? Date.now();
-  const isAlive = options.isAlive ?? processIsAlive;
+  // Another user's process never wrote a report this host keeps.
+  const isAlive = options.isAlive ?? ownProcessAlive;
   const generations = new Map<string, Generation>();
 
   const drop = (id: string, generation: Generation): void => {
@@ -226,15 +228,4 @@ export function createProgramResume(options: ProgramResumeOptions): ProgramResum
       return null;
     },
   };
-}
-
-/** Signal 0 probes without delivering. EPERM means another user's process,
- *  whose report is never kept. */
-function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }

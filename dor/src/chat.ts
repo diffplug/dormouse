@@ -10,7 +10,7 @@ import { open, readdir, readFile, readlink, realpath, stat } from 'node:fs/promi
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { spawnAndCapture } from 'dor-lib-common';
+import { processExists, spawnAndCapture } from 'dor-lib-common';
 import { chatHandle, parseChatHandle } from './commands/chat-handle.js';
 import { cwdPathsEqual } from './commands/cwd.js';
 import type { ChatHost, ChatMessage, ChatOwner, ChatRecord, CliEnv } from './commands/types.js';
@@ -182,7 +182,7 @@ async function claudeLivePids(id: string, env: CliEnv): Promise<number[] | null>
   }
   const records = await Promise.all(names.map((name) => claudeSession(env, Number.parseInt(name, 10))));
   // A headless process on the session writes its transcript too, so it counts as running it.
-  return records.flatMap((record) => (record?.sessionId === id && processAlive(record.pid) ? [record.pid] : []));
+  return records.flatMap((record) => (record?.sessionId === id && processExists(record.pid) ? [record.pid] : []));
 }
 
 /** `sessions/<pid>.json`, the session a running Claude process has open, when its `pid` matches its name. */
@@ -196,15 +196,6 @@ async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; s
 }
 
 /** A record outlives a process that crashed, so it counts only while its pid runs. */
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
 /** Top-level transcripts only: a subagent's live under its session's own directory. */
 async function claudeFiles(env: CliEnv): Promise<string[]> {
   const root = join(claudeConfigDir(env), 'projects');
