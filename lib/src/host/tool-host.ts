@@ -26,6 +26,7 @@ import {
   upstreamGrantKey,
   type ToolTrustStore,
 } from './tool-trust';
+import { messageOf } from '../lib/errors';
 
 export interface ToolHost {
   handle(request: ToolHostRequest): Promise<ToolControlResult>;
@@ -95,7 +96,7 @@ export function createToolHost(options: { stateDir?: string; userConfigPath?: st
         if (project && (project.status !== 'no-file' || !file)) return project;
         return { status: 'unknown-tool', projectRoot: dirname(userPath), path: userPath, names: [...(file?.names ?? [])].sort() };
       } catch (error) {
-        return { status: 'error', message: error instanceof Error ? error.message : String(error) };
+        return { status: 'error', message: messageOf(error) };
       }
     },
   };

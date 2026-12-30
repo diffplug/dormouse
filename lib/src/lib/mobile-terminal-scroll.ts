@@ -1,9 +1,9 @@
 import type { Terminal } from '@xterm/xterm';
 
 /** Width of the Gestures-mode scroll strip on each side of the pane. */
-export const EDGE_SCROLL_WIDTH_PX = 48;
+const EDGE_SCROLL_WIDTH_PX = 48;
 /** Vertical drag distance per scrolled line. */
-export const EDGE_SCROLL_LINE_PX = 18;
+const EDGE_SCROLL_LINE_PX = 18;
 
 // UIScrollView's normal decay, applied per millisecond. Integrating the curve
 // over elapsed time keeps the travel identical at 60 Hz and 120 Hz.

@@ -40,6 +40,7 @@ import {
   subscribeToBurrowStatus,
   subscribeToInvitation,
 } from '../remote/burrow/burrow-status-store';
+import { messageOf } from '../lib/errors';
 
 /** What `not-entitled` reads, in a Hosted build, the only kind that can latch it. */
 export const NOT_ENTITLED_COPY = 'Your Hosted plan doesn’t include remote control right now. Renew it, then Reconnect.';
@@ -307,7 +308,7 @@ function useSetupQr() {
         if (mintSeq.current !== mine) return;
         setState({
           phase: 'failed',
-          message: error instanceof Error ? error.message : String(error),
+          message: messageOf(error),
         });
       }
     })();
@@ -417,7 +418,7 @@ function useEnrollmentActions() {
       await work();
       return true;
     } catch (caught) {
-      setError({ action, message: caught instanceof Error ? caught.message : String(caught) });
+      setError({ action, message: messageOf(caught) });
       return false;
     } finally {
       running.current = false;

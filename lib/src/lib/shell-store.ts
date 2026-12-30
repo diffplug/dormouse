@@ -1,5 +1,5 @@
 import { setDefaultShellOpts, type ShellEntry } from './shell-defaults';
-import { getStorage, loadJson, saveJson } from './local-json-store';
+import { loadJson, removeJson, saveJson } from './local-json-store';
 
 /**
  * The Window's detected shells and which one is selected, for the Settings
@@ -180,5 +180,5 @@ export function resetShellStore(): void {
  * key alone.
  */
 export function clearPersistedShellSelection(): void {
-  getStorage()?.removeItem(SELECTED_KEY);
+  removeJson(SELECTED_KEY);
 }
