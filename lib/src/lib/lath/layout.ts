@@ -40,7 +40,7 @@ export function allocateChildSpans(
   let frac: number[];
   if (totalMin > available) {
     // Overconstrained: mins can't fit, so honor them proportionally (still exact, no overlap).
-    frac = totalMin > 0 ? mins.map((m) => (m / totalMin) * available) : mins.map(() => available / n);
+    frac = mins.map((m) => (m / totalMin) * available);
   } else {
     // Waterfill: clamp any child below its min, redistribute the rest by weight, repeat.
     const clamped = new Array<boolean>(n).fill(false);
@@ -83,7 +83,7 @@ export function allocateChildSpans(
 /** Cumulative rounding: entry i gets `round(cum_{i+1}) - round(cum_i)`, so the
  *  integer parts sum exactly to `round(total)` with drift never accumulating. The
  *  final boundary snaps to `round(total)` so the parts tile exactly. */
-export function cumulativeRound(fracs: number[], total: number): number[] {
+function cumulativeRound(fracs: number[], total: number): number[] {
   const out = new Array<number>(fracs.length);
   let cum = 0;
   let prevRounded = 0;

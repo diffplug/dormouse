@@ -64,12 +64,20 @@ export interface SurfacePort {
   processName?: string;
 }
 
+export interface SurfaceAgent {
+  owner: 'claude' | 'codex';
+  pid: number;
+}
+
 export interface Surface {
   id: string;
   kind: SurfaceKind;
   renderMode: SurfaceRenderMode | null;
   title: string;
   focused: boolean;
+  /** When the Surface last took the Window's focus, in ms since the epoch;
+   *  absent when it has not since its Wall mounted. Not printed by `dor list`. */
+  focusedAt?: number;
   /** Where the Surface renders; minimized Surfaces are listed with `minimized`. */
   view: SurfaceView;
   /** Reported working directory (terminal Surfaces); `null` for browser Surfaces. */
@@ -83,6 +91,9 @@ export interface Surface {
   /** The running command's line as the shell reported it, which
    *  `dor list --command` matches; omitted when there is none. */
   commandLine?: string;
+  /** When the running command started, in ms since the epoch: which run of it
+   *  this is. Not printed by `dor list`. */
+  commandStartedAt?: number;
   /** Target URL of a browser Surface; `null` for terminal Surfaces. */
   url: string | null;
   /** An alert is ringing. Browser Surfaces never ring. */
@@ -111,6 +122,12 @@ export interface Surface {
   /** Listening ports opened by this terminal Surface. Present only when the
    *  request set `includePorts` (`dor list --ports`); never on browser Surfaces. */
   ports?: SurfacePort[];
+  /** The agent process a terminal Surface runs, by its chat owner, when its
+   *  command is a `CODING_AGENTS` one with chats (docs/specs/chat.md ->
+   *  "Which chat a Surface shows"). `dor` reads the chat from the pid. */
+  agent?: SurfaceAgent;
+  /** The handle of the chat `agent` is in, which `dor` fills from the agent's own files. */
+  chat?: string;
   /** The Workspace this Surface belongs to. Present only for a `scope: 'all'`
    *  listing, where rows from several Workspaces share one list — every row of
    *  one carries it ({@link GroupedSurface}). */
@@ -821,6 +838,58 @@ export interface CliHost {
   skillMarkdown: string;
   /** `dor skill <topic>`'s documents, by topic. */
   skillTopics: Readonly<Record<string, string>>;
+  /** Chats read from the agents' own files; absent where there are none to read. */
+  chats?: ChatHost;
+}
+
+/** The agents' conversations as their own files hold them (`docs/specs/chat.md` -> "Owners"). */
+export interface ChatHost {
+  /** The handle of the chat a running agent process is in, or null when its files do not say. */
+  liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
+  /** The chat an owner's id names, or null when its store holds none. */
+  find(owner: ChatOwner, id: string, env: CliEnv): Promise<ChatRecord | null>;
+  /** Chats newest first: those a person started, or all of them with `all`;
+   *  only `owner`'s, and only those started in `cwd`, when given. */
+  list(env: CliEnv, options: ChatListOptions): AsyncIterable<ChatRecord>;
+  /** The live processes in the chat, wherever they run: a Surface of another
+   *  Window, or a terminal outside Dormouse. Null where they cannot be read. */
+  livePids(chat: ChatRecord, env: CliEnv): Promise<number[] | null>;
+  /** The chat's messages, oldest first, without the entries it does not recognize. */
+  read(chat: ChatRecord): Promise<ChatMessage[]>;
+}
+
+export type ChatOwner = SurfaceAgent['owner'];
+
+export interface ChatListOptions {
+  all: boolean;
+  owner?: ChatOwner;
+  /** An absolute directory, compared as `dor list --cwd` compares. */
+  cwd?: string;
+  /** Only these chats, by handle: a Surface's, so no other file is read. */
+  handles?: ReadonlySet<string>;
+}
+
+export interface ChatRecord {
+  handle: string;
+  owner: ChatOwner;
+  id: string;
+  cwd: string | null;
+  /** The title the agent or its user gave the chat. */
+  name: string | null;
+  /** The owner's history file. */
+  transcript: string;
+  /** When the history last changed, as ISO 8601. */
+  updated: string;
+  /** A person started it, rather than an SDK, a headless run, or another agent. */
+  user: boolean;
+  /** The handle of the chat that spawned it, when the owner records one. */
+  parent: string | null;
+}
+
+export interface ChatMessage {
+  /** `tool` is one line per tool call; `summary` is a compaction's recap of what came before. */
+  role: 'user' | 'assistant' | 'tool' | 'summary';
+  text: string;
 }
 
 /** `@dor-tools/suite/runtime`: each entry starts its viewer, which tells the

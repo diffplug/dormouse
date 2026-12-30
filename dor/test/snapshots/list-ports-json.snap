@@ -28,6 +28,7 @@ stdout:
         "kind": null,
         "progress": 75
       },
+      "chat": null,
       "ports": [
         {
           "family": "IPv4",
@@ -61,6 +62,7 @@ stdout:
       "todo": true,
       "awaited": true,
       "program": null,
+      "chat": null,
       "ports": []
     },
     {
@@ -84,7 +86,8 @@ stdout:
       "ringing": false,
       "todo": false,
       "awaited": false,
-      "program": null
+      "program": null,
+      "chat": null
     },
     {
       "id": "surface:4",
@@ -108,6 +111,7 @@ stdout:
         "kind": "permission",
         "progress": null
       },
+      "chat": null,
       "ports": [
         {
           "family": "IPv6",

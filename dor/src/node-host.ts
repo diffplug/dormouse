@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { isDirectory, LOCAL_FILES } from 'dor-lib-common';
 import { resolve } from 'node:path';
+import { nodeChats } from './chat.js';
 import { AGENT_BROWSER } from './commands/agent-browser.js';
 import { runBrowserCli } from './commands/browser-cli.js';
 import { listFiles } from './commands/file-list.js';
@@ -28,4 +29,5 @@ export const NODE_HOST: CliHost = {
   versionMetadata: DOR_VERSION_METADATA,
   skillMarkdown: DOR_SKILL_MARKDOWN,
   skillTopics: DOR_SKILL_TOPICS,
+  chats: nodeChats(),
 };

@@ -26,6 +26,7 @@ import {
   writeStderr,
   writeStdout,
 } from './shared.js';
+import { surfaceTarget } from './chat.js';
 
 interface AwaitFlags extends WorkspaceScopedFlags {
   readonly json?: boolean;
@@ -134,7 +135,7 @@ export const awaitCommand: Command = {
       let response: AwaitSurfaceResponse;
       try {
         response = await client.awaitSurface({
-          surface,
+          surface: await surfaceTarget(surface, this.options, client),
           until: flags.until,
           timeoutMs: timeoutSeconds * 1000,
           ...workspaceParam(flags.workspace),

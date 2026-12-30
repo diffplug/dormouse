@@ -3,6 +3,7 @@ import { modalActionButton } from './design';
 import { speakTestUtterance } from '../lib/alert-speech';
 import { getPlatformOrNull } from '../lib/platform';
 import { pushMissed, sendTestPush } from '../remote/burrow/burrow-status-store';
+import { messageOf } from '../lib/errors';
 
 /**
  * "Try it now" controls for the two alarm sinks
@@ -110,7 +111,7 @@ export function PushTestButton() {
               else show(`Sent to ${phones}.`, 'ok');
             })
             .catch((error: unknown) => {
-              show(error instanceof Error ? error.message : String(error), 'bad');
+              show(messageOf(error), 'bad');
             })
             .finally(() => setBusy(false));
         }}

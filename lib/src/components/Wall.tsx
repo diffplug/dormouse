@@ -211,6 +211,11 @@ function replaceWithTerminal(lath: LathWallEngine, id: string, newId: string): v
 
 // --- Main component ---
 
+/** When each Surface last took the Window's focus: selected while its Wall's Workspace is active.
+ *  Kept by id across Walls, so a Surface moved to another Workspace keeps it; `dor chat open`
+ *  reveals the most recent of several. */
+const surfaceFocusedAt = new Map<string, number>();
+
 export function Wall({
   initialPaneIds,
   initialMode = 'command',
@@ -399,6 +404,9 @@ export function Wall({
   selectedIdRef.current = selectedId;
   const selectedTypeRef = useRef(selectedType);
   selectedTypeRef.current = selectedType;
+  useEffect(() => {
+    if (active && selectedType === 'pane' && selectedId !== null) surfaceFocusedAt.set(selectedId, Date.now());
+  }, [active, selectedId, selectedType]);
   const doorsRef = useRef(doors);
   doorsRef.current = doors;
   // Door chip labels and browser-display identities live in the store, so Wall
@@ -1461,6 +1469,7 @@ export function Wall({
         renderMode,
         title,
         focused: source.id === activeId,
+        ...(surfaceFocusedAt.has(source.id) ? { focusedAt: surfaceFocusedAt.get(source.id) } : {}),
         view,
         cwd: terminalBacked ? (state.cwd?.path ?? null) : null,
         activity: shellActivity ? shellActivity.kind : null,
@@ -1469,6 +1478,7 @@ export function Wall({
           : {}),
         command: terminalBacked ? (state.currentCommand?.displayCommand ?? null) : null,
         ...(terminalBacked && state.currentCommand?.rawCommandLine ? { commandLine: state.currentCommand.rawCommandLine } : {}),
+        ...(terminalBacked && state.currentCommand ? { commandStartedAt: state.currentCommand.startedAt } : {}),
         url: hasBrowser(kind) ? browserUrlFromParams(source.params) : null,
         ringing: activity?.status === 'ALERT_RINGING',
         todo: activity?.todo === true,
