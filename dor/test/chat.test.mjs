@@ -1,0 +1,240 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runCli } from '../dist/cli.js';
+import { NODE_HOST } from '../dist/node-host.js';
+import { nodeChats } from '../dist/chat.js';
+
+const lines = (...entries) => entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n';
+
+/** A Claude config dir and a Codex home holding one chat each, plus the runs a listing hides. */
+async function withStores(run) {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  const claude = join(dir, 'claude');
+  const codex = join(dir, 'codex');
+  try {
+    const project = join(claude, 'projects', '-repo');
+    await mkdir(project, { recursive: true });
+    const at = { cwd: '/repo', entrypoint: 'cli', sessionId: 'c1' };
+    await writeFile(join(project, 'c1.jsonl'), lines(
+      { type: 'ai-title', aiTitle: 'Generated' },
+      { ...at, type: 'user', message: { role: 'user', content: 'first ask' } },
+      { ...at, type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'hidden' }, { type: 'text', text: 'first answer' }] } },
+      { ...at, type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls\n  -la' } }] } },
+      { ...at, type: 'user', message: { content: [{ type: 'tool_result', content: 'file.txt' }] } },
+      { ...at, type: 'some-future-entry', payload: 42 },
+      { ...at, type: 'user', isCompactSummary: true, message: { content: 'what came before' } },
+      { ...at, type: 'user', message: { content: [{ type: 'text', text: 'second ask' }] } },
+      { ...at, type: 'assistant', message: { content: [{ type: 'text', text: 'second answer' }] } },
+      { type: 'custom-title', customTitle: 'Named by me' },
+    ) + 'not json\n');
+    await writeFile(join(project, 'sdk.jsonl'), lines({ type: 'user', entrypoint: 'sdk-cli', cwd: '/repo', message: { content: 'headless' } }));
+
+    const day = join(codex, 'sessions', '2026', '12', '17');
+    await mkdir(day, { recursive: true });
+    const meta = (id, source, extra = {}) => ({ type: 'session_meta', payload: { id, cwd: '/other', source, timestamp: '2026-12-17T10:00:00Z', ...extra } });
+    const item = (item) => ({ type: 'event_msg', payload: { type: 'item_completed', item } });
+    await writeFile(join(day, 'rollout-2026-12-17T10-00-00-x1.jsonl'), lines(
+      meta('x1', 'cli'),
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions' }] } },
+      item({ type: 'UserMessage', content: [{ type: 'text', text: 'codex ask' }] }),
+      item({ type: 'Reasoning', summary_text: ['hidden'] }),
+      item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'git status'], parsed_cmd: [{ cmd: 'git status' }] }),
+      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'codex answer' }] }),
+    ));
+    await writeFile(join(day, 'rollout-2026-12-17T10-01-00-x2.jsonl'), lines(meta('x2', { subagent: { other: 'guardian' } }, { parent_thread_id: 'x1' })));
+    await writeFile(join(codex, 'session_index.jsonl'), lines({ id: 'x1', thread_name: 'Old name' }, { id: 'x1', thread_name: 'Codex thread' }));
+
+    // Newest first: the Codex chat, then its subagent, then Claude's.
+    const touch = (path, minutes) => utimes(path, new Date(Date.UTC(2026, 11, 17, 12, minutes)), new Date(Date.UTC(2026, 11, 17, 12, minutes)));
+    await touch(join(project, 'c1.jsonl'), 1);
+    await touch(join(project, 'sdk.jsonl'), 0);
+    await touch(join(day, 'rollout-2026-12-17T10-00-00-x1.jsonl'), 3);
+    await touch(join(day, 'rollout-2026-12-17T10-01-00-x2.jsonl'), 2);
+
+    await run({ env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PWD: '/' }, claude, codex });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function client(surfaces = []) {
+  return {
+    async listSurfaces() {
+      return { surfaces, workspaceId: 'workspace:1', windowRef: 'window:main' };
+    },
+    async readSurface(request) {
+      // As the host does, refusing what is not a Surface handle.
+      if (!request.surface.startsWith('surface:')) throw new Error(`'${request.surface}' is not a Surface handle; use surface:<n>`);
+      return { workspaceId: 'workspace:1', surfaceId: request.surface, text: `screen of ${request.surface} (${request.lines ?? 'all'} lines)` };
+    },
+  };
+}
+
+const terminal = (id, agent) => ({ id, kind: 'terminal', title: id, view: 'paned', cwd: '/repo', ...(agent ? { agent } : {}) });
+
+test('the chats a person started, newest first, with the Surfaces showing them', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'c1' }));
+    const options = { host: NODE_HOST, env, client: client([terminal('surface:3', { owner: 'claude', pid: 42 }), terminal('surface:4')]) };
+
+    const listed = JSON.parse((await runCli(['chat', 'list', '--json'], options)).stdout).chats;
+    assert.deepEqual(listed.map((chat) => [chat.chat, chat.name, chat.surfaces]), [
+      ['chat:codex_x1', 'Codex thread', []],
+      ['chat:claude_c1', 'Named by me', ['surface:3']],
+    ]);
+
+    const all = JSON.parse((await runCli(['chat', 'list', '--all', '--json'], options)).stdout).chats;
+    assert.deepEqual(all.map((chat) => [chat.chat, chat.user, chat.parent]), [
+      ['chat:codex_x1', true, null],
+      ['chat:codex_x2', false, 'chat:codex_x1'],
+      ['chat:claude_c1', true, null],
+      ['chat:claude_sdk', false, null],
+    ]);
+
+    const filtered = async (...flags) => JSON.parse((await runCli(['chat', 'list', ...flags, '--json'], options)).stdout).chats.map((chat) => chat.chat);
+    assert.deepEqual(await filtered('--live'), ['chat:claude_c1']);
+    assert.deepEqual(await filtered('--owner', 'codex'), ['chat:codex_x1']);
+    assert.deepEqual(await filtered('--cwd', '/repo'), ['chat:claude_c1']);
+    assert.deepEqual(await filtered('--limit', '1'), ['chat:codex_x1']);
+  });
+});
+
+test('a Claude chat whose first message outgrows the head slice still lists as a person\'s, in its directory', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  try {
+    const project = join(dir, 'claude', 'projects', '-repo');
+    await mkdir(project, { recursive: true });
+    const at = { cwd: '/repo', entrypoint: 'cli', sessionId: 'big' };
+    // `message` precedes the metadata in a real entry, so a cut-off line keeps none of it.
+    await writeFile(join(project, 'big.jsonl'), lines(
+      { type: 'user', message: { content: [{ type: 'image', source: { data: 'A'.repeat(300 * 1024) } }] }, ...at },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'a screenshot' }] }, ...at },
+    ));
+    const env = { CLAUDE_CONFIG_DIR: join(dir, 'claude'), CODEX_HOME: join(dir, 'codex'), PWD: '/' };
+    const listed = JSON.parse((await runCli(['chat', 'list', '--cwd', '/repo', '--json'], { host: NODE_HOST, env, client: client() })).stdout).chats;
+    assert.deepEqual(listed.map((chat) => chat.chat), ['chat:claude_big']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('history holds up to what agents actually write: resumed rollouts, copies, images, old and malformed entries', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  try {
+    const claude = join(dir, 'claude');
+    const codex = join(dir, 'codex');
+    const project = join(claude, 'projects', '-repo');
+    await mkdir(project, { recursive: true });
+    // No entrypoint: written before the field existed, by the CLI. A null block is skipped, not fatal.
+    const at = { cwd: '/repo', sessionId: 'old' };
+    await writeFile(join(project, 'old.jsonl'), lines(
+      { ...at, type: 'user', message: { content: 'text ask' } },
+      { ...at, type: 'assistant', message: { content: [null, { type: 'text', text: 'text answer' }] } },
+      { ...at, type: 'user', message: { content: [{ type: 'image', source: { data: 'AAAA' } }] } },
+      { ...at, type: 'assistant', message: { content: [{ type: 'text', text: 'image answer' }] } },
+    ));
+    const day = join(codex, 'sessions', '2026', '12', '17');
+    await mkdir(day, { recursive: true });
+    await mkdir(join(codex, 'archived_sessions'), { recursive: true });
+    const id = '019b0000-0000-7000-8000-aaaaaaaaaaaa';
+    const event = (type, message) => ({ type: 'event_msg', payload: { type, message } });
+    const item = (item) => ({ type: 'event_msg', payload: { type: 'item_completed', item } });
+    // Begun in Codex's legacy history mode (message events, items only for what has none),
+    // resumed in paginated mode (message items, no events).
+    const rollout = lines(
+      { type: 'session_meta', payload: { id, cwd: '/repo', source: 'cli', timestamp: '2026-12-17T10:00:00Z' } },
+      event('user_message', 'old ask'),
+      { type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'git status' }) } },
+      { type: 'response_item', payload: { type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'node readline' } } },
+      item({ type: 'ImageView', path: '/legacy.png' }),
+      event('agent_message', 'yes'),
+      item({ type: 'Plan', plan: [] }),
+      event('user_message', 'more'), event('agent_message', 'done'),
+      item({ type: 'UserMessage', content: [{ type: 'text', text: 'new ask' }, { type: 'local_image', path: '/s.png' }] }),
+      { type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'ls' }) } },
+      item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'ls'], parsed_cmd: [{ cmd: 'ls' }] }),
+      item({ type: 'SomeFutureItem' }),
+      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'yes' }] }),
+    );
+    await writeFile(join(day, `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
+    await writeFile(join(codex, 'archived_sessions', `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
+    const options = { host: NODE_HOST, env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PWD: '/' }, client: client() };
+    const json = async (...args) => JSON.parse((await runCli(['chat', ...args, '--json'], options)).stdout);
+
+    assert.deepEqual((await json('list')).chats.map((chat) => chat.chat).sort(), ['chat:claude_old', `chat:codex_${id}`]);
+    assert.deepEqual((await json('read', 'chat:claude_old', '--turns', '1')).messages, [{ role: 'user', text: '[image]' }, { role: 'assistant', text: 'image answer' }]);
+    const codexRead = await json('read', `chat:codex_${id}`, '--full');
+    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'exec_command: git status', 'web_search: node readline', 'yes', 'more', 'done', 'new ask\n[image]', 'CommandExecution: ls', 'yes']);
+    // A file name's tail is not an id.
+    const partial = await runCli(['chat', 'show', 'chat:codex_aaaaaaaaaaaa', '--json'], options);
+    assert.match(JSON.parse(partial.stdout).error.message, /no such chat/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('read gives the latest turns: messages and one line per tool call, nothing it does not recognize', async () => {
+  await withStores(async ({ env }) => {
+    const options = { host: NODE_HOST, env, client: client() };
+    const full = JSON.parse((await runCli(['chat', 'read', 'chat:claude_c1', '--full', '--json'], options)).stdout);
+    assert.deepEqual(full.messages, [
+      { role: 'user', text: 'first ask' },
+      { role: 'assistant', text: 'first answer' },
+      { role: 'tool', text: 'Bash: ls -la' },
+      { role: 'summary', text: 'what came before' },
+      { role: 'user', text: 'second ask' },
+      { role: 'assistant', text: 'second answer' },
+    ]);
+    assert.equal(full.total_turns, 3);
+
+    const latest = JSON.parse((await runCli(['chat', 'read', 'chat:claude_c1', '--turns', '1', '--json'], options)).stdout);
+    assert.deepEqual(latest.messages.map((message) => message.text), ['second ask', 'second answer']);
+
+    // Codex: the completed items win over the older event stream that repeats them.
+    const codex = JSON.parse((await runCli(['chat', 'read', 'chat:codex_x1', '--json'], options)).stdout);
+    assert.deepEqual(codex.messages, [
+      { role: 'user', text: 'codex ask' },
+      { role: 'tool', text: 'CommandExecution: git status' },
+      { role: 'assistant', text: 'codex answer' },
+    ]);
+
+    const text = (await runCli(['chat', 'read', 'chat:codex_x1'], options)).stdout;
+    assert.match(text, /^chat:codex_x1 {2}"Codex thread"\n/);
+    assert.match(text, /── user ──\ncodex ask\n\n── assistant ──\n→ CommandExecution: git status\ncodex answer\n/);
+  });
+});
+
+test('a Surface target means the chat it shows; read falls back to its screen, show fails with NO_CHAT', async () => {
+  await withStores(async ({ env, claude }) => {
+    await mkdir(join(claude, 'sessions'));
+    await writeFile(join(claude, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'c1' }));
+    const options = { host: NODE_HOST, env, client: client([terminal('surface:3', { owner: 'claude', pid: 42 }), terminal('surface:4')]) };
+
+    const shown = JSON.parse((await runCli(['chat', 'show', 'surface:3', '--json'], options)).stdout);
+    assert.equal(shown.chat, 'chat:claude_c1');
+    assert.deepEqual(shown.surfaces, ['surface:3']);
+
+    const screen = await runCli(['chat', 'read', 'surface:4'], options);
+    assert.equal(screen.stdout, 'surface:4 shows no chat; its screen and scrollback follow.\nscreen of surface:4 (200 lines)\n');
+
+    const none = await runCli(['chat', 'show', 'surface:4', '--json'], options);
+    assert.equal(JSON.parse(none.stdout).error.code, 'NO_CHAT');
+  });
+});
+
+test('handles are refused without an owner, and never reach outside the store', async () => {
+  await withStores(async ({ env }) => {
+    const options = { host: NODE_HOST, env, client: client() };
+    const code = async (...args) => JSON.parse((await runCli([...args, '--json'], options)).stdout).error?.code;
+    assert.equal(await code('chat', 'read', 'chat:c1'), 'INVALID_ARGUMENT');
+    assert.equal(await code('chat', 'read', 'chat:t3_abc'), 'INVALID_ARGUMENT');
+    assert.equal(await code('chat', 'read', '3'), 'COMMAND_FAILED');
+    assert.equal(await code('chat', 'show', 'chat:claude_missing'), 'COMMAND_FAILED');
+    assert.equal(await nodeChats().find('claude', '../-repo/c1', env), null);
+    assert.equal(await code('chat', 'list', '--turns', '2'), 'COMMAND_FAILED');
+  });
+});
