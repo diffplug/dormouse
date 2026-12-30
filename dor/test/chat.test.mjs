@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, open, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { runCli } from '../dist/cli.js';
 import { NODE_HOST } from '../dist/node-host.js';
 import { nodeChats } from '../dist/chat.js';
+import { windowsFileHolders } from '../dist/windows-file-holders.js';
 
 const lines = (...entries) => entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n';
+
+/** The chats' directory, absolute on every platform: `--cwd /repo` is `C:\repo` on Windows. */
+const REPO = resolve('/repo');
 
 /** A Claude config dir and a Codex home holding one chat each, plus the runs a listing hides. */
 async function withStores(run) {
@@ -17,7 +21,7 @@ async function withStores(run) {
   try {
     const project = join(claude, 'projects', '-repo');
     await mkdir(project, { recursive: true });
-    const at = { cwd: '/repo', entrypoint: 'cli', sessionId: 'c1' };
+    const at = { cwd: REPO, entrypoint: 'cli', sessionId: 'c1' };
     await writeFile(join(project, 'c1.jsonl'), lines(
       { type: 'ai-title', aiTitle: 'Generated' },
       { ...at, type: 'user', message: { role: 'user', content: 'first ask' } },
@@ -108,7 +112,7 @@ test('a Claude chat whose first message outgrows the head slice still lists as a
   try {
     const project = join(dir, 'claude', 'projects', '-repo');
     await mkdir(project, { recursive: true });
-    const at = { cwd: '/repo', entrypoint: 'cli', sessionId: 'big' };
+    const at = { cwd: REPO, entrypoint: 'cli', sessionId: 'big' };
     // `message` precedes the metadata in a real entry, so a cut-off line keeps none of it.
     await writeFile(join(project, 'big.jsonl'), lines(
       { type: 'user', message: { content: [{ type: 'image', source: { data: 'A'.repeat(300 * 1024) } }] }, ...at },
@@ -283,7 +287,7 @@ test('open reveals the Surface showing a chat, else resumes it where it started;
 
     assert.deepEqual(await run('chat', 'fork', 'surface:3'), { status: 'forked', command_state: 'unconfirmed', surface_id: 'surface:9', source_chat: 'chat:claude_c1' });
     const [, forked] = host.calls.pop();
-    assert.deepEqual([forked.command, forked.cwd, forked.focus], [['claude', '--fork-session', '--resume', 'c1'], '/repo', false]);
+    assert.deepEqual([forked.command, forked.cwd, forked.focus], [['claude', '--fork-session', '--resume', 'c1'], REPO, false]);
     await run('chat', 'fork', 'surface:3', '--focus');
     assert.equal(host.calls.pop()[1].focus, true);
   });
@@ -353,18 +357,65 @@ test('open never resumes a chat a process already runs, and never reads a failed
     assert.match((await run(host, 'chat:claude_c1')).error.message, /already running \(pid \d+\)/);
     assert.equal(host.calls.length, 0);
 
-    if (process.platform === 'darwin' || process.platform === 'linux') {
-      // Codex holds its rollout open while it runs.
-      const held = await open(join(codex, 'sessions', '2026', '12', '17', 'rollout-2026-12-17T10-00-00-x1.jsonl'), 'r');
-      try {
-        assert.match((await run(recordingClient([]), 'chat:codex_x1')).error.message, /already running/);
-      } finally {
-        await held.close();
-      }
+    // Codex holds its rollout open while it runs.
+    const held = await open(join(codex, 'sessions', '2026', '12', '17', 'rollout-2026-12-17T10-00-00-x1.jsonl'), 'r');
+    try {
+      assert.match((await run(recordingClient([]), 'chat:codex_x1')).error.message, /already running/);
+    } finally {
+      await held.close();
     }
 
     const failing = { ...recordingClient([]), async listSurfaces() { throw new Error('workspace:2 is still mounting'); } };
     assert.match((await run(failing, 'chat:codex_x1')).error.message, /still mounting/);
     assert.equal(failing.calls.length, 0);
+  });
+});
+
+test('a Windows holder lookup answers per file, and a failed one is never read as unheld', async () => {
+  const files = ['C:\\a b\\é.jsonl', 'C:\\c.jsonl'];
+  const answer = (result) => windowsFileHolders(files, async (binary, args, options) => {
+    assert.match(binary, /^[A-Za-z]:\\.*\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/);
+    assert.equal(options.env.DORMOUSE_HELD_FILES, files.join('|'));
+    return result;
+  });
+  const exited = (stdout, exitCode = 0) => ({ ok: true, exitCode, stdout, stderr: '' });
+  assert.deepEqual(await answer(exited('=12,345\r\n=\r\n')), [[12, 345], []]);
+  assert.deepEqual(await answer(exited('=\r\n=\r\n')), [[], []]);
+  // PowerShell failed, answered for one file of two, printed something else, never ran, or timed out.
+  for (const failed of [exited('=\r\n=\r\n', 1), exited('=12\r\n'), exited(''), exited('=\r\nAccess is denied\r\n'),
+    { ok: false, error: { code: 'ENOENT', message: '' } }, { ok: false, error: { code: 'ETIMEDOUT', message: '' } }]) {
+    assert.equal(await answer(failed), null);
+  }
+  assert.deepEqual(await windowsFileHolders([], () => assert.fail('nothing to ask')), []);
+});
+
+test('on Windows, a Codex process shows the chat whose rollout it holds, however long idle', { skip: process.platform !== 'win32' }, async () => {
+  await withStores(async ({ env, codex }) => {
+    const live = () => nodeChats().liveChat({ owner: 'codex', pid: process.pid }, env);
+    const rollout = (name) => join(codex, 'sessions', '2026', '12', '17', name);
+    const locks = join(codex, 'thread-writer-locks');
+    await mkdir(locks);
+    await writeFile(join(locks, '.coordination.lock'), '');
+    // What a crash leaves: a lock file, and a rollout nothing holds.
+    await writeFile(join(locks, 'x1.lock'), '');
+    assert.equal(await live(), null);
+
+    // A process also holds its subagents' rollouts.
+    await writeFile(join(locks, 'x2.lock'), '');
+    const held = await Promise.all(['rollout-2026-12-17T10-00-00-x1.jsonl', 'rollout-2026-12-17T10-01-00-x2.jsonl'].map((name) => open(rollout(name), 'a')));
+    try {
+      assert.equal(await live(), 'chat:codex_x1');
+      assert.equal(await nodeChats().liveChat({ owner: 'codex', pid: process.ppid }, env), null);
+    } finally {
+      await Promise.all(held.map((file) => file.close()));
+    }
+    // Any path answers; a missing file is held by nothing, and what cannot be asked about is unknown.
+    const odd = await open(rollout("é ' & %PATH%.jsonl"), 'a');
+    try {
+      assert.deepEqual(await windowsFileHolders([rollout('missing.jsonl'), rollout("é ' & %PATH%.jsonl")]), [[], [process.pid]]);
+    } finally {
+      await odd.close();
+    }
+    assert.equal(await windowsFileHolders([rollout('missing.jsonl'), codex]), null);
   });
 });

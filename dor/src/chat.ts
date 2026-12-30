@@ -14,18 +14,19 @@ import { processExists, spawnAndCapture } from 'dor-lib-common';
 import { chatHandle, parseChatHandle } from './commands/chat-handle.js';
 import { cwdPathsEqual } from './commands/cwd.js';
 import type { ChatHost, ChatMessage, ChatOwner, ChatRecord, CliEnv } from './commands/types.js';
+import { windowsFileHolders } from './windows-file-holders.js';
 
-/** How `dor` reads what a process has open; tests replace it. */
-export type OpenFilesReader = (pid: number) => Promise<string[]>;
+/** How `dor` reads what a process has open: every file, or only the rollouts of `env`'s Codex home; tests replace it. */
+export type OpenFilesReader = (pid: number, env: CliEnv) => Promise<string[]>;
 
 /** An owner's id as it can appear in a handle: one printable token. */
 const CHAT_ID = /^[\w.-]+$/;
 
 /** `NODE_HOST`'s chats, from this machine's files. */
-export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost {
+export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win32' ? openRollouts : readOpenFiles): ChatHost {
   return {
     async liveChat(agent, env) {
-      const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, openFiles);
+      const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, env, openFiles);
       return id !== null && CHAT_ID.test(id) ? chatHandle(agent.owner, id) : null;
     },
     async find(owner, id, env) {
@@ -252,8 +253,8 @@ async function codexFiles(env: CliEnv): Promise<string[]> {
 }
 
 /** Codex holds its rollouts open, its subagents' and `exec` runs' too: the newest open one a person drives. */
-async function codexLiveChat(pid: number, openFiles: OpenFilesReader): Promise<string | null> {
-  const metas = await Promise.all((await openFiles(pid)).filter((path) => ROLLOUT_NAME.test(basename(path))).map(codexRolloutMeta));
+async function codexLiveChat(pid: number, env: CliEnv, openFiles: OpenFilesReader): Promise<string | null> {
+  const metas = await Promise.all((await openFiles(pid, env)).filter((path) => ROLLOUT_NAME.test(basename(path))).map(codexRolloutMeta));
   let newest: RolloutMeta | null = null;
   for (const meta of metas) if (meta && codexUserSource(meta.source) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
   return newest?.id ?? null;
@@ -429,10 +430,13 @@ async function byNewest(paths: string[]): Promise<{ path: string; mtimeMs: numbe
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-/** The processes holding a file open (Codex holds its rollout): `lsof` on macOS, `/proc` on Linux, none elsewhere. */
 /** The processes holding any of `files` open; null where that cannot be read. */
 async function processesHolding(files: string[]): Promise<number[] | null> {
   if (files.length === 0) return [];
+  if (process.platform === 'win32') {
+    const holders = await windowsFileHolders(files);
+    return holders && [...new Set(holders.flat())];
+  }
   if (process.platform === 'linux') {
     const pids = (await readdir('/proc').catch(() => [] as string[])).filter((name) => /^\d+$/.test(name)).map(Number);
     const holding = await Promise.all(pids.map(async (pid) => ((await readOpenFiles(pid)).some((file) => files.includes(file)) ? pid : null)));
@@ -456,4 +460,37 @@ async function readOpenFiles(pid: number): Promise<string[]> {
   const result = await spawnAndCapture('/usr/sbin/lsof', ['-a', '-p', String(pid), '-Fn'], { timeoutMs: 3000 });
   if (!result.ok) return [];
   return result.stdout.split('\n').filter((line) => line.startsWith('n/')).map((line) => line.slice(1));
+}
+
+/** The live user-chat rollouts a process holds open on Windows. */
+async function openRollouts(pid: number, env: CliEnv): Promise<string[]> {
+  return (await heldRollouts(env)).flatMap(({ path, pids }) => (pids.includes(pid) ? [path] : []));
+}
+
+type HeldRollout = { path: string; pids: number[] };
+const heldRolloutReads = new Map<string, Promise<HeldRollout[]>>();
+
+/**
+ * The user-chat rollouts Codex is writing, with their holders. Windows tells a
+ * file's holders, not a process's files, and asking about every rollout takes
+ * seconds. Codex locks `thread-writer-locks/<id>.lock` before it opens a
+ * thread's rollout and removes it after, so those ids name every rollout a
+ * process can hold, however long idle; one a crash left names a rollout nothing
+ * holds. Lookups in flight together, one per Codex Surface of a listing, share
+ * one read.
+ */
+function heldRollouts(env: CliEnv): Promise<HeldRollout[]> {
+  const home = codexHome(env);
+  let read = heldRolloutReads.get(home);
+  if (!read) {
+    read = (async () => {
+      const locks = (await readdir(join(home, 'thread-writer-locks')).catch(() => [] as string[])).map((name) => basename(name, '.lock'));
+      const written = (await codexFiles(env)).filter((path) => locks.some((id) => OWNERS.codex.holds(path, id)));
+      const metas = await Promise.all(written.map(codexRolloutMeta));
+      const chats = written.filter((_, i) => codexUserSource(metas[i]?.source));
+      return (await windowsFileHolders(chats))?.map((pids, i) => ({ path: chats[i]!, pids })) ?? [];
+    })().finally(() => heldRolloutReads.delete(home));
+    heldRolloutReads.set(home, read);
+  }
+  return read;
 }

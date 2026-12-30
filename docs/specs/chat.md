@@ -21,7 +21,7 @@ A *chat* is one agent conversation, named by its *owner*: the program that drive
 | Owner | History | User chat | A process's live chat |
 | --- | --- | --- | --- |
 | `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is neither an SDK's (`sdk-*`) nor T3's (`t3-code`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches and its `entrypoint` is a user chat's |
-| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS and `/proc` on Linux, none elsewhere |
+| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS, `/proc` on Linux, and on Windows the Restart Manager, asked only about the rollouts `<home>/thread-writer-locks/<id>.lock` names (rationale), none elsewhere |
 
 - **Never write to an owner's store.** Dormouse reads history and runs the agent's own commands; it never edits, moves, or deletes a transcript.
 - **Must skip transcript entries it does not recognize**, never fail on them: the formats are the agents' own and undocumented (rationale).
@@ -69,7 +69,7 @@ Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 ### One live place
 
 - **Never give a live chat's history a second process**: `open` reveals a Surface already showing the chat (the one most recently focused, when several do) instead of resuming it again, and Dormouse never resumes a chat headless.
-- **Must refuse to resume a chat any process runs**, where no Surface of this Window shows it (a Surface of another Window, or a terminal outside Dormouse), going by the owner's files: a Claude per-process record naming the chat whose pid runs, or a process holding any copy of the Codex rollout open. **Must fail, never resume, when the host cannot list the Window's Surfaces or those files cannot be read**, Codex's on Windows among them.
+- **Must refuse to resume a chat any process runs**, where no Surface of this Window shows it (a Surface of another Window, or a terminal outside Dormouse), going by the owner's files: a Claude per-process record naming the chat whose pid runs, or a process holding any copy of the Codex rollout open. **Must fail, never resume, when the host cannot list the Window's Surfaces or those files cannot be read**.
 
 ### Handles in Surface verbs
 
@@ -94,7 +94,6 @@ Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 
 - Owners for the rest of `CODING_AGENTS` (Pi, GitHub Copilot, Antigravity, Warp, Cursor, Muse), as each agent's stores allow.
 - A chat id carried by an agent's `OSC 7577` report (`docs/compatible-agents.md` -> "Program resume reports"), replacing the process lookup for an agent that reports one.
-- Codex's live chat on Windows, where finding the rollout a process holds open needs another lookup.
 - One `open` at a time per chat: two at once can both find it not running and resume it twice, until the host holds the handle from the check to the agent's start.
 - An agent installed as a Node script, whose process is named `node`, not its command.
 - An agent under Git Bash on Windows, whose MSYS exec breaks the parent chain the lookup walks; port scanning repairs it.
