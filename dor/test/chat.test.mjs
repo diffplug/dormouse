@@ -123,6 +123,52 @@ test('a Claude chat whose first message outgrows the head slice still lists as a
   }
 });
 
+test('history holds up to what agents actually write: resumed rollouts, copies, images, old and malformed entries', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dor-chat-'));
+  try {
+    const claude = join(dir, 'claude');
+    const codex = join(dir, 'codex');
+    const project = join(claude, 'projects', '-repo');
+    await mkdir(project, { recursive: true });
+    // No entrypoint: written before the field existed, by the CLI. A null block is skipped, not fatal.
+    const at = { cwd: '/repo', sessionId: 'old' };
+    await writeFile(join(project, 'old.jsonl'), lines(
+      { ...at, type: 'user', message: { content: 'text ask' } },
+      { ...at, type: 'assistant', message: { content: [null, { type: 'text', text: 'text answer' }] } },
+      { ...at, type: 'user', message: { content: [{ type: 'image', source: { data: 'AAAA' } }] } },
+      { ...at, type: 'assistant', message: { content: [{ type: 'text', text: 'image answer' }] } },
+    ));
+    const day = join(codex, 'sessions', '2026', '12', '17');
+    await mkdir(day, { recursive: true });
+    await mkdir(join(codex, 'archived_sessions'), { recursive: true });
+    const id = '019b0000-0000-7000-8000-aaaaaaaaaaaa';
+    const event = (type, message) => ({ type: 'event_msg', payload: { type, message } });
+    const item = (item) => ({ type: 'event_msg', payload: { type: 'item_completed', item } });
+    // Begun by an older Codex (events only), resumed by a newer one (items, each echoed by an event).
+    const rollout = lines(
+      { type: 'session_meta', payload: { id, cwd: '/repo', source: 'cli', timestamp: '2026-12-17T10:00:00Z' } },
+      event('user_message', 'old ask'), event('agent_message', 'old answer'),
+      item({ type: 'UserMessage', content: [{ type: 'text', text: 'new ask' }] }), event('user_message', 'new ask'),
+      item({ type: 'SomeFutureItem' }),
+      item({ type: 'AgentMessage', content: [{ type: 'Text', text: 'new answer' }] }),
+    );
+    await writeFile(join(day, `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
+    await writeFile(join(codex, 'archived_sessions', `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
+    const options = { host: NODE_HOST, env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PWD: '/' }, client: client() };
+    const json = async (...args) => JSON.parse((await runCli(['chat', ...args, '--json'], options)).stdout);
+
+    assert.deepEqual((await json('list')).chats.map((chat) => chat.chat).sort(), ['chat:claude_old', `chat:codex_${id}`]);
+    assert.deepEqual((await json('read', 'chat:claude_old', '--turns', '1')).messages, [{ role: 'user', text: '[image]' }, { role: 'assistant', text: 'image answer' }]);
+    const codexRead = await json('read', `chat:codex_${id}`, '--full');
+    assert.deepEqual(codexRead.messages.map((message) => message.text), ['old ask', 'old answer', 'new ask', 'new answer']);
+    // A file name's tail is not an id.
+    const partial = await runCli(['chat', 'show', 'chat:codex_aaaaaaaaaaaa', '--json'], options);
+    assert.match(JSON.parse(partial.stdout).error.message, /no such chat/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('read gives the latest turns: messages and one line per tool call, nothing it does not recognize', async () => {
   await withStores(async ({ env }) => {
     const options = { host: NODE_HOST, env, client: client() };

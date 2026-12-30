@@ -31,8 +31,14 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
     async find(owner, id, env) {
       // An id names a file: never let one climb out of its owner's store.
       if (!CHAT_ID.test(id) || id.startsWith('.')) return null;
-      const [newest] = await byNewest((await OWNERS[owner].files(env)).filter((file) => OWNERS[owner].holds(file, id)));
-      return newest ? record(owner, newest, codexNamesOnce(env)) : null;
+      const files = await byNewest((await OWNERS[owner].files(env)).filter((file) => OWNERS[owner].holds(file, id)));
+      const names = codexNamesOnce(env);
+      // A file name only narrows the search: the id is the one the chat records.
+      for (const file of files) {
+        const chat = await record(owner, file, names, (head) => head.id === id);
+        if (chat) return chat;
+      }
+      return null;
     },
     async *list(env, { all, owner, cwd, handles }) {
       const wanted = handles && [...handles].flatMap((handle) => {
@@ -46,10 +52,16 @@ export function nodeChats(openFiles: OpenFilesReader = readOpenFiles): ChatHost 
       const owned = new Map(files.flat());
       const names = codexNamesOnce(env);
       // Checked on what a record's head says, before an owner reads any more of its file.
-      const accept = (head: ChatHead) => (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd));
+      // Each chat once, from its newest file, as `find` picks it.
+      const seen = new Set<string>();
+      const accept = (head: ChatHead) => !seen.has(head.handle) && (!handles || handles.has(head.handle))
+        && (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd));
       for (const file of await byNewest([...owned.keys()])) {
         const chat = await record(owned.get(file.path)!, file, names, accept);
-        if (chat) yield chat;
+        if (chat) {
+          seen.add(chat.handle);
+          yield chat;
+        }
       }
     },
     async read(chat) {
@@ -104,7 +116,7 @@ const OWNERS: Record<ChatOwner, OwnerStore> = {
       return {
         id: basename(path, '.jsonl'),
         cwd: (first?.cwd as string | undefined) ?? null,
-        user: typeof first?.entrypoint === 'string' && !claudeHeadless(first.entrypoint),
+        user: first !== undefined && !claudeHeadless(first.entrypoint),
         parent: null,
         // Claude re-appends the title as it goes, so the tail holds the latest.
         name: async () => claudeName(jsonLines(await readTail(path))),
@@ -140,7 +152,8 @@ function claudeConfigDir(env: CliEnv): string {
   return env.CLAUDE_CONFIG_DIR || join(env.HOME ?? homedir(), '.claude');
 }
 
-/** SDK and headless runs (`sdk-*`) and T3's sessions (`t3-code`) are no person's terminal chat. */
+/** SDK and headless runs (`sdk-*`) and T3's sessions (`t3-code`) are no person's terminal chat; one
+ *  naming no entrypoint predates the field, when every session was the CLI's. */
 function claudeHeadless(entrypoint: unknown): boolean {
   return typeof entrypoint === 'string' && (entrypoint.startsWith('sdk-') || entrypoint === 't3-code');
 }
@@ -174,7 +187,7 @@ function claudeName(entries: Entry[]): string | null {
 function claudeEntryMessages(entry: Entry): ChatMessage[] {
   if ((entry.type !== 'user' && entry.type !== 'assistant') || entry.isSidechain === true || entry.isMeta === true) return [];
   const content = (entry.message as Entry | undefined)?.content;
-  const blocks: Entry[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+  const blocks: Entry[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content.filter(isEntry) : [];
   if (entry.type === 'user') {
     // A user entry carrying tool results is the harness's, not the person's.
     if (blocks.some((block) => block.type === 'tool_result')) return [];
@@ -247,28 +260,38 @@ async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
 
 /**
  * Current Codex records each finished item (`event_msg` `item_completed`);
- * older rollouts carry only `user_message` / `agent_message` events. Both can
- * share a file, so the items win when there are any.
+ * older rollouts carry only `user_message` / `agent_message` events. A resumed
+ * rollout holds both, an event repeating each message an item records, so an
+ * event is kept only where no item of the same role and text accounts for it.
  */
 const CODEX_ROLES: Record<string, 'user' | 'assistant' | undefined> = {
   user_message: 'user', agent_message: 'assistant', UserMessage: 'user', AgentMessage: 'assistant',
 };
+/** Item types that are a tool call; any other unrecognized item is skipped. */
+const CODEX_TOOL_ITEMS = new Set(['CommandExecution', 'McpToolCall', 'FileChange', 'WebSearch', 'ImageView', 'Extension']);
 
 async function codexMessages(path: string): Promise<ChatMessage[]> {
-  const items: ChatMessage[] = [];
-  const events: ChatMessage[] = [];
+  const read: { message: ChatMessage; event: boolean }[] = [];
   await eachEntry(path, (entry) => {
     const payload = entry.payload as Entry | undefined;
     if (entry.type !== 'event_msg' || !payload) return;
     const eventRole = CODEX_ROLES[payload.type as string];
-    if (eventRole && typeof payload.message === 'string') events.push({ role: eventRole, text: payload.message });
+    if (eventRole && typeof payload.message === 'string') read.push({ message: { role: eventRole, text: payload.message }, event: true });
     const item = payload.type === 'item_completed' ? payload.item as Entry | undefined : undefined;
-    if (!item || typeof item.type !== 'string' || item.type === 'Reasoning') return;
+    if (!item || typeof item.type !== 'string') return;
     const role = CODEX_ROLES[item.type];
-    if (!role) items.push({ role: 'tool', text: toolLine(item.type, item) });
-    else if (Array.isArray(item.content) && blockText(item.content)) items.push({ role, text: blockText(item.content) });
+    const text = role && Array.isArray(item.content) ? blockText(item.content) : '';
+    if (text) read.push({ message: { role: role!, text }, event: false });
+    else if (CODEX_TOOL_ITEMS.has(item.type)) read.push({ message: { role: 'tool', text: toolLine(item.type, item) }, event: false });
   });
-  return items.length > 0 ? items : events;
+  const key = ({ role, text }: ChatMessage) => `${role}\0${text}`;
+  const recorded = new Map<string, number>();
+  for (const { message, event } of read) if (!event) recorded.set(key(message), (recorded.get(key(message)) ?? 0) + 1);
+  return read.flatMap(({ message, event }) => {
+    const left = event ? recorded.get(key(message)) ?? 0 : 0;
+    if (left > 0) recorded.set(key(message), left - 1);
+    return left > 0 ? [] : [message];
+  });
 }
 
 // ---- Shared.
@@ -279,7 +302,7 @@ function jsonLines(text: string): Entry[] {
   return text.split('\n').flatMap((line) => {
     try {
       const value: unknown = JSON.parse(line);
-      return typeof value === 'object' && value !== null && !Array.isArray(value) ? [value as Entry] : [];
+      return isEntry(value) ? [value] : [];
     } catch {
       return [];
     }
@@ -307,9 +330,14 @@ async function firstEntry(path: string, test: (entry: Entry) => boolean): Promis
   return undefined;
 }
 
+function isEntry(value: unknown): value is Entry {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** A message's text blocks, with `[image]` for each image so an image-only message still counts. */
 function blockText(blocks: unknown[]): string {
   return blocks
-    .map((block) => (typeof block === 'object' && block !== null && typeof (block as Entry).text === 'string' ? (block as Entry).text as string : ''))
+    .map((block) => (!isEntry(block) ? '' : typeof block.text === 'string' ? block.text : typeof block.type === 'string' && /image/i.test(block.type) ? '[image]' : ''))
     .filter((text) => text.trim())
     .join('\n');
 }
@@ -318,7 +346,7 @@ function blockText(blocks: unknown[]): string {
 function toolLine(name: string, input: unknown): string {
   const fields = typeof input === 'object' && input !== null ? input as Entry : {};
   const parsed = Array.isArray(fields.parsed_cmd) ? (fields.parsed_cmd[0] as Entry | undefined)?.cmd : undefined;
-  const detail = [parsed, fields.command, fields.description, fields.file_path, fields.path, fields.pattern, fields.url, fields.query, fields.prompt]
+  const detail = [parsed, fields.command, fields.description, fields.file_path, fields.path, fields.pattern, fields.url, fields.query, fields.prompt, fields.tool, fields.kind]
     .map((value) => (Array.isArray(value) ? value.join(' ') : value))
     .find((value): value is string => typeof value === 'string' && value.trim() !== '');
   const line = detail === undefined ? name : `${name}: ${detail.replace(/\s+/g, ' ').trim()}`;

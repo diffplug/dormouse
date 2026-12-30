@@ -48,11 +48,11 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 
 | Verb | Does |
 | --- | --- |
-| `list` | User chats of every owner, newest first, each with the Surfaces showing it; `--all` adds the rest, and `--owner`, `--cwd`, `--live` filter |
+| `list` | User chats of every owner, newest first, once each, with the Surfaces showing it; `--all` adds the rest, and `--owner`, `--cwd`, `--live` filter |
 | `show` | Owner, id, name, cwd, last update, transcript, parent chat, the Surfaces showing it |
 | `read` | The latest turns, `--full` for all: each person's message, the agent's replies, one line per tool call |
 
-- Each verb takes a chat handle or a Surface target (`docs/specs/dor-cli.md` -> "Handle Model"); a Surface target means the chat it shows. **A Surface showing none fails with `NO_CHAT`, `read` excepted.**
+- `show` and `read` take a chat handle or a Surface target (`docs/specs/dor-cli.md` -> "Handle Model"); a Surface target, refused where `dor read` refuses it, means the chat it shows. **A terminal showing none fails with `NO_CHAT`, `read` excepted.**
 - **`read` on a Surface showing no chat returns its screen and scrollback**, its first line saying so, so "read surface:N" is one command whatever runs there (rationale).
 - **Must refuse a chat handle whose owner is missing or unknown**, naming the `chat:<owner>_<id>` form.
 

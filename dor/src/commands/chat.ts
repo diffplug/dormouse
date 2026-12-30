@@ -70,7 +70,7 @@ export const chatCommand: Command = {
       customUsage: ACTION_NAMES.map((name) => `${name} ${ACTIONS[name]}`),
       fullDescription: `A chat is one agent conversation (Claude Code or Codex), named chat:<owner>_<id> by the agent's own session id, so the handle outlives every Surface that shows it and Dormouse itself. dor list names the chat each terminal runs. Chats are read from the agents' own files, never written.
 
-A <chat|surface> target is a chat handle, or any Surface target dor read takes, meaning the chat that Surface shows. A Surface showing none fails with NO_CHAT, except for read.
+A <chat|surface> target is a chat handle, or any Surface target dor read takes, meaning the chat that Surface shows. A terminal showing none fails with NO_CHAT, except for read.
 
 list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and Codex subagents. --owner keeps one owner's, --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default ${DEFAULT_LIMIT}). Each row names the Surfaces showing that chat when a host answers.
 
@@ -165,7 +165,8 @@ async function resolveTarget(target: string, chats: ChatHost, options: CliOption
 
 /** Each chat handle any Surface of this window shows, with those Surfaces. */
 async function shownBy(client: Exclude<ReturnType<typeof requireControlClient>, Error>, options: CliOptions): Promise<Map<string, string[]>> {
-  const listed = await withChats(await client.listSurfaces({ scope: 'all' }), options);
+  // VS Code answers for one Workspace only, so its listing is all it has.
+  const listed = await withChats(await client.listSurfaces(options.env?.DORMOUSE_HOST === 'vscode' ? {} : { scope: 'all' }), options);
   const shown = new Map<string, string[]>();
   for (const surface of listed.surfaces) {
     if (surface.chat) shown.set(surface.chat, [...shown.get(surface.chat) ?? [], surface.id]);
