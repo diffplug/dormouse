@@ -1,4 +1,5 @@
 import { isToolKeyScope, isToolRender } from './platform/tool-types';
+import { isStringArray } from './is-record';
 import { validToolSlot } from '@dor-tools/api/osc';
 import { isBrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { normalizeAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert-delivery-model';
@@ -190,9 +191,7 @@ function toolMetadataFromParams(params: Record<string, unknown> | undefined): Pe
   const name = typeof params.toolName === 'string' && params.toolName ? params.toolName : undefined;
   const render = isToolRender(params.toolRender) ? params.toolRender : 'iframe';
   const port = params.toolPort === 'auto' ? 'auto' : 'announced';
-  const key = Array.isArray(params.toolKey) && params.toolKey.every((part) => typeof part === 'string')
-    ? params.toolKey as string[]
-    : undefined;
+  const key = isStringArray(params.toolKey) ? params.toolKey : undefined;
   const argv = isToolCommandArgv(params.toolArgv) ? [...params.toolArgv] : undefined;
   const origin = readToolOrigin(params.toolOrigin);
   const launch = readToolLaunch(params.toolLaunch);

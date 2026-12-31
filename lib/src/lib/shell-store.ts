@@ -1,5 +1,6 @@
 import { setDefaultShellOpts, type ShellEntry } from './shell-defaults';
 import { loadJson, removeJson, saveJson } from './local-json-store';
+import { isStringArray } from './is-record';
 
 /**
  * The Window's detected shells and which one is selected, for the Settings
@@ -20,8 +21,6 @@ export { shellIdentityKey } from './shell-defaults';
 
 const SELECTED_KEY = 'dormouse:selected-shell';
 
-const isString = (value: unknown): value is string => typeof value === 'string';
-
 interface PersistedShellIdentity {
   path: string;
   args: string[];
@@ -30,16 +29,14 @@ interface PersistedShellIdentity {
 function isStoredShellSelection(value: unknown): value is PersistedShellIdentity {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<PersistedShellIdentity>;
-  return isString(candidate.path)
-    && Array.isArray(candidate.args)
-    && candidate.args.every(isString);
+  return typeof candidate.path === 'string' && isStringArray(candidate.args);
 }
 
 type ShellIdentity = Pick<ShellEntry, 'path' | 'args'>;
 
 /** Paths are not unique on Windows: arguments distinguish WSL distributions
  *  and Developer shells that share one executable. */
-export function shellIdentityEquals(
+function shellIdentityEquals(
   left: ShellIdentity | undefined,
   right: ShellIdentity | undefined,
 ): boolean {

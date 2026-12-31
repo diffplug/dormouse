@@ -519,7 +519,7 @@ export interface PlatformAdapter {
   /** Ask for the live PTY list and each one's replay. `requestId` is the asking
    *  collector's token: a host serving several windows echoes it on the answer
    *  so two collections in one webview cannot finish on each other's list
-   *  (docs/specs/transport.md -> "Reconnection"). The hosts that do not echo it
+   *  (docs/specs/transport.md -> "Reconnection protocol"). The hosts that do not echo it
    *  (VS Code, Pocket) run one collector per JS realm, so their
    *  answers carry none and the collector takes them. */
   requestInit(requestId?: string): void;
@@ -584,11 +584,11 @@ export interface PlatformAdapter {
    * is delivered to it instead of ringing the human.
    */
   alertAwait(id: string, options: AwaitOptions): AwaitHandle;
-  // Alert subscriptions have no `off` counterpart, unlike the PTY listeners
-  // above: their handlers are stable module-level functions registered once for
-  // the renderer's lifetime (`initAlertStateReceiver`), so adapters store them
-  // in a `Set` and re-registration is idempotent. Add the pair back if a
-  // caller ever needs to unsubscribe.
+  // The state and settings subscriptions have no `off` counterpart, unlike the
+  // PTY listeners above: their handlers are stable module-level functions
+  // registered once for the renderer's lifetime (`initAlertStateReceiver`), so
+  // the alert client keeps them in a `Set` and re-registration is idempotent.
+  // Add the pair back if a caller ever needs to unsubscribe.
   onAlertState(handler: (detail: AlertStateDetail) => void): void;
   /** Receive the host's canonical alarm settings. */
   onAlertSettings(handler: (settings: AlertSettings) => void): void;

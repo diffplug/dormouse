@@ -1,6 +1,6 @@
 import { normalizeAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert-delivery-model';
 import { validToolSlot } from '@dor-tools/api/osc';
-import { isRecord } from './is-record';
+import { isRecord, isStringArray } from './is-record';
 import { isToolKeyScope, isToolLaunch, isToolOrigin, isToolRender, type ToolKeyScope, type ToolLaunch, type ToolRender } from './platform/tool-types';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { SessionStatus } from './alert-manager';
@@ -231,7 +231,7 @@ function isPersistedToolMetadataShape(value: unknown): boolean {
     isToolRender(value.render) &&
     (value.viewport === undefined || isBrowserViewportSetting(value.viewport)) &&
     (value.port === 'announced' || value.port === 'auto') &&
-    (value.key === undefined || (Array.isArray(value.key) && value.key.every((part) => typeof part === 'string'))) &&
+    (value.key === undefined || isStringArray(value.key)) &&
     (value.preview === undefined || value.preview === true) &&
     (value.previewSlot === undefined || validToolSlot(value.previewSlot)) &&
     (value.target === undefined || (typeof value.target === 'string' && !hasShellInputControls(value.target))) &&

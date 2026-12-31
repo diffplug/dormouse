@@ -11,6 +11,7 @@ import {
 } from './agent-browser-screen';
 import type { BrowserBinding, Surface, SurfaceKind, ToolOrigin } from 'dor/commands/types';
 import { isToolKeyScope, readToolOrigin, type ToolKeyScope, type ToolLaunch, type ToolRender } from '../../lib/platform/tool-types';
+import { isStringArray } from '../../lib/is-record';
 import { parseRenderMode, renderModeFor, sessionForKey } from 'dor-lib-common/browser-providers';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { isBrowsableUrl, parseBrowserTabPages, type BrowserAutomationProvider, type BrowserTabPages } from '../../lib/platform/browser-automation';
@@ -135,7 +136,7 @@ export function toolPendingFromParams(params: unknown): ToolPending | null {
   if (typeof pending.minimized !== 'boolean') return null;
   if (pending.fresh !== undefined && typeof pending.fresh !== 'boolean') return null;
   if (pending.upstreamUrl !== null && typeof pending.upstreamUrl !== 'string') return null;
-  if (pending.args !== undefined && !(Array.isArray(pending.args) && pending.args.every((arg) => typeof arg === 'string'))) return null;
+  if (pending.args !== undefined && !isStringArray(pending.args)) return null;
   if (pending.error !== undefined && typeof pending.error !== 'string') return null;
   if (pending.trustRecorded !== undefined && typeof pending.trustRecorded !== 'boolean') return null;
   return pending as unknown as ToolPending;
