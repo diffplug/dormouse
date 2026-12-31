@@ -935,11 +935,15 @@ module.exports.shellHasWork = shellHasWork;
  * The outermost process beneath `rootPid` in `table` (`readProcessTable`'s),
  * breadth first and the root itself excluded, whose executable is one of
  * `commands`: `{ pid, command }`, or null. Names compare by `shellStem`.
+ * `msysRows` (`readMsysRows`'s) reach past MSYS execs, their finds last.
  */
-function findAgentProcess(table, rootPid, commands) {
+function findAgentProcess(table, rootPid, commands, msysRows = []) {
   const wanted = new Set(commands.map((command) => command.toLowerCase()));
   const names = new Map(table.map(([pid, , name]) => [pid, name]));
-  for (const pid of buildDescendantSet(table, rootPid)) {
+  const children = childrenIndex(table);
+  const pids = descendantsIn(children, rootPid);
+  adoptMsysDescendants([pids], children, msysRows);
+  for (const pid of pids) {
     const command = pid === rootPid ? '' : shellStem(names.get(pid));
     if (wanted.has(command)) return { pid, command };
   }
@@ -1359,9 +1363,10 @@ function dedupeListeningPorts(ports) {
 
 // ── Windows shells whose work the process table cannot follow ───────────────
 //
-// Git Bash: an MSYS exec replaces the Windows process, so the program it runs
-// names a parent that no longer exists. MSYS's own `ps` keeps the link (its
-// pids survive exec) and names each process's Windows pid.
+// Git Bash: an MSYS program's exec of another (winpty, a shell-script shim such
+// as npm installs) replaces the Windows process, so the program it runs names a
+// parent that no longer exists. MSYS's own `ps` keeps the link (its pids
+// survive exec) and names each process's Windows pid.
 //
 // WSL: a Linux listener is no Windows process, and with mirrored networking
 // not even a Windows socket. The distro finds the pane's processes itself, by
@@ -1377,21 +1382,27 @@ function parseMsysPs(output) {
   return rows;
 }
 
-/** The MSYS `ps.exe` beside a Git Bash shell (`bin\bash.exe` or `usr\bin\bash.exe`). */
-function msysPsFor(shell, fsModule = fs) {
+module.exports.parseMsysPs = parseMsysPs;
+
+/** `parseMsysPs` rows, [] when `ps` fails, from the MSYS `ps.exe` beside a Git
+ *  Bash shell (`bin\bash.exe` or `usr\bin\bash.exe`); undefined for any other
+ *  shell, which starts nothing. */
+function readMsysRows(shell, runtime = {}) {
   if (!shell || shellStem(shell) !== 'bash') return undefined;
   const dir = path.win32.dirname(shell);
-  return [path.win32.join(dir, 'ps.exe'), path.win32.join(dir, '..', 'usr', 'bin', 'ps.exe')]
-    .find((candidate) => fileExists(candidate, fsModule));
+  const msysPs = [path.win32.join(dir, 'ps.exe'), path.win32.join(dir, '..', 'usr', 'bin', 'ps.exe')]
+    .find((candidate) => fileExists(candidate, runtime.fsModule));
+  return msysPs && runTextLenient(runtime, msysPs, ['-a'], { timeout: OPEN_PORT_TIMEOUT_MS }).then(parseMsysPs);
 }
 
 /** Grows each owned set across MSYS execs: an MSYS process it holds owns its
- *  MSYS descendants, and each of those its Windows descendants. */
+ *  MSYS descendants, and each of those its Windows descendants. A set keeps an
+ *  adopted process ahead of what runs beneath it. */
 function adoptMsysDescendants(owned, children, msysRows) {
   const byWinpid = new Map(msysRows.map(([pid, , winpid]) => [winpid, pid]));
   const winpidOf = new Map(msysRows.map(([pid, , winpid]) => [pid, winpid]));
   const msysChildren = childrenIndex(msysRows);
-  for (const pids of owned.values()) {
+  for (const pids of owned) {
     // Each adopted Windows subtree may hold another MSYS process, so newly
     // owned pids are visited in turn.
     const pending = [...pids];
@@ -1504,22 +1515,22 @@ async function getOpenPortsForPids(rootList, runtime = {}) {
   // one deadline: both steps' budgets.
   const scanRemaining = windows ? scanDeadline(runtime, OPEN_PORT_TIMEOUT_MS + scanTimeoutMs) : undefined;
 
-  let msysPs;
-  if (windows) for (const shell of shellOf.values()) if ((msysPs = msysPsFor(shell, runtime.fsModule))) break;
-  const [tables, msysRows] = await Promise.all([
+  let msysRead;
+  if (windows) for (const shell of shellOf.values()) if ((msysRead = readMsysRows(shell, runtime))) break;
+  const [tables, msysRows = []] = await Promise.all([
     // Both Windows tables from one PowerShell start; what it printed before
     // failing or timing out still counts.
     windows ? runPowerShell(WINDOWS_PORT_SCAN_SCRIPT, runtime, scanRemaining())
       .catch((err) => (typeof err?.stdout === 'string' ? err.stdout : '')).then(parseWindowsPortScan)
       : readProcessTable(runtime).then((pairs) => ({ pairs })),
-    msysPs ? runTextLenient(runtime, msysPs, ['-a'], { timeout: OPEN_PORT_TIMEOUT_MS }).then(parseMsysPs) : [],
+    msysRead,
   ]);
   const { pairs } = tables;
   // A failed scan is tolerated here (unlike aux terminal work inspection): each root
   // then owns only itself.
   const children = pairs ? childrenIndex(pairs) : new Map();
   const owned = new Map(roots.map((root) => [root, descendantsIn(children, root)]));
-  if (pairs && msysRows.length > 0) adoptMsysDescendants(owned, children, msysRows);
+  if (pairs && msysRows.length > 0) adoptMsysDescendants(owned.values(), children, msysRows);
   const union = new Set();
   for (const pids of owned.values()) for (const pid of pids) union.add(pid);
 
@@ -1693,7 +1704,7 @@ function isProcessAlive(pid) {
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {}, readTable = () => readProcessTable({ platform }) } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, openNative = openNativeDirectory, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {}, readTable = () => readProcessTable({ platform }), readMsys = platform === 'win32' ? readMsysRows : () => undefined } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -2215,18 +2226,21 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   // never found, such as one installed as a Node script, costs one table read
   // per run. A miss read within AGENT_SETTLE_MS of the run's start is not
   // kept: the run is stamped before the shell forks, so its agent may not have
-  // exec'd yet. Lookups in flight together share one table read.
+  // exec'd yet. Lookups in flight together share one table read, and one read
+  // of MSYS's, made only when the table shows a Git Bash shell no agent.
   const AGENT_SETTLE_MS = 5000;
   const agents = new WeakMap();
   let tableRead = null;
-  async function agentFor(p, commands, run) {
+  async function agentFor(p, shell, commands, run) {
     const fg = p.process;
     const known = agents.get(p);
     if (known?.run === run && known.fg === fg && (!known.found || processAlive(known.found.pid))) return known.found;
     const read = (tableRead ??= { at: Date.now(), table: Promise.resolve(readTable()).finally(() => { tableRead = null; }) });
     const table = await read.table;
     if (!table) throw new Error('Unable to inspect terminal processes');
-    const found = findAgentProcess(table, p.pid, commands);
+    let found = findAgentProcess(table, p.pid, commands);
+    const msysRows = found ? undefined : await (read.msysRows ??= readMsys(shell));
+    if (msysRows) found = findAgentProcess(table, p.pid, commands, msysRows);
     if (found || read.at - run >= AGENT_SETTLE_MS) agents.set(p, { run, fg, found });
     else agents.delete(p);
     return found;
@@ -2250,7 +2264,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
             || (platform !== 'win32' && !!p.process && shellBasename(p.process) !== shellBasename(ptyShells.get(request.id)));
       } else if (request.op === 'agent') {
         const commands = Array.isArray(request.commands) ? request.commands.filter((command) => typeof command === 'string') : [];
-        const found = p && commands.length > 0 ? await agentFor(p, commands, request.run) : null;
+        const found = p && commands.length > 0 ? await agentFor(p, ptyShells.get(request.id), commands, request.run) : null;
         result.agent = found && { pid: found.pid };
       } else if (request.op === 'runsIn') {
         // The process directory is physical and `path` may pass through a

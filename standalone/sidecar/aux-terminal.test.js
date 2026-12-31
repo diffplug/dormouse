@@ -326,6 +326,41 @@ test('runsIn compares the shell process directory canonically, so a directory re
   assert.equal(await runsIn(path.join(root, 'missing')), false);
 });
 
+test('the agent lookup reads MSYS processes once per table read, and only for a shell the table shows no agent', async () => {
+  const reads = [];
+  const events = [];
+  let pid = 0;
+  const shells = { 100: 'C:\\Git\\bin\\bash.exe', 200: 'C:\\Git\\bin\\bash.exe', 300: 'C:\\Git\\bin\\bash.exe', 400: 'C:\\Windows\\System32\\cmd.exe' };
+  const manager = create((event, data) => events.push({ event, data }), {
+    spawn: () => ({ pid: (pid += 100), process: 'shell', write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }),
+  }, {
+    platform: 'win32',
+    // 100 and 200 ran a shim, whose `sh` has no parent; 300 ran the agent itself; 400 runs none.
+    readTable: async () => { reads.push('table'); return [
+      [100, 1, 'bash.exe'], [111, 110, 'claude.exe'], [200, 1, 'bash.exe'], [211, 210, 'claude.exe'],
+      [300, 1, 'bash.exe'], [311, 300, 'claude.exe'], [400, 1, 'cmd.exe'],
+    ]; },
+    readMsys: (shell) => {
+      if (!/bash/.test(shell)) return undefined;
+      reads.push('msys');
+      return Promise.resolve([[10, 1, 100], [11, 10, 111], [20, 1, 200], [21, 20, 211]]);
+    },
+    processAlive: () => true,
+  });
+  for (const [id, shell] of Object.entries(shells)) manager.spawn(id, { shell });
+  const agent = async (id) => {
+    await manager.context({ op: 'agent', id, commands: ['claude'], run: 1 }, id);
+    return events.findLast((e) => e.event === 'context' && e.data.requestId === id).data.agent;
+  };
+  assert.deepEqual(await agent('300'), { pid: 311 });
+  assert.deepEqual(reads.splice(0), ['table']);
+  // In flight together, whichever shell asks first; then each answer is kept.
+  assert.deepEqual(await Promise.all(['400', '100', '200'].map(agent)), [null, { pid: 111 }, { pid: 211 }]);
+  assert.deepEqual(await Promise.all(['100', '200'].map(agent)), [{ pid: 111 }, { pid: 211 }]);
+  assert.deepEqual(reads, ['table', 'msys']);
+  manager.killAll();
+});
+
 test('the agent lookup reads the process table once per settled command run and foreground process, and keeps a found agent while it lives', async () => {
   const scans = [];
   let found = null;
