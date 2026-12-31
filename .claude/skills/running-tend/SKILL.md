@@ -48,6 +48,10 @@ Append `--skip deploy --skip selfie` after the PR number and SHA in every `tend 
 - `deploy` is the `Hosted PR preview` job bound to the `hosted-preview` environment, which requires a maintainer's approval. On a PR labeled `hosted-preview` it sits in `waiting` until someone approves it. `verify`, which builds and tests Hosted, runs ungated and stays in the poll.
 - `selfie` is the commit status app.selfie.dev sets after the `Selfie` workflow pushes a batch. It stays `pending` ("waiting for approval") until a maintainer approves the visual changes there. The `Selfie` workflow's own check run stays in the poll, so a render that fails still turns the poll red.
 
+## macOS no-runner cancellations belong to #2415
+
+When a CI report's only failure is `Standalone Platform Check (macos-latest)` cancelled without running a step ("The job was not acquired by Runner of type hosted even after multiple attempts"), #2415 owns the cause while it is open. Add the run, its short SHA, and the report number to #2415 before closing the report, and link #2415 from the report's diagnosis. Classifying the run as transient does not skip this. If #2415 is closed, follow the usual owner search.
+
 ## Install pnpm with npm, never corepack, then run the tests
 
 The sandbox starts with Node 22 and no `pnpm` or `node_modules`. `setup:` stays dependency-free by design (`docs/specs/security-ci.md` -> "Automated Maintainer (tend)"), so install them yourself before claiming a test, lint, or `generate-deps.js` run could not happen. The npm registry is reachable: the network namespace has no DNS, and only clients that honor `HTTPS_PROXY` get out. `npm` honors it, but corepack and Node's built-in `fetch` do not, so they fail with `getaddrinfo EAI_AGAIN`. That error means a client bypassed the proxy, not that the network is down. Run `npm` from outside the checkout, because in the repo root npm rejects Node 22 against `devEngines` (`EBADDEVENGINES`):
