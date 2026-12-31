@@ -64,12 +64,13 @@ it('keeps the latest list of open files for its run alone, dropping a path that 
 });
 
 it('keeps the chat its run last reported, and none after the next start', () => {
-  const chat = (value: { owner: string; id: string } | null): ToolEvent => ({ kind: 'toolChat', chat: value });
+  const chat = (value?: { owner: string; id: string }): ToolEvent => ({ kind: 'toolState', state: { dirty: false, ...(value ? { chat: value } : {}) } });
   recordToolEvents(id, [chat({ owner: 't3', id: 'a' }), chat({ owner: 't3', id: 'mcp:b' })]);
   expect(toolChatField(id)).toEqual({ chat: 'chat:t3_mcp:b' });
   recordToolEvents(id, [serve]);
   expect(toolChatField(id)).toEqual({ chat: 'chat:t3_mcp:b' });
-  recordToolEvents(id, [chat(null)]);
+  // A state without one shows none.
+  recordToolEvents(id, [chat()]);
   expect(toolChatField(id)).toEqual({});
   recordToolEvents(id, [chat({ owner: 't3', id: 'c' }), start]);
   expect(toolChatField(id)).toEqual({});

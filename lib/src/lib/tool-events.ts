@@ -1,4 +1,4 @@
-import type { ToolAnnounce, ToolChat, ToolDehydrate, ToolFile, ToolOpen, ToolState } from '@dor-tools/api/osc';
+import type { ToolAnnounce, ToolDehydrate, ToolFile, ToolOpen, ToolState } from '@dor-tools/api/osc';
 import { clearToolAnnounce, recordToolAnnounce } from './tool-announce-store';
 import { recordToolChat } from './tool-chat-store';
 import { recordToolDirty } from './tool-dirty-store';
@@ -16,7 +16,6 @@ export type ToolEvent =
   | { kind: 'toolAnnounce'; announce: ToolAnnounce }
   | { kind: 'toolState'; state: ToolState }
   | { kind: 'toolFiles'; files: readonly ToolFile[] }
-  | { kind: 'toolChat'; chat: ToolChat | null }
   /** A request, not a report: acted on live, never held for a replay. */
   | { kind: 'toolOpen'; open: ToolOpen }
   /** A stopping Tool's restore payload: kept only during its reap
@@ -38,9 +37,11 @@ export function forgetToolReports(id: string): void {
 export function recordToolEvents(id: string, events: readonly ToolEvent[]): void {
   for (const event of events) {
     if (event.kind === 'toolAnnounce') recordToolAnnounce(id, event.announce);
-    else if (event.kind === 'toolState') recordToolDirty(id, event.state.dirty);
+    else if (event.kind === 'toolState') {
+      recordToolDirty(id, event.state.dirty);
+      recordToolChat(id, event.state.chat ?? null);
+    }
     else if (event.kind === 'toolFiles') recordToolFiles(id, event.files);
-    else if (event.kind === 'toolChat') recordToolChat(id, event.chat);
     else if (event.kind === 'toolRunStart') forgetToolReports(id);
   }
 }

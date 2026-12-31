@@ -34,7 +34,7 @@ Source of truth: `CODING_AGENTS` in `dor-lib-common/src/coding-agents.ts`; `node
 
 - **A `terminal` Surface shows the chat of its outermost agent process**: the shallowest descendant of its PTY, breadth first and across a Git Bash shell's MSYS execs (rationale), whose executable the `CODING_AGENTS` entry its running command matches names. An agent another agent runs, such as Codex under Claude's Codex plugin, is its own chat, not the Surface's.
 - **Must ask the host only about a terminal whose running command is an agent with chats**, and **the host reads its process table at most once per settled command run**: it keeps one lookup for the run and its foreground process, a found process while it lives, and a miss only when read a few seconds into the run; a slow lookup leaves the row without a chat; `dor` reads the process's live chat at listing time, since one process can move between chats (rationale).
-- **A Tool Surface shows the chat its run last reported over OSC 367** (`chat` in `dor-tools/PROTOCOL.md`): each report replaces the last, a run starts with none, and a Tool showing several chats, such as a thread list, reports none. **Must drop a reported handle that is not a known owner's valid one.**
+- **A Tool Surface shows the chat its run last reported over OSC 367** (`state`'s `chat` in `dor-tools/PROTOCOL.md`): each report replaces the last, a run starts with none, and a Tool showing several chats, such as a thread list, reports none. **Must drop a reported handle that is not a known owner's valid one.**
 - Other Surfaces show none.
 - Several Surfaces may show one chat, such as two terminals resuming one session.
 

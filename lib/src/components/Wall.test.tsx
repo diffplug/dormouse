@@ -2210,7 +2210,7 @@ describe('Wall on the Lath engine', () => {
       params: { surfaceType: 'tool', command: 'ttt', cwd: '/repo', toolName: 'ttt', toolRender: 'iframe', toolPort: 'announced' },
     }]} />));
     await flush();
-    await act(async () => { recordToolEvents('surface:thread', [{ kind: 'toolChat', chat: { owner: 't3', id: 'mcp:1' } }]); });
+    await act(async () => { recordToolEvents('surface:thread', [{ kind: 'toolState', state: { dirty: false, chat: { owner: 't3', id: 'mcp:1' } } }]); });
     const rows = (await controlRequest(SURFACE_CONTROL_METHODS.list, {}))!.result!.surfaces as Array<{ id: string; chat?: string }>;
     expect(rows.map((row) => [row.id, row.chat])).toEqual([['surface:a', undefined], ['surface:thread', 'chat:t3_mcp:1']]);
   });
