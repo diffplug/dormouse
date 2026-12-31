@@ -7,7 +7,7 @@ import type { PlatformAdapter } from './types';
 
 /** How long a replay collection waits for the host's name before parsing
  *  without it, as today: an OSC 7 naming any host then reads as remote. */
-export const REPLAY_HOST_TIMEOUT_MS = 500;
+const REPLAY_HOST_TIMEOUT_MS = 500;
 
 /** The host machine's name, from its `terminalContext` `home` answer. */
 let localHost: string | undefined;

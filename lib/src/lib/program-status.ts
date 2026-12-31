@@ -44,7 +44,7 @@ export interface ProgramRecords {
 }
 
 /** The fewest records the published spec lets a terminal keep. */
-export const PROGRAM_RECORD_CAP = 64;
+const PROGRAM_RECORD_CAP = 64;
 
 const ATTENTION_ORDER: readonly ProgramAttentionState[] = ['blocked', 'error', 'done'];
 

@@ -1,6 +1,7 @@
 import { validateInputEvents, encodeInputEvents } from '../../../../dor/src/input-events';
 import { moveSurface } from './surface-move';
 import { messageOf } from '../../lib/errors';
+import { isStringArray } from '../../lib/is-record';
 import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/tool-run-hold';
 import { recordToolDirty } from '../../lib/tool-dirty-store';
 import { recordToolFiles } from '../../lib/tool-files-store';
@@ -275,8 +276,7 @@ function resolveSurfaceTarget(
 }
 
 function stringArrayParam(value: unknown): string[] | undefined {
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) return undefined;
-  return value;
+  return isStringArray(value) ? value : undefined;
 }
 
 function readSurfaceText(surfaceId: string, lines?: number, scrollback = false): string {

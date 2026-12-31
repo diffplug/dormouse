@@ -107,7 +107,7 @@ Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a
 
 | Sequence | Purpose | Spec |
 |---|---|---|
-| `ESC c` (RIS) | Full reset; observed **in ground text only** and left for xterm.js, which still resets | [alert.md](alert.md#program-status) |
+| `ESC c` (RIS) | Full reset; observed **in ground text only** and left for xterm.js, which still resets; it also restarts the win32-input-mode gate, as `CSI ! p` does | [alert.md](alert.md#program-status), `lib/src/lib/keyboard-protocol-arbiter.ts` |
 
 ## Supported CSI
 
