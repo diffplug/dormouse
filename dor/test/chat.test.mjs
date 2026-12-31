@@ -58,7 +58,8 @@ async function withStores(run) {
     await touch(join(day, 'rollout-2026-12-17T10-00-00-x1.jsonl'), 3);
     await touch(join(day, 'rollout-2026-12-17T10-01-00-x2.jsonl'), 2);
 
-    await run({ env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PWD: '/' }, claude, codex });
+    // No T3 runs in `T3CODE_HOME`, so a listing never reaches this machine's.
+    await run({ env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, T3CODE_HOME: join(dir, 't3'), PWD: '/' }, claude, codex });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -118,7 +119,7 @@ test('a Claude chat whose first message outgrows the head slice still lists as a
       { type: 'user', message: { content: [{ type: 'image', source: { data: 'A'.repeat(300 * 1024) } }] }, ...at },
       { type: 'assistant', message: { content: [{ type: 'text', text: 'a screenshot' }] }, ...at },
     ));
-    const env = { CLAUDE_CONFIG_DIR: join(dir, 'claude'), CODEX_HOME: join(dir, 'codex'), PWD: '/' };
+    const env = { CLAUDE_CONFIG_DIR: join(dir, 'claude'), CODEX_HOME: join(dir, 'codex'), T3CODE_HOME: join(dir, 't3'), PWD: '/' };
     const listed = JSON.parse((await runCli(['chat', 'list', '--cwd', '/repo', '--json'], { host: NODE_HOST, env, client: client() })).stdout).chats;
     assert.deepEqual(listed.map((chat) => chat.chat), ['chat:claude_big']);
   } finally {
@@ -166,7 +167,7 @@ test('history holds up to what agents actually write: resumed rollouts, copies, 
     );
     await writeFile(join(day, `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
     await writeFile(join(codex, 'archived_sessions', `rollout-2026-12-17T10-00-00-${id}.jsonl`), rollout);
-    const options = { host: NODE_HOST, env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PWD: '/' }, client: client() };
+    const options = { host: NODE_HOST, env: { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, T3CODE_HOME: join(claude, 't3'), PWD: '/' }, client: client() };
     const json = async (...args) => JSON.parse((await runCli(['chat', ...args, '--json'], options)).stdout);
 
     assert.deepEqual((await json('list')).chats.map((chat) => chat.chat).sort(), ['chat:claude_old', `chat:codex_${id}`]);
@@ -235,7 +236,7 @@ test('handles are refused without an owner, and never reach outside the store', 
     const options = { host: NODE_HOST, env, client: client() };
     const code = async (...args) => JSON.parse((await runCli([...args, '--json'], options)).stdout).error?.code;
     assert.equal(await code('chat', 'read', 'chat:c1'), 'INVALID_ARGUMENT');
-    assert.equal(await code('chat', 'read', 'chat:t3_abc'), 'INVALID_ARGUMENT');
+    assert.equal(await code('chat', 'read', 'chat:pi_abc'), 'INVALID_ARGUMENT');
     assert.equal(await code('chat', 'read', '3'), 'COMMAND_FAILED');
     assert.equal(await code('chat', 'show', 'chat:claude_missing'), 'COMMAND_FAILED');
     assert.equal(await nodeChats().find('claude', '../-repo/c1', env), null);

@@ -18,6 +18,8 @@ Measured on macOS, 2026-12-17, Claude Code 2.1.352 and Codex 0.178.0:
 - The Restart Manager answered for held, idle, resumed and SYSTEM-owned files without elevation, nothing after an exit or `taskkill /F`, and an error rather than nothing for a file it may not read. It writes two Application event log records per session, so per file asked about. The kernel query beneath it, `FileProcessIdsUsingFileInformation`, logs nothing and took 12 ms a file, but Microsoft reserves it for system use.
 - `claude --resume <id> --fork-session` and `codex fork <id>` both exist in these versions.
 
+- A T3 thread's `createdBy` cannot tell a person's thread: of 131 threads on one machine (T3 Code v0.1.18, 2026-12-30), 126 said `system` from `server`, imported ones included, and 5 `user`. So only a provider's subagent (`relationshipToParent: "subagent"`) is no user chat. T3's thread ids are any non-empty string; seen were UUIDs, `mcp:<uuid>`, and `import:claudeAgent:<uuid>` or `import:codex:<id>`, hence the `:` a chat id may hold.
+
 Unknown entries are skipped rather than rendered into a stable format because the reader is a model, which handles the agents' raw entries well, and a Dormouse rendering would be one more format to chase as the agents change theirs.
 
 ## Which chat a Surface shows
@@ -41,3 +43,10 @@ Approvals stay with a person because one agent approving another's permission re
 ## One live place
 
 Two live Claude processes in two Dormouse terminals held records for the same session id on 2026-12-17. Both append to one transcript, which neither expects.
+
+## T3
+
+A session per command, rather than one kept between commands, leaves no credential on disk: `t3 auth session issue` and `revoke` took 0.43 s together, warm (T3 Code v0.1.18, macOS, 2026-12-30). A default session is refused at `/mcp`, which takes only subject `mcp-client`, and gets `approval-required` access with `orchestration:operate`, read-only without it. T3's own `t3 thread` CLI issues its session in process, so `dor` cannot borrow that.
+
+T3's MCP endpoint reports no thread's native Claude or Codex session ids (they stay in its database), and `t3_thread_import` takes only another T3's handoff, which is why reading while T3 is down and `adopt`/`eject` are blocked. The list rows carry no worktree, so a thread's cwd is its project's folder in every verb, rather than a worktree in `show` and the folder in `list`.
+

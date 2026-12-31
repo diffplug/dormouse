@@ -1,4 +1,4 @@
-import { keyedToolContent, parseToolAnnounce, parseToolDehydrate, parseToolFiles, parseToolOpen, parseToolState } from '@dor-tools/api/osc';
+import { keyedToolContent, parseToolAnnounce, parseToolChat, parseToolDehydrate, parseToolFiles, parseToolOpen, parseToolState } from '@dor-tools/api/osc';
 import { randomBase64Url } from 'remote-lib-common';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 import type { ToolEvent } from './tool-events';
@@ -50,8 +50,8 @@ export class ToolRunKeys {
   #launch: Launch | null = null;
   /** The last boundary read was a prompt's. */
   #atPrompt = false;
-  /** The live or last run's `serve`, `state`, and `files`: what a replay records. */
-  #reports: { toolAnnounce?: ToolEvent; toolState?: ToolEvent; toolFiles?: ToolEvent } = {};
+  /** The live or last run's `serve`, `state`, `files`, and `chat`: what a replay records. */
+  #reports: { toolAnnounce?: ToolEvent; toolState?: ToolEvent; toolFiles?: ToolEvent; toolChat?: ToolEvent } = {};
   #saveEndpoint: ToolSaveEndpoint | null = null;
 
   constructor(private readonly emit: (event: ToolEvent) => void) {}
@@ -59,7 +59,7 @@ export class ToolRunKeys {
   /** The save endpoint the live run announced. */
   get saveEndpoint(): ToolSaveEndpoint | null { return this.#launch?.redeemed ? this.#saveEndpoint : null; }
 
-  /** The last run's `serve`, `state`, and `files`, as a replay records them. */
+  /** The last run's `serve`, `state`, `files`, and `chat`, as a replay records them. */
   reports(): ToolEvent[] {
     return Object.values(this.#reports);
   }
@@ -133,6 +133,8 @@ export class ToolRunKeys {
     if (state) return this.emit(this.#reports.toolState = { kind: 'toolState', state });
     const listed = parseToolFiles(content);
     if (listed) return this.emit(this.#reports.toolFiles = { kind: 'toolFiles', files: listed.files });
+    const reported = parseToolChat(content);
+    if (reported) return this.emit(this.#reports.toolChat = { kind: 'toolChat', chat: reported.chat });
     const open = parseToolOpen(content);
     if (open) return this.emit({ kind: 'toolOpen', open });
     const dehydrate = parseToolDehydrate(content);

@@ -126,7 +126,8 @@ export interface Surface {
    *  command is a `CODING_AGENTS` one with chats (docs/specs/chat.md ->
    *  "Which chat a Surface shows"). `dor` reads the chat from the pid. */
   agent?: SurfaceAgent;
-  /** The handle of the chat `agent` is in, which `dor` fills from the agent's own files. */
+  /** The handle of the chat the Surface shows: `agent`'s, which `dor` fills from the agent's own
+   *  files, or the one a Tool's run last reported over OSC 367, which the host fills. */
   chat?: string;
   /** The Workspace this Surface belongs to. Present only for a `scope: 'all'`
    *  listing, where rows from several Workspaces share one list — every row of
@@ -855,10 +856,20 @@ export interface ChatHost {
    *  Window, or a terminal outside Dormouse. Null where they cannot be read. */
   livePids(chat: ChatRecord, env: CliEnv): Promise<number[] | null>;
   /** The chat's messages, oldest first, without the entries it does not recognize. */
-  read(chat: ChatRecord): Promise<ChatMessage[]>;
+  read(chat: ChatRecord, env: CliEnv): Promise<ChatMessage[]>;
+  /** Where a `t3` chat opens, or with `fork`, a new branch of it that T3 makes. */
+  t3Pane(chat: ChatRecord, fork: boolean, env: CliEnv): Promise<ChatPane>;
 }
 
-export type ChatOwner = SurfaceAgent['owner'];
+/** A Tool that shows one chat: the arguments to run it with, and that chat's handle. */
+export interface ChatPane {
+  args: string[];
+  chat: string;
+}
+
+/** An owner whose chats run in a terminal, so a Surface's process shows one. */
+export type AgentOwner = SurfaceAgent['owner'];
+export type ChatOwner = AgentOwner | 't3';
 
 export interface ChatListOptions {
   all: boolean;
@@ -876,8 +887,8 @@ export interface ChatRecord {
   cwd: string | null;
   /** The title the agent or its user gave the chat. */
   name: string | null;
-  /** The owner's history file. */
-  transcript: string;
+  /** The owner's history file; null for an owner that keeps none here (`t3`). */
+  transcript: string | null;
   /** When the history last changed, as ISO 8601. */
   updated: string;
   /** A person started it, rather than an SDK, a headless run, or another agent. */

@@ -1,5 +1,6 @@
-import type { ToolAnnounce, ToolDehydrate, ToolFile, ToolOpen, ToolState } from '@dor-tools/api/osc';
+import type { ToolAnnounce, ToolChat, ToolDehydrate, ToolFile, ToolOpen, ToolState } from '@dor-tools/api/osc';
 import { clearToolAnnounce, recordToolAnnounce } from './tool-announce-store';
+import { recordToolChat } from './tool-chat-store';
 import { recordToolDirty } from './tool-dirty-store';
 import { recordToolFiles } from './tool-files-store';
 import { dispatchToolOpens } from './tool-open-requests';
@@ -15,17 +16,19 @@ export type ToolEvent =
   | { kind: 'toolAnnounce'; announce: ToolAnnounce }
   | { kind: 'toolState'; state: ToolState }
   | { kind: 'toolFiles'; files: readonly ToolFile[] }
+  | { kind: 'toolChat'; chat: ToolChat | null }
   /** A request, not a report: acted on live, never held for a replay. */
   | { kind: 'toolOpen'; open: ToolOpen }
   /** A stopping Tool's restore payload: kept only during its reap
    *  (`docs/specs/dor-tool.md` -> Reaping). */
   | { kind: 'toolDehydrate'; dehydrate: ToolDehydrate };
 
-/** Forget a Session's previous run's reports: its announcement, unsaved state, and open files. */
+/** Forget a Session's previous run's reports: its announcement, unsaved state, open files, and chat. */
 export function forgetToolReports(id: string): void {
   clearToolAnnounce(id);
   recordToolDirty(id, null);
   recordToolFiles(id, []);
+  recordToolChat(id, null);
 }
 
 /** Records a Session's Tool reports, in order: a start retires the previous
@@ -37,6 +40,7 @@ export function recordToolEvents(id: string, events: readonly ToolEvent[]): void
     if (event.kind === 'toolAnnounce') recordToolAnnounce(id, event.announce);
     else if (event.kind === 'toolState') recordToolDirty(id, event.state.dirty);
     else if (event.kind === 'toolFiles') recordToolFiles(id, event.files);
+    else if (event.kind === 'toolChat') recordToolChat(id, event.chat);
     else if (event.kind === 'toolRunStart') forgetToolReports(id);
   }
 }

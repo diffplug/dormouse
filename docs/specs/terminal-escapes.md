@@ -82,6 +82,7 @@ Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a
 | `OSC 367 ; serve ; <json> ; <key> ST` | Dor Tool announcement: selects a bound port and optional same-origin path and save path, plus a reserved name | [dor-tool.md](dor-tool.md#osc-367) |
 | `OSC 367 ; state ; <json> ; <key> ST` | Tool-reported unsaved state | [dor-tool.md](dor-tool.md#unsaved-changes) |
 | `OSC 367 ; files ; <json> ; <key> ST` | The files and folders a Tool has open | [dor-tool.md](dor-tool.md#open-files) |
+| `OSC 367 ; chat ; <json> ; <key> ST` | The one chat a Tool's page shows, or none | [chat.md](chat.md#which-chat-a-surface-shows) |
 | `OSC 367 ; open ; <json> ; <key> ST` | A Tool run's request to open a local path where `place` says (the preview pane, the sending Tool's own pane in its stead, or another pane), `trusted` when the user picked it, with an optional fragment and, for the preview pane, an optional slot naming which | [dor-tool.md](dor-tool.md#osc-367), [document navigation](dor-tool.md#document-navigation) |
 | `OSC 367 ; dehydrate ; <json> ; <key> ST` | A stopping Tool's restore payload | [dor-tool.md](dor-tool.md#reaping) |
 | `OSC 367 ; <anything else> ST` | Consumed and ignored, as is one without its run's live key | [dor-tool.md](dor-tool.md#osc-367) |

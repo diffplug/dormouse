@@ -2,7 +2,13 @@
 
 import type { ChatOwner } from './types.js';
 
-export const CHAT_OWNERS: readonly ChatOwner[] = ['claude', 'codex'];
+export const CHAT_OWNERS: readonly ChatOwner[] = ['claude', 'codex', 't3'];
+
+/** An owner's id as it can appear in a handle: one printable token, never a hidden file's name.
+ *  `:` is T3's (`mcp:<uuid>`, `import:codex:<id>`). */
+export function validChatId(id: string): boolean {
+  return /^[\w.:-]+$/.test(id) && !id.startsWith('.');
+}
 
 export function chatHandle(owner: ChatOwner, id: string): string {
   return `chat:${owner}_${id}`;
@@ -20,4 +26,11 @@ export function parseChatHandle(handle: string): { owner: ChatOwner; id: string 
     return `${handle}: unknown chat owner "${owner}"; owners are ${CHAT_OWNERS.join(', ')}`;
   }
   return { owner: owner as ChatOwner, id: body.slice(split + 1) };
+}
+
+/** Whether a handle a host reports, from a Tool's output, names a known owner's chat. */
+export function validChatHandle(handle: unknown): handle is string {
+  if (typeof handle !== 'string' || !handle.startsWith('chat:')) return false;
+  const parsed = parseChatHandle(handle);
+  return typeof parsed !== 'string' && validChatId(parsed.id);
 }
