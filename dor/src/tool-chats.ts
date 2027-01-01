@@ -6,7 +6,8 @@
  */
 
 import { CHAT_REPLY_LIMIT, parseChatReply, type ChatReply, type ChatRequest, type OwnedChat } from '@dor-tools/api/chats';
-import { spawnAndCapture } from 'dor-lib-common';
+import { homedir } from 'node:os';
+import { resolveBinaryPath, spawnAndCapture } from 'dor-lib-common';
 import { chatHandle, validChatId } from './commands/chat-handle.js';
 import { CliError } from './commands/errors.js';
 import type { ChatMessage, ChatRecord, CliEnv, ToolOwner } from './commands/types.js';
@@ -18,9 +19,13 @@ const OWNER_TIMEOUT_MS = 30_000;
 async function ask<R extends ChatReply>(owner: ToolOwner, request: ChatRequest, env: CliEnv): Promise<Exclude<R, { error: unknown }>> {
   // A Tool's key speaks for its run, which this is not.
   const { DOR_TOOL_KEY: _key, ...rest } = { ...process.env, ...env };
-  const [command, ...args] = owner.run;
-  const result = await spawnAndCapture(command, args, { env: rest, input: JSON.stringify(request), timeoutMs: OWNER_TIMEOUT_MS, maxOutputBytes: CHAT_REPLY_LIMIT });
   const failed = (detail: string) => new Error(`${owner.tool}'s chats command ${detail}`);
+  const [name, ...args] = owner.run;
+  // `dor chat list` runs it unasked, often in a project: so from home, by its path on PATH, where
+  // no planted program or project-aware launcher (`npx`, `uv run`) can stand in.
+  const command = resolveBinaryPath(name, rest);
+  if (command === undefined) throw failed(`cannot start: no ${name} on PATH`);
+  const result = await spawnAndCapture(command, args, { cwd: homedir(), env: rest, input: JSON.stringify(request), timeoutMs: OWNER_TIMEOUT_MS, maxOutputBytes: CHAT_REPLY_LIMIT });
   if (!result.ok) throw failed(`failed: ${result.error.message}`);
   if (result.exitCode !== 0) throw failed(`failed: ${result.stderr.trim().split('\n').at(-1) || `exit ${result.exitCode}`}`);
   const reply = parseChatReply(request.verb, result.stdout);

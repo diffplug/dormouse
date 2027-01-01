@@ -86,7 +86,7 @@ Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 A user Tool *owns* chats when its entry declares `chats` (`docs/specs/dor-tool.md` -> "Declaring tools"), and `dor` asks its command about them (`dor-tools/PROTOCOL.md` -> "Chat owners"). dor-ttt's `ttt`, the `t3` owner of T3 Code's threads, is the first.
 
 - **Must take the owners from the host's user Tools, the first to declare each name**; with no host there are none. **Must ask the host only for a verb that may reach a Tool's chat**, so one on `claude` or `codex` alone costs nothing more. `claude` and `codex` are `dor`'s own, and no Tool may declare them.
-- **Must run an owner's command only for a `dor chat` verb, never with a `DOR_TOOL_KEY`**, ask `fork` only for `fork`, and `read` alone for `read`; `dor list` runs none.
+- **Must run an owner's command only for a `dor chat` verb, from the user's home by its path on `PATH` (`docs/specs/dor-cli.md` -> "Spawning External Binaries"), never with a `DOR_TOOL_KEY`**, ask `fork` only for `fork`, and `read` alone for `read`; `dor list` runs none.
 - **An `unavailable` reply is `OWNER_UNAVAILABLE`**, and a listing of every owner leaves out one that fails or answers garbled; with `--owner` its failure is the listing's.
 - **Must open a chat no Surface shows by starting its Tool, as `--global`, with the chat's `open`.**
 - A Tool's chat has no transcript, and no process here runs it.

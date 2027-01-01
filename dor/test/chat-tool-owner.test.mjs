@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../dist/cli.js';
 import { NODE_HOST } from '../dist/node-host.js';
@@ -17,7 +17,7 @@ let input = '';
 process.stdin.on('data', (chunk) => { input += chunk; });
 process.stdin.on('end', () => {
   const request = JSON.parse(input);
-  appendFileSync(process.env.OWNER_LOG, JSON.stringify({ ...request, key: process.env.DOR_TOOL_KEY ?? null }) + '\\n');
+  appendFileSync(process.env.OWNER_LOG, JSON.stringify({ ...request, key: process.env.DOR_TOOL_KEY ?? null, cwd: process.cwd() }) + '\\n');
   if (process.env.OWNER_MODE === 'down') return reply({ error: { code: 'unavailable', message: 'T3 Code is not running' } });
   if (process.env.OWNER_MODE === 'garbage') return process.stdout.write('not json');
   const chat = (id, updated, extra = {}) => ({ id, title: 'Thread ' + id, cwd: '/repo', updated, parent: null, subagent: false, open: ['env-1', id], ...extra });
@@ -99,8 +99,8 @@ test('a Tool\'s chats list among every owner\'s by when each changed, and alone 
       ['chat:t3_import:codex:old', true, null, null],
     ]);
     assert.deepEqual((await list('--live')).map((chat) => chat.chat), ['chat:t3_mcp:new']);
-    // The first Tool to declare an owner answers for it, and never with the caller's key.
-    assert.deepEqual([...new Set((await requests()).map((request) => request.key))], [null]);
+    // The first Tool to declare an owner answers for it, from home, and never with the caller's key.
+    assert.deepEqual([...new Set((await requests()).map((request) => [request.key, request.cwd].join()))], [`,${homedir()}`]);
     assert.deepEqual(client.calls.filter(([call]) => call === 'toolList').map(([, global]) => global), [true, true, true]);
     // Only a Tool row's well-formed handle survives a listing.
     const rows = JSON.parse((await runCli(['list', '--json'], { host, env, client })).stdout).surfaces;
@@ -141,6 +141,11 @@ test('an owner that cannot answer fails alone: OWNER_UNAVAILABLE, or its garbled
     assert.equal((await run('down', 'chat', 'list', '--owner', 't3')).error.code, 'OWNER_UNAVAILABLE');
     assert.equal((await run('down', 'chat', 'read', 'chat:t3_mcp:new')).error.code, 'OWNER_UNAVAILABLE');
     assert.match((await run('garbage', 'chat', 'read', 'chat:t3_mcp:new')).error.message, /ttt's chats command gave no reply dor could read/);
+    // Never by a relative path, which would name a program in the caller's directory.
+    const relative = recordingClient('./owner.cjs');
+    relative.toolList = async () => ({ project: null, user: { path: '/u', found: true }, warnings: [], tools: [{ name: 'ttt', scope: 'user', description: null, shadowed: false, run: ['node'], render: 'iframe', port: 'announced', keyed: false, chats: { owner: 't3', run: ['./owner.cjs'] } }] });
+    const planted = JSON.parse((await runCli(['chat', 'list', '--owner', 't3', '--json'], { host, env, client: relative })).stdout);
+    assert.match(planted.error.message, /ttt's chats command cannot start: no \.\/owner\.cjs on PATH/);
   });
 });
 
