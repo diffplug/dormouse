@@ -366,7 +366,7 @@ describe("PlaygroundViewers", () => {
     fs.write(`${PLAYGROUND_CWD}/src/new.ts`, "");
     const viewer = open("__view-folder", ["."], PLAYGROUND_CWD);
     const listing = JSON.parse(await text(await viewer.handle(get("list", "?dir=src"))));
-    expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["new.ts", "osc.ts", "sanitize.ts"]);
+    expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["chats.ts", "new.ts", "osc.ts", "sanitize.ts"]);
     expect((await viewer.handle(post("select", { path: "src/osc.ts" })))!.status).toBe(200);
     expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","place":"preview","trusted":true`);
     // The same body rules as the Node folder viewer's.
