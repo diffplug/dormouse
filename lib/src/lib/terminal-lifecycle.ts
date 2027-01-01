@@ -43,7 +43,7 @@ import {
   type TerminalOverlayDims,
 } from './terminal-store';
 import { clearTerminalActivity, notifyActivityListeners } from './session-activity-store';
-import { clearSizeHold } from './size-hold-store';
+import { clearSizeHold, getSizeHolds } from './size-hold-store';
 import { attachTerminalMouseRouter } from './terminal-mouse-router';
 import {
   inputIsReplayTerminalReport,
@@ -157,16 +157,19 @@ export function getTerminalFontSize(): number {
 
 /** Applies the current font to every live terminal; terminals created after
  *  read it themselves. A refit resizes its PTY, so a remote Session's other
- *  displays reflow too. Only a mounted terminal is refit: the fit addon sizes
- *  a detached one to its 2×1 minimum, and its pane fits it when it mounts. */
+ *  displays reflow too. Only a terminal shown in its own pane is refit: the fit
+ *  addon sizes a detached one to its 2×1 minimum and a parked aux one from its
+ *  hidden box, and its pane fits it when it mounts. A held pane keeps its
+ *  holder's grid (docs/specs/remote-api.md → "Size authority"). */
 function refreshTerminalFonts(): void {
   const { fontSize, fontFamily } = resolveTerminalFont();
-  for (const entry of registry.values()) {
+  for (const [id, entry] of registry) {
     const { options } = entry.terminal;
     if (options.fontSize === fontSize && options.fontFamily === fontFamily) continue;
     options.fontSize = fontSize;
     options.fontFamily = fontFamily;
-    if (entry.element.isConnected) entry.fit.fit();
+    const shown = entry.element.isConnected && entry.element.parentElement !== auxParking;
+    if (shown && getSizeHolds(id).length === 0) entry.fit.fit();
   }
 }
 
