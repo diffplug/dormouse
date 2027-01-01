@@ -849,8 +849,9 @@ export interface CliHost {
 export interface ChatHost {
   /** The handle of the chat a running agent process is in, or null when its files do not say. */
   liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
-  /** The chat an owner's id names, or null when its store holds none. */
-  find(owner: ChatOwner, id: string, env: CliEnv, owners: readonly ToolOwner[]): Promise<ChatRecord | null>;
+  /** The chat an owner's id names, or null when its store holds none; with `messages`, a Tool's
+   *  chat comes with them, read in the same request. */
+  find(owner: ChatOwner, id: string, env: CliEnv, owners: ToolOwners, messages?: boolean): Promise<ChatRecord | null>;
   /** Chats newest first: those a person started, or all of them with `all`;
    *  only `owner`'s, and only those started in `cwd`, when given. */
   list(env: CliEnv, options: ChatListOptions): AsyncIterable<ChatRecord>;
@@ -871,6 +872,9 @@ export interface ToolOwner {
   run: string[];
 }
 
+/** The user's Tools that own chats, asked of the host at most once, and only when a verb may reach one. */
+export type ToolOwners = () => Promise<readonly ToolOwner[]>;
+
 /** An owner whose chats run in a terminal, so a Surface's process shows one. */
 export type AgentOwner = SurfaceAgent['owner'];
 /** `dor`'s own owners, or a Tool's. */
@@ -883,8 +887,7 @@ export interface ChatListOptions {
   cwd?: string;
   /** Only these chats, by handle: a Surface's, so no other file is read. */
   handles?: ReadonlySet<string>;
-  /** The Tools that own chats. */
-  owners: readonly ToolOwner[];
+  owners: ToolOwners;
 }
 
 export interface ChatRecord {
@@ -903,7 +906,7 @@ export interface ChatRecord {
   /** The handle of the chat that spawned it, when the owner records one. */
   parent: string | null;
   /** A Tool's chat: that Tool, and the arguments that start it on the chat. */
-  tool?: { owner: ToolOwner; args: string[] };
+  tool?: { owner: ToolOwner; args: string[]; messages?: ChatMessage[] };
 }
 
 export interface ChatMessage {

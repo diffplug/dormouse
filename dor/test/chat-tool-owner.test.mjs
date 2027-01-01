@@ -116,6 +116,9 @@ test('read and show ask the Tool; open starts it with the chat\'s args; fork has
     const showing = recordingClient(script, [toolRow('surface:5', 'chat:t3_mcp:new')]);
     const read = await run(showing, 'chat', 'read', 'chat:t3_mcp:new', '--full');
     assert.deepEqual(read.messages, [{ role: 'user', text: 'ask' }, { role: 'tool', text: 'git status' }, { role: 'assistant', text: 'done' }]);
+    // One request reads the chat whole: its reply names the chat too.
+    assert.deepEqual((await requests()).map((request) => request.verb), ['read']);
+    assert.match((await run(showing, 'chat', 'read', 'chat:t3_missing')).error.message, /no such chat in t3's history/);
     assert.equal((await run(showing, 'chat', 'show', 'chat:t3_mcp:new')).name, 'Thread mcp:new');
     assert.match((await run(showing, 'chat', 'show', 'chat:t3_missing')).error.message, /no such chat in t3's history/);
     assert.deepEqual(await run(showing, 'chat', 'open', 'chat:t3_mcp:new'), { status: 'revealed', surface_id: 'surface:5', chat: 'chat:t3_mcp:new' });
@@ -138,6 +141,17 @@ test('an owner that cannot answer fails alone: OWNER_UNAVAILABLE, or its garbled
     assert.equal((await run('down', 'chat', 'list', '--owner', 't3')).error.code, 'OWNER_UNAVAILABLE');
     assert.equal((await run('down', 'chat', 'read', 'chat:t3_mcp:new')).error.code, 'OWNER_UNAVAILABLE');
     assert.match((await run('garbage', 'chat', 'read', 'chat:t3_mcp:new')).error.message, /ttt's chats command gave no reply dor could read/);
+  });
+});
+
+test('a verb that reaches only dor\'s own owners never asks the host for its Tools', async () => {
+  await withOwner(async ({ env, script, requests }) => {
+    const client = recordingClient(script, [{ id: 'surface:3', kind: 'terminal', title: 'claude', cwd: '/repo', chat: 'chat:claude_c1' }]);
+    for (const args of [['chat', 'show', 'chat:claude_c1'], ['chat', 'read', 'chat:claude_c1'], ['chat', 'list', '--owner', 'claude']]) {
+      assert.equal((await runCli([...args, '--json'], { host, env, client })).exitCode, 0, args.join(' '));
+    }
+    assert.deepEqual(client.calls.filter(([call]) => call === 'toolList'), []);
+    assert.deepEqual(await requests(), []);
   });
 });
 

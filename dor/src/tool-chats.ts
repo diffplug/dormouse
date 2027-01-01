@@ -33,7 +33,7 @@ async function ask<R extends ChatReply>(owner: ToolOwner, request: ChatRequest, 
   return reply as Exclude<R, { error: unknown }>;
 }
 
-function record(owner: ToolOwner, chat: OwnedChat): ChatRecord | null {
+function record(owner: ToolOwner, chat: OwnedChat, messages?: ChatMessage[]): ChatRecord | null {
   // Handles name files for dor's own owners, so every owner's ids follow their rule.
   if (!validChatId(chat.id)) return null;
   return {
@@ -46,7 +46,7 @@ function record(owner: ToolOwner, chat: OwnedChat): ChatRecord | null {
     updated: chat.updated,
     user: !chat.subagent,
     parent: chat.parent !== null && validChatId(chat.parent) ? chatHandle(owner.owner, chat.parent) : null,
-    tool: { owner, args: chat.open },
+    tool: { owner, args: chat.open, ...(messages ? { messages } : {}) },
   };
 }
 
@@ -55,9 +55,17 @@ export async function toolChatList(owner: ToolOwner, all: boolean, env: CliEnv):
   return chats.flatMap((chat) => record(owner, chat) ?? []);
 }
 
-export async function toolChatFind(owner: ToolOwner, id: string, env: CliEnv): Promise<ChatRecord | null> {
-  const { chat } = await ask<{ chat: OwnedChat | null }>(owner, { v: 1, verb: 'show', id }, env);
-  return chat && record(owner, chat);
+/** With `messages`, one `read` request, whose unknown chat is none. */
+export async function toolChatFind(owner: ToolOwner, id: string, env: CliEnv, messages = false): Promise<ChatRecord | null> {
+  if (!messages) {
+    const { chat } = await ask<{ chat: OwnedChat | null }>(owner, { v: 1, verb: 'show', id }, env);
+    return chat && record(owner, chat);
+  }
+  const read = await ask<{ chat: OwnedChat; messages: ChatMessage[] }>(owner, { v: 1, verb: 'read', id }, env).catch((error: unknown) => {
+    if (error instanceof CliError && error.code === 'INVALID_ARGUMENT') return null;
+    throw error;
+  });
+  return read && record(owner, read.chat, read.messages);
 }
 
 export async function toolChatRead(owner: ToolOwner, id: string, env: CliEnv): Promise<ChatMessage[]> {

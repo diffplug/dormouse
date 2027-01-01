@@ -22,6 +22,7 @@ import type {
   DorCommandContext,
   Surface,
   ToolOwner,
+  ToolOwners,
 } from './types.js';
 import { callerWorkingDirectory, cwdParser, parsePositiveInt, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
 import { printable, renderPrintableJson } from './terminal-text.js';
@@ -156,7 +157,8 @@ async function runChatCommand(this: DorCommandContext, flags: ChatFlags, ...args
   const chats = this.options.host.chats;
   if (!chats) return new Error('chats cannot be read here');
   // A host too old to list Tools' chats has none.
-  const owners = await toolOwners(this.options).catch(() => []);
+  let loaded: Promise<ToolOwner[]> | undefined;
+  const owners: ToolOwners = () => (loaded ??= toolOwners(this.options).catch(() => []));
 
   try {
     if (name === 'list') {
@@ -164,7 +166,7 @@ async function runChatCommand(this: DorCommandContext, flags: ChatFlags, ...args
       return undefined;
     }
     // `open` must never read a failed listing as "no Surface shows it"; `fork` needs no listing.
-    const target = await resolveTarget(rest[0], chats, owners, this.options, name === 'open' ? 'strict' : name === 'fork' ? 'none' : 'lenient');
+    const target = await resolveTarget(rest[0], chats, owners, this.options, name === 'open' ? 'strict' : name === 'fork' ? 'none' : 'lenient', name === 'read');
     if (name === 'open' || name === 'fork') {
       if (!target.chat) throw noChat(target.surface);
       writeStdout(this, await openChat(name, chats, target.chat, target.surfaces, flags, this.options));
@@ -191,13 +193,14 @@ type Target = { chat: ChatRecord; surfaces: string[] } | { chat: null; surface: 
 /** How a chat handle's Surfaces are listed: failing with the host (`strict`), as none without it (`lenient`), or not at all. */
 type Listing = 'strict' | 'lenient' | 'none';
 
-async function resolveTarget(target: string, chats: ChatHost, owners: readonly ToolOwner[], options: CliOptions, listing: Listing): Promise<Target> {
+/** With `messages`, a Tool's chat is read as it is found. */
+async function resolveTarget(target: string, chats: ChatHost, owners: ToolOwners, options: CliOptions, listing: Listing, messages: boolean): Promise<Target> {
   const env = options.env ?? {};
   if (target.startsWith('chat:')) {
     const parsed = parseChatHandle(target);
     if (typeof parsed === 'string') throw new CliError('INVALID_ARGUMENT', parsed);
     const shown = listing === 'none' ? new Map<string, string[]>() : listing === 'strict' ? shownHere(options, parsed.owner) : showing(options, parsed.owner);
-    const [chat, surfaces] = await Promise.all([chats.find(parsed.owner, parsed.id, env, owners), shown]);
+    const [chat, surfaces] = await Promise.all([chats.find(parsed.owner, parsed.id, env, owners, messages), shown]);
     if (!chat) throw new Error(`${target}: no such chat in ${parsed.owner}'s history`);
     return { chat, surfaces: surfaces.get(chat.handle) ?? [] };
   }
@@ -210,7 +213,7 @@ async function resolveTarget(target: string, chats: ChatHost, owners: readonly T
   const handle = [...shown].find(([, surfaces]) => surfaces.includes(surfaceId))?.[0];
   if (handle === undefined) return { chat: null, surface: surfaceId };
   const parsed = parseChatHandle(handle) as { owner: ChatOwner; id: string };
-  const chat = await chats.find(parsed.owner, parsed.id, env, owners);
+  const chat = await chats.find(parsed.owner, parsed.id, env, owners, messages);
   if (!chat) throw new Error(`${surfaceId} shows ${handle}, which has no history yet`);
   return { chat, surfaces: shown.get(handle)! };
 }
@@ -301,7 +304,7 @@ async function showing(options: CliOptions, owner?: ChatOwner): Promise<Map<stri
   return shownHere(options, owner).catch(() => new Map());
 }
 
-async function listChats(chats: ChatHost, owners: readonly ToolOwner[], flags: ChatFlags, options: CliOptions): Promise<string> {
+async function listChats(chats: ChatHost, owners: ToolOwners, flags: ChatFlags, options: CliOptions): Promise<string> {
   const cwd = flags.cwd === undefined ? undefined : callerWorkingDirectory(flags.cwd, options);
   // --live must ask a host, and reads only the chats it names.
   const shown = flags.live === true ? shownHere(options) : showing(options);

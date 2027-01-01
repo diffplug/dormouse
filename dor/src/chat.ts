@@ -15,7 +15,7 @@ import { processExists, spawnAndCapture } from 'dor-lib-common';
 import { chatHandle, parseChatHandle, validChatId } from './commands/chat-handle.js';
 import { cwdPathsEqual } from './commands/cwd.js';
 import { CliError } from './commands/errors.js';
-import type { AgentOwner, ChatHost, ChatListOptions, ChatMessage, ChatRecord, CliEnv, ToolOwner } from './commands/types.js';
+import type { AgentOwner, ChatHost, ChatListOptions, ChatMessage, ChatRecord, CliEnv, ToolOwner, ToolOwners } from './commands/types.js';
 import { toolChatFind, toolChatFork, toolChatList, toolChatRead } from './tool-chats.js';
 import { windowsFileHolders } from './windows-file-holders.js';
 
@@ -29,10 +29,10 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, env, openFiles);
       return id !== null && validChatId(id) ? chatHandle(agent.owner, id) : null;
     },
-    async find(owner, id, env, owners) {
+    async find(owner, id, env, owners, messages) {
       // An id names a file: never let one climb out of its owner's store.
       if (!validChatId(id)) return null;
-      if (!isAgentOwner(owner)) return toolChatFind(toolOwner(owner, owners), id, env);
+      if (!isAgentOwner(owner)) return toolChatFind(await toolOwner(owner, owners), id, env, messages);
       const files = await byNewest((await OWNERS[owner].files(env)).filter((file) => OWNERS[owner].holds(file, id)));
       const names = codexNamesOnce(env);
       // A file name only narrows the search: the id is the one the chat records.
@@ -44,8 +44,9 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
     },
     async *list(env, options) {
       const { all, owner, cwd, handles } = options;
-      // Tools' chats interleave with the files by when each last changed.
-      const threads = await toolChats(env, options);
+      // Tools' chats interleave with the files by when each last changed; asked while the files are found.
+      const asked = toolChats(env, options);
+      asked.catch(() => undefined);
       const wanted = handles && [...handles].flatMap((handle) => {
         const parsed = parseChatHandle(handle);
         return typeof parsed === 'string' ? [] : [parsed];
@@ -61,7 +62,9 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       const seen = new Set<string>();
       const accept = (head: ChatHead) => !seen.has(head.handle) && (!handles || handles.has(head.handle))
         && (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd));
-      for (const file of await byNewest([...owned.keys()])) {
+      const newest = await byNewest([...owned.keys()]);
+      const threads = await asked;
+      for (const file of newest) {
         const chat = await record(owned.get(file.path)!, file, names, accept);
         if (chat) {
           while (threads.length > 0 && Date.parse(threads[0].updated) > Date.parse(chat.updated)) yield threads.shift()!;
@@ -72,7 +75,8 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       yield* threads;
     },
     async read(chat, env) {
-      return chat.tool ? toolChatRead(chat.tool.owner, chat.id, env) : OWNERS[chat.owner as AgentOwner].messages(chat.transcript!);
+      if (chat.tool) return chat.tool.messages ?? toolChatRead(chat.tool.owner, chat.id, env);
+      return OWNERS[chat.owner as AgentOwner].messages(chat.transcript!);
     },
     async fork(chat, env) {
       if (!chat.tool) throw new Error(`${chat.handle} is no Tool's chat`);
@@ -96,16 +100,20 @@ function isAgentOwner(owner: string): owner is AgentOwner {
 }
 
 /** The Tool that answers for `owner`; an unknown owner names those there are. */
-export function toolOwner(owner: string, owners: readonly ToolOwner[]): ToolOwner {
-  const found = owners.find((candidate) => candidate.owner === owner);
+async function toolOwner(owner: string, owners: ToolOwners): Promise<ToolOwner> {
+  const tools = await owners();
+  const found = tools.find((candidate) => candidate.owner === owner);
   if (found) return found;
-  throw new CliError('INVALID_ARGUMENT', `unknown chat owner "${owner}"; owners are ${[...AGENT_OWNERS, ...owners.map((tool) => tool.owner)].join(', ')}`);
+  throw new CliError('INVALID_ARGUMENT', `unknown chat owner "${owner}"; owners are ${[...AGENT_OWNERS, ...tools.map((tool) => tool.owner)].join(', ')}`);
 }
 
 /** The Tools' chats newest first: among every owner's, none from a Tool that cannot answer, so it never hides the others. */
 async function toolChats(env: CliEnv, { all, owner, cwd, handles, owners }: ChatListOptions): Promise<ChatRecord[]> {
-  const asked = owner === undefined ? owners.filter((tool) => !handles || [...handles].some((handle) => handle.startsWith(`chat:${tool.owner}_`)))
-    : isAgentOwner(owner) ? [] : [toolOwner(owner, owners)];
+  const named = (name: string) => !handles || [...handles].some((handle) => handle.startsWith(`chat:${name}_`));
+  // Only a listing that may hold a Tool's chat asks the host for its Tools.
+  const asked = owner !== undefined ? (isAgentOwner(owner) ? [] : [await toolOwner(owner, owners)])
+    : handles && [...handles].every((handle) => AGENT_OWNERS.some((name) => handle.startsWith(`chat:${name}_`))) ? []
+    : (await owners()).filter((tool) => named(tool.owner));
   const listed = await Promise.all(asked.map((tool) => {
     const chats = toolChatList(tool, all, env);
     return owner === undefined ? chats.catch(() => []) : chats;
