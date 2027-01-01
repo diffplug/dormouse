@@ -117,6 +117,23 @@ export async function vsixThemes(
 
   const { parse: parseJsonc } = await import('jsonc-parser');
 
+  /** A theme file's colors over those of the file its `include` names, relative to
+   *  it, as VS Code builds them; an include that is missing or cycles adds none. */
+  const includedColors = (path: string, json: { include?: unknown; colors?: Record<string, string> }, seen = new Set([path])): Record<string, string> => {
+    let base: Record<string, string> = {};
+    if (typeof json.include === 'string') {
+      const parts = path.split('/').slice(0, -1);
+      for (const part of json.include.split('/')) {
+        if (part === '..') parts.pop();
+        else if (part !== '.' && part !== '') parts.push(part);
+      }
+      const included = parts.join('/');
+      const text = seen.has(included) ? undefined : decode(included);
+      if (text) base = includedColors(included, parseJsonc(text) ?? {}, seen.add(included));
+    }
+    return { ...base, ...json.colors };
+  };
+
   const themes: DormouseTheme[] = [];
   const missing: string[] = [];
   for (const contrib of themeContribs) {
@@ -129,8 +146,8 @@ export async function vsixThemes(
 
     const label = resolveNls(contrib.label);
     const themeJson = parseJsonc(themeText);
-    const colors: Record<string, string> = themeJson.colors ?? {};
-    const type = uiThemeToType(contrib.uiTheme ?? themeJson.type ?? 'vs-dark');
+    const colors = includedColors(themePath, themeJson);
+    const type = contrib.uiTheme ? uiThemeToType(contrib.uiTheme) : themeJson.type === 'light' || themeJson.type === 'hcLight' ? 'light' : 'dark';
 
     themes.push({
       id: `${namespace}.${name}.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
