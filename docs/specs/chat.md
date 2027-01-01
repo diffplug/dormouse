@@ -90,6 +90,7 @@ Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 - **Must reach T3 only on `127.0.0.1` or `[::1]`**, checked first.
 - **While no T3 server runs there, a `t3` verb fails with `OWNER_UNAVAILABLE`**, and a listing of every owner leaves T3's chats out.
 - **Must read a thread whole, newest page first.**
+- **`open` and `fork` fail with `OWNER_UNAVAILABLE`, naming dor-ttt, before reaching T3 while no user Tool `ttt` resolves.**
 - A thread's cwd is its project's folder; no transcript.
 
 Source of truth: `t3Owner` in `dor/src/t3.ts`.

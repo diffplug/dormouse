@@ -62,6 +62,7 @@ const ACTION_FLAGS: Record<ChatAction, readonly (keyof ChatFlags)[]> = {
 
 /** The Tool of `diffplug/dor-ttt` that shows one T3 thread, given `<environment> <thread>`. */
 const T3_THREAD_TOOL = 'ttt';
+const DOR_TTT_URL = 'https://github.com/diffplug/dor-ttt';
 
 const DEFAULT_LIMIT = 20;
 const DEFAULT_TURNS = 10;
@@ -383,8 +384,13 @@ async function openChat(action: 'open' | 'fork', chats: ChatHost, chat: ChatReco
   const focus = action === 'open' || flags.focus === true;
   if (chat.owner === 't3') {
     // T3 drives the thread, so a second pane on it is no second process.
-    const pane = await chats.t3Pane(chat, action === 'fork', options.env ?? {});
     const cwd = chat.cwd !== null && options.host.isDirectory(chat.cwd) ? chat.cwd : callerWorkingDirectory(undefined, options);
+    // Before a fork, which would otherwise leave T3 a thread no pane can show.
+    const { tools } = await client.toolList({ cwd, global: true });
+    if (!tools.some((tool) => tool.name === T3_THREAD_TOOL && tool.broken === undefined)) {
+      throw new CliError('OWNER_UNAVAILABLE', `a T3 chat opens in the ${T3_THREAD_TOOL} Tool of dor-ttt, which is not among your Tools; see ${DOR_TTT_URL}`);
+    }
+    const pane = await chats.t3Pane(chat, action === 'fork', options.env ?? {});
     const { surfaceId, commandState } = await client.toolSurface({ name: T3_THREAD_TOOL, args: pane.args, global: true, fresh: false, minimized: false, focus, cwd, ...workspaceParam(flags.workspace) });
     const from = action === 'open' ? { chat: chat.handle } : { source_chat: chat.handle, chat: pane.chat };
     return flags.json === true

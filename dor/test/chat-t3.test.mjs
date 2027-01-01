@@ -66,10 +66,11 @@ async function withClaude(run) {
   }
 }
 
-function recordingClient(surfaces = []) {
+function recordingClient(surfaces = [], tools = [{ name: 'ttt' }]) {
   const calls = [];
   return {
     calls,
+    async toolList() { return { project: null, user: { path: '/u/dormouse.yml', found: true }, tools, warnings: [] }; },
     async listSurfaces() { return { surfaces, workspaceId: 'workspace:1', windowRef: 'window:main' }; },
     async readSurface(request) { return { workspaceId: 'workspace:1', surfaceId: request.surface, text: 'screen' }; },
     async setSurface(request) {
@@ -152,6 +153,19 @@ test('open reveals a Tool showing a T3 chat, else opens the thread Tool; fork ha
   // Only a fork's session may change threads.
   assert.deepEqual([...new Set(t3.calls.filter(([, operate]) => operate).map(([tool]) => tool))].sort(), ['t3_environment_read', 't3_thread_transfer']);
   assert.match((await run(none, 'chat', 'show', 'chat:t3_missing')).error.message, /no such chat in t3's history/);
+
+  // Without dor-ttt's Tool, neither opens anything, and a fork leaves T3 no new thread.
+  for (const tools of [[], [{ name: 'ttt', from: '/gone/dormouse.yml', broken: 'missing' }]]) {
+    const bare = recordingClient([], tools);
+    const transfers = t3.calls.filter(([tool]) => tool === 't3_thread_transfer').length;
+    for (const verb of ['open', 'fork']) {
+      const { error } = await run(bare, 'chat', verb, 'chat:t3_mcp:new');
+      assert.equal(error.code, 'OWNER_UNAVAILABLE');
+      assert.match(error.message, /dor-ttt/);
+    }
+    assert.deepEqual(bare.calls, []);
+    assert.equal(t3.calls.filter(([tool]) => tool === 't3_thread_transfer').length, transfers);
+  }
 });
 
 test('while T3 is not running, its chats fail with OWNER_UNAVAILABLE and the rest still list', async () => {
