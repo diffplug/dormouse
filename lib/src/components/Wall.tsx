@@ -16,6 +16,7 @@ import { collapseWorkspace, restoreWorkspaceMotion, workspaceIsCollapsed } from 
 import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import { ToolEditorCloseModalHost } from './ToolEditorCloseModalHost';
 import { confirmToolEditorsClose, saveToolEditor, toolEditorLabel, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
+import { toolChatField } from '../lib/tool-chat-store';
 import type { SurfaceCloseResult } from 'remote-lib-common';
 import { registerClientCloser, type ClientCloseConsent } from '../remote/burrow/client-close';
 import { closeForClient } from './wall/close-for-client';
@@ -1486,6 +1487,7 @@ export function Wall({
         program: activity ? programSummary(activity.records, activity.phase, activity.progress) : null,
         ...(isPreviewSlotParams(source.params) ? { preview: true } : {}),
         ...toolListIdentity(source.params),
+        ...toolChatField(source.id),
       };
     });
   }, [lath]);

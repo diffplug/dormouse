@@ -44,6 +44,7 @@ import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activ
 import { createAlertEpisode } from '../lib/alert-episode';
 import * as terminalStateStore from '../lib/terminal-state-store';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
+import { recordToolEvents } from '../lib/tool-events';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
@@ -2201,6 +2202,17 @@ describe('Wall on the Lath engine', () => {
     expect(await dispatchResolveBrowser(id)).toEqual({ ok: false, error: refusal('agent-browser') });
     expect(await controlRequest(SURFACE_CONTROL_METHODS.browserViewport, { provider: 'playwright', surface: id }))
       .toEqual({ ok: false, error: refusal('playwright') });
+  });
+
+  it('lists the chat a Tool last reported as its Surface\'s, minimized or not', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
+      id: 'surface:thread', title: 'ttt', component: 'tool', tabComponent: 'tool',
+      params: { surfaceType: 'tool', command: 'ttt', cwd: '/repo', toolName: 'ttt', toolRender: 'iframe', toolPort: 'announced' },
+    }]} />));
+    await flush();
+    await act(async () => { recordToolEvents('surface:thread', [{ kind: 'toolState', state: { dirty: false, chat: { owner: 't3', id: 'mcp:1' } } }]); });
+    const rows = (await controlRequest(SURFACE_CONTROL_METHODS.list, {}))!.result!.surfaces as Array<{ id: string; chat?: string }>;
+    expect(rows.map((row) => [row.id, row.chat])).toEqual([['surface:a', undefined], ['surface:thread', 'chat:t3_mcp:1']]);
   });
 
   it('refuses dor webview before any pane opens where the host has no pane webviews, naming what shows the page', async () => {

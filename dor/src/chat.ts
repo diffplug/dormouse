@@ -1,6 +1,7 @@
 /**
  * Chat owners (`docs/specs/chat.md` -> "Owners"): where each agent keeps its
- * conversations, read from the agent's own files. Nothing here writes them.
+ * conversations, read from the agent's own files, and T3 Code's threads through
+ * `./t3.ts`. Nothing here writes them.
  * The formats are the agents' own and undocumented, so an entry this does not
  * recognize is skipped, never an error.
  */
@@ -11,27 +12,27 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { processExists, spawnAndCapture } from 'dor-lib-common';
-import { chatHandle, parseChatHandle } from './commands/chat-handle.js';
+import { chatHandle, parseChatHandle, validChatId } from './commands/chat-handle.js';
 import { cwdPathsEqual } from './commands/cwd.js';
-import type { ChatHost, ChatMessage, ChatOwner, ChatRecord, CliEnv } from './commands/types.js';
+import type { AgentOwner, ChatHost, ChatMessage, ChatRecord, CliEnv } from './commands/types.js';
+import { nodeT3, t3Owner, type T3Connector } from './t3.js';
 import { windowsFileHolders } from './windows-file-holders.js';
 
 /** How `dor` reads what a process has open: every file, or only the rollouts of `env`'s Codex home; tests replace it. */
 export type OpenFilesReader = (pid: number, env: CliEnv) => Promise<string[]>;
 
-/** An owner's id as it can appear in a handle: one printable token. */
-const CHAT_ID = /^[\w.-]+$/;
-
-/** `NODE_HOST`'s chats, from this machine's files. */
-export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win32' ? openRollouts : readOpenFiles): ChatHost {
+/** `NODE_HOST`'s chats, from this machine's files and the running T3. */
+export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win32' ? openRollouts : readOpenFiles, connectT3: T3Connector = nodeT3): ChatHost {
+  const t3 = t3Owner(connectT3);
   return {
     async liveChat(agent, env) {
       const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, env, openFiles);
-      return id !== null && CHAT_ID.test(id) ? chatHandle(agent.owner, id) : null;
+      return id !== null && validChatId(id) ? chatHandle(agent.owner, id) : null;
     },
     async find(owner, id, env) {
       // An id names a file: never let one climb out of its owner's store.
-      if (!CHAT_ID.test(id) || id.startsWith('.')) return null;
+      if (!validChatId(id)) return null;
+      if (owner === 't3') return t3.find(id, env);
       const files = await byNewest((await OWNERS[owner].files(env)).filter((file) => OWNERS[owner].holds(file, id)));
       const names = codexNamesOnce(env);
       // A file name only narrows the search: the id is the one the chat records.
@@ -41,12 +42,15 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       }
       return null;
     },
-    async *list(env, { all, owner, cwd, handles }) {
+    async *list(env, options) {
+      const { all, owner, cwd, handles } = options;
+      // T3's threads interleave with the files by when each last changed.
+      const threads = await t3.list(env, options);
       const wanted = handles && [...handles].flatMap((handle) => {
         const parsed = parseChatHandle(handle);
         return typeof parsed === 'string' ? [] : [parsed];
       });
-      const owners = (Object.keys(OWNERS) as ChatOwner[]).filter((name) => owner === undefined || name === owner);
+      const owners = (Object.keys(OWNERS) as AgentOwner[]).filter((name) => owner === undefined || name === owner);
       const files = await Promise.all(owners.map(async (name) => (await OWNERS[name].files(env))
         .filter((path) => !wanted || wanted.some((chat) => chat.owner === name && OWNERS[name].holds(path, chat.id)))
         .map((path) => [path, name] as const)));
@@ -60,15 +64,20 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       for (const file of await byNewest([...owned.keys()])) {
         const chat = await record(owned.get(file.path)!, file, names, accept);
         if (chat) {
+          while (threads.length > 0 && Date.parse(threads[0].updated) > Date.parse(chat.updated)) yield threads.shift()!;
           seen.add(chat.handle);
           yield chat;
         }
       }
+      yield* threads;
     },
-    async read(chat) {
-      return OWNERS[chat.owner].messages(chat.transcript);
+    async read(chat, env) {
+      return chat.owner === 't3' ? t3.read(chat, env) : OWNERS[chat.owner].messages(chat.transcript!);
     },
+    t3Pane: (chat, fork, env) => t3.pane(chat, fork, env),
     async livePids(chat, env) {
+      // T3 drives its own chats, so no process here holds one.
+      if (chat.owner === 't3') return [];
       if (chat.owner === 'claude') return claudeLivePids(chat.id, env);
       // Every copy of the rollout, archived ones too, by the path a process holds it open at.
       const copies = (await OWNERS.codex.files(env)).filter((file) => OWNERS.codex.holds(file, chat.id));
@@ -90,7 +99,7 @@ interface OwnerStore {
 }
 
 /** The chat a history file holds, or null when it holds none or `accept` refuses its head. */
-async function record(owner: ChatOwner, file: { path: string; mtimeMs: number }, names: CodexNames, accept: (head: ChatHead) => boolean = () => true): Promise<ChatRecord | null> {
+async function record(owner: AgentOwner, file: { path: string; mtimeMs: number }, names: CodexNames, accept: (head: ChatHead) => boolean = () => true): Promise<ChatRecord | null> {
   const found = await OWNERS[owner].head(file.path, names);
   if (!found) return null;
   const { name, ...fields } = found;
@@ -112,7 +121,7 @@ function codexNamesOnce(env: CliEnv): CodexNames {
   }, () => new Map()));
 }
 
-const OWNERS: Record<ChatOwner, OwnerStore> = {
+const OWNERS: Record<AgentOwner, OwnerStore> = {
   claude: {
     files: claudeFiles,
     holds: (path, id) => basename(path) === `${id}.jsonl`,

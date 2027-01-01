@@ -264,6 +264,10 @@ const OUTBOUND_SITES = {
     class: 'loopback',
     reason: 'The webview\'s socket to the browser viewer listener, at the loopback URL the host hands it.',
   },
+  'dor/src/t3.ts': {
+    class: 'loopback',
+    reason: 'Speaks MCP to the T3 Code server its server-runtime.json names, on 127.0.0.1 or [::1] only (serverOrigin refuses any other host before a session is issued), for dor chat\'s t3 owner.',
+  },
   'dor-tools/suite/src/folder-viewer-page.ts': {
     class: 'loopback',
     reason: 'The folder viewer page\'s script fetches its own capability URL on the loopback listener that served it.',

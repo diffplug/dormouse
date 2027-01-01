@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { clearToolDirty, getToolDirty, recordToolDirty, resetToolDirty, subscribeToToolDirty } from './tool-dirty-store';
 import { getToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { recordToolEvents, type ToolEvent } from './tool-events';
+import { toolChatField } from './tool-chat-store';
 import { getToolFiles } from './tool-files-store';
 import { applyTerminalSemanticEvents, removeTerminalPaneState, seedLaunchedCommand } from './terminal-state-store';
 
@@ -60,4 +61,17 @@ it('keeps the latest list of open files for its run alone, dropping a path that 
   recordToolEvents(id, [files('/repo/a.md')]);
   seedLaunchedCommand(id, 'pnpm dev');
   expect(getToolFiles(id)).toEqual([]);
+});
+
+it('keeps the chat its run last reported, and none after the next start', () => {
+  const chat = (value?: { owner: string; id: string }): ToolEvent => ({ kind: 'toolState', state: { dirty: false, ...(value ? { chat: value } : {}) } });
+  recordToolEvents(id, [chat({ owner: 't3', id: 'a' }), chat({ owner: 't3', id: 'mcp:b' })]);
+  expect(toolChatField(id)).toEqual({ chat: 'chat:t3_mcp:b' });
+  recordToolEvents(id, [serve]);
+  expect(toolChatField(id)).toEqual({ chat: 'chat:t3_mcp:b' });
+  // A state without one shows none.
+  recordToolEvents(id, [chat()]);
+  expect(toolChatField(id)).toEqual({});
+  recordToolEvents(id, [chat({ owner: 't3', id: 'c' }), start]);
+  expect(toolChatField(id)).toEqual({});
 });
