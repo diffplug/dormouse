@@ -78,8 +78,16 @@ test('a graceful stop ends an interactive shell at once, not at the deadline', {
 }, async (t) => {
   const { mgr, events, pid, stop, idle } = await shell(t, 'true');
   await idle();
-  const waited = await stop(2_000);
-  assert.ok(events.some(({ event, data }) => event === 'exit' && data.id === 'sh'), 'the shell exits');
+  const stopped = stop(2_000);
+  // Readline waits in a pselect that blocks no signals, so a hangup landing
+  // after its last signal check and before that wait is held until input
+  // arrives. A keypress wakes it; the deadline covers that window in use.
+  const nudge = setTimeout(() => { if (alive(pid)) mgr.write('sh', ' '); }, 250);
+  const waited = await stopped;
+  clearTimeout(nudge);
+  const exit = events.find(({ event, data }) => event === 'exit' && data.id === 'sh');
+  assert.ok(exit, 'the shell exits');
+  assert.notEqual(exit.data.signal, os.constants.signals.SIGKILL, 'the hangup, not the deadline, ended it');
   assert.equal(mgr.shellOf('sh'), undefined);
   assert.ok(waited < 1_000, `acknowledged after ${waited} ms`);
   assert.equal(alive(pid), false);
