@@ -46,7 +46,19 @@ export interface ToolEntry {
   /** The comment block directly above the entry, `#` markers stripped; null
    *  when there is none. `dor tool --list` reports it; nothing executes it. */
   readonly description: string | null;
+  /** The chats the Tool owns and the command that answers for them, `$HERE`
+   *  already substituted (`docs/specs/chat.md` -> "Tool owners"). */
+  readonly chats?: ToolChats;
 }
+
+export interface ToolChats {
+  readonly owner: string;
+  readonly run: readonly string[];
+}
+
+/** Owners `dor` keeps for itself, so no Tool can answer for their chats. */
+const BUILTIN_CHAT_OWNERS = ['claude', 'codex'];
+const CHAT_FIELDS = ['owner', 'run'];
 
 /** A user-file entry naming one Tool in another `dormouse.yml` rather than
  * declaring a command (`docs/specs/dor-tool.md` -> Declaring tools). Parsing
@@ -168,7 +180,7 @@ export function usesTarget(elements: readonly string[]): boolean {
 // The reserved namespace. An unknown member is an error rather than an ignored
 // field: silently dropping a dedupe directive the author wrote is the
 // destructive failure (two tools, one port), where failing to parse is loud.
-const KNOWN_ENTRY_FIELDS = new Set(['run', 'render', 'viewport', 'port', 'prespawn_dedupe']);
+const KNOWN_ENTRY_FIELDS = new Set(['run', 'render', 'viewport', 'port', 'prespawn_dedupe', 'chats']);
 
 /** Reject unknown `$NAME` tokens. */
 function validateSubstitutions(template: readonly string[], where: string): void {
@@ -318,9 +330,13 @@ export function parseToolFile(
     }
     const port = (rawPort as ToolPortMode | undefined) ?? 'announced';
 
+    const chats = parseChats(rawEntry.chats, where, dir);
+    // `dor chat list` runs it unasked, so only the user's own Tools may.
+    if (chats && scope === 'repo') warnings.push(`${where}: ignoring 'chats', which only the user file and the Tools it imports may declare`);
+
     tools.set(name, {
       name, run: typeof run === 'string' ? run.trim() : run, render, port, dedupeTemplate,
-      description, ...(viewport !== undefined ? { viewport } : {}),
+      description, ...(viewport !== undefined ? { viewport } : {}), ...(chats && scope !== 'repo' ? { chats } : {}),
     });
   }
 
@@ -333,6 +349,31 @@ export function parseToolFile(
 }
 
 const IMPORT_FIELDS = ['from', 'tool'];
+
+/** An entry's `chats`: the owner's name and the argument list that answers for it, where only
+ *  `$HERE` substitutes, since it runs for no invocation. */
+function parseChats(node: unknown, where: string, here: string): ToolChats | undefined {
+  if (node === undefined) return undefined;
+  if (!isRecord(node)) throw new ToolFileError(`${where}: 'chats' must be a mapping of owner and run`);
+  const extra = Object.keys(node).find(field => !CHAT_FIELDS.includes(field));
+  if (extra !== undefined) throw new ToolFileError(`${where}: 'chats' takes only 'owner' and 'run', not '${extra}'`);
+  const { owner, run } = node;
+  if (typeof owner !== 'string' || !/^[a-z][a-z0-9]{0,31}$/.test(owner)) {
+    throw new ToolFileError(`${where}: chats.owner must be 1 to 32 lowercase letters and digits, starting with a letter`);
+  }
+  if (BUILTIN_CHAT_OWNERS.includes(owner)) throw new ToolFileError(`${where}: chats.owner '${owner}' is dor's own`);
+  if (!Array.isArray(run) || !run.length || !run.every((arg): arg is string => typeof arg === 'string') || !run[0].trim()) {
+    throw new ToolFileError(`${where}: chats.run must be a non-empty argument list of strings`);
+  }
+  if (run.some(hasControlOrFormatCharacters)) throw new ToolFileError(`${where}: chats.run cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
+  return {
+    owner,
+    run: run.map(arg => arg.replace(SUBSTITUTION_TOKEN, (token) => {
+      if (token !== '$HERE') throw new ToolFileError(`${where}: chats.run takes only $HERE, not ${token}`);
+      return here;
+    })),
+  };
+}
 
 export interface SubstitutionContext {
   /** The directory of the declaring `dormouse.yml`. */

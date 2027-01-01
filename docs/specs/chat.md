@@ -22,7 +22,7 @@ A *chat* is one agent conversation, named by its *owner*: the program that drive
 | --- | --- | --- | --- |
 | `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is neither an SDK's (`sdk-*`) nor T3's (`t3-code`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches and its `entrypoint` is a user chat's |
 | `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS, `/proc` on Linux, and on Windows the Restart Manager, asked only about the rollouts `<home>/thread-writer-locks/<id>.lock` names (rationale), none elsewhere |
-| `t3` | T3 Code's threads, through the running T3 ([T3](#t3)) | a thread that is not a provider's subagent (rationale) | none: the Tool showing it reports it |
+| a Tool's, such as `t3` | what its Tool answers ([Tool owners](#tool-owners)) | a chat it does not mark `subagent` | none: the Tool showing it reports it |
 
 - **Never write to an owner's store.** Dormouse reads history and runs the agent's own commands; it never edits, moves, or deletes a transcript.
 - **Must skip transcript entries it does not recognize**, never fail on them: the formats are the agents' own and undocumented (rationale).
@@ -34,7 +34,7 @@ Source of truth: `CODING_AGENTS` in `dor-lib-common/src/coding-agents.ts`; `node
 
 - **A `terminal` Surface shows the chat of its outermost agent process**: the shallowest descendant of its PTY, breadth first and across a Git Bash shell's MSYS execs (rationale), whose executable the `CODING_AGENTS` entry its running command matches names. An agent another agent runs, such as Codex under Claude's Codex plugin, is its own chat, not the Surface's.
 - **Must ask the host only about a terminal whose running command is an agent with chats**, and **the host reads its process table at most once per settled command run**: it keeps one lookup for the run and its foreground process, a found process while it lives, and a miss only when read a few seconds into the run; a slow lookup leaves the row without a chat; `dor` reads the process's live chat at listing time, since one process can move between chats (rationale).
-- **A Tool Surface shows the chat its run last reported over OSC 367** (`state`'s `chat` in `dor-tools/PROTOCOL.md`): each report replaces the last, a run starts with none, and a Tool showing several chats, such as a thread list, reports none. **Must drop a reported handle that is not a known owner's valid one.**
+- **A Tool Surface shows the chat its run last reported over OSC 367** (`state`'s `chat` in `dor-tools/PROTOCOL.md`): each report replaces the last, a run starts with none, and a Tool showing several chats, such as a thread list, reports none. **Must drop a reported handle that is not a well-formed one.**
 - Other Surfaces show none.
 - Several Surfaces may show one chat, such as two terminals resuming one session.
 
@@ -65,14 +65,14 @@ Source of truth: `withChats` in `dor/src/commands/list.ts`.
 | --- | --- | --- |
 | `claude` | `claude --resume <id>` | `claude --fork-session --resume <id>` |
 | `codex` | `codex resume <id>` | `codex fork <id>` |
-| `t3` | the `ttt` Tool, given `<environment> <thread>` | T3 branches it as a new thread (`t3_thread_transfer`), shown as Resume shows a thread; `fork` names it as `chat` |
+| a Tool's | its Tool, given the chat's `open` | its Tool branches it as a new chat, shown as Resume shows a chat; `fork` names it as `chat` |
 
 Source of truth: `chatCommand` in `dor/src/commands/chat.ts`.
 
 ### One live place
 
 - **Never give a live chat's history a second process**: `open` reveals a Surface already showing the chat (the one most recently focused, when several do) instead of resuming it again, and Dormouse never resumes a chat headless.
-- A `t3` chat is T3's to run, so `open` shows it in another Surface rather than resuming it.
+- A Tool's chat is its Tool's to run, so `open` shows it in another Surface rather than resuming it.
 - **Must refuse to resume a chat any process runs**, where no Surface of this Window shows it (a Surface of another Window, or a terminal outside Dormouse), going by the owner's files: a Claude per-process record naming the chat whose pid runs, or a process holding any copy of the Codex rollout open. **Must fail, never resume, when the host cannot list the Window's Surfaces or those files cannot be read**.
 
 ### Handles in Surface verbs
@@ -81,19 +81,17 @@ Every Surface target `dor` sends its host, a verb's own or a `--from` or `--surf
 
 Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 
-## T3
+## Tool owners
 
-[T3 Code](https://github.com/pingdotgg/t3code) is the `t3` owner, shown by the `ttt` and `ttt-threads` Tools of `diffplug/dor-ttt`.
+A user Tool *owns* chats when its entry declares `chats` (`docs/specs/dor-tool.md` -> "Declaring tools"), and `dor` asks its command about them (`dor-tools/PROTOCOL.md` -> "Chat owners"). dor-ttt's `ttt`, the `t3` owner of T3 Code's threads, is the first.
 
-- **Never reach T3 but through its published surfaces** (its CLI, MCP endpoint, and wire contracts), **never its database.**
-- **Must borrow each command's session from `t3 auth session issue`, as an MCP client able only to read, or to operate for `fork`, and revoke it when the command ends** (rationale). `dor` finds the server by `server-runtime.json` in `<T3CODE_HOME>/userdata`, else `~/.t3/userdata`, and runs the `t3` on its `PATH`.
-- **Must reach T3 only on `127.0.0.1` or `[::1]`**, checked first.
-- **While no T3 server runs there, a `t3` verb fails with `OWNER_UNAVAILABLE`**, and a listing of every owner leaves T3's chats out.
-- **Must read a thread whole, newest page first.**
-- **`open` and `fork` fail with `OWNER_UNAVAILABLE`, naming dor-ttt, before reaching T3 while no user Tool `ttt` resolves.**
-- A thread's cwd is its project's folder; no transcript.
+- **Must take the owners from the host's user Tools, the first to declare each name**; with no host there are none. `claude` and `codex` are `dor`'s own, and no Tool may declare them.
+- **Must run an owner's command only for a `dor chat` verb, never with a `DOR_TOOL_KEY`**, and ask `fork` only for `fork`; `dor list` runs none.
+- **An `unavailable` reply is `OWNER_UNAVAILABLE`**, and a listing of every owner leaves out one that fails or answers garbled; with `--owner` its failure is the listing's.
+- **Must open a chat no Surface shows by starting its Tool, as `--global`, with the chat's `open`.**
+- A Tool's chat has no transcript, and no process here runs it.
 
-Source of truth: `t3Owner` in `dor/src/t3.ts`.
+Source of truth: `nodeChats` in `dor/src/chat.ts`; `ask` in `dor/src/tool-chats.ts`.
 
 ## Future
 

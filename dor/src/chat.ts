@@ -1,7 +1,7 @@
 /**
  * Chat owners (`docs/specs/chat.md` -> "Owners"): where each agent keeps its
- * conversations, read from the agent's own files, and T3 Code's threads through
- * `./t3.ts`. Nothing here writes them.
+ * conversations, read from the agent's own files, and the chats user Tools own,
+ * through `./tool-chats.ts`. Nothing here writes them.
  * The formats are the agents' own and undocumented, so an entry this does not
  * recognize is skipped, never an error.
  */
@@ -14,25 +14,25 @@ import { createInterface } from 'node:readline';
 import { processExists, spawnAndCapture } from 'dor-lib-common';
 import { chatHandle, parseChatHandle, validChatId } from './commands/chat-handle.js';
 import { cwdPathsEqual } from './commands/cwd.js';
-import type { AgentOwner, ChatHost, ChatMessage, ChatRecord, CliEnv } from './commands/types.js';
-import { nodeT3, t3Owner, type T3Connector } from './t3.js';
+import { CliError } from './commands/errors.js';
+import type { AgentOwner, ChatHost, ChatListOptions, ChatMessage, ChatRecord, CliEnv, ToolOwner } from './commands/types.js';
+import { toolChatFind, toolChatFork, toolChatList, toolChatRead } from './tool-chats.js';
 import { windowsFileHolders } from './windows-file-holders.js';
 
 /** How `dor` reads what a process has open: every file, or only the rollouts of `env`'s Codex home; tests replace it. */
 export type OpenFilesReader = (pid: number, env: CliEnv) => Promise<string[]>;
 
-/** `NODE_HOST`'s chats, from this machine's files and the running T3. */
-export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win32' ? openRollouts : readOpenFiles, connectT3: T3Connector = nodeT3): ChatHost {
-  const t3 = t3Owner(connectT3);
+/** `NODE_HOST`'s chats, from this machine's files and the Tools that own chats. */
+export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win32' ? openRollouts : readOpenFiles): ChatHost {
   return {
     async liveChat(agent, env) {
       const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, env, openFiles);
       return id !== null && validChatId(id) ? chatHandle(agent.owner, id) : null;
     },
-    async find(owner, id, env) {
+    async find(owner, id, env, owners) {
       // An id names a file: never let one climb out of its owner's store.
       if (!validChatId(id)) return null;
-      if (owner === 't3') return t3.find(id, env);
+      if (!isAgentOwner(owner)) return toolChatFind(toolOwner(owner, owners), id, env);
       const files = await byNewest((await OWNERS[owner].files(env)).filter((file) => OWNERS[owner].holds(file, id)));
       const names = codexNamesOnce(env);
       // A file name only narrows the search: the id is the one the chat records.
@@ -44,13 +44,13 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
     },
     async *list(env, options) {
       const { all, owner, cwd, handles } = options;
-      // T3's threads interleave with the files by when each last changed.
-      const threads = await t3.list(env, options);
+      // Tools' chats interleave with the files by when each last changed.
+      const threads = await toolChats(env, options);
       const wanted = handles && [...handles].flatMap((handle) => {
         const parsed = parseChatHandle(handle);
         return typeof parsed === 'string' ? [] : [parsed];
       });
-      const owners = (Object.keys(OWNERS) as AgentOwner[]).filter((name) => owner === undefined || name === owner);
+      const owners = AGENT_OWNERS.filter((name) => owner === undefined || name === owner);
       const files = await Promise.all(owners.map(async (name) => (await OWNERS[name].files(env))
         .filter((path) => !wanted || wanted.some((chat) => chat.owner === name && OWNERS[name].holds(path, chat.id)))
         .map((path) => [path, name] as const)));
@@ -72,18 +72,47 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       yield* threads;
     },
     async read(chat, env) {
-      return chat.owner === 't3' ? t3.read(chat, env) : OWNERS[chat.owner].messages(chat.transcript!);
+      return chat.tool ? toolChatRead(chat.tool.owner, chat.id, env) : OWNERS[chat.owner as AgentOwner].messages(chat.transcript!);
     },
-    t3Pane: (chat, fork, env) => t3.pane(chat, fork, env),
+    async fork(chat, env) {
+      if (!chat.tool) throw new Error(`${chat.handle} is no Tool's chat`);
+      return toolChatFork(chat.tool.owner, chat.id, env);
+    },
     async livePids(chat, env) {
-      // T3 drives its own chats, so no process here holds one.
-      if (chat.owner === 't3') return [];
+      // A Tool drives its own chats, so no process here holds one.
+      if (chat.tool) return [];
       if (chat.owner === 'claude') return claudeLivePids(chat.id, env);
       // Every copy of the rollout, archived ones too, by the path a process holds it open at.
       const copies = (await OWNERS.codex.files(env)).filter((file) => OWNERS.codex.holds(file, chat.id));
       return processesHolding(await Promise.all(copies.map((file) => realpath(file).catch(() => file))));
     },
   };
+}
+
+const AGENT_OWNERS: readonly AgentOwner[] = ['claude', 'codex'];
+
+function isAgentOwner(owner: string): owner is AgentOwner {
+  return (AGENT_OWNERS as readonly string[]).includes(owner);
+}
+
+/** The Tool that answers for `owner`; an unknown owner names those there are. */
+export function toolOwner(owner: string, owners: readonly ToolOwner[]): ToolOwner {
+  const found = owners.find((candidate) => candidate.owner === owner);
+  if (found) return found;
+  throw new CliError('INVALID_ARGUMENT', `unknown chat owner "${owner}"; owners are ${[...AGENT_OWNERS, ...owners.map((tool) => tool.owner)].join(', ')}`);
+}
+
+/** The Tools' chats newest first: among every owner's, none from a Tool that cannot answer, so it never hides the others. */
+async function toolChats(env: CliEnv, { all, owner, cwd, handles, owners }: ChatListOptions): Promise<ChatRecord[]> {
+  const asked = owner === undefined ? owners.filter((tool) => !handles || [...handles].some((handle) => handle.startsWith(`chat:${tool.owner}_`)))
+    : isAgentOwner(owner) ? [] : [toolOwner(owner, owners)];
+  const listed = await Promise.all(asked.map((tool) => {
+    const chats = toolChatList(tool, all, env);
+    return owner === undefined ? chats.catch(() => []) : chats;
+  }));
+  return listed.flat()
+    .filter((chat) => (!handles || handles.has(chat.handle)) && (all || chat.user) && (cwd === undefined || cwdPathsEqual(chat.cwd, cwd)))
+    .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
 }
 
 /** What a transcript's head says, before its name is read. */

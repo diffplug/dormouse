@@ -60,6 +60,37 @@ tools:
   });
 });
 
+describe('chats', () => {
+  const entry = (chats: string, opts: Parameters<typeof parseToolFile>[1] = USER) =>
+    parse(`tools:\n  ttt:\n    run: [node, ttt.mjs, pane, $ARGS]\n    chats: ${chats}\n`, opts);
+
+  it('reads the owner and its command, with $HERE substituted', () => {
+    expect(entry('{ owner: t3, run: [node, $HERE/bin/ttt.mjs, chats] }').tools.get('ttt')?.chats)
+      .toEqual({ owner: 't3', run: ['node', '/home/me/.config/dormouse/bin/ttt.mjs', 'chats'] });
+    expect(entry('{ owner: t3, run: [node, $HERE/ttt.mjs] }', IMPORTED).tools.get('ttt')?.chats?.run).toEqual(['node', '/repo/ttt.mjs']);
+  });
+
+  it('keeps a project file\'s chats from running, with a warning', () => {
+    const file = entry('{ owner: t3, run: [node, ttt.mjs] }', REPO);
+    expect(file.tools.get('ttt')?.chats).toBeUndefined();
+    expect(file.warnings).toEqual([expect.stringContaining("ignoring 'chats'")]);
+  });
+
+  it('refuses a malformed declaration, dor\'s own owners, and any other substitution', () => {
+    for (const [chats, message] of [
+      ['t3', /must be a mapping/],
+      ['{ owner: T3, run: [x] }', /chats.owner must be/],
+      ['{ owner: claude, run: [x] }', /dor's own/],
+      ['{ owner: t3, run: x }', /non-empty argument list/],
+      ['{ owner: t3, run: [] }', /non-empty argument list/],
+      ['{ owner: t3, run: [x, $CWD] }', /takes only \$HERE/],
+      ['{ owner: t3, run: [x], port: 1 }', /not 'port'/],
+    ] as const) {
+      expect(() => entry(chats), chats).toThrow(message);
+    }
+  });
+});
+
 describe('parseToolFile', () => {
   it.each([REPO, USER])('reserves builtin: tool names in $scope configuration', opts => {
     for (const name of ['builtin:markdown', 'builtin:other']) {
