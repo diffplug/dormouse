@@ -22,6 +22,7 @@
     "typescript": "^7.0.0"
   },
   "dependencies": {
+    "@dor-tools/api": "workspace:*",
     "@stricli/core": "^1.2.7",
     "dor-lib-common": "workspace:*",
     "@dor-tools/suite": "workspace:*"

@@ -241,6 +241,9 @@ importers:
 
   dor:
     dependencies:
+      '@dor-tools/api':
+        specifier: workspace:*
+        version: link:../dor-tools/api
       '@dor-tools/suite':
         specifier: workspace:*
         version: link:../dor-tools/suite

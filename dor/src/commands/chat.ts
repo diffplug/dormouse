@@ -7,7 +7,7 @@
 
 import { buildCommand } from '@stricli/core';
 import { agentCommand, CODING_AGENTS } from 'dor-lib-common/coding-agents';
-import { CHAT_OWNERS, parseChatHandle } from './chat-handle.js';
+import { parseChatHandle, validChatOwner } from './chat-handle.js';
 import { CliError, commandError } from './errors.js';
 import { withChats } from './list.js';
 import type {
@@ -21,6 +21,8 @@ import type {
   ControlClient,
   DorCommandContext,
   Surface,
+  ToolOwner,
+  ToolOwners,
 } from './types.js';
 import { callerWorkingDirectory, cwdParser, parsePositiveInt, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
 import { printable, renderPrintableJson } from './terminal-text.js';
@@ -40,7 +42,7 @@ interface ChatFlags {
 }
 
 const ACTIONS = {
-  list: '[--all] [--owner claude|codex|t3] [--cwd path] [--live] [--limit n] [--json]',
+  list: '[--all] [--owner name] [--cwd path] [--live] [--limit n] [--json]',
   show: '<chat|surface> [--json]',
   read: '<chat|surface> [--turns n|--full] [--json]',
   open: '<chat> [--no-start] [--workspace ref] [--json]',
@@ -60,10 +62,26 @@ const ACTION_FLAGS: Record<ChatAction, readonly (keyof ChatFlags)[]> = {
 };
 
 
-/** The Tool of `diffplug/dor-ttt` that shows one T3 thread, given `<environment> <thread>`. */
-const T3_THREAD_TOOL = 'ttt';
-
 const DEFAULT_LIMIT = 20;
+
+/** The user's Tools that own chats, the first to declare each; none without a host
+ *  (`docs/specs/chat.md` -> "Tool owners"). */
+async function toolOwners(options: CliOptions): Promise<ToolOwner[]> {
+  const client = requireControlClient(options);
+  if (client instanceof Error) return [];
+  const { tools } = await client.toolList({ cwd: callerWorkingDirectory(undefined, options), global: true });
+  const owners: ToolOwner[] = [];
+  for (const tool of tools) {
+    const chats = 'run' in tool ? tool.chats : undefined;
+    if (chats && !owners.some(({ owner }) => owner === chats.owner)) owners.push({ owner: chats.owner, tool: tool.name, run: chats.run });
+  }
+  return owners;
+}
+
+function ownerParser(input: string): ChatOwner {
+  if (!validChatOwner(input)) throw new SyntaxError(`"${input}" is no chat owner's name`);
+  return input;
+}
 const DEFAULT_TURNS = 10;
 /** A Surface showing no chat reads as this much of its screen and scrollback, unless --full. */
 const SCREEN_LINES = 200;
@@ -84,27 +102,27 @@ export const chatCommand: Command = {
     docs: {
       brief: 'List, show, read, open, or fork agent chats.',
       customUsage: ACTION_NAMES.map((name) => `${name} ${ACTIONS[name]}`),
-      fullDescription: `A chat is one agent conversation, named chat:<owner>_<id> by its owner's own id, so the handle outlives every Surface that shows it and Dormouse itself: a Claude Code or Codex session, read from the agent's own files and never written, or a T3 Code thread (chat:t3_<thread>), reached through the running T3 Code. dor list names the chat each terminal runs and each ${T3_THREAD_TOOL} Tool shows. While T3 Code is not running, its chats fail with OWNER_UNAVAILABLE and list leaves them out.
+      fullDescription: `A chat is one agent conversation, named chat:<owner>_<id> by its owner's own id, so the handle outlives every Surface that shows it and Dormouse itself: a Claude Code or Codex session, read from the agent's own files and never written, or a chat a user Tool owns, such as dor-ttt's T3 Code threads (chat:t3_<thread>), which that Tool answers for. dor list names the chat each terminal runs and each Tool shows. While a Tool cannot reach what drives its chats, they fail with OWNER_UNAVAILABLE and list leaves them out.
 
 A <chat|surface> target is a chat handle, or any Surface target dor read takes, meaning the chat that Surface shows. A terminal showing none fails with NO_CHAT, except for read.
 
-list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and Codex subagents. --owner keeps one owner's, --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default ${DEFAULT_LIMIT}). Each row names the Surfaces showing that chat when a host answers.
+list prints chats newest first: those a person started, of every owner; --all adds SDK and headless runs and subagents. --owner keeps one owner's (claude, codex, or a Tool's), --cwd those started in a directory (resolved like dor list --cwd), --live those a Surface shows, and --limit caps the rows (default ${DEFAULT_LIMIT}). Each row names the Surfaces showing that chat when a host answers.
 
-show prints a chat's owner, id, name, cwd (a T3 thread's project folder), last update, transcript file (none for T3), parent chat, and the Surfaces showing it, most recently focused first, as list does.
+show prints a chat's owner, id, name, cwd, last update, transcript file (none for a Tool's), parent chat, and the Surfaces showing it, most recently focused first, as list does.
 
 read prints the chat's latest ${DEFAULT_TURNS} turns (--turns n, or --full for all): each person's message, then the agent's replies, with one line per tool call. Tool output and reasoning are left out; the transcript file has them. read on a Surface that shows no chat prints its screen and scrollback instead (the last ${SCREEN_LINES} lines, or all with --full), its first line saying so, so "read surface:N" works whatever runs there.
 
-open reveals the Surface showing the chat that most recently had focus; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. A T3 chat opens in a ${T3_THREAD_TOOL} Tool Surface instead, through dor-ttt. --no-start only reveals, failing when no Surface shows the chat. fork starts a new Surface on a branch of the chat, with the same agent (T3 makes a T3 chat's branch, as a new thread), leaving focus where it is unless --focus; the original is left as it was. Either prints the new Surface with command_state unconfirmed: the agent may not have started yet.
+open reveals the Surface showing the chat that most recently had focus; when none does, it resumes the chat in a new terminal Surface beside the caller (--workspace to place it in another Workspace), in the directory the chat started in, since that is where an agent finds its sessions. A live chat never gets a second process. A Tool's chat opens in a Surface of that Tool instead. --no-start only reveals, failing when no Surface shows the chat. fork starts a new Surface on a branch of the chat, with the same agent (a Tool's owner makes its chat's branch, as a new chat), leaving focus where it is unless --focus; the original is left as it was. Either prints the new Surface with command_state unconfirmed: the agent may not have started yet.
 
 Every other dor command's Surface target (read, send, kill, split --from, ...) takes a chat handle too, meaning the one Surface that shows it; none or several fail, naming them.
 
-JSON output: open gives { status (revealed or opened), surface_id, chat }, and fork { status: forked, surface_id, source_chat, plus chat for a T3 fork }, each new Surface with command_state; list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.`,
+JSON output: open gives { status (revealed or opened), surface_id, chat }, and fork { status: forked, surface_id, source_chat, plus chat for a Tool's fork }, each new Surface with command_state; list gives { chats: [...] }; show gives the chat; read gives { chat, turns, total_turns, messages: [{ role, text }] }, role one of user, assistant, tool, or summary (a compaction's recap), or { chat: null, surface_id, text } for a Surface's screen. A chat is { chat, owner, id, name, cwd, updated, transcript, parent, user, surfaces }.`,
     },
     parameters: {
       flags: {
         json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
         all: { kind: 'boolean', brief: 'list: include chats no person started.', optional: true, withNegated: false },
-        owner: { kind: 'enum', values: CHAT_OWNERS, brief: 'list: only this owner\'s chats.', optional: true },
+        owner: { kind: 'parsed', parse: ownerParser, brief: 'list: only this owner\'s chats.', optional: true, placeholder: 'name' },
         cwd: { kind: 'parsed', parse: cwdParser, brief: 'list: only chats started in this directory.', optional: true, placeholder: 'path' },
         live: { kind: 'boolean', brief: 'list: only chats a Surface shows.', optional: true, withNegated: false },
         limit: { kind: 'parsed', parse: (value) => parsePositiveInt(value, '--limit'), brief: 'list: at most this many chats.', optional: true, placeholder: 'n' },
@@ -138,14 +156,17 @@ async function runChatCommand(this: DorCommandContext, flags: ChatFlags, ...args
   }
   const chats = this.options.host.chats;
   if (!chats) return new Error('chats cannot be read here');
+  // A host too old to list Tools' chats has none.
+  let loaded: Promise<ToolOwner[]> | undefined;
+  const owners: ToolOwners = () => (loaded ??= toolOwners(this.options).catch(() => []));
 
   try {
     if (name === 'list') {
-      writeStdout(this, await listChats(chats, flags, this.options));
+      writeStdout(this, await listChats(chats, owners, flags, this.options));
       return undefined;
     }
     // `open` must never read a failed listing as "no Surface shows it"; `fork` needs no listing.
-    const target = await resolveTarget(rest[0], chats, this.options, name === 'open' ? 'strict' : name === 'fork' ? 'none' : 'lenient');
+    const target = await resolveTarget(rest[0], chats, owners, this.options, name === 'open' ? 'strict' : name === 'fork' ? 'none' : 'lenient', name === 'read');
     if (name === 'open' || name === 'fork') {
       if (!target.chat) throw noChat(target.surface);
       writeStdout(this, await openChat(name, chats, target.chat, target.surfaces, flags, this.options));
@@ -172,13 +193,14 @@ type Target = { chat: ChatRecord; surfaces: string[] } | { chat: null; surface: 
 /** How a chat handle's Surfaces are listed: failing with the host (`strict`), as none without it (`lenient`), or not at all. */
 type Listing = 'strict' | 'lenient' | 'none';
 
-async function resolveTarget(target: string, chats: ChatHost, options: CliOptions, listing: Listing): Promise<Target> {
+/** With `messages`, a Tool's chat is read as it is found. */
+async function resolveTarget(target: string, chats: ChatHost, owners: ToolOwners, options: CliOptions, listing: Listing, messages: boolean): Promise<Target> {
   const env = options.env ?? {};
   if (target.startsWith('chat:')) {
     const parsed = parseChatHandle(target);
     if (typeof parsed === 'string') throw new CliError('INVALID_ARGUMENT', parsed);
     const shown = listing === 'none' ? new Map<string, string[]>() : listing === 'strict' ? shownHere(options, parsed.owner) : showing(options, parsed.owner);
-    const [chat, surfaces] = await Promise.all([chats.find(parsed.owner, parsed.id, env), shown]);
+    const [chat, surfaces] = await Promise.all([chats.find(parsed.owner, parsed.id, env, owners, messages), shown]);
     if (!chat) throw new Error(`${target}: no such chat in ${parsed.owner}'s history`);
     return { chat, surfaces: surfaces.get(chat.handle) ?? [] };
   }
@@ -191,7 +213,7 @@ async function resolveTarget(target: string, chats: ChatHost, options: CliOption
   const handle = [...shown].find(([, surfaces]) => surfaces.includes(surfaceId))?.[0];
   if (handle === undefined) return { chat: null, surface: surfaceId };
   const parsed = parseChatHandle(handle) as { owner: ChatOwner; id: string };
-  const chat = await chats.find(parsed.owner, parsed.id, env);
+  const chat = await chats.find(parsed.owner, parsed.id, env, owners, messages);
   if (!chat) throw new Error(`${surfaceId} shows ${handle}, which has no history yet`);
   return { chat, surfaces: shown.get(handle)! };
 }
@@ -282,14 +304,14 @@ async function showing(options: CliOptions, owner?: ChatOwner): Promise<Map<stri
   return shownHere(options, owner).catch(() => new Map());
 }
 
-async function listChats(chats: ChatHost, flags: ChatFlags, options: CliOptions): Promise<string> {
+async function listChats(chats: ChatHost, owners: ToolOwners, flags: ChatFlags, options: CliOptions): Promise<string> {
   const cwd = flags.cwd === undefined ? undefined : callerWorkingDirectory(flags.cwd, options);
   // --live must ask a host, and reads only the chats it names.
   const shown = flags.live === true ? shownHere(options) : showing(options);
   const handles = flags.live === true ? new Set((await shown).keys()) : undefined;
   const limit = flags.limit ?? DEFAULT_LIMIT;
   const rows: ChatJson[] = [];
-  for await (const chat of chats.list(options.env ?? {}, { all: flags.all === true, owner: flags.owner, cwd, handles })) {
+  for await (const chat of chats.list(options.env ?? {}, { all: flags.all === true, owner: flags.owner, cwd, handles, owners })) {
     rows.push(toJson(chat, (await shown).get(chat.handle) ?? []));
     if (rows.length >= limit) break;
   }
@@ -381,20 +403,16 @@ async function openChat(action: 'open' | 'fork', chats: ChatHost, chat: ChatReco
   if (action === 'open' && flags.noStart === true) throw new Error(`no Surface in this Window shows ${chat.handle}; dor chat open without --no-start resumes it`);
   const status = action === 'open' ? 'opened' : 'forked';
   const focus = action === 'open' || flags.focus === true;
-  if (chat.owner === 't3') {
-    // T3 drives the thread, so a second pane on it is no second process.
-    const cwd = chat.cwd !== null && options.host.isDirectory(chat.cwd) ? chat.cwd : callerWorkingDirectory(undefined, options);
-    // Before a fork, which would otherwise leave T3 a thread no pane can show.
-    const { tools } = await client.toolList({ cwd, global: true });
-    if (!tools.some((tool) => tool.name === T3_THREAD_TOOL && tool.broken === undefined)) {
-      throw new CliError('OWNER_UNAVAILABLE', `a T3 chat opens in the ${T3_THREAD_TOOL} Tool of dor-ttt, which is not among your Tools; install it from diffplug/dor-ttt on GitHub`);
-    }
-    const pane = await chats.t3Pane(chat, action === 'fork', options.env ?? {});
-    const { surfaceId, commandState } = await client.toolSurface({ name: T3_THREAD_TOOL, args: pane.args, global: true, fresh: false, minimized: false, focus, cwd, ...workspaceParam(flags.workspace) });
-    const from = action === 'open' ? { chat: chat.handle } : { source_chat: chat.handle, chat: pane.chat };
+  if (chat.tool) {
+    // The Tool drives the chat, so a second pane on it is no second process.
+    const target = action === 'fork' ? await chats.fork(chat, options.env ?? {}) : chat;
+    const { owner, args } = target.tool!;
+    const cwd = target.cwd !== null && options.host.isDirectory(target.cwd) ? target.cwd : callerWorkingDirectory(undefined, options);
+    const { surfaceId, commandState } = await client.toolSurface({ name: owner.tool, args, global: true, fresh: false, minimized: false, focus, cwd, ...workspaceParam(flags.workspace) });
+    const from = action === 'open' ? { chat: chat.handle } : { source_chat: chat.handle, chat: target.handle };
     return flags.json === true
       ? renderPrintableJson({ status, command_state: commandState, surface_id: surfaceId, ...from })
-      : `${status} ${surfaceId}  ${action === 'open' ? chat.handle : `${pane.chat} from ${chat.handle}`}\n`;
+      : `${status} ${surfaceId}  ${action === 'open' ? chat.handle : `${target.handle} from ${chat.handle}`}\n`;
   }
   if (action === 'open') {
     // A Surface in another Window, or a terminal outside Dormouse, can be running it.

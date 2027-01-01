@@ -12,6 +12,7 @@
 | Entry point | Tool side | Host side |
 |---|---|---|
 | `osc` | an encoder per verb taking the run's key last, throwing on a value the host would ignore or an invalid key; a reader of the `rehydrate` parameter its page's first request carries; the save reply's encoder | the live-key check (`keyedToolContent`); a parser per verb; the first load's `rehydrate` URL, built from the kept state and the fragment, and its bare form; the save request's body and the reply's parser |
+| `chats` | the chat command's request parser | the reply's parser, dropping an invalid chat or message alone; `dor` runs it (`docs/specs/chat.md` -> "Tool owners") |
 
 - **The host (`lib`) must reach the package from source**, since no host build compiles the package first; `WORKSPACE_SOURCES` in `scripts/workspace-sources.mjs` maps it.
 - `@dor-tools/scaffold` (`docs/specs/dor-tools-scaffold.md`) and `@dor-tools/suite` (`docs/specs/dor-tools-suite.md` → Packaging) speak the protocol through it.

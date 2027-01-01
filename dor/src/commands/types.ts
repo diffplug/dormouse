@@ -444,6 +444,8 @@ export interface ResolvedToolListEntry extends ToolListEntryBase {
   port: 'announced' | 'auto';
   /** Declares `prespawn_dedupe`, so a rerun reveals the running Tool. */
   keyed: boolean;
+  /** The chats it owns, and the command that answers for them (`docs/specs/chat.md` -> "Tool owners"). */
+  chats?: { owner: string; run: string[] };
   broken?: never;
 }
 
@@ -847,8 +849,9 @@ export interface CliHost {
 export interface ChatHost {
   /** The handle of the chat a running agent process is in, or null when its files do not say. */
   liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
-  /** The chat an owner's id names, or null when its store holds none. */
-  find(owner: ChatOwner, id: string, env: CliEnv): Promise<ChatRecord | null>;
+  /** The chat an owner's id names, or null when its store holds none; with `messages`, a Tool's
+   *  chat comes with them, read in the same request. */
+  find(owner: ChatOwner, id: string, env: CliEnv, owners: ToolOwners, messages?: boolean): Promise<ChatRecord | null>;
   /** Chats newest first: those a person started, or all of them with `all`;
    *  only `owner`'s, and only those started in `cwd`, when given. */
   list(env: CliEnv, options: ChatListOptions): AsyncIterable<ChatRecord>;
@@ -857,19 +860,25 @@ export interface ChatHost {
   livePids(chat: ChatRecord, env: CliEnv): Promise<number[] | null>;
   /** The chat's messages, oldest first, without the entries it does not recognize. */
   read(chat: ChatRecord, env: CliEnv): Promise<ChatMessage[]>;
-  /** Where a `t3` chat opens, or with `fork`, a new branch of it that T3 makes. */
-  t3Pane(chat: ChatRecord, fork: boolean, env: CliEnv): Promise<ChatPane>;
+  /** A new branch of a Tool's chat, which its owner makes. */
+  fork(chat: ChatRecord, env: CliEnv): Promise<ChatRecord>;
 }
 
-/** A Tool that shows one chat: the arguments to run it with, and that chat's handle. */
-export interface ChatPane {
-  args: string[];
-  chat: string;
+/** A user Tool that owns chats, and the command that answers for them (`docs/specs/chat.md` -> "Tool owners"). */
+export interface ToolOwner {
+  owner: string;
+  /** The Tool's name in the user file, which shows the chats. */
+  tool: string;
+  run: string[];
 }
+
+/** The user's Tools that own chats, asked of the host at most once, and only when a verb may reach one. */
+export type ToolOwners = () => Promise<readonly ToolOwner[]>;
 
 /** An owner whose chats run in a terminal, so a Surface's process shows one. */
 export type AgentOwner = SurfaceAgent['owner'];
-export type ChatOwner = AgentOwner | 't3';
+/** `dor`'s own owners, or a Tool's. */
+export type ChatOwner = string;
 
 export interface ChatListOptions {
   all: boolean;
@@ -878,6 +887,7 @@ export interface ChatListOptions {
   cwd?: string;
   /** Only these chats, by handle: a Surface's, so no other file is read. */
   handles?: ReadonlySet<string>;
+  owners: ToolOwners;
 }
 
 export interface ChatRecord {
@@ -887,7 +897,7 @@ export interface ChatRecord {
   cwd: string | null;
   /** The title the agent or its user gave the chat. */
   name: string | null;
-  /** The owner's history file; null for an owner that keeps none here (`t3`). */
+  /** The owner's history file; null for a Tool's chat. */
   transcript: string | null;
   /** When the history last changed, as ISO 8601. */
   updated: string;
@@ -895,6 +905,8 @@ export interface ChatRecord {
   user: boolean;
   /** The handle of the chat that spawned it, when the owner records one. */
   parent: string | null;
+  /** A Tool's chat: that Tool, and the arguments that start it on the chat. */
+  tool?: { owner: ToolOwner; args: string[]; messages?: ChatMessage[] };
 }
 
 export interface ChatMessage {
