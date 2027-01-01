@@ -724,11 +724,12 @@ export function formatFullPath(path: string, homePath?: string): string {
   if (!homePath) return path;
   // Windows homes compare case-insensitively with either separator; a sibling
   // such as `/home/username` never abbreviates under `/home/user`.
+  // The cut is at the home's own length: lowercasing can change a length (`İ`).
   const windows = isWindowsPath(homePath);
   const normalize = (value: string) => (windows ? value.replace(/\\/g, '/').toLowerCase() : value);
-  const home = normalize(homePath).replace(/\/$/, '');
-  const candidate = normalize(path);
-  return candidate === home || candidate.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  const home = homePath.replace(windows ? /[\\/]$/ : /\/$/, '');
+  const next = normalize(path.charAt(home.length));
+  return normalize(path.slice(0, home.length)) === normalize(home) && (next === '' || next === '/') ? `~${path.slice(home.length)}` : path;
 }
 
 function formatTrailingPath({ path, pathKind: kind }: CwdState, depth: number, parts = pathParts(path, kind)): string {

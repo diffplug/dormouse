@@ -168,6 +168,13 @@ describe('terminal CWD normalization', () => {
     expect(cwdDisplay(cwd('/home/user/project'), { style: 'full', homePath: '/home/user' })).toBe('~/project');
     expect(cwdDisplay(cwd('/home/username'), { style: 'full', homePath: '/home/user' })).toBe('/home/username');
     expect(cwdDisplay(cwd('C:\\Users\\Me\\project'), { style: 'full', homePath: 'c:\\users\\me' })).toBe('~\\project');
+    expect(cwdDisplay(cwd('C:\\Users\\Me\\'), { style: 'full', homePath: 'C:\\Users\\Me\\' })).toBe('~\\');
+  });
+
+  // `İ` lowercases to two UTF-16 units, so the home's folded length is not its own.
+  it('keeps the separator after a Windows home whose name changes length when lowercased', () => {
+    expect(cwdDisplay(cwd('C:\\Users\\İsmail\\src'), { style: 'full', homePath: 'C:\\Users\\İsmail' })).toBe('~\\src');
+    expect(cwdDisplay(cwd('C:\\Users\\İsmailx'), { style: 'full', homePath: 'C:\\Users\\İsmail' })).toBe('C:\\Users\\İsmailx');
   });
 });
 
