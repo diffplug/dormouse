@@ -187,7 +187,7 @@ export function reduceTerminalState(
     case 'title': {
       const { title } = event;
       const existing = state.titleCandidates[title.source];
-      if (existing && existing.title === title.title && existing.source === title.source && existing.updatedAt === title.updatedAt) return state;
+      if (existing && existing.title === title.title && existing.updatedAt === title.updatedAt) return state;
       return { ...state, titleCandidates: { ...state.titleCandidates, [title.source]: title } };
     }
   }
@@ -372,7 +372,7 @@ export function summarizeCommandLine(raw: string): string {
   if (program === 'cargo' && commandTokens[1] === 'watch') count = 4;
   else if (program === 'ssh') count = 2;
   else if (program === 'vim' || program === 'nvim' || program === 'vi' || program === 'pytest') count = 1;
-  const visible = commandTokens[0] ? [program, ...commandTokens.slice(1, count)].join(' ') : '';
+  const visible = [program, ...commandTokens.slice(1, count)].join(' ');
   const suffix = hasPipeline ? ' | ...' : hasCompound ? ' ...' : '';
   // One line, though a quoted argument or a substitution may span several.
   const title = (visible + suffix).replace(/\s*\n\s*/g, ' ');
@@ -576,8 +576,7 @@ export function surfaceRunsCommand(
   return cwdPathsEqual(run.cwdAtStart?.path ?? state.cwd?.path, cwdPath);
 }
 
-export function deriveFallbackCommandTitle(state?: TerminalPaneState | null): string {
-  if (!state) return DEFAULT_COMMAND_TITLE;
+function deriveFallbackCommandTitle(state: TerminalPaneState): string {
   // The newest app title; a tie keeps the key `titleCandidates` lists first.
   const candidate = Object.values(state.titleCandidates).reduce<TerminalTitle | null>(
     (latest, title) => title && HEADER_APP_TITLE_SOURCES.includes(title.source) && (!latest || title.updatedAt > latest.updatedAt) ? title : latest,
