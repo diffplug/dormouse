@@ -87,8 +87,10 @@ Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 
 - **Never reach T3 but through its published surfaces** (its CLI, MCP endpoint, and wire contracts), **never its database.**
 - **Must borrow each command's session from `t3 auth session issue`, as an MCP client able only to read, or to operate for `fork`, and revoke it when the command ends** (rationale). `dor` finds the server by `server-runtime.json` in `<T3CODE_HOME>/userdata`, else `~/.t3/userdata`, and runs the `t3` on its `PATH`.
-- **While no T3 server runs, a `t3` verb fails with `OWNER_UNAVAILABLE`**, and a listing of every owner leaves T3's chats out.
-- A thread's cwd is its project's folder; it has no transcript.
+- **Must reach T3 only on `127.0.0.1` or `[::1]`**, checked first.
+- **While no T3 server runs there, a `t3` verb fails with `OWNER_UNAVAILABLE`**, and a listing of every owner leaves T3's chats out.
+- **Must read a thread whole, newest page first.**
+- A thread's cwd is its project's folder; no transcript.
 
 Source of truth: `t3Owner` in `dor/src/t3.ts`.
 

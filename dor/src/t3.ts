@@ -61,16 +61,18 @@ export function t3Owner(connect: T3Connector) {
     },
     async read(chat: ChatRecord, env: CliEnv): Promise<ChatMessage[]> {
       return withSession(env, false, async (session) => {
-        const messages: ChatMessage[] = [];
-        let after = -1;
-        for (let page = 0; page < MAX_PAGES; page++) {
-          const read = await session.call('t3_thread_read', { threadId: chat.id, view: 'activity', afterPosition: after, limit: PAGE, runLimit: 1, maxCharsPerItem: MAX_ITEM_CHARS });
+        // Newest page first, each page oldest item first, back to the thread's start.
+        const pages: ChatMessage[][] = [];
+        let before: number | undefined;
+        for (;;) {
+          const read = await session.call('t3_thread_read', { threadId: chat.id, view: 'activity', limit: PAGE, runLimit: 1, maxCharsPerItem: MAX_ITEM_CHARS, ...(before === undefined ? {} : { beforePosition: before }) });
           const items = Array.isArray(read.items) ? read.items.filter(isRecord) : [];
-          messages.push(...items.flatMap(itemMessage));
-          if (read.hasMore !== true || typeof read.nextPosition !== 'number' || read.nextPosition <= after) break;
-          after = read.nextPosition;
+          pages.unshift(items.flatMap(itemMessage));
+          const earlier = read.earlierPosition;
+          if (typeof earlier !== 'number' || (before !== undefined && earlier >= before)) break;
+          before = earlier;
         }
-        return messages;
+        return pages.flat();
       });
     },
     /** The pane that shows `chat`, or with `fork`, a new branch of it that T3 makes. */
@@ -88,20 +90,21 @@ export function t3Owner(connect: T3Connector) {
 }
 
 const PAGE = 100;
-/** A thread or listing longer than this many pages is read only that far. */
-const MAX_PAGES = 50;
 const MAX_ITEM_CHARS = 20000;
 const TOOL_LINE = 200;
 
 /** Every page of a cursor-paged list tool's `field`. */
 async function pages(session: T3Session, tool: string, field: string, args: Record<string, unknown>): Promise<Record<string, unknown>[]> {
   const rows: Record<string, unknown>[] = [];
+  const seen = new Set<unknown>();
   let cursor: unknown;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  for (;;) {
     const result = await session.call(tool, { ...args, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
     if (Array.isArray(result[field])) rows.push(...result[field].filter(isRecord));
     cursor = result.nextCursor;
-    if (typeof cursor !== 'number' && typeof cursor !== 'string') break;
+    // A cursor T3 gave before would page forever.
+    if ((typeof cursor !== 'number' && typeof cursor !== 'string') || seen.has(cursor)) break;
+    seen.add(cursor);
   }
   return rows;
 }
@@ -164,16 +167,28 @@ function t3StateDir(env: CliEnv): string {
 }
 
 /** The running server's origin, or null when none runs. */
+/** The live server's origin, at a loopback address: dor never reaches T3 anywhere else. */
 async function serverOrigin(env: CliEnv): Promise<URL | null> {
+  let state: { origin?: unknown; pid?: unknown };
   try {
-    const state = JSON.parse(await readFile(join(t3StateDir(env), 'server-runtime.json'), 'utf8')) as { origin?: unknown; pid?: unknown };
-    if (typeof state.origin !== 'string' || typeof state.pid !== 'number' || !processExists(state.pid)) return null;
-    const origin = new URL(state.origin);
-    return origin.protocol === 'http:' || origin.protocol === 'https:' ? origin : null;
+    state = JSON.parse(await readFile(join(t3StateDir(env), 'server-runtime.json'), 'utf8')) as typeof state;
   } catch {
     return null;
   }
+  if (typeof state.origin !== 'string' || typeof state.pid !== 'number' || !processExists(state.pid)) return null;
+  let origin: URL | null = null;
+  try {
+    origin = new URL(state.origin);
+  } catch {}
+  if (origin?.protocol !== 'http:' || !LOOPBACK_HOSTS.has(origin.hostname)) {
+    throw new CliError('OWNER_UNAVAILABLE', `T3 Code listens at ${state.origin}; dor chat reaches only a T3 Code server on 127.0.0.1 or [::1]`);
+  }
+  if (origin.hostname === 'localhost') origin.hostname = '127.0.0.1';
+  return origin;
 }
+
+// T3 records a wildcard or unset host as 127.0.0.1, and any other host as given.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 async function t3Cli(env: CliEnv, args: string[]): Promise<string> {
   const result = await spawnAndCapture('t3', args, { env: { ...process.env, ...env, NO_COLOR: '1' }, timeoutMs: CLI_TIMEOUT_MS });

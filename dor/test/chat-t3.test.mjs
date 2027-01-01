@@ -28,8 +28,10 @@ function fakeT3({ items = [] } = {}) {
     t3_thread_read: (args) => {
       const found = threads.find((row) => row.threadId === args.threadId);
       if (!found) throw new T3ToolError('thread_not_found', 'no such thread');
-      const page = items.filter((item) => item.position > (args.afterPosition ?? -1)).slice(0, 2);
-      return { thread: found, items: page, hasMore: page.length > 0 && page.at(-1).position < items.at(-1).position, nextPosition: page.at(-1)?.position ?? null };
+      // Newest first, as T3 pages without afterPosition: two items, oldest first, and where the earlier ones end.
+      const older = items.filter((item) => item.position < (args.beforePosition ?? Infinity));
+      const page = older.slice(-2);
+      return { thread: found, items: page, hasMore: false, nextPosition: null, ...(older.length > page.length ? { earlierPosition: page[0].position } : {}) };
     },
     t3_environment_read: () => ({ environmentId: 'env-1' }),
     t3_thread_transfer: (args) => ({ sequence: 1, targetThreadId: `fork-of-${args.threadId}` }),
@@ -128,7 +130,7 @@ test('read gives a thread\'s messages, a recap, and one line per tool call, acro
     { role: 'tool', text: 'Edited a.ts' },
   ]);
   assert.equal(read.chat.transcript, null);
-  assert.deepEqual(t3.calls.filter(([tool]) => tool === 't3_thread_read').map(([, , args]) => args.afterPosition).filter((at) => at !== undefined), [-1, 1, 3, 5]);
+  assert.deepEqual(t3.calls.filter(([tool, , args]) => tool === 't3_thread_read' && args.maxCharsPerItem !== undefined).map(([, , args]) => args.beforePosition ?? 'newest'), ['newest', 5, 3, 1]);
 });
 
 test('open reveals a Tool showing a T3 chat, else opens the thread Tool; fork has T3 branch it', async () => {
@@ -210,6 +212,11 @@ if (process.argv[4] === 'issue') console.log(JSON.stringify({ sessionId: 's1', t
       ['POST', 'Bearer tok', 'mcp-1', 'tools/call'],
       ['DELETE', 'Bearer tok', 'mcp-1', ''],
     ]);
+
+    // A server off loopback is never reached.
+    await writeFile(join(home, 'userdata', 'server-runtime.json'), JSON.stringify({ origin: 'http://192.168.1.20:3773', pid: process.pid }));
+    await assert.rejects(nodeT3(env, false), (error) => error.code === 'OWNER_UNAVAILABLE' && /192\.168\.1\.20/.test(error.message));
+    assert.equal((await readFile(log, 'utf8')).trim().split('\n').length, cli.length, 'no session is issued for it');
 
     // No live server: no session is borrowed.
     await writeFile(join(home, 'userdata', 'server-runtime.json'), JSON.stringify({ origin: 'http://127.0.0.1:1', pid: 2 ** 22 + 1 }));
