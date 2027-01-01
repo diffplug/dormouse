@@ -768,7 +768,7 @@
         "docs/specs/dor-cli.md",
         "docs/specs/security-local.md"
       ],
-      "what": "the `dor` CLI's core (`dor/src/cli-core.ts`, `protocol.ts`, `control-methods.ts`, `control-client.ts`, `cli.ts`, `dor.ts`, `node-host.ts`), its package config and build, the whole `dor-lib-common/` package (cross-platform spawning: `spawn.ts`, `resolve-binary.ts`, `cmd-shim.ts`, `git.ts`, `browser-providers.ts`, `browser-viewports.ts`, `local-path.ts`), and the two staging and skill-generation scripts.",
+      "what": "the `dor` CLI's core (`dor/src/cli-core.ts`, `protocol.ts`, `control-methods.ts`, `control-client.ts`, `cli.ts`, `dor.ts`, `node-host.ts`), its package config and build, the whole `dor-lib-common/` package (cross-platform spawning: `spawn.ts`, `resolve-binary.ts`, `cmd-shim.ts`, `git.ts`, `browser-providers.ts`, `browser-viewports.ts`, `local-path.ts`, `local-files.ts`, `process-alive.ts`, `coding-agents.ts`, `agent-skills.ts`), and the two staging and skill-generation scripts.",
       "read": "**Specs you own** (read first, in the snapshot): the bundling and env contract, `spawnAndCapture` rules, and control-socket plumbing in `docs/specs/dor-cli.md` + rationale, and the `dor` control socket section of `docs/specs/security-local.md`. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "The control client: how it finds the socket and token (`DORMOUSE_CONTROL_SOCKET`, `DORMOUSE_HOST`, `DORMOUSE_SURFACE_ID`), connection errors mapped to the messages the skill text promises (`EPERM`/`EACCES`, `ENOENT`, refused, auth failure), timeouts, a partial or oversized reply, a host that never answers, and never printing the token.",

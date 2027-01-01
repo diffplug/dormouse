@@ -44,10 +44,17 @@ overrides:
   "mjml-cli>glob@<14.0.6": 15.0.15
   "mjml-cli>minimatch@<11.0.8": 11.0.27
   "editorconfig>minimatch@<11.0.8": 11.0.27
+  # GHSA-ph72-6qx5-m2gq (glob), GHSA-69rp-mmxg-f33g, GHSA-p9q2-3w37-w9wr, and
+  # GHSA-x3pc-7mcg-p4r2 (minimatch and @isaacs/nonrecursive-glob-match):
+  # node-pg-migrate 9 declares glob ~14.0.0, which admits no fixed release.
+  # Glob 15 brings patched minimatch.
+  "node-pg-migrate>glob@<15.0.5": 15.0.15
   # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j (DOMPurify SAFE_FOR_TEMPLATES);
   # Monaco pins 3.4.17 exactly.
   "monaco-editor>dompurify@<3.5.0": 3.5.2
   "mermaid@11>dompurify@<3.5.0": 3.5.2
+  # GHSA-2xrw-5p2q-h55j (js-yaml resource consumption); MDXEditor pins 4.3.2 exactly.
+  "@mdxeditor/editor>js-yaml@<4.3.3": 4.3.3
   # GHSA-9j36-46c5-8qff (css-what selector serialization recursion): the
   # declared ranges of css-select, cheerio-select, and svgo admit no fixed
   # release. 8.x is ESM-only; Node's require(esm) loads it for the CJS callers.
