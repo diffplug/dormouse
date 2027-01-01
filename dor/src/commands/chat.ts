@@ -62,7 +62,6 @@ const ACTION_FLAGS: Record<ChatAction, readonly (keyof ChatFlags)[]> = {
 
 /** The Tool of `diffplug/dor-ttt` that shows one T3 thread, given `<environment> <thread>`. */
 const T3_THREAD_TOOL = 'ttt';
-const DOR_TTT_URL = 'https://github.com/diffplug/dor-ttt';
 
 const DEFAULT_LIMIT = 20;
 const DEFAULT_TURNS = 10;
@@ -388,7 +387,7 @@ async function openChat(action: 'open' | 'fork', chats: ChatHost, chat: ChatReco
     // Before a fork, which would otherwise leave T3 a thread no pane can show.
     const { tools } = await client.toolList({ cwd, global: true });
     if (!tools.some((tool) => tool.name === T3_THREAD_TOOL && tool.broken === undefined)) {
-      throw new CliError('OWNER_UNAVAILABLE', `a T3 chat opens in the ${T3_THREAD_TOOL} Tool of dor-ttt, which is not among your Tools; see ${DOR_TTT_URL}`);
+      throw new CliError('OWNER_UNAVAILABLE', `a T3 chat opens in the ${T3_THREAD_TOOL} Tool of dor-ttt, which is not among your Tools; install it from diffplug/dor-ttt on GitHub`);
     }
     const pane = await chats.t3Pane(chat, action === 'fork', options.env ?? {});
     const { surfaceId, commandState } = await client.toolSurface({ name: T3_THREAD_TOOL, args: pane.args, global: true, fresh: false, minimized: false, focus, cwd, ...workspaceParam(flags.workspace) });
