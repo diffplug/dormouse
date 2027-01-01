@@ -14,7 +14,7 @@
  */
 import { PSEUDO, type DiagramEdge, type DiagramMachine } from './mermaid-state-diagram-test-utils';
 
-/** Deterministic PRNG, as `lath/property.test.ts` uses, so a seed reproduces a run. */
+/** Deterministic PRNG, so a seed reproduces a run. */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

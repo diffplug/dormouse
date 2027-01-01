@@ -27,7 +27,7 @@ export function xtermCore(terminal: Terminal): XtermCore | undefined {
 }
 
 /** DECSCUSR's steady parameter for each style; the blinking one is one lower. */
-const STEADY_CURSOR = { block: 2, underline: 4, bar: 6 };
+export const STEADY_CURSOR = new Map<unknown, number>([['block', 2], ['underline', 4], ['bar', 6]]);
 
 /** Rebuilds one screen's kitty state on a fresh terminal. Pushes, so later pops
  * and the Windows arbiter's depth match the source. xterm zeroes the flags when
@@ -62,7 +62,7 @@ export function serializeTransferTerminal(terminal: Terminal, serialize: Seriali
   const mouseEncoding = core.mouseStateService.activeEncoding;
   const modes = (win32InputMode ? `${ESC}?9001h` : '')
     + (colorSchemeUpdates ? `${ESC}?2031h` : '')
-    + (cursorStyle ? `${ESC}${STEADY_CURSOR[cursorStyle] - (cursorBlink ? 1 : 0)} q` : '')
+    + (cursorStyle ? `${ESC}${STEADY_CURSOR.get(cursorStyle)! - (cursorBlink ? 1 : 0)} q` : '')
     + (mouseEncoding === 'SGR' ? `${ESC}?1006h` : mouseEncoding === 'SGR_PIXELS' ? `${ESC}?1016h` : '');
   return modes + main + content + alt;
 }

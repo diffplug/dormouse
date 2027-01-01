@@ -27,7 +27,7 @@ const MIN_CONTRAST = 4.5;
 
 type Rgb = [number, number, number];
 
-/** `#rgb`, `#rrggbb`, and `#rrggbbaa`; alpha separated out. */
+/** `#rgb`, `#rgba`, `#rrggbb`, and `#rrggbbaa`, the `#` optional; alpha separated out. */
 function parseHex(color: string): { rgb: Rgb; alpha: number } | null {
   const hex = color.trim().replace(/^#/, "");
   // `#rgb` and `#rgba` both expand by doubling each digit.

@@ -2,7 +2,7 @@ import type { Terminal } from '@xterm/xterm';
 import type { TerminalModes } from 'remote-lib-common';
 import { ESC } from './ansi';
 import { REPLAY_MODE_RESET } from './terminal-report-filter';
-import { xtermCore } from './terminal-transfer';
+import { STEADY_CURSOR, xtermCore } from './terminal-transfer';
 
 const MOUSE_ENCODINGS = new Map<string | undefined, TerminalModes['mouseEncoding']>([
   ['SGR', 'sgr'],
@@ -57,8 +57,6 @@ export function kittyKeyboardFlags(terminal: Terminal): number {
 
 const MOUSE_TRACKING = new Map<unknown, number>([['x10', 9], ['vt200', 1000], ['drag', 1002], ['any', 1003]]);
 const MOUSE_ENCODING = new Map<unknown, number>([['sgr', 1006], ['sgrPixels', 1016]]);
-/** DECSCUSR's steady parameter for each style; the blinking one is one lower. */
-const STEADY_CURSOR = new Map<unknown, number>([['block', 2], ['underline', 4], ['bar', 6]]);
 
 /** The kitty keyboard protocol defines five flag bits. */
 const isKittyFlags = (flags: unknown): flags is number => Number.isInteger(flags) && (flags as number) >= 0 && (flags as number) < 32;

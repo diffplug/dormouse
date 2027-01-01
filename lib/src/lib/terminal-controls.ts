@@ -26,7 +26,7 @@ export type StringControlKind = 'osc' | 'other';
  */
 export const STRING_CONTROL_INTRODUCER = /\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f]/;
 /** {@link STRING_CONTROL_INTRODUCER} as a scanner; set `lastIndex` before use. */
-export const STRING_CONTROL_INTRODUCER_SCAN = new RegExp(
+const STRING_CONTROL_INTRODUCER_SCAN = new RegExp(
   STRING_CONTROL_INTRODUCER.source,
   'g',
 );
@@ -40,13 +40,13 @@ const OSC_END_SCAN = new RegExp(`[${OSC_END_CHARS}]`, 'g');
 const STRING_END_SCAN = /[\x18\x1a\x1b\x80-\x9f]/g;
 
 /** The kind a matched {@link STRING_CONTROL_INTRODUCER} opened. */
-export function stringControlKind(introducer: string): StringControlKind {
+function stringControlKind(introducer: string): StringControlKind {
   const opener = introducer.length === 2 ? introducer[1] : introducer;
   return opener === ']' || opener === '\x9d' ? 'osc' : 'other';
 }
 
 /** Every byte that can end a string control of `kind`; set `lastIndex` before use. */
-export function stringControlEndScan(kind: StringControlKind): RegExp {
+function stringControlEndScan(kind: StringControlKind): RegExp {
   return kind === 'osc' ? OSC_END_SCAN : STRING_END_SCAN;
 }
 
