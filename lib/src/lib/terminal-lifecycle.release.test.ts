@@ -31,6 +31,7 @@ import {
   releaseSession,
   setTerminalFontSize,
 } from './terminal-registry';
+import { parkElement } from './terminal-lifecycle';
 import { _resetTerminalFontSettingForTesting, updateTerminalFontSetting } from './terminal-font-settings';
 
 const platform = (platformModule as unknown as { __fakePlatform: FakePtyAdapter }).__fakePlatform;
@@ -107,6 +108,30 @@ describe('setTerminalFontSize', () => {
       setTerminalFontSize(null);
       disposeSession('font-mounted');
       disposeSession('font-detached');
+      container.remove();
+    }
+  });
+
+  // A held pane's grid is its remote holder's, and a parked aux terminal's hidden
+  // box measures as no size at all (docs/specs/remote-api.md → "Size authority").
+  it('never refits a held pane or a parked aux terminal', () => {
+    const fit = vi.spyOn(FitAddon.prototype, 'fit');
+    fit.mockClear();
+    getOrCreateTerminal('font-held');
+    getOrCreateTerminal('font-parked');
+    const container = document.body.appendChild(document.createElement('div'));
+    mountElement('font-held', container);
+    holdSize('font-held', { holder: 'session-a', label: 'iPhone', lease: '1', serviceId: 'service-1', cols: 51, rows: 14 });
+    parkElement('font-parked');
+    try {
+      setTerminalFontSize(19);
+      expect(getTerminalInstance('font-held')?.options.fontSize).toBe(19);
+      expect(getTerminalInstance('font-parked')?.options.fontSize).toBe(19);
+      expect(fit).not.toHaveBeenCalled();
+    } finally {
+      setTerminalFontSize(null);
+      disposeSession('font-held');
+      disposeSession('font-parked');
       container.remove();
     }
   });
