@@ -86,7 +86,8 @@ Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 A user Tool *owns* chats when its entry declares `chats` (`docs/specs/dor-tool.md` -> "Declaring tools"), and `dor` asks its command about them (`dor-tools/PROTOCOL.md` -> "Chat owners"). dor-ttt's `ttt`, the `t3` owner of T3 Code's threads, is the first.
 
 - **Must take the owners from the host's user Tools, the first to declare each name**; with no host there are none. **Must ask the host only for a verb that may reach a Tool's chat, or a mark `dor` cannot tell.** `claude` and `codex` are `dor`'s own, and no Tool may declare them.
-- **A session whose mark (Claude's `entrypoint`, Codex's `originator`) a Tool's `sessions` declares is that Tool's chat**: no listing or agent handle finds it. No Tool may declare a mark `dor` tells itself (`ownSessionMark` in `dor-lib-common/src/coding-agents.ts`).
+- **A session whose first mark (Claude's `entrypoint`, Codex's `originator`) a Tool's `sessions` declares is that Tool's chat**, even resumed by hand: no listing, live chat, or agent handle finds it, and its newest copy decides for the rest. No Tool may declare a mark `dor` tells itself (`ownSessionMark` in `dor-lib-common/src/coding-agents.ts`).
+- **Never take a session for its agent's while the host fails to list its Tools**: a listing leaves out those it may claim, and a verb on one fails.
 - **Must run an owner's command only for a `dor chat` verb, from home, `PATH`-resolved (`docs/specs/dor-cli.md` -> "Spawning External Binaries"), never with a `DOR_TOOL_KEY`**, ask `fork` only for `fork`, and `read` alone for `read`; `dor list` runs none.
 - **An `unavailable` reply is `OWNER_UNAVAILABLE`**, and a listing of every owner leaves out one that fails or answers garbled; with `--owner` its failure is the listing's.
 - **Must open a chat no Surface shows by starting its Tool, as `--global`, with the chat's `open`.**
@@ -145,6 +146,5 @@ Source of truth: `nodeChats` in `dor/src/chat.ts`; `ask` in `dor/src/tool-chats.
 
 ### Open questions
 
-- Which `source` a rollout carries when T3 drives Codex, so a `codex` listing leaves it to `t3`.
 - After `eject`, T3 can still resume the same session, making two writers; whether `eject` should archive the T3 thread, a write to T3, or only warn.
 - Whether Claude's per-process record says that a chat is blocked on a permission, or only the screen and `OSC 7501` do (`docs/compatible-agents.md` -> "Agent status").

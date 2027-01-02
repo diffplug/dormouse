@@ -167,35 +167,90 @@ test('without a host there are no Tools, so only dor\'s own owners answer', asyn
   });
 });
 
-test('a session a Tool\'s coordinator started is that Tool\'s chat, never its agent\'s, and only the marks dor cannot tell ask the host', async () => {
+/** Beside `withOwner`'s store: a Claude transcript and a Codex rollout T3 started, each at its own
+ *  minute, with a client whose Tools declare `sessions`, or whose Tool listing fails. */
+async function withClaimed(run) {
   await withOwner(async ({ env, script, requests }) => {
-    await writeFile(join(env.CLAUDE_CONFIG_DIR, 'projects', '-repo', 'c2.jsonl'), lines({ cwd: '/repo', entrypoint: 't3-code', type: 'user', message: { content: 'ask' } }));
+    const at = (path, minute) => utimes(path, new Date(Date.UTC(2026, 11, 17, 12, minute)), new Date(Date.UTC(2026, 11, 17, 12, minute)));
+    const c2 = join(env.CLAUDE_CONFIG_DIR, 'projects', '-repo', 'c2.jsonl');
+    await writeFile(c2, lines({ cwd: '/repo', entrypoint: 't3-code', type: 'user', message: { content: 'ask' } }));
+    await at(c2, 3);
     const day = join(env.CODEX_HOME, 'sessions', '2026', '12', '17');
     await mkdir(day, { recursive: true });
-    await writeFile(join(day, 'rollout-2026-12-17T12-03-00-x2.jsonl'), lines({ type: 'session_meta', payload: { id: 'x2', cwd: '/repo', source: 'vscode', originator: 'T3 Code', timestamp: '2026-12-17T12:03:00Z' } }));
-    const declaring = (sessions) => {
-      const client = recordingClient(script);
+    const x2 = join(day, 'rollout-2026-12-17T12-03-00-x2.jsonl');
+    const meta = (originator) => lines({ type: 'session_meta', payload: { id: 'x2', cwd: '/repo', source: 'vscode', originator, timestamp: '2026-12-17T12:03:00Z' } });
+    await writeFile(x2, meta('T3 Code'));
+    await at(x2, 4);
+    const declaring = (sessions, surfaces = []) => {
+      const client = recordingClient(script, surfaces);
       const list = client.toolList;
       client.toolList = async (request) => {
+        if (sessions === 'fails') throw new Error('the host could not list its Tools');
         const reply = await list(request);
         return { ...reply, tools: reply.tools.map((tool) => ({ ...tool, chats: { ...tool.chats, ...(sessions ? { sessions } : {}) } })) };
       };
       return client;
     };
-    const run = async (client, ...args) => JSON.parse((await runCli([...args, '--json'], { host, env, client })).stdout);
-    const agents = async (client) => (await run(client, 'chat', 'list', '--all')).chats.map((chat) => chat.chat).filter((chat) => !chat.startsWith('chat:t3_'));
+    await run({ env, requests, declaring, x2, meta, at, marks: { claude: 't3-code', codex: 'T3 Code' } });
+  });
+}
 
-    const claiming = declaring({ claude: 't3-code', codex: 'T3 Code' });
-    assert.deepEqual(await agents(claiming), ['chat:claude_c1']);
+const agentChats = (chats) => chats.map((chat) => chat.chat).filter((chat) => !chat.startsWith('chat:t3_'));
+
+test('a session a Tool\'s coordinator started is that Tool\'s chat, never its agent\'s, and only the marks dor cannot tell ask the host', async () => {
+  await withClaimed(async ({ env, requests, declaring, marks }) => {
+    const run = async (client, ...args) => JSON.parse((await runCli([...args, '--json'], { host, env, client })).stdout);
+    const claiming = declaring(marks);
+    assert.deepEqual(agentChats((await run(claiming, 'chat', 'list', '--all')).chats), ['chat:claude_c1']);
     assert.match((await run(claiming, 'chat', 'show', 'chat:claude_c2')).error.message, /no such chat in claude's history/);
     assert.match((await run(claiming, 'chat', 'read', 'chat:codex_x2')).error.message, /no such chat in codex's history/);
     // Unclaimed, each is its agent's chat again.
-    assert.deepEqual(await agents(declaring(null)), ['chat:codex_x2', 'chat:claude_c2', 'chat:claude_c1']);
+    assert.deepEqual(agentChats((await run(declaring(null), 'chat', 'list', '--all')).chats), ['chat:codex_x2', 'chat:claude_c2', 'chat:claude_c1']);
     // Those marks name no session dor tells itself, so even a Claude listing asks the host, but never the Tool.
     const before = (await requests()).length;
     const claudeOnly = declaring({ claude: 't3-code' });
     assert.deepEqual((await run(claudeOnly, 'chat', 'list', '--owner', 'claude')).chats.map((chat) => chat.chat), ['chat:claude_c1']);
-    assert.deepEqual(claudeOnly.calls.filter(([call]) => call === 'toolList').length, 1);
+    assert.equal(claudeOnly.calls.filter(([call]) => call === 'toolList').length, 1);
     assert.equal((await requests()).length, before);
+  });
+});
+
+test('a host that cannot list its Tools hides what they may claim, and no verb takes it for its agent\'s', async () => {
+  await withClaimed(async ({ env, declaring }) => {
+    const run = async (...args) => JSON.parse((await runCli([...args, '--json'], { host, env, client: declaring('fails') })).stdout);
+    assert.deepEqual(agentChats((await run('chat', 'list', '--all')).chats), ['chat:claude_c1']);
+    for (const verb of ['show', 'open', 'fork']) {
+      assert.match((await run('chat', verb, 'chat:codex_x2')).error.message, /could not list its Tools/, verb);
+    }
+    // A session dor tells itself never needs the host.
+    assert.equal((await run('chat', 'show', 'chat:claude_c1')).chat, 'chat:claude_c1');
+  });
+});
+
+test('a claimed session\'s newest copy decides for its older ones', async () => {
+  await withClaimed(async ({ env, declaring, meta, at, marks }) => {
+    const archived = join(env.CODEX_HOME, 'archived_sessions', 'rollout-2026-12-17T12-03-00-x2.jsonl');
+    await mkdir(join(env.CODEX_HOME, 'archived_sessions'), { recursive: true });
+    await writeFile(archived, meta('codex-tui'));
+    await at(archived, 0);
+    const run = async (...args) => JSON.parse((await runCli([...args, '--json'], { host, env, client: declaring(marks) })).stdout);
+    assert.deepEqual(agentChats((await run('chat', 'list', '--all')).chats), ['chat:claude_c1']);
+    assert.match((await run('chat', 'show', 'chat:codex_x2')).error.message, /no such chat in codex's history/);
+  });
+});
+
+test('a terminal running a session a Tool\'s coordinator started shows no agent chat, even resumed by hand', async () => {
+  await withClaimed(async ({ env, declaring, x2, marks }) => {
+    const sessions = join(env.CLAUDE_CONFIG_DIR, 'sessions');
+    await mkdir(sessions, { recursive: true });
+    // A person resumed T3's Claude session here: the process is the CLI's, the transcript T3's.
+    await writeFile(join(sessions, '42.json'), JSON.stringify({ pid: 42, sessionId: 'c2', cwd: '/repo', entrypoint: 'cli' }));
+    await writeFile(join(sessions, '43.json'), JSON.stringify({ pid: 43, sessionId: 'c1', cwd: '/repo', entrypoint: 'cli' }));
+    const terminal = (id, owner, pid) => ({ id, kind: 'terminal', title: id, view: 'paned', cwd: '/repo', agent: { owner, pid } });
+    const surfaces = [terminal('surface:1', 'claude', 42), terminal('surface:2', 'codex', 44), terminal('surface:3', 'claude', 43)];
+    const holding = { ...host, chats: nodeChats(async (pid) => (pid === 44 ? [x2] : [])) };
+    const rows = async (sessionsDeclared) => JSON.parse((await runCli(['list', '--json'], { host: holding, env, client: declaring(sessionsDeclared, surfaces) })).stdout).surfaces.map((row) => row.chat ?? null);
+    assert.deepEqual(await rows(marks), [null, null, 'chat:claude_c1']);
+    assert.deepEqual(await rows(null), ['chat:claude_c2', 'chat:codex_x2', 'chat:claude_c1']);
   });
 });

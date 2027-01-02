@@ -848,7 +848,7 @@ export interface CliHost {
 /** The agents' conversations as their own files hold them (`docs/specs/chat.md` -> "Owners"). */
 export interface ChatHost {
   /** The handle of the chat a running agent process is in, or null when its files do not say. */
-  liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
+  liveChat(agent: SurfaceAgent, env: CliEnv, owners: ToolOwners): Promise<string | null>;
   /** The chat an owner's id names, or null when its store holds none; with `messages`, a Tool's
    *  chat comes with them, read in the same request. */
   find(owner: ChatOwner, id: string, env: CliEnv, owners: ToolOwners, messages?: boolean): Promise<ChatRecord | null>;

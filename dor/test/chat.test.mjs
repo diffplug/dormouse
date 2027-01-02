@@ -67,6 +67,9 @@ async function withStores(run) {
 
 function client(surfaces = []) {
   return {
+    async toolList() {
+      return { project: null, user: { path: '/u/dormouse.yml', found: true }, tools: [], warnings: [] };
+    },
     async listSurfaces() {
       return { surfaces, workspaceId: 'workspace:1', windowRef: 'window:main' };
     },

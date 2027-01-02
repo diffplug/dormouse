@@ -26,8 +26,8 @@ export type OpenFilesReader = (pid: number, env: CliEnv) => Promise<string[]>;
 /** `NODE_HOST`'s chats, from this machine's files and the Tools that own chats. */
 export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win32' ? openRollouts : readOpenFiles): ChatHost {
   return {
-    async liveChat(agent, env) {
-      const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, env, openFiles);
+    async liveChat(agent, env, owners) {
+      const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env, owners) : await codexLiveChat(agent.pid, env, openFiles, owners);
       return id !== null && validChatId(id) ? chatHandle(agent.owner, id) : null;
     },
     async find(owner, id, env, owners, messages) {
@@ -38,8 +38,10 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       const names = codexNamesOnce(env);
       // A file name only narrows the search: the id is the one the chat records.
       for (const file of files) {
-        const chat = await record(owner, file, names, async (head, mark) => head.id === id && !await claimed(owner, mark, owners));
-        if (chat) return chat;
+        // The newest copy decides: a claimed one hides the older copies too.
+        let ours = true;
+        const chat = await record(owner, file, names, async (head, mark) => head.id === id && (ours = !await claimed(owner, mark, owners)));
+        if (chat || !ours) return chat;
       }
       return null;
     },
@@ -61,8 +63,15 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       // Checked on what a record's head says, before an owner reads any more of its file.
       // Each chat once, from its newest file, as `find` picks it.
       const seen = new Set<string>();
-      const accept = async (head: ChatHead, mark: string | null) => !seen.has(head.handle) && (!handles || handles.has(head.handle))
-        && (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd)) && !await claimed(head.owner as AgentOwner, mark, options.owners);
+      const accept = async (head: ChatHead, mark: string | null) => {
+        if (seen.has(head.handle) || (handles && !handles.has(head.handle))) return false;
+        // A listing leaves out what it cannot tell is a person's own; the newest copy decides for the older ones.
+        if (await claimed(head.owner as AgentOwner, mark, options.owners).catch(() => true)) {
+          seen.add(head.handle);
+          return false;
+        }
+        return (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd));
+      };
       const newest = await byNewest([...owned.keys()]);
       const threads = await asked;
       for (const file of newest) {
@@ -109,7 +118,7 @@ async function toolOwner(owner: string, owners: ToolOwners): Promise<ToolOwner> 
 }
 
 /** Whether a Tool's coordinator started the session, so it is that Tool's chat and never `owner`'s;
- *  the host is asked only for a mark `dor` does not tell itself. */
+ *  the host is asked only for a mark `dor` does not tell itself, and its failure is the caller's. */
 async function claimed(owner: AgentOwner, mark: string | null, owners: ToolOwners): Promise<boolean> {
   return !ownSessionMark(owner, mark) && (await owners()).some((tool) => tool.sessions?.[owner] === mark);
 }
@@ -120,7 +129,7 @@ async function toolChats(env: CliEnv, { all, owner, cwd, handles, owners }: Chat
   // Only a listing that may hold a Tool's chat asks the host for its Tools.
   const asked = owner !== undefined ? (isAgentOwner(owner) ? [] : [await toolOwner(owner, owners)])
     : handles && [...handles].every((handle) => AGENT_OWNERS.some((name) => handle.startsWith(`chat:${name}_`))) ? []
-    : (await owners()).filter((tool) => named(tool.owner));
+    : (await owners().catch(() => [])).filter((tool) => named(tool.owner));
   const listed = await Promise.all(asked.map((tool) => {
     const chats = toolChatList(tool, all, env);
     return owner === undefined ? chats.catch(() => []) : chats;
@@ -221,10 +230,24 @@ function claudeHeadless(entrypoint: unknown): boolean {
   return typeof entrypoint === 'string' && entrypoint.startsWith('sdk-');
 }
 
-/** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
-async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> {
+/** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`.
+ *  A session a Tool's coordinator started stays that Tool's chat when a person resumes it here. */
+async function claudeLiveChat(pid: number, env: CliEnv, owners: ToolOwners): Promise<string | null> {
   const record = await claudeSession(env, pid);
-  return record && !claudeHeadless(record.entrypoint) ? record.sessionId : null;
+  if (!record || claudeHeadless(record.entrypoint) || !validChatId(record.sessionId)) return null;
+  const path = await claudeTranscript(env, record.sessionId, record.cwd);
+  const first = path === null ? undefined : await firstEntry(path, (entry) => typeof entry.cwd === 'string');
+  const mark = typeof first?.entrypoint === 'string' ? first.entrypoint : null;
+  return await claimed('claude', mark, owners).catch(() => true) ? null : record.sessionId;
+}
+
+/** A session's transcript: where Claude files it by the directory it started in, else wherever it is. */
+async function claudeTranscript(env: CliEnv, id: string, cwd: string | null): Promise<string | null> {
+  if (cwd !== null) {
+    const path = join(claudeConfigDir(env), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    if (await stat(path).then(() => true, () => false)) return path;
+  }
+  return (await claudeFiles(env)).find((path) => OWNERS.claude.holds(path, id)) ?? null;
 }
 
 /** The running Claude processes whose per-process record names this session. */
@@ -244,10 +267,12 @@ async function claudeLivePids(id: string, env: CliEnv): Promise<number[] | null>
 }
 
 /** `sessions/<pid>.json`, the session a running Claude process has open, when its `pid` matches its name. */
-async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; sessionId: string; entrypoint: unknown } | null> {
+async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; sessionId: string; entrypoint: unknown; cwd: string | null } | null> {
   try {
     const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as Entry;
-    return record.pid === pid && typeof record.sessionId === 'string' ? { pid, sessionId: record.sessionId, entrypoint: record.entrypoint } : null;
+    return record.pid === pid && typeof record.sessionId === 'string'
+      ? { pid, sessionId: record.sessionId, entrypoint: record.entrypoint, cwd: typeof record.cwd === 'string' ? record.cwd : null }
+      : null;
   } catch {
     return null;
   }
@@ -308,11 +333,14 @@ async function codexFiles(env: CliEnv): Promise<string[]> {
   return [...await walk(join(home, 'sessions'), 3), ...await walk(join(home, 'archived_sessions'), 0)];
 }
 
-/** Codex holds its rollouts open, its subagents' and `exec` runs' too: the newest open one a person drives. */
-async function codexLiveChat(pid: number, env: CliEnv, openFiles: OpenFilesReader): Promise<string | null> {
+/** Codex holds its rollouts open, its subagents' and `exec` runs' too: the newest open one a person
+ *  drives, and no Tool's coordinator started. */
+async function codexLiveChat(pid: number, env: CliEnv, openFiles: OpenFilesReader, owners: ToolOwners): Promise<string | null> {
   const metas = await Promise.all((await openFiles(pid, env)).filter((path) => ROLLOUT_NAME.test(basename(path))).map(codexRolloutMeta));
   let newest: RolloutMeta | null = null;
-  for (const meta of metas) if (meta && codexUser(meta) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
+  for (const meta of metas) {
+    if (meta && codexUser(meta) && (newest === null || meta.timestamp > newest.timestamp) && !await claimed('codex', meta.originator, owners).catch(() => true)) newest = meta;
+  }
   return newest?.id ?? null;
 }
 
