@@ -21,7 +21,7 @@ A *chat* is one agent conversation, named by its *owner*: the program that drive
 | Owner | History | User chat | A process's live chat |
 | --- | --- | --- | --- |
 | `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is not an SDK's (`sdk-*`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches and its `entrypoint` is a user chat's |
-| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS, `/proc` on Linux, and on Windows the Restart Manager, asked only about the rollouts `<home>/thread-writer-locks/<id>.lock` names (rationale), none elsewhere |
+| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode`, unless the Codex plugin for Claude Code started it (`originator` `Claude Code`) | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS, `/proc` on Linux, and on Windows the Restart Manager, asked only about the rollouts `<home>/thread-writer-locks/<id>.lock` names (rationale), none elsewhere |
 | a Tool's, such as `t3` | what its Tool answers ([Tool owners](#tool-owners)) | a chat it does not mark `subagent` | none: the Tool showing it reports it |
 
 - **Never write to an owner's store.** Dormouse reads history and runs the agent's own commands; it never edits, moves, or deletes a transcript.

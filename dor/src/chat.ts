@@ -199,7 +199,7 @@ const OWNERS: Record<AgentOwner, OwnerStore> = {
       return {
         id: meta.id,
         cwd: meta.cwd,
-        user: codexUserSource(meta.source),
+        user: codexUser(meta),
         parent: meta.parent === null ? null : chatHandle('codex', meta.parent),
         mark: meta.originator,
         name: async () => (await names()).get(meta.id) ?? null,
@@ -312,7 +312,7 @@ async function codexFiles(env: CliEnv): Promise<string[]> {
 async function codexLiveChat(pid: number, env: CliEnv, openFiles: OpenFilesReader): Promise<string | null> {
   const metas = await Promise.all((await openFiles(pid, env)).filter((path) => ROLLOUT_NAME.test(basename(path))).map(codexRolloutMeta));
   let newest: RolloutMeta | null = null;
-  for (const meta of metas) if (meta && codexUserSource(meta.source) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
+  for (const meta of metas) if (meta && codexUser(meta) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
   return newest?.id ?? null;
 }
 
@@ -325,9 +325,10 @@ interface RolloutMeta {
   parent: string | null;
 }
 
-/** A person's session; a subagent's (`{ subagent: … }`) or `exec`'s is not. */
-function codexUserSource(source: unknown): boolean {
-  return source === 'cli' || source === 'vscode';
+/** A person's session: not a subagent's (`{ subagent: … }`), nor `exec`'s, nor one the Codex plugin
+ *  for Claude Code starts to hand work off, which is Claude's. */
+function codexUser(meta: RolloutMeta | null | undefined): boolean {
+  return (meta?.source === 'cli' || meta?.source === 'vscode') && meta.originator !== 'Claude Code';
 }
 
 /** A rollout's `session_meta` from its first line, or null when it is none. */
@@ -545,7 +546,7 @@ function heldRollouts(env: CliEnv): Promise<HeldRollout[]> {
       const locks = (await readdir(join(home, 'thread-writer-locks')).catch(() => [] as string[])).map((name) => basename(name, '.lock'));
       const written = (await codexFiles(env)).filter((path) => locks.some((id) => OWNERS.codex.holds(path, id)));
       const metas = await Promise.all(written.map(codexRolloutMeta));
-      const chats = written.filter((_, i) => codexUserSource(metas[i]?.source));
+      const chats = written.filter((_, i) => codexUser(metas[i]));
       return (await windowsFileHolders(chats))?.map((pids, i) => ({ path: chats[i]!, pids })) ?? [];
     })().finally(() => heldRolloutReads.delete(home));
     heldRolloutReads.set(home, read);

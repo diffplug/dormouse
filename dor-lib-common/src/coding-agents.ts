@@ -32,8 +32,8 @@ export function ownSessionMark(owner: 'claude' | 'codex', mark: string | null): 
   return owner === 'claude' ? mark === 'cli' || mark.startsWith('sdk-') : CODEX_ORIGINATORS.includes(mark);
 }
 
-/** The Codex CLI's, its `exec`'s, and its VS Code extension's. */
-const CODEX_ORIGINATORS = ['codex-tui', 'codex_cli_rs', 'codex_exec', 'codex_vscode'];
+/** The Codex CLI's, its `exec`'s, its VS Code extension's, and the Codex plugin for Claude Code's. */
+const CODEX_ORIGINATORS = ['codex-tui', 'codex_cli_rs', 'codex_exec', 'codex_vscode', 'Claude Code'];
 
 export const CODING_AGENTS: readonly CodingAgent[] = [
   { name: 'Claude Code', commands: ['claude'], resume: '--resume', chat: 'claude', fork: ['--fork-session', '--resume'] },
