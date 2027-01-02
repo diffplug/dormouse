@@ -10,8 +10,8 @@ import { useDialogKeyboardOwner } from '../../components/wall/wall-context';
 /**
  * Renders the head of the pairing-approval queue and, on mount, wires this
  * webview to the Burrow service and installs the console hook. Wired next to the
- * other modal hosts in the wall — additive, and inert unless the user has
- * enrolled a Burrow.
+ * other modal hosts in the wall — additive, and inert unless the Burrow service
+ * is serving: enrolled, or holding a one-time connection open.
  */
 export function RemotePairingModalHost() {
   const pending = useSyncExternalStore(subscribePairingApproval, getPairingApprovalSnapshot);

@@ -30,6 +30,18 @@ it('releases an inline fallback when a later host theme supplies the CSS variabl
   expect(getMaterializedVscodeThemeVars().has(name)).toBe(false);
 });
 
+it('leaves an inline value someone else wrote over a fallback, and stops owning it', async () => {
+  dispose = installVscodeThemeVarResolver();
+  const name = '--vscode-list-inactiveSelectionForeground';
+  expect(getMaterializedVscodeThemeVars().has(name)).toBe(true);
+
+  document.body.style.setProperty(name, '#444444');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(document.body.style.getPropertyValue(name)).toBe('#444444');
+  expect(getMaterializedVscodeThemeVars().has(name)).toBe(false);
+});
+
 it('does not republish fallbacks after disposal with a recompute queued', async () => {
   dispose = installVscodeThemeVarResolver();
   document.body.classList.add('vscode-light');

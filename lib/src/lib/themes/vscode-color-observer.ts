@@ -2,7 +2,6 @@ import { RESOLVABLE_VSCODE_VAR_NAMES } from './vscode-color-registry';
 import {
   inferVscodeThemeKind,
   normalized,
-  reconcileMaterializedVars,
   resolveMissingVscodeThemeVars,
 } from './vscode-color-resolver';
 
@@ -28,7 +27,10 @@ function recomputeDocumentVars(): void {
     if (value) hostVars[name] = value;
   }
   const desired = resolveMissingVscodeThemeVars(hostVars, inferVscodeThemeKind());
-  materializedVars = reconcileMaterializedVars(document.body.style, materializedVars, desired);
+  // None of these names has an inline value now: ours were just removed, and
+  // anyone else's shows in `hostVars`, so the resolver leaves it alone.
+  materializedVars = new Map(Object.entries(desired));
+  for (const [name, value] of materializedVars) document.body.style.setProperty(name, value);
 }
 
 export function installVscodeThemeVarResolver(): () => void {
