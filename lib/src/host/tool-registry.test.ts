@@ -70,6 +70,11 @@ describe('chats', () => {
     expect(entry('{ owner: t3, run: [node, $HERE/ttt.mjs] }', IMPORTED).tools.get('ttt')?.chats?.run).toEqual(['node', '/repo/ttt.mjs']);
   });
 
+  it('reads the marks its coordinator\'s Claude and Codex sessions carry', () => {
+    expect(entry('{ owner: t3, run: [x], sessions: { claude: t3-code, codex: T3 Code } }').tools.get('ttt')?.chats?.sessions)
+      .toEqual({ claude: 't3-code', codex: 'T3 Code' });
+  });
+
   it('keeps a project file\'s chats from running, with a warning', () => {
     const file = entry('{ owner: t3, run: [node, ttt.mjs] }', REPO);
     expect(file.tools.get('ttt')?.chats).toBeUndefined();
@@ -85,6 +90,12 @@ describe('chats', () => {
       ['{ owner: t3, run: [] }', /non-empty argument list/],
       ['{ owner: t3, run: [x, $CWD] }', /takes only \$HERE/],
       ['{ owner: t3, run: [x], port: 1 }', /not 'port'/],
+      ['{ owner: t3, run: [x], sessions: t3-code }', /chats.sessions must be a mapping/],
+      ['{ owner: t3, run: [x], sessions: { pi: t3 } }', /takes only claude and codex, not 'pi'/],
+      ['{ owner: t3, run: [x], sessions: { claude: "" } }', /chats.sessions.claude must be 1 to 64/],
+      ['{ owner: t3, run: [x], sessions: { claude: cli } }', /'cli' marks claude's own sessions/],
+      ['{ owner: t3, run: [x], sessions: { claude: sdk-ts } }', /marks claude's own/],
+      ['{ owner: t3, run: [x], sessions: { codex: codex-tui } }', /marks codex's own/],
     ] as const) {
       expect(() => entry(chats), chats).toThrow(message);
     }

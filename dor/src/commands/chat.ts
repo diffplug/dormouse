@@ -73,7 +73,7 @@ async function toolOwners(options: CliOptions): Promise<ToolOwner[]> {
   const owners: ToolOwner[] = [];
   for (const tool of tools) {
     const chats = 'run' in tool ? tool.chats : undefined;
-    if (chats && !owners.some(({ owner }) => owner === chats.owner)) owners.push({ owner: chats.owner, tool: tool.name, run: chats.run });
+    if (chats && !owners.some(({ owner }) => owner === chats.owner)) owners.push({ owner: chats.owner, tool: tool.name, run: chats.run, ...(chats.sessions ? { sessions: chats.sessions } : {}) });
   }
   return owners;
 }

@@ -12,6 +12,7 @@ import { isRecord } from '../lib/is-record';
 import { CONTROL_OR_FORMAT_TEXT, hasControlOrFormatCharacters } from 'dor/commands/shell-quote';
 import { isToolRender, TOOL_RENDERS, type ToolRender } from '../lib/platform/tool-types';
 import type { BrowserViewportSelection } from 'dor-lib-common/browser-viewports';
+import { ownSessionMark } from 'dor-lib-common/coding-agents';
 import { parseBrowserConfig, parseViewportSelection, type BrowserConfigLayer } from './browser-config';
 import { messageOf } from '../lib/errors';
 
@@ -54,11 +55,13 @@ export interface ToolEntry {
 export interface ToolChats {
   readonly owner: string;
   readonly run: readonly string[];
+  /** The mark a Claude or Codex session records when this Tool's coordinator started it. */
+  readonly sessions?: Readonly<Partial<Record<'claude' | 'codex', string>>>;
 }
 
 /** Owners `dor` keeps for itself, so no Tool can answer for their chats. */
 const BUILTIN_CHAT_OWNERS = ['claude', 'codex'];
-const CHAT_FIELDS = ['owner', 'run'];
+const CHAT_FIELDS = ['owner', 'run', 'sessions'];
 
 /** A user-file entry naming one Tool in another `dormouse.yml` rather than
  * declaring a command (`docs/specs/dor-tool.md` -> Declaring tools). Parsing
@@ -356,8 +359,8 @@ function parseChats(node: unknown, where: string, here: string): ToolChats | und
   if (node === undefined) return undefined;
   if (!isRecord(node)) throw new ToolFileError(`${where}: 'chats' must be a mapping of owner and run`);
   const extra = Object.keys(node).find(field => !CHAT_FIELDS.includes(field));
-  if (extra !== undefined) throw new ToolFileError(`${where}: 'chats' takes only 'owner' and 'run', not '${extra}'`);
-  const { owner, run } = node;
+  if (extra !== undefined) throw new ToolFileError(`${where}: 'chats' takes only 'owner', 'run' and 'sessions', not '${extra}'`);
+  const { owner, run, sessions } = node;
   if (typeof owner !== 'string' || !/^[a-z][a-z0-9]{0,31}$/.test(owner)) {
     throw new ToolFileError(`${where}: chats.owner must be 1 to 32 lowercase letters and digits, starting with a letter`);
   }
@@ -368,11 +371,28 @@ function parseChats(node: unknown, where: string, here: string): ToolChats | und
   if (run.some(hasControlOrFormatCharacters)) throw new ToolFileError(`${where}: chats.run cannot contain ${CONTROL_OR_FORMAT_TEXT}`);
   return {
     owner,
+    ...(sessions !== undefined ? { sessions: parseChatSessions(sessions, where) } : {}),
     run: run.map(arg => arg.replace(SUBSTITUTION_TOKEN, (token) => {
       if (token !== '$HERE') throw new ToolFileError(`${where}: chats.run takes only $HERE, not ${token}`);
       return here;
     })),
   };
+}
+
+/** `chats.sessions`: per agent owner, the mark its sessions record when the Tool's coordinator
+ *  started them, never one `dor` tells itself. */
+function parseChatSessions(node: unknown, where: string): ToolChats['sessions'] {
+  if (!isRecord(node)) throw new ToolFileError(`${where}: chats.sessions must be a mapping of claude and codex`);
+  const sessions: Partial<Record<'claude' | 'codex', string>> = {};
+  for (const [agent, mark] of Object.entries(node)) {
+    if (agent !== 'claude' && agent !== 'codex') throw new ToolFileError(`${where}: chats.sessions takes only claude and codex, not '${agent}'`);
+    if (typeof mark !== 'string' || !mark || mark.length > 64 || hasControlOrFormatCharacters(mark)) {
+      throw new ToolFileError(`${where}: chats.sessions.${agent} must be 1 to 64 characters without ${CONTROL_OR_FORMAT_TEXT}`);
+    }
+    if (ownSessionMark(agent, mark)) throw new ToolFileError(`${where}: chats.sessions.${agent} '${mark}' marks ${agent}'s own sessions`);
+    sessions[agent] = mark;
+  }
+  return sessions;
 }
 
 export interface SubstitutionContext {

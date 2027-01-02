@@ -166,3 +166,36 @@ test('without a host there are no Tools, so only dor\'s own owners answer', asyn
     assert.deepEqual(result.chats.map((chat) => chat.chat), ['chat:claude_c1']);
   });
 });
+
+test('a session a Tool\'s coordinator started is that Tool\'s chat, never its agent\'s, and only the marks dor cannot tell ask the host', async () => {
+  await withOwner(async ({ env, script, requests }) => {
+    await writeFile(join(env.CLAUDE_CONFIG_DIR, 'projects', '-repo', 'c2.jsonl'), lines({ cwd: '/repo', entrypoint: 't3-code', type: 'user', message: { content: 'ask' } }));
+    const day = join(env.CODEX_HOME, 'sessions', '2026', '12', '17');
+    await mkdir(day, { recursive: true });
+    await writeFile(join(day, 'rollout-2026-12-17T12-03-00-x2.jsonl'), lines({ type: 'session_meta', payload: { id: 'x2', cwd: '/repo', source: 'vscode', originator: 'T3 Code', timestamp: '2026-12-17T12:03:00Z' } }));
+    const declaring = (sessions) => {
+      const client = recordingClient(script);
+      const list = client.toolList;
+      client.toolList = async (request) => {
+        const reply = await list(request);
+        return { ...reply, tools: reply.tools.map((tool) => ({ ...tool, chats: { ...tool.chats, ...(sessions ? { sessions } : {}) } })) };
+      };
+      return client;
+    };
+    const run = async (client, ...args) => JSON.parse((await runCli([...args, '--json'], { host, env, client })).stdout);
+    const agents = async (client) => (await run(client, 'chat', 'list', '--all')).chats.map((chat) => chat.chat).filter((chat) => !chat.startsWith('chat:t3_'));
+
+    const claiming = declaring({ claude: 't3-code', codex: 'T3 Code' });
+    assert.deepEqual(await agents(claiming), ['chat:claude_c1']);
+    assert.match((await run(claiming, 'chat', 'show', 'chat:claude_c2')).error.message, /no such chat in claude's history/);
+    assert.match((await run(claiming, 'chat', 'read', 'chat:codex_x2')).error.message, /no such chat in codex's history/);
+    // Unclaimed, each is its agent's chat again.
+    assert.deepEqual(await agents(declaring(null)), ['chat:codex_x2', 'chat:claude_c2', 'chat:claude_c1']);
+    // Those marks name no session dor tells itself, so even a Claude listing asks the host, but never the Tool.
+    const before = (await requests()).length;
+    const claudeOnly = declaring({ claude: 't3-code' });
+    assert.deepEqual((await run(claudeOnly, 'chat', 'list', '--owner', 'claude')).chats.map((chat) => chat.chat), ['chat:claude_c1']);
+    assert.deepEqual(claudeOnly.calls.filter(([call]) => call === 'toolList').length, 1);
+    assert.equal((await requests()).length, before);
+  });
+});

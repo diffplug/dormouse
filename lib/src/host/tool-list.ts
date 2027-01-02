@@ -46,6 +46,6 @@ function listEntry(entry: ToolEntry, scope: ToolListEntry['scope']): ResolvedToo
     keyed: entry.dedupeTemplate !== null,
     description: entry.description,
     shadowed: false,
-    ...(entry.chats ? { chats: { owner: entry.chats.owner, run: [...entry.chats.run] } } : {}),
+    ...(entry.chats ? { chats: { owner: entry.chats.owner, run: [...entry.chats.run], ...(entry.chats.sessions ? { sessions: { ...entry.chats.sessions } } : {}) } } : {}),
   };
 }

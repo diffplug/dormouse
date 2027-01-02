@@ -445,7 +445,7 @@ export interface ResolvedToolListEntry extends ToolListEntryBase {
   /** Declares `prespawn_dedupe`, so a rerun reveals the running Tool. */
   keyed: boolean;
   /** The chats it owns, and the command that answers for them (`docs/specs/chat.md` -> "Tool owners"). */
-  chats?: { owner: string; run: string[] };
+  chats?: { owner: string; run: string[]; sessions?: ChatSessionMarks };
   broken?: never;
 }
 
@@ -870,7 +870,11 @@ export interface ToolOwner {
   /** The Tool's name in the user file, which shows the chats. */
   tool: string;
   run: string[];
+  sessions?: ChatSessionMarks;
 }
+
+/** Per agent owner, the mark a session records when a Tool's coordinator started it, which makes it that Tool's chat. */
+export type ChatSessionMarks = Partial<Record<AgentOwner, string>>;
 
 /** The user's Tools that own chats, asked of the host at most once, and only when a verb may reach one. */
 export type ToolOwners = () => Promise<readonly ToolOwner[]>;
