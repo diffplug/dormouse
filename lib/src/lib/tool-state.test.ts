@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearToolDirty, getToolDirty, recordToolDirty, resetToolDirty, subscribeToToolDirty } from './tool-dirty-store';
+import { getToolDirty, recordToolDirty, resetToolDirty, subscribeToToolDirty } from './tool-dirty-store';
 import { getToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { recordToolEvents, type ToolEvent } from './tool-events';
 import { toolChatField } from './tool-chat-store';
@@ -40,7 +40,7 @@ it('distinguishes clean from unknown, notifies changes only, and resets on synth
   applyTerminalSemanticEvents(id, [{ type: 'commandStart', source: 'osc633_boundaries' }]);
   expect(getToolDirty(id)).toBe(true);
   recordToolDirty(id, false);
-  clearToolDirty(id);
+  recordToolDirty(id, null);
   expect(getToolDirty(id)).toBeNull();
   stop();
   listener.mockClear();

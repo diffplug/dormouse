@@ -35,12 +35,6 @@ export function recordToolDirty(id: string, value: boolean | null): void {
   for (const listener of listeners) listener();
 }
 
-/** Drop a Session's state when it dies, so a recycled pane id cannot inherit
- *  the previous tenant's report. */
-export function clearToolDirty(id: string): void {
-  recordToolDirty(id, null);
-}
-
 export function subscribeToToolDirty(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

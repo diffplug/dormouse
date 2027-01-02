@@ -4,7 +4,7 @@ import { ToolEditorCloseModalHost } from '../components/ToolEditorCloseModalHost
 import { registerWallHandle, stubWallHandle } from '../components/wall/wall-handles';
 import { DEFAULT_WORKSPACE_ID } from '../lib/session-types';
 import { cancelEditorClose, confirmToolEditorsClose, decideEditorClose } from '../lib/tool-editor';
-import { clearToolDirty, recordToolDirty } from '../lib/tool-dirty-store';
+import { recordToolDirty } from '../lib/tool-dirty-store';
 import { requireElement } from './settle-terminals';
 
 /**
@@ -25,7 +25,7 @@ function EditorClosePrompt({ labels, saveFailed, userGesture = true }: { labels:
     return () => {
       cancelEditorClose();
       unregister();
-      for (const id of ids) clearToolDirty(id);
+      for (const id of ids) recordToolDirty(id, null);
     };
   }, [labels, saveFailed, userGesture]);
   return <ToolEditorCloseModalHost />;

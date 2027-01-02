@@ -2,8 +2,6 @@ export type VscodeThemeKind = 'dark' | 'light' | 'hcDark' | 'hcLight';
 
 type ThemePalette = Record<VscodeThemeKind, string | null>;
 
-export const THEME_KINDS: readonly VscodeThemeKind[] = ['dark', 'light', 'hcDark', 'hcLight'];
-
 const REGISTRY_DEFAULTS: Record<string, ThemePalette> = {
   '--vscode-foreground': {
     dark: '#CCCCCC',
@@ -333,8 +331,4 @@ export function registryDefaultValue(name: string, themeKind: VscodeThemeKind): 
   const defaults = REGISTRY_DEFAULTS[name];
   if (!defaults) return null;
   return defaults[themeKind] || null;
-}
-
-export function coerceThemeKind(themeKind: VscodeThemeKind | 'dark' | 'light'): VscodeThemeKind {
-  return THEME_KINDS.includes(themeKind as VscodeThemeKind) ? themeKind as VscodeThemeKind : 'dark';
 }

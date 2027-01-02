@@ -2121,21 +2121,16 @@ export class BurrowRuntime {
 
   // --- Shared plumbing -----------------------------------------------------
 
-  /**
-   * One outcome on a ceremony's session. Answers `false` for a poisoned
-   * session; see {@link sealControl}.
-   */
+  /** One outcome on a ceremony's session; nothing for a poisoned session (see {@link sealControl}). */
   #sendControl(
     clientId: string,
     kind: 'pairing' | 'connection',
     id: string,
     session: NoiseTransportSession,
     value: PairingOutcomeV1 | ConnectionOutcomeV1,
-  ): boolean {
+  ): void {
     const ciphertext = sealControl(session, value);
-    if (!ciphertext) return false;
-    this.#sendE2e(clientId, kind, id, 'transport', ciphertext);
-    return true;
+    if (ciphertext) this.#sendE2e(clientId, kind, id, 'transport', ciphertext);
   }
 
   /** Forget a client that holds nothing, so a relay-chosen key cannot accumulate. */

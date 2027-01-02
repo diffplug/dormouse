@@ -1,5 +1,4 @@
 import {
-  coerceThemeKind,
   RESOLUTION_RULES,
   RESOLVABLE_VSCODE_VAR_NAMES,
   registryDefaultValue,
@@ -8,8 +7,6 @@ import {
 
 export type { VscodeThemeKind } from './vscode-color-registry.ts';
 export { RESOLVABLE_VSCODE_VAR_NAMES } from './vscode-color-registry.ts';
-
-type StyleDeclaration = Pick<CSSStyleDeclaration, 'getPropertyValue' | 'setProperty' | 'removeProperty'>;
 
 export type VscodeThemeVarTraceOrigin = 'provided' | 'registry-default' | 'fallback' | 'unresolved';
 
@@ -88,23 +85,22 @@ function resolveInRegistryOrder(
 
 export function completeThemeVars(
   vars: Record<string, string>,
-  themeKind: VscodeThemeKind | 'dark' | 'light',
+  themeKind: VscodeThemeKind,
 ): Record<string, string> {
-  return resolveInRegistryOrder(vars, coerceThemeKind(themeKind));
+  return resolveInRegistryOrder(vars, themeKind);
 }
 
 export function traceThemeVars(
   vars: Record<string, string>,
-  themeKind: VscodeThemeKind | 'dark' | 'light',
+  themeKind: VscodeThemeKind,
 ): VscodeThemeResolverTrace {
-  const kind = coerceThemeKind(themeKind);
   const traces: VscodeThemeVarTrace[] = [];
-  return { themeKind: kind, vars: resolveInRegistryOrder(vars, kind, traces), traces };
+  return { themeKind, vars: resolveInRegistryOrder(vars, themeKind, traces), traces };
 }
 
 export function resolveMissingVscodeThemeVars(
   vars: Record<string, string>,
-  themeKind: VscodeThemeKind | 'dark' | 'light',
+  themeKind: VscodeThemeKind,
 ): Record<string, string> {
   const complete = completeThemeVars(vars, themeKind);
   const missing: Record<string, string> = {};
@@ -116,27 +112,4 @@ export function resolveMissingVscodeThemeVars(
   }
 
   return missing;
-}
-
-export function reconcileMaterializedVars(
-  style: StyleDeclaration,
-  previous: ReadonlyMap<string, string>,
-  desired: Record<string, string>,
-): Map<string, string> {
-  for (const [name, value] of previous) {
-    if (desired[name] !== undefined) continue;
-    if (normalized(style.getPropertyValue(name)) === value) {
-      style.removeProperty(name);
-    }
-  }
-
-  const next = new Map<string, string>();
-  for (const [name, value] of Object.entries(desired)) {
-    if (normalized(style.getPropertyValue(name)) !== value) {
-      style.setProperty(name, value);
-    }
-    next.set(name, value);
-  }
-
-  return next;
 }

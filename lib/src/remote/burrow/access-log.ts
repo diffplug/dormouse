@@ -26,7 +26,7 @@ export const ACCESS_LOG_MAX_REFUSALS = 100;
 const MAX_FIELD_LENGTH = 128;
 
 /** What happened, one word each. `one-time-*` are the one-time connection's, which has no device id. */
-export const ACCESS_EVENTS = [
+const ACCESS_EVENTS = [
   'paired',
   'pairing-denied',
   'connected',

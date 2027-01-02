@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { ToolEditorCloseModalHost } from './ToolEditorCloseModalHost';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, subscribeEditorClosePrompt } from '../lib/tool-editor';
-import { clearToolDirty, recordToolDirty } from '../lib/tool-dirty-store';
+import { recordToolDirty } from '../lib/tool-dirty-store';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,7 +25,7 @@ async function ask(userGesture: boolean, answer: (allowed: Promise<boolean>) => 
   act(() => { allowed = confirmToolEditorsClose(['tool-a'], userGesture); });
   try { await answer(allowed); } finally {
     act(() => cancelEditorClose());
-    clearToolDirty('tool-a');
+    recordToolDirty('tool-a', null);
     act(() => root.unmount());
   }
 }

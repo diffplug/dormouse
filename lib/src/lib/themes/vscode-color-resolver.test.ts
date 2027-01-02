@@ -1,34 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   completeThemeVars,
-  reconcileMaterializedVars,
   resolveMissingVscodeThemeVars,
   traceThemeVars,
 } from './vscode-color-resolver';
-
-class MockStyle {
-  private values = new Map<string, string>();
-
-  constructor(initial: Record<string, string> = {}) {
-    for (const [name, value] of Object.entries(initial)) {
-      this.values.set(name, value);
-    }
-  }
-
-  getPropertyValue(name: string): string {
-    return this.values.get(name) ?? '';
-  }
-
-  setProperty(name: string, value: string): void {
-    this.values.set(name, value);
-  }
-
-  removeProperty(name: string): string {
-    const value = this.values.get(name) ?? '';
-    this.values.delete(name);
-    return value;
-  }
-}
 
 describe('completeThemeVars', () => {
   it('resolves Light-style inactive selection foreground to workbench foreground, not active selection foreground', () => {
@@ -139,31 +114,5 @@ describe('resolveMissingVscodeThemeVars', () => {
 
     expect(missing['--vscode-list-inactiveSelectionForeground']).toBeUndefined();
     expect(missing['--vscode-list-activeSelectionBackground']).toBe('#0060C0');
-  });
-});
-
-describe('reconcileMaterializedVars', () => {
-  it('removes stale materialized variables it still owns', () => {
-    const style = new MockStyle({
-      '--vscode-list-inactiveSelectionForeground': '#333333',
-    });
-    const previous = new Map([['--vscode-list-inactiveSelectionForeground', '#333333']]);
-
-    const next = reconcileMaterializedVars(style, previous, {});
-
-    expect(next.size).toBe(0);
-    expect(style.getPropertyValue('--vscode-list-inactiveSelectionForeground')).toBe('');
-  });
-
-  it('does not remove a host value that replaced a materialized variable', () => {
-    const style = new MockStyle({
-      '--vscode-list-inactiveSelectionForeground': '#444444',
-    });
-    const previous = new Map([['--vscode-list-inactiveSelectionForeground', '#333333']]);
-
-    const next = reconcileMaterializedVars(style, previous, {});
-
-    expect(next.size).toBe(0);
-    expect(style.getPropertyValue('--vscode-list-inactiveSelectionForeground')).toBe('#444444');
   });
 });

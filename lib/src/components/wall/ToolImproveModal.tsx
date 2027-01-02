@@ -14,6 +14,7 @@ import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform, IS_MAC } from '../../lib/platform';
 import { formatFullPath } from '../../lib/terminal-state';
+import { directoryOf } from '../../lib/tool-open-requests';
 import type { LathWallEngine } from './lath-wall-engine';
 import { PRIMARY_MODIFIER_LABEL } from './keyboard/chords';
 import { openPage } from './ImproveDormouseModal';
@@ -41,12 +42,6 @@ function kindText(facts: ToolImproveFacts): string {
     case 'project': return 'project Tool';
     case 'user': return facts.origin?.importedBy !== undefined ? 'imported user Tool' : 'user Tool';
   }
-}
-
-/** The directory holding `file`, in either separator. */
-function directoryOf(file: string): string {
-  const cut = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
-  return cut <= 0 ? file.slice(0, cut + 1) || file : file.slice(0, cut);
 }
 
 /** A path that, short of room, keeps its start and its last segment and drops the middle;
