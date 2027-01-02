@@ -328,6 +328,29 @@ describe('a Hosted enrollment in the status', () => {
 });
 
 describe('readBurrowStatusOnce', () => {
+  it('reads afresh after a command that answers once the dialog has closed', async () => {
+    const link = makeStubBurrowLink({ status: UNENROLLED_STATUS });
+    const stub = link.command;
+    let answerClear: (() => void) | null = null;
+    const command = vi.fn((cmd: string, params?: unknown) => cmd === 'clearEnrollment'
+      ? new Promise<unknown>((resolve) => { answerClear = () => resolve(null); })
+      : stub(cmd, params));
+    burrowLink = { ...link, command };
+
+    const unsubscribe = subscribeToBurrowStatus(() => {});
+    await vi.waitFor(() => expect(getBurrowStatusSnapshot().kind).toBe('ready'));
+    const cleared = clearBurrowEnrollment();
+    unsubscribe();
+    answerClear!();
+    await cleared;
+
+    // Nothing polls now, so the mutation's re-read must not stand as the status.
+    expect(getBurrowStatusSnapshot()).toEqual({ kind: 'loading' });
+    command.mockClear();
+    expect(await readBurrowStatusOnce()).toEqual(UNENROLLED_STATUS);
+    expect(command).toHaveBeenCalledWith('status');
+  });
+
   it('reads once and publishes nothing, or takes the answer a poll already holds', async () => {
     const link = makeStubBurrowLink({ status: UNENROLLED_STATUS });
     const command = vi.spyOn(link, 'command');

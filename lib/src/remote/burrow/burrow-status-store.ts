@@ -270,9 +270,12 @@ async function readBurrowStatus(): Promise<void> {
     return;
   }
   const mine = ++generation;
+  // A read that answers after the last subscriber left, such as a mutation's
+  // re-read once Settings closed, must not leave a `ready` nothing polls.
+  const current = () => mine === generation && listeners.size > 0;
   try {
     const status = (await active.command('status')) as BurrowConsoleStatus | null;
-    if (mine !== generation) return;
+    if (!current()) return;
     // `hostedEnrollment` is the one field a newer broker in another VS Code
     // window may extend (`docs/specs/vscode.md` → "Peer surfaces").
     setState(
@@ -281,7 +284,7 @@ async function readBurrowStatus(): Promise<void> {
         : UNSUPPORTED,
     );
   } catch (error) {
-    if (mine !== generation) return;
+    if (!current()) return;
     // A status already read stands, and the next tick retries: publishing one
     // failed poll as `error` would unmount everything the section holds open
     // on it — a setup code, a half-typed password, the one-time panel.
