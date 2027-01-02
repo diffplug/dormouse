@@ -24,6 +24,17 @@ export function agentCommand(agent: CodingAgent, id: string, fork = false): stri
   return [agent.commands[0], ...(fork ? agent.fork ?? [] : [agent.resume]), id];
 }
 
+/** Whether `dor` itself tells what started a `claude` or `codex` session, from the mark it records
+ *  (Claude's `entrypoint`, Codex's `originator`; null when it records none): a Tool may claim only
+ *  the sessions whose mark is not one of these (docs/specs/chat.md -> "Tool owners"). */
+export function ownSessionMark(owner: 'claude' | 'codex', mark: string | null): boolean {
+  if (mark === null) return true;
+  return owner === 'claude' ? mark === 'cli' || mark.startsWith('sdk-') : CODEX_ORIGINATORS.includes(mark);
+}
+
+/** The Codex CLI's, its `exec`'s, its VS Code extension's, and the Codex plugin for Claude Code's. */
+const CODEX_ORIGINATORS = ['codex-tui', 'codex_cli_rs', 'codex_exec', 'codex_vscode', 'Claude Code'];
+
 export const CODING_AGENTS: readonly CodingAgent[] = [
   { name: 'Claude Code', commands: ['claude'], resume: '--resume', chat: 'claude', fork: ['--fork-session', '--resume'] },
   { name: 'Codex', commands: ['codex'], resume: 'resume', chat: 'codex', fork: ['fork'] },

@@ -9,6 +9,7 @@ import { buildCommand } from '@stricli/core';
 import { agentCommand, CODING_AGENTS } from 'dor-lib-common/coding-agents';
 import { parseChatHandle, validChatOwner } from './chat-handle.js';
 import { CliError, commandError } from './errors.js';
+import { chatOwners } from './chat-owners.js';
 import { withChats } from './list.js';
 import type {
   ChatHost,
@@ -21,7 +22,6 @@ import type {
   ControlClient,
   DorCommandContext,
   Surface,
-  ToolOwner,
   ToolOwners,
 } from './types.js';
 import { callerWorkingDirectory, cwdParser, parsePositiveInt, requireControlClient, stringParser, workspaceFlag, workspaceParam, writeStdout } from './shared.js';
@@ -63,20 +63,6 @@ const ACTION_FLAGS: Record<ChatAction, readonly (keyof ChatFlags)[]> = {
 
 
 const DEFAULT_LIMIT = 20;
-
-/** The user's Tools that own chats, the first to declare each; none without a host
- *  (`docs/specs/chat.md` -> "Tool owners"). */
-async function toolOwners(options: CliOptions): Promise<ToolOwner[]> {
-  const client = requireControlClient(options);
-  if (client instanceof Error) return [];
-  const { tools } = await client.toolList({ cwd: callerWorkingDirectory(undefined, options), global: true });
-  const owners: ToolOwner[] = [];
-  for (const tool of tools) {
-    const chats = 'run' in tool ? tool.chats : undefined;
-    if (chats && !owners.some(({ owner }) => owner === chats.owner)) owners.push({ owner: chats.owner, tool: tool.name, run: chats.run });
-  }
-  return owners;
-}
 
 function ownerParser(input: string): ChatOwner {
   if (!validChatOwner(input)) throw new SyntaxError(`"${input}" is no chat owner's name`);
@@ -156,9 +142,7 @@ async function runChatCommand(this: DorCommandContext, flags: ChatFlags, ...args
   }
   const chats = this.options.host.chats;
   if (!chats) return new Error('chats cannot be read here');
-  // A host too old to list Tools' chats has none.
-  let loaded: Promise<ToolOwner[]> | undefined;
-  const owners: ToolOwners = () => (loaded ??= toolOwners(this.options).catch(() => []));
+  const owners = chatOwners(this.options);
 
   try {
     if (name === 'list') {

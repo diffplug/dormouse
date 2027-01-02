@@ -445,7 +445,7 @@ export interface ResolvedToolListEntry extends ToolListEntryBase {
   /** Declares `prespawn_dedupe`, so a rerun reveals the running Tool. */
   keyed: boolean;
   /** The chats it owns, and the command that answers for them (`docs/specs/chat.md` -> "Tool owners"). */
-  chats?: { owner: string; run: string[] };
+  chats?: { owner: string; run: string[]; sessions?: ChatSessionMarks };
   broken?: never;
 }
 
@@ -848,7 +848,7 @@ export interface CliHost {
 /** The agents' conversations as their own files hold them (`docs/specs/chat.md` -> "Owners"). */
 export interface ChatHost {
   /** The handle of the chat a running agent process is in, or null when its files do not say. */
-  liveChat(agent: SurfaceAgent, env: CliEnv): Promise<string | null>;
+  liveChat(agent: SurfaceAgent, env: CliEnv, owners: ToolOwners): Promise<string | null>;
   /** The chat an owner's id names, or null when its store holds none; with `messages`, a Tool's
    *  chat comes with them, read in the same request. */
   find(owner: ChatOwner, id: string, env: CliEnv, owners: ToolOwners, messages?: boolean): Promise<ChatRecord | null>;
@@ -870,7 +870,11 @@ export interface ToolOwner {
   /** The Tool's name in the user file, which shows the chats. */
   tool: string;
   run: string[];
+  sessions?: ChatSessionMarks;
 }
+
+/** Per agent owner, the mark a session records when a Tool's coordinator started it, which makes it that Tool's chat. */
+export type ChatSessionMarks = Partial<Record<AgentOwner, string>>;
 
 /** The user's Tools that own chats, asked of the host at most once, and only when a verb may reach one. */
 export type ToolOwners = () => Promise<readonly ToolOwner[]>;

@@ -67,6 +67,9 @@ async function withStores(run) {
 
 function client(surfaces = []) {
   return {
+    async toolList() {
+      return { project: null, user: { path: '/u/dormouse.yml', found: true }, tools: [], warnings: [] };
+    },
     async listSurfaces() {
       return { surfaces, workspaceId: 'workspace:1', windowRef: 'window:main' };
     },
@@ -79,6 +82,17 @@ function client(surfaces = []) {
 }
 
 const terminal = (id, agent) => ({ id, kind: 'terminal', title: id, view: 'paned', cwd: '/repo', ...(agent ? { agent } : {}) });
+
+test('a Codex run the Codex plugin for Claude Code started to hand off work lists only with --all', async () => {
+  await withStores(async ({ env, codex }) => {
+    const file = join(codex, 'sessions', '2026', '12', '17', 'rollout-2026-12-17T12-04-00-x3.jsonl');
+    await writeFile(file, lines({ type: 'session_meta', payload: { id: 'x3', cwd: '/repo', source: 'vscode', originator: 'Claude Code', timestamp: '2026-12-17T12:04:00Z' } }));
+    await utimes(file, new Date(Date.UTC(2026, 11, 17, 12, 4)), new Date(Date.UTC(2026, 11, 17, 12, 4)));
+    const list = async (...flags) => JSON.parse((await runCli(['chat', 'list', '--owner', 'codex', ...flags, '--json'], { host: NODE_HOST, env, client: client() })).stdout).chats.map((chat) => [chat.chat, chat.user]);
+    assert.deepEqual(await list(), [['chat:codex_x1', true]]);
+    assert.deepEqual((await list('--all'))[0], ['chat:codex_x3', false]);
+  });
+});
 
 test('the chats a person started, newest first, with the Surfaces showing them', async () => {
   await withStores(async ({ env, claude }) => {

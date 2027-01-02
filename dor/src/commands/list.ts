@@ -12,6 +12,7 @@
 
 import { buildCommand, type FlagParametersForType } from '@stricli/core';
 import { validChatHandle } from './chat-handle.js';
+import { chatOwners } from './chat-owners.js';
 import { commandError } from './errors.js';
 import { cwdPathsEqual } from './cwd.js';
 import type {
@@ -25,6 +26,7 @@ import type {
   SurfaceProgram,
   SurfaceSize,
   SurfaceView,
+  ToolOwners,
   WorkspaceRow,
   WorkspaceScopedFlags,
 } from './types.js';
@@ -217,11 +219,11 @@ const WORKSPACES_FLAGS: ReadonlySet<keyof ListFlags> = new Set(['json', 'window'
 
 /** Each row whose Surface runs an agent with chats gains that chat's handle, and a chat the host
  *  reported for a Tool is kept only when it is a valid handle (`docs/specs/chat.md` -> "dor list"). */
-export async function withChats(response: ListSurfacesResponse, options: CliOptions): Promise<ListSurfacesResponse> {
+export async function withChats(response: ListSurfacesResponse, options: CliOptions, owners: ToolOwners = chatOwners(options)): Promise<ListSurfacesResponse> {
   const chats = options.host.chats;
   const surfaces = await Promise.all(response.surfaces.map(async (surface) => {
     if (!surface.agent || !chats) return surface.chat === undefined || validChatHandle(surface.chat) ? surface : { ...surface, chat: undefined };
-    const chat = await chats.liveChat(surface.agent, options.env ?? {});
+    const chat = await chats.liveChat(surface.agent, options.env ?? {}, owners);
     return chat === null ? surface : { ...surface, chat };
   }));
   return { ...response, surfaces };

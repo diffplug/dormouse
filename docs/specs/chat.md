@@ -20,8 +20,8 @@ A *chat* is one agent conversation, named by its *owner*: the program that drive
 
 | Owner | History | User chat | A process's live chat |
 | --- | --- | --- | --- |
-| `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is neither an SDK's (`sdk-*`) nor T3's (`t3-code`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches and its `entrypoint` is a user chat's |
-| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode` | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS, `/proc` on Linux, and on Windows the Restart Manager, asked only about the rollouts `<home>/thread-writer-locks/<id>.lock` names (rationale), none elsewhere |
+| `claude` | `<config>/projects/<cwd>/<id>.jsonl` | a top-level transcript whose `entrypoint` is not an SDK's (`sdk-*`) | `sessionId` in `<config>/sessions/<pid>.json`, when its `pid` matches and its `entrypoint` is a user chat's |
+| `codex` | `<home>/sessions/<date>/rollout-<time>-<id>.jsonl`, and `<home>/archived_sessions` | a rollout whose `source` is `cli` or `vscode`, unless the Codex plugin for Claude Code started it (`originator` `Claude Code`) | the open user-chat rollout whose `session_meta` is newest; read by `lsof` on macOS, `/proc` on Linux, and on Windows the Restart Manager, asked only about the rollouts `<home>/thread-writer-locks/<id>.lock` names (rationale), none elsewhere |
 | a Tool's, such as `t3` | what its Tool answers ([Tool owners](#tool-owners)) | a chat it does not mark `subagent` | none: the Tool showing it reports it |
 
 - **Never write to an owner's store.** Dormouse reads history and runs the agent's own commands; it never edits, moves, or deletes a transcript.
@@ -85,7 +85,9 @@ Source of truth: `withChatTargets` in `dor/src/commands/chat.ts`.
 
 A user Tool *owns* chats when its entry declares `chats` (`docs/specs/dor-tool.md` -> "Declaring tools"), and `dor` asks its command about them (`dor-tools/PROTOCOL.md` -> "Chat owners"). dor-ttt's `ttt`, the `t3` owner of T3 Code's threads, is the first.
 
-- **Must take the owners from the host's user Tools, the first to declare each name**; with no host there are none. **Must ask the host only for a verb that may reach a Tool's chat.** `claude` and `codex` are `dor`'s own, and no Tool may declare them.
+- **Must take the owners from the host's user Tools, the first to declare each name**; with no host there are none. **Must ask the host only for a verb that may reach a Tool's chat, or a mark `dor` cannot tell.** `claude` and `codex` are `dor`'s own, and no Tool may declare them.
+- **A session whose first mark (Claude's `entrypoint`, Codex's `originator`) a Tool's `sessions` declares is that Tool's chat**, even resumed by hand: no listing, live chat, or agent handle finds it, and its newest copy decides for the rest. No Tool may declare a mark `dor` tells itself (`ownSessionMark` in `dor-lib-common/src/coding-agents.ts`).
+- **Never take a session for its agent's while the host fails to list its Tools**: a listing leaves out those it may claim, and a verb on one fails.
 - **Must run an owner's command only for a `dor chat` verb, from home, `PATH`-resolved (`docs/specs/dor-cli.md` -> "Spawning External Binaries"), never with a `DOR_TOOL_KEY`**, ask `fork` only for `fork`, and `read` alone for `read`; `dor list` runs none.
 - **An `unavailable` reply is `OWNER_UNAVAILABLE`**, and a listing of every owner leaves out one that fails or answers garbled; with `--owner` its failure is the listing's.
 - **Must open a chat no Surface shows by starting its Tool, as `--global`, with the chat's `open`.**
@@ -118,7 +120,6 @@ Source of truth: `nodeChats` in `dor/src/chat.ts`; `ask` in `dor/src/tool-chats.
 ### Ownership
 
 - The owner is the program that drives the chat, not the model behind it. A chat T3 drives is `chat:t3_…` while its turns run on Claude or Codex, and every verb on it goes through T3 (rationale).
-- A transcript T3 made belongs to a `t3` chat, never to an agent owner: a Claude transcript whose `entrypoint` is `t3-code` is not a `claude` chat.
 - Ownership changes only by `adopt` or `eject`. A T3 chat's Claude session resumed by hand in a terminal is a separate chat, `chat:claude_…`, whose `show` names the T3 chat it came from.
 
 ### Verbs
@@ -145,6 +146,5 @@ Source of truth: `nodeChats` in `dor/src/chat.ts`; `ask` in `dor/src/tool-chats.
 
 ### Open questions
 
-- Which `source` a rollout carries when T3 drives Codex, so a `codex` listing leaves it to `t3`.
 - After `eject`, T3 can still resume the same session, making two writers; whether `eject` should archive the T3 thread, a write to T3, or only warn.
 - Whether Claude's per-process record says that a chat is blocked on a permission, or only the screen and `OSC 7501` do (`docs/compatible-agents.md` -> "Agent status").

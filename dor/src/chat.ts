@@ -12,6 +12,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { processExists, spawnAndCapture } from 'dor-lib-common';
+import { ownSessionMark } from 'dor-lib-common/coding-agents';
 import { chatHandle, parseChatHandle, validChatId } from './commands/chat-handle.js';
 import { cwdPathsEqual } from './commands/cwd.js';
 import { CliError } from './commands/errors.js';
@@ -25,8 +26,8 @@ export type OpenFilesReader = (pid: number, env: CliEnv) => Promise<string[]>;
 /** `NODE_HOST`'s chats, from this machine's files and the Tools that own chats. */
 export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win32' ? openRollouts : readOpenFiles): ChatHost {
   return {
-    async liveChat(agent, env) {
-      const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env) : await codexLiveChat(agent.pid, env, openFiles);
+    async liveChat(agent, env, owners) {
+      const id = agent.owner === 'claude' ? await claudeLiveChat(agent.pid, env, owners) : await codexLiveChat(agent.pid, env, openFiles, owners);
       return id !== null && validChatId(id) ? chatHandle(agent.owner, id) : null;
     },
     async find(owner, id, env, owners, messages) {
@@ -37,8 +38,10 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       const names = codexNamesOnce(env);
       // A file name only narrows the search: the id is the one the chat records.
       for (const file of files) {
-        const chat = await record(owner, file, names, (head) => head.id === id);
-        if (chat) return chat;
+        // The newest copy decides: a claimed one hides the older copies too.
+        let ours = true;
+        const chat = await record(owner, file, names, async (head, mark) => head.id === id && (ours = !await claimed(owner, mark, owners)));
+        if (chat || !ours) return chat;
       }
       return null;
     },
@@ -60,8 +63,15 @@ export function nodeChats(openFiles: OpenFilesReader = process.platform === 'win
       // Checked on what a record's head says, before an owner reads any more of its file.
       // Each chat once, from its newest file, as `find` picks it.
       const seen = new Set<string>();
-      const accept = (head: ChatHead) => !seen.has(head.handle) && (!handles || handles.has(head.handle))
-        && (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd));
+      const accept = async (head: ChatHead, mark: string | null) => {
+        if (seen.has(head.handle) || (handles && !handles.has(head.handle))) return false;
+        // A listing leaves out what it cannot tell is a person's own; the newest copy decides for the older ones.
+        if (await claimed(head.owner as AgentOwner, mark, options.owners).catch(() => true)) {
+          seen.add(head.handle);
+          return false;
+        }
+        return (all || head.user) && (cwd === undefined || cwdPathsEqual(head.cwd, cwd));
+      };
       const newest = await byNewest([...owned.keys()]);
       const threads = await asked;
       for (const file of newest) {
@@ -107,13 +117,19 @@ async function toolOwner(owner: string, owners: ToolOwners): Promise<ToolOwner> 
   throw new CliError('INVALID_ARGUMENT', `unknown chat owner "${owner}"; owners are ${[...AGENT_OWNERS, ...tools.map((tool) => tool.owner)].join(', ')}`);
 }
 
+/** Whether a Tool's coordinator started the session, so it is that Tool's chat and never `owner`'s;
+ *  the host is asked only for a mark `dor` does not tell itself, and its failure is the caller's. */
+async function claimed(owner: AgentOwner, mark: string | null, owners: ToolOwners): Promise<boolean> {
+  return !ownSessionMark(owner, mark) && (await owners()).some((tool) => tool.sessions?.[owner] === mark);
+}
+
 /** The Tools' chats newest first: among every owner's, none from a Tool that cannot answer, so it never hides the others. */
 async function toolChats(env: CliEnv, { all, owner, cwd, handles, owners }: ChatListOptions): Promise<ChatRecord[]> {
   const named = (name: string) => !handles || [...handles].some((handle) => handle.startsWith(`chat:${name}_`));
   // Only a listing that may hold a Tool's chat asks the host for its Tools.
   const asked = owner !== undefined ? (isAgentOwner(owner) ? [] : [await toolOwner(owner, owners)])
     : handles && [...handles].every((handle) => AGENT_OWNERS.some((name) => handle.startsWith(`chat:${name}_`))) ? []
-    : (await owners()).filter((tool) => named(tool.owner));
+    : (await owners().catch(() => [])).filter((tool) => named(tool.owner));
   const listed = await Promise.all(asked.map((tool) => {
     const chats = toolChatList(tool, all, env);
     return owner === undefined ? chats.catch(() => []) : chats;
@@ -130,18 +146,19 @@ interface OwnerStore {
   files(env: CliEnv): Promise<string[]>;
   /** Whether a history file is the one named `id`. */
   holds(path: string, id: string): boolean;
-  /** What a history file's first entry says of its chat, or null when it holds none; `name` reads on. */
-  head(path: string, names: CodexNames): Promise<(Pick<ChatRecord, 'id' | 'cwd' | 'user' | 'parent'> & { name(): Promise<string | null> }) | null>;
+  /** What a history file's first entry says of its chat, or null when it holds none; `name` reads on.
+   *  `mark` is what the session records of what started it (Claude's `entrypoint`, Codex's `originator`). */
+  head(path: string, names: CodexNames): Promise<(Pick<ChatRecord, 'id' | 'cwd' | 'user' | 'parent'> & { mark: string | null; name(): Promise<string | null> }) | null>;
   messages(path: string): Promise<ChatMessage[]>;
 }
 
 /** The chat a history file holds, or null when it holds none or `accept` refuses its head. */
-async function record(owner: AgentOwner, file: { path: string; mtimeMs: number }, names: CodexNames, accept: (head: ChatHead) => boolean = () => true): Promise<ChatRecord | null> {
+async function record(owner: AgentOwner, file: { path: string; mtimeMs: number }, names: CodexNames, accept: (head: ChatHead, mark: string | null) => Promise<boolean>): Promise<ChatRecord | null> {
   const found = await OWNERS[owner].head(file.path, names);
   if (!found) return null;
-  const { name, ...fields } = found;
+  const { name, mark, ...fields } = found;
   const head: ChatHead = { ...fields, handle: chatHandle(owner, fields.id), owner, transcript: file.path, updated: new Date(file.mtimeMs).toISOString() };
-  return accept(head) ? { ...head, name: await name() } : null;
+  return await accept(head, mark) ? { ...head, name: await name() } : null;
 }
 
 /** Codex's thread names, read at most once per call. */
@@ -171,6 +188,7 @@ const OWNERS: Record<AgentOwner, OwnerStore> = {
         cwd: (first?.cwd as string | undefined) ?? null,
         user: first !== undefined && !claudeHeadless(first.entrypoint),
         parent: null,
+        mark: typeof first?.entrypoint === 'string' ? first.entrypoint : null,
         // Claude re-appends the title as it goes, so the tail holds the latest.
         name: async () => claudeName(jsonLines(await readTail(path))),
       };
@@ -190,8 +208,9 @@ const OWNERS: Record<AgentOwner, OwnerStore> = {
       return {
         id: meta.id,
         cwd: meta.cwd,
-        user: codexUserSource(meta.source),
+        user: codexUser(meta),
         parent: meta.parent === null ? null : chatHandle('codex', meta.parent),
+        mark: meta.originator,
         name: async () => (await names()).get(meta.id) ?? null,
       };
     },
@@ -205,16 +224,30 @@ function claudeConfigDir(env: CliEnv): string {
   return env.CLAUDE_CONFIG_DIR || join(env.HOME ?? homedir(), '.claude');
 }
 
-/** SDK and headless runs (`sdk-*`) and T3's sessions (`t3-code`) are no person's terminal chat; one
- *  naming no entrypoint predates the field, when every session was the CLI's. */
+/** SDK and headless runs (`sdk-*`) are no person's terminal chat; one naming no entrypoint predates
+ *  the field, when every session was the CLI's. */
 function claudeHeadless(entrypoint: unknown): boolean {
-  return typeof entrypoint === 'string' && (entrypoint.startsWith('sdk-') || entrypoint === 't3-code');
+  return typeof entrypoint === 'string' && entrypoint.startsWith('sdk-');
 }
 
-/** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`. */
-async function claudeLiveChat(pid: number, env: CliEnv): Promise<string | null> {
+/** Claude records each running process's session in `sessions/<pid>.json`, following `/clear` and `/resume`.
+ *  A session a Tool's coordinator started stays that Tool's chat when a person resumes it here. */
+async function claudeLiveChat(pid: number, env: CliEnv, owners: ToolOwners): Promise<string | null> {
   const record = await claudeSession(env, pid);
-  return record && !claudeHeadless(record.entrypoint) ? record.sessionId : null;
+  if (!record || claudeHeadless(record.entrypoint) || !validChatId(record.sessionId)) return null;
+  const path = await claudeTranscript(env, record.sessionId, record.cwd);
+  const first = path === null ? undefined : await firstEntry(path, (entry) => typeof entry.cwd === 'string');
+  const mark = typeof first?.entrypoint === 'string' ? first.entrypoint : null;
+  return await claimed('claude', mark, owners).catch(() => true) ? null : record.sessionId;
+}
+
+/** A session's transcript: where Claude files it by the directory it started in, else wherever it is. */
+async function claudeTranscript(env: CliEnv, id: string, cwd: string | null): Promise<string | null> {
+  if (cwd !== null) {
+    const path = join(claudeConfigDir(env), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    if (await stat(path).then(() => true, () => false)) return path;
+  }
+  return (await claudeFiles(env)).find((path) => OWNERS.claude.holds(path, id)) ?? null;
 }
 
 /** The running Claude processes whose per-process record names this session. */
@@ -234,10 +267,12 @@ async function claudeLivePids(id: string, env: CliEnv): Promise<number[] | null>
 }
 
 /** `sessions/<pid>.json`, the session a running Claude process has open, when its `pid` matches its name. */
-async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; sessionId: string; entrypoint: unknown } | null> {
+async function claudeSession(env: CliEnv, pid: number): Promise<{ pid: number; sessionId: string; entrypoint: unknown; cwd: string | null } | null> {
   try {
     const record = JSON.parse(await readFile(join(claudeConfigDir(env), 'sessions', `${pid}.json`), 'utf8')) as Entry;
-    return record.pid === pid && typeof record.sessionId === 'string' ? { pid, sessionId: record.sessionId, entrypoint: record.entrypoint } : null;
+    return record.pid === pid && typeof record.sessionId === 'string'
+      ? { pid, sessionId: record.sessionId, entrypoint: record.entrypoint, cwd: typeof record.cwd === 'string' ? record.cwd : null }
+      : null;
   } catch {
     return null;
   }
@@ -298,11 +333,14 @@ async function codexFiles(env: CliEnv): Promise<string[]> {
   return [...await walk(join(home, 'sessions'), 3), ...await walk(join(home, 'archived_sessions'), 0)];
 }
 
-/** Codex holds its rollouts open, its subagents' and `exec` runs' too: the newest open one a person drives. */
-async function codexLiveChat(pid: number, env: CliEnv, openFiles: OpenFilesReader): Promise<string | null> {
+/** Codex holds its rollouts open, its subagents' and `exec` runs' too: the newest open one a person
+ *  drives, and no Tool's coordinator started. */
+async function codexLiveChat(pid: number, env: CliEnv, openFiles: OpenFilesReader, owners: ToolOwners): Promise<string | null> {
   const metas = await Promise.all((await openFiles(pid, env)).filter((path) => ROLLOUT_NAME.test(basename(path))).map(codexRolloutMeta));
   let newest: RolloutMeta | null = null;
-  for (const meta of metas) if (meta && codexUserSource(meta.source) && (newest === null || meta.timestamp > newest.timestamp)) newest = meta;
+  for (const meta of metas) {
+    if (meta && codexUser(meta) && (newest === null || meta.timestamp > newest.timestamp) && !await claimed('codex', meta.originator, owners).catch(() => true)) newest = meta;
+  }
   return newest?.id ?? null;
 }
 
@@ -311,12 +349,14 @@ interface RolloutMeta {
   timestamp: string;
   cwd: string | null;
   source: unknown;
+  originator: string | null;
   parent: string | null;
 }
 
-/** A person's session; a subagent's (`{ subagent: … }`) or `exec`'s is not. */
-function codexUserSource(source: unknown): boolean {
-  return source === 'cli' || source === 'vscode';
+/** A person's session: not a subagent's (`{ subagent: … }`), nor `exec`'s, nor one the Codex plugin
+ *  for Claude Code starts to hand work off, which is Claude's. */
+function codexUser(meta: RolloutMeta | null | undefined): boolean {
+  return (meta?.source === 'cli' || meta?.source === 'vscode') && meta.originator !== 'Claude Code';
 }
 
 /** A rollout's `session_meta` from its first line, or null when it is none. */
@@ -329,6 +369,7 @@ async function codexRolloutMeta(file: string): Promise<RolloutMeta | null> {
     timestamp: typeof payload.timestamp === 'string' ? payload.timestamp : '',
     cwd: typeof payload.cwd === 'string' ? payload.cwd : null,
     source: payload.source,
+    originator: typeof payload.originator === 'string' ? payload.originator : null,
     parent: typeof payload.parent_thread_id === 'string' ? payload.parent_thread_id : null,
   };
 }
@@ -533,7 +574,7 @@ function heldRollouts(env: CliEnv): Promise<HeldRollout[]> {
       const locks = (await readdir(join(home, 'thread-writer-locks')).catch(() => [] as string[])).map((name) => basename(name, '.lock'));
       const written = (await codexFiles(env)).filter((path) => locks.some((id) => OWNERS.codex.holds(path, id)));
       const metas = await Promise.all(written.map(codexRolloutMeta));
-      const chats = written.filter((_, i) => codexUserSource(metas[i]?.source));
+      const chats = written.filter((_, i) => codexUser(metas[i]));
       return (await windowsFileHolders(chats))?.map((pids, i) => ({ path: chats[i]!, pids })) ?? [];
     })().finally(() => heldRolloutReads.delete(home));
     heldRolloutReads.set(home, read);
