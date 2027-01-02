@@ -1,3 +1,4 @@
+import { recordToolChat } from './tool-chat-store';
 import { recordToolDirty } from './tool-dirty-store';
 import { recordToolFiles } from './tool-files-store';
 import { auxMayBeBusy, registry } from './terminal-store';
@@ -246,10 +247,11 @@ const CMD_PROMPT = /^(?:\S+@\S+\s+)?([A-Za-z]:\\.*)>\s?$/;
 // then typing bridges the gap until authentic OSC re-reports the command.
 // `user_input` avoids falsely promoting the pane to OSC-driven. A synthetic
 // start, typed or launched, has no protocol event to retire the Tool's last
-// run's unsaved state and open files.
+// run's unsaved state, open files, and chat.
 export function seedLaunchedCommand(id: string, command: string): void {
   recordToolDirty(id, null);
   recordToolFiles(id, []);
+  recordToolChat(id, null);
   applyTerminalSemanticEvents(id, [{ type: 'commandLine', commandLine: command }, { type: 'commandStart', source: 'user_input' }]);
 }
 
