@@ -3,6 +3,7 @@ import { moveSurface } from './surface-move';
 import { messageOf } from '../../lib/errors';
 import { isStringArray } from '../../lib/is-record';
 import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/tool-run-hold';
+import { recordToolChat } from '../../lib/tool-chat-store';
 import { recordToolDirty } from '../../lib/tool-dirty-store';
 import { recordToolFiles } from '../../lib/tool-files-store';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
@@ -505,6 +506,7 @@ export async function restartSurfaceInPlace(
   if (!interrupted.ok) return interrupted;
   recordToolDirty(id, null);
   recordToolFiles(id, []);
+  recordToolChat(id, null);
   const restarted = await typeToolCommand(id, command, cwd, signal, { acceptCompletedRun: options.acceptCompletedRun === true, input });
   if (signal?.aborted || restarted === 'aborted') return RESTART_CANCELLED;
   if (restarted === 'timeout') return { ok: false, message: 'command did not restart' };

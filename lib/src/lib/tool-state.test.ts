@@ -74,4 +74,8 @@ it('keeps the chat its run last reported, and none after the next start', () => 
   expect(toolChatField(id)).toEqual({});
   recordToolEvents(id, [chat({ owner: 't3', id: 'c' }), start]);
   expect(toolChatField(id)).toEqual({});
+  // A synthetic start, here a programmatic launch, retires it too.
+  recordToolEvents(id, [chat({ owner: 't3', id: 'd' })]);
+  seedLaunchedCommand(id, 'pnpm dev');
+  expect(toolChatField(id)).toEqual({});
 });
